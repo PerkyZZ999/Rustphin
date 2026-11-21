@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-21 — W-173c (step 2) One RUNE Rustphin per session, background mode
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/service.rs`: a windowless RUNE app owns `org.rustphin.RustphinRune` (the Qt app keeps `org.rustphin.Rustphin` and `FileManager1` until the switch), opens a window (`open_window`, each a `WindowSpec::from_app` with its own blur and drag-and-drop hooks) for this launch's folders and for each launch handed over, gives the launch's activation token to the first window, and ends with its last window unless it serves launches and Settings keeps it running. Each window's `on_close` tells the service. `main.rs`: `--quit`, `--background`, hand-over first, a file opens its folder, the allocator's arena limit set first (W-115).
+- **Tests:** `rust-tc doctor` PASS, 1,120 tests. New: the last window ends Rustphin unless it keeps running; only the serving process keeps running and only when allowed; a file opens the folder that contains it.
+- **On screen (isolated KWin session, debug build):** a second launch on `work/Pictures` exited and the running process opened a second window, "Pictures" (glass over the first); its ✕ closed only that window; `--quit` ended the process (exit seen). `--background` started with no window at 16.7 MB RssAnon; a launch opened "work" in it; closing that window left the process running at 14.7 MB with no CPU time used over 4 s; `--quit` ended it.
+- **Not verified:** focus from a real activation token; a login start; `FileManager1` (not served by this build yet).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173c (step 1) The RUNE shell
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

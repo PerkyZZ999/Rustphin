@@ -9,7 +9,7 @@ use rustphin_view::{
     settings::TitleBar,
 };
 
-use crate::{chrome, desktop::Desktop, pane::Pane, theme::Theme};
+use crate::{chrome, desktop::Desktop, pane::Pane, service::Service, theme::Theme};
 
 /// One window's state.
 pub struct Ui {
@@ -24,12 +24,22 @@ pub struct Ui {
     /// Whether `RUSTPHIN_OPAQUE` switched the glass off for this run.
     forced_opaque: bool,
     title: String,
+    /// The service that opened the window, told when it closes.
+    service: Option<rune::AppHandle<Service>>,
 }
 
 impl Ui {
-    /// A window that will open `start`, with the saved settings.
-    pub fn new(start: PathBuf) -> Self {
-        Self::with_store(start, Store::new(Loaded::read()))
+    /// A window that will open `start`, with the saved settings, opened by
+    /// `service`.
+    pub fn new(start: PathBuf, service: Option<rune::AppHandle<Service>>) -> Self {
+        let mut ui = Self::with_store(start, Store::new(Loaded::read()));
+        ui.service = service;
+        ui
+    }
+
+    /// The state RUNE asks for before the window's own is given; never shown.
+    pub fn placeholder() -> Self {
+        Self::with_store(PathBuf::from("/"), Store::new(Loaded::default()))
     }
 
     /// A window that will open `start` with the settings in `store`.
@@ -49,6 +59,7 @@ impl Ui {
             start,
             forced_opaque,
             title: "Rustphin".to_owned(),
+            service: None,
         };
         ui.follow_desktop();
         ui
@@ -74,6 +85,13 @@ impl Ui {
 pub fn setup(s: &mut Ui, waker: Waker) {
     let start = s.start.clone();
     s.pane.start(start, waker);
+}
+
+/// The window is closing: the service counts it.
+pub fn closing(s: &mut Ui, _: &mut Tx) {
+    if let Some(service) = &s.service {
+        service.update(|service: &mut Service, tx| service.closed(tx));
+    }
 }
 
 /// Takes what arrived from the core and the desktop since the last frame.

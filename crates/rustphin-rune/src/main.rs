@@ -1,18 +1,21 @@
 //! Rustphin's interface on RUNE (W-173, D-042), built beside the Qt one
-//! until the switch (W-173i). `rustphin-rune [folder]` opens a window on the
-//! folder, or the home folder. Arguments after `--rune` go to RUNE itself
-//! (in debug builds its headless tools: `--snap out.png`, `--tree`, …).
+//! until the switch (W-173i). `rustphin-rune [folder…]` opens a window on
+//! each folder, or the home folder; `--background` starts without a window
+//! and `--quit` ends the running one. One runs per session: later launches
+//! hand their folders to it (`service`). Arguments after `--rune` go to RUNE
+//! itself (in debug builds its headless tools: `--snap out.png`, `--tree`, …).
 
 mod app;
 mod chrome;
 mod desktop;
 mod icons;
 mod pane;
+mod service;
 mod theme;
 
 use std::{path::PathBuf, process::ExitCode};
 
-use rune::{App, AppSpec, WindowOptions};
+use rustphin_platform::instance::{self, ANSWER_TIME, ClaimError, HandOver, Instance, Request};
 use rustphin_view::launch::{Command, parse_launch};
 
 /// Rustphin's arguments, and RUNE's (those after `--rune`).
@@ -29,51 +32,76 @@ fn split_args(args: Vec<std::ffi::OsString>) -> (Vec<std::ffi::OsString>, Vec<St
     }
 }
 
+/// A directory stays as it is; an existing file becomes the folder around it.
+fn folder_of(path: PathBuf) -> PathBuf {
+    if std::fs::metadata(&path).is_ok_and(|meta| meta.is_file()) {
+        path.parent()
+            .map(std::path::Path::to_path_buf)
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(path)
+    } else {
+        path
+    }
+}
+
 fn main() -> ExitCode {
+    // Before any thread starts: freed listings otherwise stay spread over
+    // many arenas (W-115).
+    let _ = rustphin_platform::memory::limit_arenas();
     let (ours, rune_args) = split_args(std::env::args_os().collect());
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
     let launch = parse_launch(ours, &cwd);
-    if launch.command != Command::Open {
-        eprintln!("rustphin-rune: --quit and --background come with W-173c's next step");
-        return ExitCode::FAILURE;
-    }
-    let start = launch
-        .targets
-        .into_iter()
-        .next()
-        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("/"));
-    let own_title_bar = app::Ui::new(start.clone()).own_title_bar();
-    let spec = AppSpec::<app::Ui> {
-        fonts: theme::FONTS,
-        families: theme::FAMILIES,
-        setup: Some(app::setup),
-        poll: Some(app::poll),
-        on_key: Some(app::on_key),
-        min_size: Some((480.0, 360.0)),
-        ..AppSpec::new(
-            "Rustphin",
-            (1100.0, 720.0),
-            || app::Ui::new(PathBuf::from("/")),
-            app::view,
-        )
+    let folders: Vec<PathBuf> = launch.targets.into_iter().map(folder_of).collect();
+    let activation = std::env::var("XDG_ACTIVATION_TOKEN")
+        .ok()
+        .filter(|t| !t.is_empty());
+    let request = match launch.command {
+        Command::Quit => Request::Quit,
+        Command::Open => Request::Open {
+            folders: folders.clone(),
+            activation: activation.clone(),
+        },
+        Command::Background => Request::Open {
+            folders: Vec::new(),
+            activation: None,
+        },
     };
-    let app = App::new(spec);
-    let handle = app.handle();
-    app.init(move || app::Ui::new(start.clone()))
-        .args(rune_args)
-        .window_options(WindowOptions {
-            transparent: true,
-            borderless: own_title_bar,
-            ..Default::default()
-        })
-        .on_window(move |window| desktop::on_window(&handle, window))
-        .run();
+    if launch.command != Command::Background {
+        match instance::hand_over_to(service::BUS_NAME, &request, ANSWER_TIME) {
+            HandOver::Taken => return ExitCode::SUCCESS,
+            HandOver::NoneRunning if launch.command == Command::Quit => {
+                eprintln!("Rustphin is not running.");
+                return ExitCode::SUCCESS;
+            }
+            HandOver::NoneRunning => {}
+            HandOver::NoAnswer(reason) if launch.command == Command::Quit => {
+                eprintln!("Rustphin did not answer: {reason}");
+                return ExitCode::FAILURE;
+            }
+            HandOver::NoAnswer(reason) => {
+                eprintln!("The running Rustphin did not answer ({reason}); starting another.");
+            }
+        }
+    }
+    let instance = match Instance::claim_as(service::BUS_NAME) {
+        Ok(instance) => Some(instance),
+        Err(ClaimError::Taken) if launch.command == Command::Background => {
+            return ExitCode::SUCCESS;
+        }
+        Err(error) => {
+            eprintln!("Rustphin will not serve later launches: {error}.");
+            None
+        }
+    };
+    let first = (launch.command == Command::Open).then_some(folders);
+    service::run(instance, first, activation, rune_args);
     ExitCode::SUCCESS
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
 
     #[test]
@@ -97,5 +125,16 @@ mod tests {
         let (ours, rune) = split_args(args.clone());
         assert_eq!(ours, args);
         assert!(rune.is_empty());
+    }
+
+    #[test]
+    fn a_file_opens_the_folder_that_contains_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("note.txt");
+        std::fs::write(&file, b"note").unwrap();
+        assert_eq!(folder_of(file), dir.path());
+        assert_eq!(folder_of(dir.path().to_owned()), dir.path());
+        let missing = dir.path().join("gone");
+        assert_eq!(folder_of(missing.clone()), missing);
     }
 }
