@@ -136,6 +136,40 @@ impl Icons {
         self.image(path, size, scale)
     }
 
+    /// A drive's usage ring `side` points square: `used` of it (0 to 1) in
+    /// `fill` over `track`, or the dashed empty ring of a drive not mounted.
+    /// Made once per fill (to a tenth of a percent) and colour.
+    pub fn ring(
+        &self,
+        used: Option<f64>,
+        track: rustphin_view::colors::Color,
+        fill: rustphin_view::colors::Color,
+        side: f32,
+        scale: f32,
+    ) -> Image {
+        let pixels = (side * scale).round().max(1.0) as u32;
+        let stroke = rustphin_view::metrics::size::PLACE_RING_STROKE * scale;
+        let permille = used.map(|used| (used.clamp(0.0, 1.0) * 1000.0).round() as u32);
+        let key = (
+            PathBuf::from(format!(
+                "ring:{permille:?}:{:?}:{:?}",
+                (fill.r.to_bits(), fill.g.to_bits(), fill.b.to_bits()),
+                (track.r.to_bits(), track.g.to_bits(), track.b.to_bits())
+            )),
+            side.to_bits(),
+            scale.to_bits(),
+        );
+        self.images
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| {
+                let used = permille.map(|permille| f64::from(permille) / 1000.0);
+                let rgba = crate::ring::pixels(pixels, stroke, used, track, fill);
+                self.cache.rgba(pixels, pixels, rgba)
+            })
+            .clone()
+    }
+
     fn image(&self, path: &Path, size: f32, scale: f32) -> Image {
         let key = (path.to_owned(), size.to_bits(), scale.to_bits());
         self.images

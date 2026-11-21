@@ -41,6 +41,8 @@ pub struct Ui {
     pub keyboard_in_places: bool,
     /// Whether the places panel is shown (F9).
     pub places_shown: bool,
+    /// What a test window would have started (`launch`).
+    pub launched: Vec<crate::launch::Launch>,
     /// Text to put on the clipboard in the next frame.
     pub clip_text: Option<String>,
     /// The menu open, the pane's or the places panel's.
@@ -107,6 +109,7 @@ impl Ui {
             keyboard_in_places: false,
             places_shown: true,
             clip_text: None,
+            launched: Vec::new(),
             history: false,
             inbox: crate::post::Inbox::new(None),
             notice: None,
@@ -129,6 +132,12 @@ impl Ui {
     pub fn focus_pane(&mut self, at: crate::tabs::At) {
         self.tabs.focus(at);
         self.keyboard_in_places = false;
+    }
+
+    /// Whether the window starts terminals and applications (not in tests,
+    /// which must never start anything on the user's desktop).
+    pub fn launches(&self) -> bool {
+        self.history
     }
 
     /// Whether the folders visited go in the recent folders (not in tests,
@@ -264,6 +273,12 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     match &ev.key {
+        // The Menu key and Shift+F10: the menu for the selection, at the
+        // focused entry.
+        Key::ContextMenu if focus == Focus::List => crate::pane::menu_for_keyboard(s),
+        Key::Function(10) if focus == Focus::List && ev.mods.shift => {
+            crate::pane::menu_for_keyboard(s)
+        }
         Key::Text(typed) if focus == Focus::List && !ev.mods.ctrl && !ev.mods.alt => {
             s.pane_mut().type_ahead(typed, tx)
         }
@@ -1027,6 +1042,7 @@ mod tests {
     }
 
     fn tool(rt: &mut Runtime<Ui>, id: &str) {
+        rt.settle_all();
         rt.frame(1.0 / 60.0);
         let key = format!("toolbar/{id}");
         let [x, y, w, h] = rt
@@ -1037,6 +1053,7 @@ mod tests {
             .rect;
         rt.pointer_down(x + w / 2.0, y + h / 2.0);
         rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        rt.frame(1.0 / 60.0);
     }
 
     #[test]
@@ -1818,5 +1835,88 @@ mod tests {
         );
         press_button(&mut rt, "Show hidden");
         until(&mut rt, |s| s.pane().loaded_rows() == Some(1));
+    }
+
+    #[test]
+    fn the_filter_and_terminal_buttons_and_a_command_button_do_their_work() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        tool(&mut rt, "filter");
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.pane().filter_open());
+        tool(&mut rt, "filter");
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.pane().filter_open());
+        tool(&mut rt, "terminal");
+        assert_eq!(
+            rt.state.launched,
+            vec![crate::launch::Launch::Terminal(dir.path().to_owned())],
+            "a test window notes the terminal, never starts it"
+        );
+        // A button for any command of the table: Home here.
+        rt.update(|_, _| {
+            crate::prefs::with(|store| {
+                store.update(|settings| {
+                    let toolbar = rustphin_view::toolbar_items::Toolbar::from_ids(
+                        &["location".to_owned(), "command:go-up".to_owned()],
+                        &[],
+                    );
+                    settings.set_toolbar(&toolbar);
+                });
+            });
+        });
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Documents")));
+        until(&mut rt, |s| s.title == "Documents");
+        tool(&mut rt, "command:go-up");
+        until(&mut rt, |s| {
+            s.pane().location() == Some(dir.path().to_owned())
+        });
+    }
+
+    #[test]
+    fn the_menu_key_opens_the_selection_s_menu_under_the_focused_entry() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Down, Mods::default());
+        key(&mut rt, Key::ContextMenu, Mods::default());
+        assert_eq!(menu_labels(&rt).first().map(String::as_str), Some("Open"));
+        rt.update(|s, _| s.menu = None);
+        key(
+            &mut rt,
+            Key::Function(10),
+            Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        );
+        assert!(rt.state.menu.is_some());
+    }
+
+    #[test]
+    fn a_typed_remote_address_is_mounted_through_kio_fuse() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Command('l'), ctrl());
+        rt.update(|s, _| {
+            s.location
+                .editing
+                .as_mut()
+                .unwrap()
+                .replace_text("sftp://host/srv")
+        });
+        rt.frame(1.0 / 60.0);
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        let asked = rustphin_platform::remote::RemoteAddress::parse("sftp://host/srv").unwrap();
+        assert_eq!(
+            rt.state.launched,
+            vec![crate::launch::Launch::Remote {
+                address: asked,
+                new_tab: false
+            }]
+        );
     }
 }

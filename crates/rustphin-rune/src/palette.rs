@@ -164,9 +164,12 @@ pub fn confirm(s: &mut Ui, tx: &mut Tx) {
         }
         Target::Tab(row) => s.tabs.activate(row),
         Target::Folder(path) => s.pane_mut().open(path),
-        Target::Remote(_) => s.say(
-            "Remote folders open in the RUNE build once W-173e's remote step is done.".to_owned(),
-            false,
+        Target::Remote(address) => crate::launch::launch(
+            s,
+            crate::launch::Launch::Remote {
+                address,
+                new_tab: false,
+            },
         ),
         Target::ClearHistory => {}
     }

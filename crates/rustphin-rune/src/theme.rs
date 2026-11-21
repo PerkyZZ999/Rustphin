@@ -80,6 +80,11 @@ pub struct Theme {
     pub current: Color,
     /// Fill under the pointer.
     pub hover: Color,
+    /// What is in use: a drive's used space, progress.
+    pub activity: Color,
+    /// The tokens as authored, in sRGB, for what is drawn into pictures
+    /// (a drive's ring).
+    pub srgb: Colors,
     /// Glass was wanted but the desktop offers no blur (R-109).
     pub blur_missing: bool,
     /// What every text size is multiplied by (Settings, Text size).
@@ -91,6 +96,8 @@ impl Theme {
     pub fn new(look: Look, size: TextSize) -> Self {
         let c = Colors::charcoal(look.glass);
         Self {
+            activity: color(c.activity),
+            srgb: c,
             window: color(c.window),
             chrome: color(c.chrome),
             chrome_raised: color(c.chrome_raised),

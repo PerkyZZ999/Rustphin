@@ -5,12 +5,13 @@
 
 use rune::{Color, El, Key, KeyEvent, TextEdit, Tx, el, icon, row, text, text_input};
 use rustphin_view::{
+    commands::{Action, PaneCommand},
     metrics::{size, space},
     pane::{Typed, crumb_trail, crumbs_for_width, interpret_typed, not_an_address},
     toolbar_items::Item,
 };
 
-use crate::{app::Ui, icons, theme::Theme};
+use crate::{app::Ui, commands::run, icons, theme::Theme};
 
 /// The location field's key, to focus it.
 pub const FIELD: &str = "toolbar/location-field";
@@ -72,9 +73,12 @@ fn submit(s: &mut Ui) {
                 s.pane_mut().open(trash);
             }
         }
-        Typed::Remote(_) => s.say(
-            "Remote folders open in the RUNE build once W-173e's remote step is done.".to_owned(),
-            false,
+        Typed::Remote(address) => crate::launch::launch(
+            s,
+            crate::launch::Launch::Remote {
+                address,
+                new_tab: false,
+            },
         ),
         Typed::NotAnAddress => {
             s.say(not_an_address(&edit.text), true);
@@ -126,6 +130,19 @@ pub fn view(s: &Ui, width: f32) -> El {
 
 /// A tool button for `item`, when this build carries it out.
 fn button(t: &Theme, item: &Item) -> Option<El> {
+    // A button the user added for any command of the table.
+    if let Item::Command(id) = item {
+        let action = rustphin_view::commands::parse(id)?;
+        let label = item.name();
+        return Some(tool(t, item, move |s: &mut Ui, tx: &mut Tx| {
+            if !run(s, action, tx) {
+                s.say(
+                    format!("\u{201c}{label}\u{201d} comes to this build with its slice (W-173f, W-173g)."),
+                    false,
+                );
+            }
+        }));
+    }
     let act: fn(&mut Ui, &mut Tx) = match item {
         Item::Back => |s, _| {
             s.pane_mut().back();
@@ -142,29 +159,48 @@ fn button(t: &Theme, item: &Item) -> Option<El> {
         Item::Hidden => |s, _| s.pane_mut().toggle_hidden(),
         Item::View => |s, _| s.pane_mut().next_mode(),
         Item::Split => |s, _| s.tabs.toggle_split(),
+        // The filter bar, open or closed.
+        Item::Filter => |s, tx| {
+            if s.pane().filter_open() {
+                s.pane_mut().close_filter();
+            } else {
+                s.pane_mut().show_filter(tx);
+            }
+        },
+        Item::Terminal => |s, tx| {
+            run(s, Action::Pane(PaneCommand::OpenTerminal), tx);
+        },
+        Item::New | Item::Settings | Item::Admin => |s, _| {
+            s.say(
+                "This comes to this build with the dialogs and operations (W-173f).".to_owned(),
+                false,
+            );
+        },
         Item::Palette => |s, _| crate::palette::open(s),
-        // The other items come with their slices (W-173e, W-173f).
-        _ => return None,
+        Item::Location | Item::Separator | Item::Command(_) => return None,
     };
+    Some(tool(t, item, act))
+}
+
+/// A tool button for `item` that runs `act`.
+fn tool(t: &Theme, item: &Item, act: impl Fn(&mut Ui, &mut Tx) + 'static) -> El {
     let glyph = icons::by_name(&item.icon().lucide_name()).unwrap_or(&icons::FOLDER);
     let label = item.name();
     let tip = match item.keys() {
         Some(keys) => format!("{label} ({keys})"),
         None => label.clone(),
     };
-    Some(
-        el().key(format!("toolbar/{}", item.id()))
-            .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
-            .center()
-            .radius(size::RADIUS)
-            .role("button")
-            .label(label)
-            .help(tip)
-            .focusable(true)
-            .hover(t.hover)
-            .on_press_tx(move |s: &mut Ui, tx: &mut Tx| act(s, tx))
-            .child(icon(glyph, size::ICON).color(t.text_muted)),
-    )
+    el().key(format!("toolbar/{}", item.id()))
+        .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
+        .center()
+        .radius(size::RADIUS)
+        .role("button")
+        .label(label)
+        .help(tip)
+        .focusable(true)
+        .hover(t.hover)
+        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| act(s, tx))
+        .child(icon(glyph, size::ICON).color(t.text_muted))
 }
 
 /// The location bar: the crumbs, or the field.
@@ -208,7 +244,14 @@ fn location(s: &Ui, width: f32) -> El {
     };
     // The trash's own icon comes with the trash store (W-173f).
     let glyph = &icons::FOLDER;
-    let trail = crumb_trail(&folder, None);
+    // Inside a remote folder the trail starts at its address (W-080).
+    let remote = crate::remote::root_of(&folder);
+    let trail = crumb_trail(
+        &folder,
+        remote
+            .as_ref()
+            .map(|(root, address)| (root.as_path(), address.as_str())),
+    );
     let shown = crumbs_for_width(width).min(trail.len()).max(1);
     let mut crumbs = row()
         .grow(1.0)

@@ -10,6 +10,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use rustphin_platform::remote::RemoteAddress;
 use rustphin_view::{
     history::{self, HistoryCommand, Recent},
     location::Location,
@@ -55,10 +56,15 @@ fn send(command: HistoryCommand) {
     });
 }
 
-/// Records a visit to `folder`. Remote folders are recorded by their
-/// address once they open in this build (W-173e's remote step).
+/// Records a visit to `folder`; a folder under a remote mount by its
+/// address, as the Qt build records it.
 pub fn visit(folder: &Path) {
-    send(HistoryCommand::Visit(Location::Folder(folder.to_owned())));
+    let location =
+        match crate::remote::address_of(folder).and_then(|text| RemoteAddress::parse(&text)) {
+            Some(address) => Location::Remote(address),
+            None => Location::Folder(folder.to_owned()),
+        };
+    send(HistoryCommand::Visit(location));
 }
 
 /// Forgets every recent folder.

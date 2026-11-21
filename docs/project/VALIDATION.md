@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-21 — W-173e (step 10) Toolbar buttons, Menu key, drive styles and remote folders on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune`: the toolbar's Filter (opens or closes the bar), Terminal and any command button the user added (`Item::Command`, run through the table) carried out; New, Settings and Administrator say they come with W-173f. `launch.rs`: what the window starts outside itself (a terminal in a folder, a kio-fuse mount) goes through one function that a test window only notes, so tests start nothing on the desktop and never reach the session's kio-fuse. The Menu key and Shift+F10 open the selection's menu under the focused entry. `places.rs`: drives in the three styles Settings chooses (W-159), as `PlacesPanel.qml`: bars (name, free space, the bar in the activity colour, the filesystem line), compact (a small bar and the percentage, the drive shown opening its figures), rings (a ring of the used space round its icon, `ring.rs` rasterizing it into a picture since RUNE draws no arcs; dashed and empty when not mounted); "Removable" over the first removable drive; Mount on a drive not mounted. `remote.rs`: remote folders mounted through kio-fuse behind "Connecting…" (typed in the location bar, a remote or network place, a recent remote folder in the palette), the crumbs starting at the address inside one, visits recorded by address.
+- **Tests:** `rust-tc doctor` PASS, 1,186 tests; new: the Filter and Terminal buttons and a command button do their work (the terminal only noted); the Menu key and Shift+F10 open the selection's menu; drives show in the chosen style with Mount and the Removable heading (bars' free space, compact's percentage, rings' height; made-up devices, never the machine's); the ring's used part runs clockwise from the top over the track, three pixels wide, and a drive not mounted has a dashed empty track; a typed remote address goes to kio-fuse. Proved by breaking each part (17 breakages); each failed after one test was tightened (the ring's width).
+- **On screen (headless `--script`, `--snap --crop places`, isolated HOME, rings style):** this machine's three volumes (listed read-only from the system bus) with their rings, names and "free · filesystem" lines.
+- **Not verified:** mounting a real remote folder (no kio-fuse call in tests), a live window (kwin-mcp), Mount and Eject on hardware.
+- **Waiver:** none
+
 ### 2026-11-21 — W-173e (step 9) The pane's in-place states, failures and carried selection on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

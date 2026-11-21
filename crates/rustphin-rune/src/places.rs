@@ -22,9 +22,10 @@ use rustphin_platform::{
 use rustphin_view::{
     commands::PlacesCommand,
     groups::GroupsFile,
-    metrics::{size, space},
+    metrics::{size, space, text as type_size},
     places_panel::{Effect, Opening, PlacesEdit, PlacesPanel, RowKind, RowView, device_name},
     saved_file::SavedFile,
+    settings::DriveStyle,
 };
 
 use crate::{app::Ui, icons, post::Poster};
@@ -397,10 +398,23 @@ fn open(ui: &mut Ui, opening: Opening, new_tab: bool) {
                 ui.pane_mut().open(trash);
             }
         }
-        Opening::Remote(_) | Opening::NetworkFolder(_) => ui.say(
-            "Remote folders open in the RUNE build once W-173e's remote step is done.".to_owned(),
-            false,
-        ),
+        Opening::Remote(address) => {
+            crate::launch::launch(ui, crate::launch::Launch::Remote { address, new_tab });
+        }
+        // A KDE network folder: its address is in its .desktop file.
+        Opening::NetworkFolder(name) => {
+            let address = xdg::data_home()
+                .and_then(|home| rustphin_platform::remote::network_folder_address(&home, &name));
+            match address {
+                Some(address) => {
+                    crate::launch::launch(ui, crate::launch::Launch::Remote { address, new_tab });
+                }
+                None => ui.say(
+                    format!("The network folder \u{201c}{name}\u{201d} has no address."),
+                    true,
+                ),
+            }
+        }
     }
 }
 
@@ -557,7 +571,8 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
             }
             return heading;
         }
-        RowKind::Place | RowKind::Device => {}
+        RowKind::Device => return drive_row(s, at, view),
+        RowKind::Place => {}
     }
     let glyph = icons::by_name(view.icon).unwrap_or(&icons::FOLDER);
     let ink = if view.current { t.on_selection } else { t.text };
@@ -714,15 +729,286 @@ fn row_at(s: &Ui, from: usize, dy: f32) -> usize {
 fn row_height(view: &RowView) -> f32 {
     match view.kind {
         RowKind::Separator => size::PLACE_SEPARATOR,
-        RowKind::Heading | RowKind::Group => size::PLACE_ROW,
-        RowKind::Place | RowKind::Device => {
-            if view.usage >= 0.0 || !view.figures.is_empty() {
-                size::DEVICE_CARD
+        RowKind::Heading | RowKind::Group | RowKind::Place => size::PLACE_ROW,
+        RowKind::Device => {
+            let above = if view.subheading.is_empty() {
+                0.0
             } else {
                 size::PLACE_ROW
-            }
+            };
+            above + drive_height(view, drive_style())
         }
     }
+}
+
+/// How drives are drawn, as Settings, Places chose (W-159).
+fn drive_style() -> DriveStyle {
+    crate::prefs::with(|store| store.settings().places().drive_style)
+}
+
+/// A drive's lines of figures under it: the compact style's, for the drive
+/// whose folder is shown.
+fn fact_lines(view: &RowView, style: DriveStyle) -> &[(String, String)] {
+    if style == DriveStyle::Compact && view.current {
+        &view.facts
+    } else {
+        &[]
+    }
+}
+
+/// A drive row's height in `style`, its subheading aside.
+fn drive_height(view: &RowView, style: DriveStyle) -> f32 {
+    match style {
+        DriveStyle::Bars => size::DEVICE_ROW,
+        DriveStyle::Rings => size::DRIVE_RING_ROW,
+        DriveStyle::Compact => {
+            let facts = fact_lines(view, style).len();
+            size::PLACE_ROW
+                + if facts > 0 {
+                    facts as f32 * type_size::LINE + space::SM
+                } else {
+                    0.0
+                }
+        }
+    }
+}
+
+/// A drive, in the style Settings chose (W-148, W-159), as the Qt panel
+/// draws it: bars (its name and what is free, a bar across, then the
+/// filesystem and size), compact (one line with a small bar and the
+/// percentage, the drive shown opening its figures under it) or rings (a
+/// ring of the used space round its icon, its name and what is free); Mount
+/// on a drive not mounted, Eject on a removable one; "Removable" over the
+/// first removable drive.
+fn drive_row(s: &Ui, at: usize, view: &RowView) -> El {
+    let t = &s.theme;
+    let style = drive_style();
+    let ink = if view.current { t.on_selection } else { t.text };
+    let quiet = if view.current {
+        t.on_selection
+    } else {
+        t.text_muted
+    };
+    let glyph = icons::by_name(view.icon).unwrap_or(&icons::HARD_DRIVE);
+    let name = || match renamed(s, at) {
+        Some(field) => field,
+        None => text(view.title.clone())
+            .font(rune::TextStyle::new(type_size::BODY * t.text_scale, 600.0))
+            .color(ink)
+            .truncate()
+            .grow(1.0)
+            .shrink(),
+    };
+    let bar = |width: Option<f32>| {
+        let track = el()
+            .h(size::USAGE)
+            .radius(size::RADIUS)
+            .fill(if view.usage >= 0.0 {
+                t.track
+            } else {
+                Color::TRANSPARENT
+            });
+        let track = match width {
+            Some(width) => track.w(width),
+            None => track.w_full(),
+        };
+        if view.usage < 0.0 {
+            return track;
+        }
+        track.child(
+            el().h_full()
+                .w_frac(view.usage.clamp(0.0, 1.0) as f32)
+                .radius(size::RADIUS)
+                .fill(if view.nearly_full {
+                    t.danger
+                } else {
+                    t.activity
+                }),
+        )
+    };
+    let small = |words: String, colour: Color| text(words).font(t.small()).color(colour).truncate();
+    let data = |words: String, colour: Color| text(words).font(t.small_data()).color(colour);
+    let figures_ink = if view.nearly_full { t.danger } else { quiet };
+    let content = match style {
+        DriveStyle::Bars => {
+            let mut top = row()
+                .w_full()
+                .h(type_size::LINE)
+                .gap(space::SM)
+                .center_y()
+                .child(icon(glyph, size::PLACE_ICON).color(quiet))
+                .child(name());
+            if !view.figures.is_empty() {
+                top = top.child(data(view.figures.clone(), figures_ink));
+            }
+            row()
+                .w_full()
+                .h_full()
+                .gap(space::SM)
+                .center_y()
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .child(top)
+                        .child(el().w_full().py(space::XS).child(bar(None)))
+                        .child(small(view.detail.clone(), quiet)),
+                )
+                .children(drive_buttons(s, at, view))
+        }
+        DriveStyle::Compact => {
+            let mut line = row()
+                .w_full()
+                .h(size::PLACE_ROW)
+                .gap(space::SM)
+                .center_y()
+                .child(icon(glyph, size::PLACE_ICON).color(quiet))
+                .child(name());
+            if view.usage >= 0.0 {
+                line = line.child(bar(Some(size::COMPACT_BAR)));
+            }
+            if !view.percent.is_empty() {
+                line = line.child(
+                    row()
+                        .min_w(size::COMPACT_PERCENT)
+                        .justify_end()
+                        .child(data(view.percent.clone(), figures_ink)),
+                );
+            } else if view.busy {
+                line = line.child(small("Working\u{2026}".to_owned(), t.text_muted));
+            }
+            let mut column = col()
+                .w_full()
+                .child(line.children(drive_buttons(s, at, view)));
+            for (label, value) in fact_lines(view, style) {
+                column = column.child(
+                    row()
+                        .w_full()
+                        .h(type_size::LINE)
+                        .pl(size::PLACE_ICON + space::SM)
+                        .gap(space::SM)
+                        .center_y()
+                        .child(small(label.clone(), quiet))
+                        .child(row().grow(1.0).justify_end().child(data(
+                            value.clone(),
+                            if view.current { t.on_selection } else { t.text },
+                        ))),
+                );
+            }
+            column
+        }
+        DriveStyle::Rings => {
+            let fill = if view.nearly_full {
+                t.srgb.danger
+            } else {
+                t.srgb.activity
+            };
+            let used = (view.usage >= 0.0).then_some(view.usage);
+            let mut ring = el()
+                .size(size::PLACE_RING, size::PLACE_RING)
+                .center()
+                .child(icon(glyph, size::ICON_SMALL).color(quiet));
+            if (used.is_some() || view.mountable)
+                && let Some(icons) = s.icons.as_ref()
+            {
+                let image = icons.ring(used, t.srgb.track, fill, size::PLACE_RING, s.scale.get());
+                ring = ring.pixels(image.pixels());
+            }
+            row()
+                .w_full()
+                .h_full()
+                .gap(space::SM)
+                .center_y()
+                .child(ring)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .child(row().w_full().h(type_size::LINE).center_y().child(name()))
+                        .child(small(view.detail.clone(), quiet)),
+                )
+                .children(drive_buttons(s, at, view))
+        }
+    };
+    let card = row()
+        .key(format!("places/{at}"))
+        .w_full()
+        .h(drive_height(view, style))
+        .px(space::SM)
+        .radius(size::RADIUS)
+        .fill(if view.current {
+            t.selection
+        } else if view.focused && s.keyboard_in_places {
+            t.current
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover(t.hover)
+        .role("listitem")
+        .label(view.title.clone())
+        .description(view.description.clone())
+        .focus_selected(view.current)
+        .on_press(move |s: &mut Ui| press(s, at, false))
+        .on_middle_press(move |s: &mut Ui, _| press(s, at, true))
+        .child(content);
+    let card = row_handlers(card, at);
+    let mut drive = col().w_full().px(space::XS);
+    if !view.subheading.is_empty() {
+        drive = drive.child(
+            row()
+                .w_full()
+                .h(size::PLACE_ROW)
+                .px(space::SM)
+                .center_y()
+                .role("heading")
+                .child(
+                    text(view.subheading.to_uppercase())
+                        .font(t.label())
+                        .color(t.text_muted),
+                ),
+        );
+    }
+    drive.child(card)
+}
+
+/// Mount on a drive that is not mounted, Eject on a removable one.
+fn drive_buttons(s: &Ui, at: usize, view: &RowView) -> Option<El> {
+    let t = &s.theme;
+    if view.mountable {
+        return Some(
+            row()
+                .key(format!("places/{at}/mount"))
+                .h(size::DRIVE_BUTTON)
+                .px(space::SM)
+                .center_y()
+                .radius(size::RADIUS)
+                .border(1.0, t.border_strong)
+                .hover(t.hover)
+                .role("button")
+                .label("Mount")
+                .help(format!("Mount {} and open it", view.title))
+                .on_press(move |s: &mut Ui| press(s, at, false))
+                .child(text("Mount").font(t.small()).color(t.text)),
+        );
+    }
+    view.ejectable.then(|| {
+        el().key(format!("places/{at}/eject"))
+            .size(size::DRIVE_BUTTON, size::DRIVE_BUTTON)
+            .center()
+            .radius(size::RADIUS)
+            .role("button")
+            .label(format!("Eject {}", view.title))
+            .help(format!("Eject {}", view.title))
+            .hover(t.hover)
+            .on_press(move |s: &mut Ui| {
+                let mut effects = s.places.panel.focus_on(Some(at));
+                effects.extend(s.places.panel.run(PlacesCommand::Eject).unwrap_or_default());
+                apply(s, effects);
+            })
+            .child(icon(&icons::ARROW_UP_FROM_LINE, size::ICON).color(t.text_muted))
+    })
 }
 
 /// The name field over the row at `at`, when its name is being edited:
@@ -1057,5 +1343,101 @@ mod tests {
         };
         key(&mut rt, rune::Key::Command('d'), ctrl_shift);
         until(&mut rt, |rt| titles(rt).contains(&"Live".to_owned()));
+    }
+
+    fn drives(rt: &mut Runtime<Ui>, root: &Path) {
+        let device = |id: &str, label: &str, mounted: bool, removable: bool| Device {
+            id: id.to_owned(),
+            label: Some(label.to_owned()),
+            mount_point: mounted.then(|| root.join(label)),
+            size: 1_000_000_000,
+            removable,
+            power_off: None,
+            filesystem: Some("ext4".to_owned()),
+            encrypted: false,
+            details: Default::default(),
+        };
+        let devices = vec![
+            device("/dev/a", "Data", true, false),
+            device("/dev/b", "Stick", false, true),
+        ];
+        let usage = HashMap::from([("/dev/a".to_owned(), (1_000_000_000, 50_000_000))]);
+        rt.update(|s, _| {
+            let effects = s.places.panel.set_devices(devices, usage);
+            apply(s, effects);
+        });
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn set_style(rt: &mut Runtime<Ui>, style: DriveStyle) {
+        rt.update(|_, _| {
+            crate::prefs::with(|store| {
+                store.update(|settings| {
+                    let choice = settings.places();
+                    settings.set_places(rustphin_view::settings::PlacesChoice {
+                        drive_style: style,
+                        ..choice
+                    });
+                })
+            });
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn has(rt: &Runtime<Ui>, role: &str, label: &str) -> bool {
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.role == role && e.label.as_deref() == Some(label))
+    }
+
+    fn shows_text(rt: &Runtime<Ui>, words: &str) -> bool {
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.text.as_deref() == Some(words))
+    }
+
+    #[test]
+    fn drives_show_in_the_style_settings_chose_with_mount_and_a_removable_heading() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Music").is_some());
+        drives(&mut rt, dir.path());
+        assert!(place(&rt, "Data").is_some() && place(&rt, "Stick").is_some());
+        // The unmounted stick has Mount, under "Removable".
+        assert!(has(&rt, "button", "Mount"));
+        assert!(shows_text(&rt, "REMOVABLE"));
+        // Bars: what is free beside the name.
+        let free = rt.state.places.panel.rows().iter().find_map(|row| {
+            rt.state
+                .places
+                .panel
+                .view(row)
+                .filter(|v| v.title == "Data")
+                .map(|v| v.figures)
+        });
+        assert!(
+            free.as_ref()
+                .is_some_and(|f| !f.is_empty() && shows_text(&rt, f))
+        );
+        // Compact: the percentage.
+        set_style(&mut rt, DriveStyle::Compact);
+        let percent = rt.state.places.panel.rows().iter().find_map(|row| {
+            rt.state
+                .places
+                .panel
+                .view(row)
+                .filter(|v| v.title == "Data")
+                .map(|v| v.percent)
+        });
+        assert!(
+            percent
+                .as_ref()
+                .is_some_and(|p| !p.is_empty() && shows_text(&rt, p)),
+            "{percent:?}"
+        );
+        // Rings: rows of the ring's height.
+        set_style(&mut rt, DriveStyle::Rings);
+        let [_, _, _, h] = place(&rt, "Data").unwrap().rect;
+        assert!((h - size::DRIVE_RING_ROW).abs() < 0.5, "{h}");
     }
 }

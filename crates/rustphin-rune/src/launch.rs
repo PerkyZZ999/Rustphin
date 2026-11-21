@@ -1,0 +1,55 @@
+//! What the window starts outside itself: a terminal in a folder (W-173e),
+//! and with W-173g the files and applications. Real windows start them on
+//! a thread of their own; a test window only notes them, so tests never
+//! start anything on the user's desktop.
+
+use std::path::PathBuf;
+
+use rustphin_platform::remote::RemoteAddress;
+
+use crate::app::Ui;
+
+/// Something to start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Launch {
+    /// The terminal Settings or KDE name, in this folder.
+    Terminal(PathBuf),
+    /// A remote folder, mounted by kio-fuse, opened in the active pane or
+    /// a tab behind.
+    Remote {
+        /// Its address.
+        address: RemoteAddress,
+        /// In a new tab.
+        new_tab: bool,
+    },
+}
+
+/// Starts `what`, or notes it in a test window; says why when it cannot.
+pub fn launch(s: &mut Ui, what: Launch) {
+    if !s.launches() {
+        s.launched.push(what);
+        return;
+    }
+    match what {
+        Launch::Remote { address, new_tab } => crate::remote::open(s, address, new_tab),
+        Launch::Terminal(folder) => {
+            let command =
+                crate::prefs::with(|store| store.settings().terminal().map(str::to_owned));
+            s.poster().spawn(
+                "rustphin-terminal",
+                move || {
+                    rustphin_platform::terminal::open_in(
+                        &folder,
+                        command.as_deref(),
+                        rustphin_platform::xdg::config_home(),
+                    )
+                },
+                |ui, opened| {
+                    if let Err(error) = opened {
+                        ui.say(format!("The terminal could not be opened: {error}."), true);
+                    }
+                },
+            );
+        }
+    }
+}

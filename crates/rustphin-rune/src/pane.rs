@@ -126,6 +126,9 @@ pub struct Pane {
     compact_visible: Cell<usize>,
     /// Wakes the window from the scroll handler.
     wake: Option<rune::Waker>,
+    /// The list viewport's rect in window points, as the last view laid it
+    /// out: where a menu asked for from the keyboard opens.
+    list_rect: Cell<[f32; 4]>,
     /// The list's scroll offset in points, as the scroll last left it.
     scrolled: Rc<Cell<[f32; 2]>>,
     /// A rubber band being drawn: where it started, in content points, and
@@ -192,6 +195,7 @@ impl Pane {
             compact_first: 0,
             compact_visible: Cell::new(1),
             wake: None,
+            list_rect: Cell::new([0.0; 4]),
             scrolled: Rc::default(),
             band_start: None,
             band: None,
@@ -1337,6 +1341,27 @@ fn outlined(
         .child(text(label.to_owned()).font(t.body()).color(t.text))
 }
 
+/// The Menu key or Shift+F10 in the list: the menu for the selection, just
+/// under the focused entry (or the folder's, with nothing selected), as the
+/// Qt pane opens it.
+pub fn menu_for_keyboard(s: &mut Ui) -> bool {
+    let at = s.tabs.active_at();
+    let pane = s.tabs.at(at);
+    let [x, y, w, h] = pane.list_rect.get();
+    let focus = pane
+        .state
+        .snapshot()
+        .and_then(|snapshot| pane.state.selection().focus_row(snapshot));
+    let on_selection = !pane.selected_rows().is_empty();
+    let row_height = pane.layout().row_height;
+    let below = focus.map_or(0.0, |row| {
+        (row / pane.lanes.get().max(1) + 1) as f32 * row_height - pane.scrolled.get()[1]
+    });
+    let (mx, my) = (x + (2.0 * space::LG).min(w), y + below.clamp(0.0, h));
+    crate::menu::open(s, at, mx, my, on_selection);
+    true
+}
+
 /// The column headings and the list, built only where it shows.
 fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     let pane = s.tabs.at(at);
@@ -1374,6 +1399,9 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
             .child(with_band(s, at, compact(s, at, width, height)));
     }
     let width = cx.layout_size(pane.list_key()).map_or(f32::MAX, |[w, _]| w);
+    if let Some(rect) = cx.layout(pane.list_key()) {
+        pane.list_rect.set(rect);
+    }
     let columns = Columns::for_width(width);
     pane.columns.set(columns);
     let layout = pane.layout();

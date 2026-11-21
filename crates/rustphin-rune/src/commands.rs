@@ -51,6 +51,11 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
         P::Reload => {
             pane.reload();
         }
+        P::OpenTerminal => {
+            if let Some(folder) = pane.location() {
+                crate::launch::launch(s, crate::launch::Launch::Terminal(folder));
+            }
+        }
         // Opening files comes with the desktop exchange (W-173g).
         P::Activate => {
             pane.open_focused();
