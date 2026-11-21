@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-21 — W-173e (step 6) The filter bar on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/pane.rs`: Dolphin's filter bar as the Qt pane draws it (under the list: funnel, the field with its accent border while focused, the close button); Ctrl+I or "/" opens it with the keyboard in the field (what it holds selected), typing narrows the names through the core's `NameFilter`, Escape in the field or the close button ends it, Enter or Down hands the keyboard back to the list, entering another folder ends it (the model clears it on the way); Escape in the list closes the filter first, then the selection (`commands.rs`). `app.rs`: a key a focused text field passes on to the window (Page Down from the palette's search, Down from the filter) is not the list's (`commands::Focus::Field`).
+- **Tests:** `rust-tc doctor` PASS, 1,165 tests; new: the bar shows only matching names, a key it passes on leaves the list alone, Escape brings every entry back; "/" opens it, Enter returns to the list where Down selects, Escape closes the filter and then the selection, another folder ends it; Page Down from the palette's field does not page the list. Proved by breaking, one at a time: ending the filter on a new folder, Escape's order, Escape in the field, Enter's hand-back, the filtering itself, and each clause that recognises a field; each failed. A clause for the location field survived, being redundant with the location's own state, and was removed.
+- **On screen (headless `--script` then `--snap`, isolated HOME):** Ctrl+I and "te": the bar under the list with the focused field, only `notes.md` listed, "1 item (0 B)".
+- **Not verified:** a live window (kwin-mcp).
+- **Limits:** the Qt pane's in-list message when nothing matches ("Clear filter") is not drawn yet; the RUNE pane draws no empty states so far (W-173h's parity check lists them).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173e (step 5) The command palette on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

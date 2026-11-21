@@ -24,7 +24,7 @@ const SHOWN: usize = 7;
 /// The results' scroll viewport.
 const LIST: &str = "palette/list";
 /// The search field.
-const FIELD: &str = "palette/field";
+pub const FIELD: &str = "palette/field";
 
 /// The open palette.
 pub struct Palette {

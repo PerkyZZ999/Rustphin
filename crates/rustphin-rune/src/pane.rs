@@ -7,9 +7,11 @@
 use std::{borrow::Cow, cell::Cell, path::PathBuf, rc::Rc, sync::Arc, time::Instant};
 
 use jiff::tz::TimeZone;
-use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{
+    Color, Cx, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input,
+};
 use rustphin_core::{
-    DirectoryModel, ModelEvent, RealFs, Selection, Snapshot, SortKey, ViewOptions,
+    DirectoryModel, ModelEvent, NameFilter, RealFs, Selection, Snapshot, SortKey, ViewOptions,
 };
 use rustphin_platform::thumbnails::{ThumbSize, Thumbnail};
 use rustphin_view::{
@@ -66,6 +68,10 @@ pub struct Pane {
     /// A folder listed in full for the first time since it was entered,
     /// for the recent folders.
     visited: Option<PathBuf>,
+    /// The filter bar's field, while it is open (Dolphin's filter bar).
+    filter: Option<TextEdit>,
+    /// What the filter field edits in the frame it closes in.
+    filter_spare: TextEdit,
     keys: Keys,
     type_ahead: TypeAhead,
     options: ViewOptions,
@@ -141,6 +147,8 @@ impl Pane {
             incoming: None,
             state: PaneState::default(),
             visited: None,
+            filter: None,
+            filter_spare: TextEdit::new(String::new()),
             keys: Keys::default(),
             type_ahead: TypeAhead::default(),
             options: ViewOptions {
@@ -281,6 +289,9 @@ impl Pane {
             return false;
         };
         if arrival.new_folder {
+            // The filter belongs to the folder it was typed in; the model
+            // clears it on the way.
+            self.filter = None;
             self.thumbs.get_mut().drop_waiting();
             if let Some(view) = crate::prefs::with(|store| store.view_for(&path)) {
                 self.take_view(view);
@@ -456,6 +467,45 @@ impl Pane {
             ..self.options
         });
         self.save_view();
+    }
+
+    /// Opens the filter bar with the keyboard in its field, or selects what
+    /// it holds when it is open (Ctrl+I, "/").
+    pub fn show_filter(&mut self, tx: &mut Tx) {
+        let field = self
+            .filter
+            .get_or_insert_with(|| TextEdit::new(String::new()));
+        let end = field.text.len();
+        field.set_selection(0, end);
+        field.focused = true;
+        tx.focus(self.part("filter"), false);
+    }
+
+    /// Whether the filter bar is open.
+    pub fn filter_open(&self) -> bool {
+        self.filter.is_some()
+    }
+
+    /// Closes the filter bar and shows every entry again.
+    pub fn close_filter(&mut self) {
+        if self.filter.take().is_some() {
+            let generation = self.model.as_mut().and_then(|model| model.set_filter(None));
+            self.ask(generation);
+        }
+    }
+
+    /// Shows only the names holding what the filter field holds.
+    fn filter_changed(&mut self) {
+        let words = self
+            .filter
+            .as_ref()
+            .map(|field| field.text.clone())
+            .unwrap_or_default();
+        let generation = self
+            .model
+            .as_mut()
+            .and_then(|model| model.set_filter(NameFilter::new(&words)));
+        self.ask(generation);
     }
 
     fn set_options(&mut self, options: ViewOptions) {
@@ -817,7 +867,11 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
         }
         frame = frame.child(header);
     }
-    frame.child(list(s, cx, at)).child(
+    frame = frame.child(list(s, cx, at));
+    if let Some(field) = &pane.filter {
+        frame = frame.child(filter_bar(s, at, field));
+    }
+    frame.child(
         row()
             .key(pane.part("status"))
             .w_full()
@@ -833,6 +887,84 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
                     .truncate(),
             ),
     )
+}
+
+/// Dolphin's filter bar under the list: only names holding what is typed
+/// show; Escape or the close button ends it, Enter or Down hands the
+/// keyboard back to the list.
+fn filter_bar(s: &Ui, at: At, field: &TextEdit) -> El {
+    let t = &s.theme;
+    let pane = s.tabs.at(at);
+    let input = text_input(field, t.body())
+        .key(pane.part("filter"))
+        .single_line()
+        .grow(1.0)
+        .color(t.text)
+        .placeholder("Filter by name", t.text_muted)
+        .label("Filter")
+        .on_edit(move |s: &mut Ui| {
+            let pane = s.tabs.at_mut(at);
+            match pane.filter.as_mut() {
+                Some(field) => field,
+                None => &mut pane.filter_spare,
+            }
+        })
+        .on_input_change(move |s: &mut Ui, _| s.tabs.at_mut(at).filter_changed())
+        .on_input_key(
+            move |s: &mut Ui, key: &rune::KeyEvent, tx: &mut Tx| match key.key {
+                rune::Key::Escape => {
+                    s.tabs.at_mut(at).close_filter();
+                    true
+                }
+                rune::Key::Enter | rune::Key::Down => {
+                    tx.blur();
+                    true
+                }
+                _ => false,
+            },
+        );
+    row()
+        .key(pane.part("filter-bar"))
+        .w_full()
+        .h(size::FILTER_BAR)
+        .pl(space::MD)
+        .pr(space::XS)
+        .gap(space::SM)
+        .center_y()
+        .fill(t.chrome)
+        .child(icon(&icons::FUNNEL, size::ICON).color(t.text_muted))
+        .child(
+            row()
+                .grow(1.0)
+                .max_w(size::FILTER_FIELD_MAX)
+                .h(size::FILTER_FIELD)
+                .px(space::SM)
+                .center_y()
+                .radius(size::RADIUS)
+                .fill(t.content)
+                .border(
+                    if field.focused { 2.0 } else { 1.0 },
+                    if field.focused {
+                        t.accent
+                    } else {
+                        t.border_strong
+                    },
+                )
+                .child(input),
+        )
+        .child(el().grow(1.0))
+        .child(
+            el().key(pane.part("filter-close"))
+                .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
+                .center()
+                .radius(size::RADIUS)
+                .role("button")
+                .label("Close the filter")
+                .help("Close the filter (Esc)")
+                .hover(t.hover)
+                .on_press(move |s: &mut Ui| s.tabs.at_mut(at).close_filter())
+                .child(icon(&icons::X, size::ICON).color(t.text_muted)),
+        )
 }
 
 /// The column headings and the list, built only where it shows.

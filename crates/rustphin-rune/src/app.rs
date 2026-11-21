@@ -208,7 +208,10 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
 /// A key: the command the table gives it (KEYBOARD.md), else type-ahead
 /// in the list.
 pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let focus = if s.location.editing.is_some() {
+    // A key a focused field passed on (Up in a one-line field, say) is
+    // not the list's.
+    let typing = tx.focused().is_some_and(is_field);
+    let focus = if typing || s.location.editing.is_some() {
         Focus::Field
     } else {
         Focus::List
@@ -222,6 +225,13 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether the element keyed `key` is one of the window's text fields: the
+/// palette's search, a pane's filter (the location field is known by its
+/// state).
+fn is_field(key: &str) -> bool {
+    key == crate::palette::FIELD || (key.starts_with("pane/") && key.ends_with("/filter"))
 }
 
 /// The window.
@@ -1237,6 +1247,9 @@ mod tests {
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         open_palette(&mut rt);
         assert!(results(&rt).len() >= 7, "every command is offered");
+        // Page Down, which the field passes on, does not page the list under it.
+        key(&mut rt, Key::PageDown, Mods::default());
+        assert!(names_selected(&rt).is_empty());
         type_text(&mut rt, "split");
         until(&mut rt, |s| {
             s.palette
@@ -1395,5 +1408,60 @@ mod tests {
         tool(&mut rt, "palette");
         rt.frame(1.0 / 60.0);
         assert!(rt.state.palette.is_some());
+    }
+
+    #[test]
+    fn the_filter_bar_shows_only_matching_names_and_escape_brings_all_back() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Command('i'), ctrl());
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.pane().filter_open());
+        type_text(&mut rt, "doc");
+        until(&mut rt, |_| true);
+        until(&mut rt, |s| s.pane().status().starts_with("1 item"));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(row_names(&rt), vec!["Documents"]);
+        // A key the field passes on to the window is not the list's.
+        key(&mut rt, Key::Down, Mods::default());
+        assert!(names_selected(&rt).is_empty());
+        // Escape in the field closes the bar; every entry shows again.
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.pane().filter_open());
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+    }
+
+    #[test]
+    fn escape_in_the_list_closes_the_filter_first_and_a_new_folder_ends_it() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Text("/".into()), Mods::default());
+        rt.frame(1.0 / 60.0);
+        type_text(&mut rt, "o");
+        until(&mut rt, |s| s.pane().status().starts_with("2 items"));
+        // Enter hands the keyboard back to the list, where the arrows work.
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        key(&mut rt, Key::Down, Mods::default());
+        assert_eq!(names_selected(&rt), vec!["Documents"]);
+        key(&mut rt, Key::Escape, Mods::default());
+        assert!(!rt.state.pane().filter_open(), "the filter goes first");
+        assert_eq!(names_selected(&rt), vec!["Documents"]);
+        key(&mut rt, Key::Escape, Mods::default());
+        assert!(names_selected(&rt).is_empty(), "then the selection");
+        // A filter does not follow the pane into another folder.
+        key(&mut rt, Key::Command('i'), ctrl());
+        type_text(&mut rt, "o");
+        until(&mut rt, |s| s.pane().status().starts_with("2 items"));
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Documents")));
+        until(&mut rt, |s| s.title == "Documents");
+        assert!(!rt.state.pane().filter_open());
     }
 }

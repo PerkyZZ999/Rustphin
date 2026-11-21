@@ -59,6 +59,8 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
         P::SortBy(key) => pane.sort_by(key),
         P::SelectAll => pane.select_all(),
         P::InvertSelection => pane.invert_selection(),
+        // Escape: the filter first, then the selection, as in Dolphin.
+        P::ClearSelection if pane.filter_open() => pane.close_filter(),
         P::ClearSelection => pane.clear_selection(),
         P::Move { step, extend } => pane.step(step, extend, tx),
         _ => return false,
@@ -70,6 +72,7 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
     use WindowCommand as W;
     match command {
         W::EditLocation => crate::toolbar::edit_location(s),
+        W::ShowFilter => s.pane_mut().show_filter(tx),
         W::Quit => tx.quit(),
         W::NewTab => crate::tabs_view::new_tab(s),
         W::CloseTab => {
