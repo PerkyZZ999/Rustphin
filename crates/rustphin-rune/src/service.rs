@@ -94,7 +94,8 @@ fn window(
             ..Default::default()
         })
         .on_window(move |window| desktop::on_window(&hooks, window))
-        .on_close(app::closing);
+        .on_close(app::closing)
+        .on_frame_drawn(crate::measure::drawn);
     (WindowSpec::from_app(key, app), handle)
 }
 

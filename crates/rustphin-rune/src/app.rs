@@ -9,7 +9,9 @@ use rustphin_view::{
     settings::TitleBar,
 };
 
-use crate::{chrome, desktop::Desktop, pane::Pane, service::Service, theme::Theme};
+use crate::{
+    chrome, desktop::Desktop, measure::Measure, pane::Pane, service::Service, theme::Theme,
+};
 
 /// One window's state.
 pub struct Ui {
@@ -19,6 +21,8 @@ pub struct Ui {
     pub pane: Pane,
     /// Blur and drag and drop.
     pub desktop: Desktop,
+    /// The frame log and scroll benchmark, when asked for.
+    pub measure: Measure,
     store: Store,
     start: PathBuf,
     /// Whether `RUSTPHIN_OPAQUE` switched the glass off for this run.
@@ -55,6 +59,7 @@ impl Ui {
             ),
             pane: Pane::default(),
             desktop: Desktop::default(),
+            measure: Measure::from_env(),
             store,
             start,
             forced_opaque,
@@ -95,8 +100,9 @@ pub fn closing(s: &mut Ui, _: &mut Tx) {
 }
 
 /// Takes what arrived from the core and the desktop since the last frame.
-pub fn poll(s: &mut Ui, _clock: f64, tx: &mut Tx) -> bool {
+pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = s.pane.take_snapshots();
+    s.measure.poll(clock, s.pane.loaded_rows(), tx);
     if s.desktop.take_events() {
         s.follow_desktop();
         changed = true;

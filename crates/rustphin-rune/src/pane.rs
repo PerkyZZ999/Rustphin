@@ -25,11 +25,36 @@ pub const LIST: &str = "pane/list";
 /// How many rows Page Up and Page Down move.
 const PAGE_ROWS: usize = 20;
 
+/// Each entry id's row key, as text, indexed by id. Made on the model's
+/// thread, so the UI thread lends RUNE a key per row without allocating one:
+/// RUNE asks for every row's key whenever a listing grows (R-101: no
+/// UI-thread task over 16 ms).
+type Keys = Arc<Vec<Box<str>>>;
+
+/// `keys` with every entry id of `snapshot` in it.
+fn keys_for(keys: &Keys, snapshot: &Snapshot) -> Keys {
+    let highest = (0..snapshot.len()).map(|row| snapshot.entry_id(row)).max();
+    match highest {
+        Some(id) if id as usize >= keys.len() => {
+            let mut grown = Vec::with_capacity(id as usize + 1);
+            grown.extend(keys.iter().cloned());
+            grown.extend((keys.len()..=id as usize).map(|id| id.to_string().into_boxed_str()));
+            Arc::new(grown)
+        }
+        _ => keys.clone(),
+    }
+}
+
+/// What the status line depends on: the snapshot's generation, its rows,
+/// whether it is still loading, and the selection's revision.
+type StatusKey = (u64, usize, bool, u64);
+
 /// A pane: the model it asks, the snapshot it shows, and what is selected.
 pub struct Pane {
     model: Option<DirectoryModel>,
-    incoming: Option<flume::Receiver<Arc<Snapshot>>>,
+    incoming: Option<flume::Receiver<(Arc<Snapshot>, Keys)>>,
     snapshot: Option<Arc<Snapshot>>,
+    keys: Keys,
     selection: Selection,
     type_ahead: TypeAhead,
     options: ViewOptions,
@@ -37,6 +62,12 @@ pub struct Pane {
     /// The detail columns that fit, as the last view measured them; the rows
     /// built after it read them.
     columns: Cell<Columns>,
+    /// The status line for (generation, rows, loading, selection revision):
+    /// summing 500,000 sizes on every commit would cost the UI thread more
+    /// than a frame (R-101).
+    status: std::cell::RefCell<Option<(StatusKey, String)>>,
+    /// When the listing on its way was asked for, and its generation.
+    asked: Cell<Option<(Instant, u64)>>,
     /// Why the model could not start, said in the status line.
     error: Option<String>,
 }
@@ -47,6 +78,7 @@ impl Default for Pane {
             model: None,
             incoming: None,
             snapshot: None,
+            keys: Keys::default(),
             selection: Selection::default(),
             type_ahead: TypeAhead::default(),
             options: ViewOptions {
@@ -55,6 +87,8 @@ impl Default for Pane {
             },
             zone: TimeZone::system(),
             columns: Cell::new(Columns::for_width(f32::MAX)),
+            status: std::cell::RefCell::new(None),
+            asked: Cell::new(None),
             error: None,
         }
     }
@@ -70,9 +104,11 @@ impl Pane {
                 let spawned = std::thread::Builder::new()
                     .name("rustphin-pane".into())
                     .spawn(move || {
+                        let mut keys = Keys::default();
                         while let Ok(event) = events.recv() {
                             if let ModelEvent::Snapshot(snapshot) = event {
-                                if sender.send(snapshot).is_err() {
+                                keys = keys_for(&keys, &snapshot);
+                                if sender.send((snapshot, keys.clone())).is_err() {
                                     break;
                                 }
                                 wake();
@@ -84,7 +120,7 @@ impl Pane {
                     return;
                 }
                 let _ = model.set_options(self.options);
-                model.open(folder);
+                self.ask(Some(model.open(folder)));
                 self.model = Some(model);
                 self.incoming = Some(incoming);
             }
@@ -97,9 +133,10 @@ impl Pane {
         let Some(incoming) = &self.incoming else {
             return false;
         };
-        let Some(snapshot) = incoming.try_iter().last() else {
+        let Some((snapshot, keys)) = incoming.try_iter().last() else {
             return false;
         };
+        self.keys = keys;
         let new_folder = self
             .snapshot
             .as_ref()
@@ -118,37 +155,64 @@ impl Pane {
         self.snapshot.as_ref().map(|s| s.path().to_owned())
     }
 
+    /// Remembers when the listing of `generation` was asked for.
+    fn ask(&self, generation: Option<u64>) -> bool {
+        if let Some(generation) = generation {
+            self.asked.set(Some((Instant::now(), generation)));
+        }
+        generation.is_some()
+    }
+
+    /// When the listing asked for last was asked for, how many rows the
+    /// first snapshot answering it shows and whether more are coming; given
+    /// once, for the first frame that shows its entries (R-101).
+    pub fn answered(&self) -> Option<(Instant, usize, bool)> {
+        let (at, generation) = self.asked.get()?;
+        let snapshot = self.snapshot.as_ref()?;
+        let shows = !snapshot.is_empty() || !snapshot.is_loading();
+        if snapshot.generation() < generation || !shows {
+            return None;
+        }
+        self.asked.set(None);
+        Some((at, snapshot.len(), snapshot.is_loading()))
+    }
+
+    /// The rows of a listing that has finished arriving, if it has.
+    pub fn loaded_rows(&self) -> Option<usize> {
+        self.snapshot
+            .as_ref()
+            .filter(|s| !s.is_loading())
+            .map(|s| s.len())
+    }
+
     /// Opens `folder` in the pane.
     pub fn open(&mut self, folder: PathBuf) {
-        if let Some(model) = self.model.as_mut() {
-            model.open(folder);
-        }
+        let generation = self.model.as_mut().map(|model| model.open(folder));
+        self.ask(generation);
     }
 
     /// Goes to the parent folder; false at the root.
     pub fn up(&mut self) -> bool {
-        self.model.as_mut().and_then(DirectoryModel::up).is_some()
+        let generation = self.model.as_mut().and_then(DirectoryModel::up);
+        self.ask(generation)
     }
 
     /// Goes back in the pane's history; false when there is nothing back.
     pub fn back(&mut self) -> bool {
-        self.model.as_mut().and_then(DirectoryModel::back).is_some()
+        let generation = self.model.as_mut().and_then(DirectoryModel::back);
+        self.ask(generation)
     }
 
     /// Goes forward in the pane's history; false when there is nothing.
     pub fn forward(&mut self) -> bool {
-        self.model
-            .as_mut()
-            .and_then(DirectoryModel::forward)
-            .is_some()
+        let generation = self.model.as_mut().and_then(DirectoryModel::forward);
+        self.ask(generation)
     }
 
     /// Reads the folder again.
     pub fn reload(&mut self) -> bool {
-        self.model
-            .as_mut()
-            .and_then(DirectoryModel::reload)
-            .is_some()
+        let generation = self.model.as_mut().and_then(DirectoryModel::reload);
+        self.ask(generation)
     }
 
     /// Sorts by `key`; the same key again turns the order round.
@@ -172,9 +236,11 @@ impl Pane {
 
     fn set_options(&mut self, options: ViewOptions) {
         self.options = options;
-        if let Some(model) = self.model.as_mut() {
-            let _ = model.set_options(options);
-        }
+        let generation = self
+            .model
+            .as_mut()
+            .and_then(|model| model.set_options(options));
+        self.ask(generation);
     }
 
     /// Opens the focused entry if it is a folder; true when it was.
@@ -285,6 +351,23 @@ impl Pane {
         if snapshot.total() == 0 && !snapshot.is_loading() {
             return "This folder is empty".to_owned();
         }
+        let key = (
+            snapshot.generation(),
+            snapshot.len(),
+            snapshot.is_loading(),
+            self.selection.revision(),
+        );
+        if let Some((cached, words)) = &*self.status.borrow()
+            && *cached == key
+        {
+            return words.clone();
+        }
+        let words = self.status_words(snapshot);
+        *self.status.borrow_mut() = Some((key, words.clone()));
+        words
+    }
+
+    fn status_words(&self, snapshot: &Snapshot) -> String {
         let selected = self.selection.rows(snapshot);
         let parts = status_parts(&StatusFacts {
             shown: snapshot.len(),
@@ -391,10 +474,12 @@ impl Pane {
 }
 
 fn row_key(s: &Ui, i: usize) -> Cow<'_, str> {
-    match s.pane.snapshot.as_ref() {
-        Some(snapshot) => Cow::Owned(snapshot.entry_id(i).to_string()),
-        None => Cow::Borrowed(""),
-    }
+    let pane = &s.pane;
+    let key = pane
+        .snapshot
+        .as_ref()
+        .and_then(|snapshot| pane.keys.get(snapshot.entry_id(i) as usize));
+    Cow::Borrowed(key.map_or("", |key| &**key))
 }
 
 /// The paths a drag from the entry `id` carries: the selection, or the entry
@@ -503,4 +588,40 @@ fn entry_row(s: &Ui, i: usize) -> El {
         );
     }
     line
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// A complete snapshot of a folder holding `names`.
+    fn listed(names: &[&str]) -> (tempfile::TempDir, Arc<Snapshot>) {
+        let dir = tempfile::tempdir().unwrap();
+        for name in names {
+            std::fs::write(dir.path().join(name), "x").unwrap();
+        }
+        let (mut model, events) = DirectoryModel::new(Arc::new(RealFs)).unwrap();
+        model.open(dir.path());
+        loop {
+            if let Ok(ModelEvent::Snapshot(snapshot)) = events.recv()
+                && !snapshot.is_loading()
+            {
+                return (dir, snapshot);
+            }
+        }
+    }
+
+    #[test]
+    fn every_listed_entry_has_its_id_as_key_and_the_table_is_shared_when_nothing_is_new() {
+        let (_dir, snapshot) = listed(&["a", "b", "c"]);
+        let keys = keys_for(&Keys::default(), &snapshot);
+        for row in 0..snapshot.len() {
+            let id = snapshot.entry_id(row);
+            assert_eq!(&*keys[id as usize], id.to_string());
+        }
+        let again = keys_for(&keys, &snapshot);
+        assert!(Arc::ptr_eq(&keys, &again), "shared, not copied");
+    }
 }

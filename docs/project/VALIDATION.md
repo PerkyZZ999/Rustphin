@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-21 — W-173d (step 2) R-101 on the RUNE details view
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass for first entries and scrolling; one budget finding open
+- **Code:** `rustphin-rune/src/measure.rs`: `RUSTPHIN_FRAME_LOG` logs "first entries" for each listing asked for (open, up, back, forward, reload, sort, hidden) at the first drawn frame of its generation that shows entries; `RUSTPHIN_SCROLL_BENCH` glides the list at 3,000 pt/s once a folder of more than 1,000 entries has loaded and logs `rustphin_view::pane::frame_report` every 1,200 drawn frames, as the Qt app does. `pane.rs`: row keys made once per entry id on the model's thread and lent to RUNE (a key string per row per commit cost about 25 ms on 500,000 rows); the status line cached per generation, row count, loading and selection revision (it summed 500,000 sizes on every commit).
+- **Measured (isolated KWin session, release build, the 500,000-entry folder, `RUNE_COMMIT_BUDGET_MS=16`):** first entries at launch 103.3–106.7 ms (65,536 rows, still loading; first frame of the window); the folder opened again from its parent 54.1 and 55.0 ms (8,192 rows, still loading) (R-101: 200 ms); F5 487–508 ms, because the core sends a reload's snapshot only once complete (by design, W-168), so a reload is not a first-entries case. Scrolling: 1,200 intervals twice, median 16.67 and 16.66 ms, 2 dropped (0.17%) and 0 dropped (0.00%) => PASS (D-019). Commits while the listing grows: 43.5 ms before the key table, 32.3 ms before the status cache, now 17.3–17.7 ms (4 commits, 14.6–14.9 ms in the view: RUNE asks every row's key when the count changes).
+- **Tests:** `rust-tc doctor` PASS, 1,128 tests; new: every listed entry has its id as key and the key table is shared when nothing is new. The measurement itself was first wrong: it waited for the complete listing (2,505 ms) instead of the first frame with entries, as R-101 and the Qt log mean; fixed before these numbers.
+- **Open:** the ~17 ms commits during a growing 500,000-entry listing exceed R-101's 16 ms per UI-thread task by about 1.5 ms (W-173h; an append-only key path in RUNE would remove it).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173d (step 1) The details view on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass
