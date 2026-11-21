@@ -1071,7 +1071,9 @@ Depth comes from stacked planes and edge lines, not soft shadows.
   royal blue surrounds a surface; no soft shadow). Modal dialogs and the palette dim the window with
   `scrim`; menus and the View menu do not.
 
-Blur exists only between level 0 and the window. In opaque mode every glass
+Blur exists only between level 0 and the window, with one exception: in
+motion, a transition may blur what leaves and what arrives (folder changes,
+dialogs, view switches); nothing rests blurred inside the window (D-043). In opaque mode every glass
 token becomes its solid counterpart and levels are told apart by their
 borders and tones alone.
 
@@ -1501,8 +1503,12 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
 - Do use the same label for a command in the menu, the palette and the
   tooltip: they all read `rustphin_view::commands`.
 - Do use JetBrains Mono only for data that is aligned or read exactly.
-- Don't blur, or rely on blurring, anything inside the window.
-- Don't introduce a second accent, gradients, or soft drop shadows.
+- Don't leave anything inside the window blurred at rest, or rely on blur to
+  read it; blur inside the window belongs to transitions only (D-043).
+- Don't introduce a second accent or soft drop shadows. RUNE's effects (glow,
+  pulse, shimmer, sheen, sparkle, light and the like) are welcome where they
+  give feedback or show a state, drawn in the design's own colours and never
+  under reduced motion (D-043); gradients appear only inside those effects.
 - Don't put text on bare `window-glass`, and don't go below 10 px (capital
   labels only; other text at least 11 px).
 - Don't add a radius other than 2 px.

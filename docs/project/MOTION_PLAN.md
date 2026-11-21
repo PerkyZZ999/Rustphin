@@ -4,10 +4,12 @@ Asked for by the maintainer on 2026-11-21: "I'd like for the app to be full
 motion with great animations … make a plan just for the full motion
 implementation and let me review the plan before you go for it."
 
-**Status: a proposal for the maintainer's review. Nothing here is built.** It is
-built after the RUNE switch (W-173i), on RUNE's motion (RUNE_NOTES.md, "Motion
-vocabulary"). Questions for the maintainer are at the end; the ones marked
-**D-017** touch the locked design and need their yes before they are built.
+**Status: approved by the maintainer on 2026-11-21 (D-043): "perfect as
+written".** Built after the RUNE switch (W-173i), on RUNE's motion (RUNE_NOTES.md,
+"Motion vocabulary"). The answers to the questions at the end: the feel as
+written; blur during transitions allowed; RUNE's effects allowed and used
+wherever they fit (DESIGN.md amended); the directional slide kept; *Follow KDE*
+and the speed slider; after the switch.
 
 ## The idea: motion that explains
 

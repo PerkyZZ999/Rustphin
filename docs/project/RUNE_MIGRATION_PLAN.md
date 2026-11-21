@@ -12,6 +12,18 @@ maintainer's request is the approval to go ahead; as with the move to Qt
 go/no-go criteria are below, and the Qt app stays the shipped one until the
 switch (W-173i). The decision is recorded as D-042.
 
+**Approved by the maintainer on 2026-11-21** ("the RUNE_MIGRATION_PLAN.md, it's
+approved"). Decision B: RUNE draws no window frame of its own on Linux (its
+`Titlebar` and `Chrome` keep the system's frame there), so the own title bar
+resizes through KWin's "Window Resize" from the right and bottom edges, as
+built in W-173c. Decision C: the three already had open issues upstream, so
+Rustphin's findings went there as comments on 2026-11-21: Wayland drag and drop
+(anomalyco/rune#171), the display handle with blur through
+`ext-background-effect-v1` for `system_material` on Linux (anomalyco/rune#1149),
+and edge resize (anomalyco/rune#915). RUNE takes no pull requests ("We don't
+take pull requests", its README), so fixes come from its maintainers; when they
+land, the platform workarounds go (after a pinned-revision upgrade, a work item).
+
 ## Short answer
 
 The spike passed every criterion that decides whether RUNE can carry

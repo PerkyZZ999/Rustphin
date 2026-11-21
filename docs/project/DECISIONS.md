@@ -394,7 +394,7 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Supersedes / superseded by:** —
 
 ## D-042 — Move the interface from Qt 6 and QML to RUNE
-- **Status:** decided
+- **Status:** locked
 - **Date:** 2026-11-21
 - **Context:** The maintainer asked to migrate the interface from Qt to RUNE (Anomaly's GPU-rendered Rust UI framework) "so we can do much more original and creative stuff to make Rustphin look fantastic and feel great", with a roadmap, a regression check, and a full-motion pass planned separately for their review. RUNE has no blur behind the window, no file drops and no drag-out on Wayland, and no edge resize for a borderless window (RUNE_NOTES.md).
 - **Decision:** Follow RUNE_MIGRATION_PLAN.md: build the RUNE interface beside the Qt one as `crates/rustphin-rune` (W-173b–h), then switch (W-173i), pinned to one RUNE `dev` revision (`c6df83fe` from the spike). Blur, drag and drop and edge resize are Rustphin's own, in `rustphin-platform::wayland`, on RUNE's Wayland connection (as D-010 did for GPUI). The Qt app stays the shipped one until W-173i.
@@ -403,5 +403,18 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Consequences:** A pre-release toolkit pinned by revision; its upgrades are work items. Rustphin owns more Wayland code. The very first start after a driver update takes about 1.1 s (shaders compiled). Edge resize of the own title bar is open (W-173b). Menus stay inside the window. QML, cxx-qt, the C++ shell, the qmllint plugin and qmlformat leave the toolchain at the switch.
 - **Alternatives:** Stay on Qt (rejected by the maintainer's request); GPUI again (left at D-034 for its blur, font start-up and churn).
 - **Reopen criteria:** A RUNE revision breaks the borrowed Wayland connection with no fix within a slice; the parity check (W-173h) finds a regression that RUNE cannot fix; RUNE is abandoned.
-- **Confirmed by / date:** The maintainer's request of 2026-11-21 ("refactor the project to migrate from QT to this new tech called RUNE"); the plan's open choices (edge resize, upstream issues) wait for their answer
+- **Confirmed by / date:** The maintainer's request of 2026-11-21 ("refactor the project to migrate from QT to this new tech called RUNE"); the plan approved by the maintainer on 2026-11-21 ("the RUNE_MIGRATION_PLAN.md, it's approved"), with edge resize through KWin while RUNE draws no frame of its own on Linux, and the upstream issues to be filed
 - **Supersedes / superseded by:** will supersede D-034 at W-173i; until then D-034 governs the shipped interface. D-017's design stays locked
+
+## D-043 — Full motion as MOTION_PLAN.md says; blur in transitions and RUNE's effects allowed
+- **Status:** locked
+- **Date:** 2026-11-21
+- **Context:** MOTION_PLAN.md (W-174) proposed full motion on RUNE and asked six questions, two of them touching D-017's locked design: blur inside the window, and RUNE's effects (glow, shimmer and the like) against "no gradients" and the restricted royal blue.
+- **Decision:** MOTION_PLAN.md is approved as written: the calm, precise feel; the 8 pt directional slide for folder changes; *Follow KDE* as the Animations default with the speed slider; motion built after the switch (W-173i). Amending D-017: a transition may blur what leaves and what arrives (nothing rests blurred inside the window), and RUNE's effects are allowed and used wherever they fit, in the design's colours and never under reduced motion. DESIGN.md's Elevation and Do's and Don'ts say so.
+- **Rationale:** The maintainer's answers of 2026-11-21.
+- **Evidence:** The maintainer: "Blur during transition is fine with me", "All RUNE's effects should be allowed and you should use them if you think they fit appropriately", "For the full-motion plan it's perfect as written I approve it".
+- **Consequences:** W-174 includes `rune-fx` effects through a compositor (`App::compositor`); each effect gets a reduced-motion path and is checked for contrast where it sits under text. The other parts of D-017 (charcoal, one royal-blue accent, 2 px corners, fonts, one dark theme, glass) stay locked.
+- **Alternatives:** Keep D-017's blur and gradient rules as they were (rejected by the maintainer).
+- **Reopen criteria:** An effect hurts legibility or the frame budget (R-101, D-019).
+- **Confirmed by / date:** The maintainer, 2026-11-21
+- **Supersedes / superseded by:** amends D-017 (blur inside the window; gradients inside effects)
