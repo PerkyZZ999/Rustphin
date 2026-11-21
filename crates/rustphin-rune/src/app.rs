@@ -59,6 +59,8 @@ pub struct Ui {
     pub asking: crate::ops_view::Asking,
     /// The transfer or the problems dialog, while one is open.
     pub ops_dialog: Option<crate::ops_view::Dialog>,
+    /// A drive's Properties, while they are open.
+    pub drive: Option<rustphin_view::drive_properties::DriveSheet>,
     /// The Properties windows opened from this one, closed with it.
     pub properties: Vec<rune::AppHandle<crate::properties::Props>>,
 }
@@ -126,6 +128,7 @@ impl Ui {
             asking: crate::ops_view::Asking::default(),
             ops_dialog: None,
             properties: Vec::new(),
+            drive: None,
         };
         ui.follow_desktop();
         ui
@@ -432,6 +435,9 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     // The transfer or the problems dialog, under a question that comes.
     let size = cx.layout_size("window").unwrap_or([f32::MAX, f32::MAX]);
     if let Some(dialog) = crate::ops_view::dialog(s, size) {
+        window = window.child(dialog);
+    }
+    if let Some(dialog) = crate::drive_view::view(s, size) {
         window = window.child(dialog);
     }
     // An operation's question waits over everything but menus.
@@ -2375,6 +2381,69 @@ mod tests {
         run_window(&mut rt, WindowCommand::MoveToOtherView);
         until(&mut rt, |_| dir.path().join("Documents/Pictures").is_dir());
         assert!(!dir.path().join("Pictures").exists(), "a move");
+    }
+
+    #[test]
+    fn a_drive_s_properties_show_its_usage_and_facts_and_close() {
+        use rustphin_platform::devices::{Device, DriveDetails};
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let stick = Device {
+            id: "/org/freedesktop/UDisks2/block_devices/sdb1".into(),
+            label: Some("STICK".into()),
+            mount_point: Some(dir.path().to_owned()),
+            size: 1 << 30,
+            removable: true,
+            power_off: None,
+            filesystem: Some("exfat".into()),
+            encrypted: false,
+            details: DriveDetails {
+                device_file: Some("/dev/sdb1".into()),
+                ..DriveDetails::default()
+            },
+        };
+        let open = |rt: &mut Runtime<Ui>, device: &Device| {
+            let device = device.clone();
+            rt.update(move |s, _| {
+                crate::places::apply(
+                    s,
+                    vec![rustphin_view::places_panel::Effect::DriveProperties(device)],
+                );
+            });
+            until(rt, |s| s.drive.is_some());
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+        };
+        open(&mut rt, &stick);
+        let words = shown_texts(&rt);
+        assert!(
+            words.contains(&"STICK \u{2014} Properties".to_owned()),
+            "{words:?}"
+        );
+        assert!(
+            words.contains(&"used".to_owned()),
+            "the ring says what it shows"
+        );
+        assert!(words.contains(&"/dev/sdb1".to_owned()));
+        for legend in ["Used", "Free", "Total"] {
+            assert!(words.contains(&legend.to_owned()), "{legend}");
+        }
+        press_key(&mut rt, Key::Escape);
+        assert!(rt.state.drive.is_none(), "Escape closes it");
+        // Not mounted: no ring, the note says why.
+        let unmounted = Device {
+            mount_point: None,
+            ..stick
+        };
+        open(&mut rt, &unmounted);
+        let words = shown_texts(&rt);
+        assert!(!words.contains(&"used".to_owned()));
+        assert!(
+            words.iter().any(|w| w.starts_with("Not mounted")),
+            "{words:?}"
+        );
+        click(&mut rt, "drive/close");
+        assert!(rt.state.drive.is_none());
     }
 
     #[test]

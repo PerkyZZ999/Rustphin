@@ -9,6 +9,7 @@ mod app;
 mod chrome;
 mod commands;
 mod desktop;
+mod drive_view;
 mod graph;
 mod history;
 mod hub;

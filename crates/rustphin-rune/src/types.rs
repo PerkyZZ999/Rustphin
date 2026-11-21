@@ -195,12 +195,35 @@ impl Icons {
         side: f32,
         scale: f32,
     ) -> Image {
+        self.ring_of(
+            used,
+            track,
+            fill,
+            side,
+            rustphin_view::metrics::size::PLACE_RING_STROKE,
+            scale,
+        )
+    }
+
+    /// A usage ring as [`Icons::ring`], with a stroke of `stroke` points
+    /// (a drive's Properties draws a larger one).
+    pub fn ring_of(
+        &self,
+        used: Option<f64>,
+        track: rustphin_view::colors::Color,
+        fill: rustphin_view::colors::Color,
+        side: f32,
+        stroke: f32,
+        scale: f32,
+    ) -> Image {
         let pixels = (side * scale).round().max(1.0) as u32;
-        let stroke = rustphin_view::metrics::size::PLACE_RING_STROKE * scale;
+        let stroke_points = stroke;
+        let stroke = stroke * scale;
         let permille = used.map(|used| (used.clamp(0.0, 1.0) * 1000.0).round() as u32);
         let key = (
             PathBuf::from(format!(
-                "ring:{permille:?}:{:?}:{:?}",
+                "ring:{permille:?}:{}:{:?}:{:?}",
+                stroke_points,
                 (fill.r.to_bits(), fill.g.to_bits(), fill.b.to_bits()),
                 (track.r.to_bits(), track.g.to_bits(), track.b.to_bits())
             )),

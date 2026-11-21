@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173f (step 4) A drive's Properties on RUNE
+- **Phase:** 6 Implement (W-153, W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/drive_view.rs`, as `DriveDialog.qml`: the places panel's Properties on a drive reads its usage off the UI thread and shows `rustphin_view::drive_properties::DriveSheet` over the window: the title row with Close, the drive's icon, name and filesystem, the ring of used space (rasterized through `Icons::ring_of`, now with a stroke of its own) with the percentage and "used" in its middle, the legend (Used, Free, Total, each with its swatch and in words), the note when it is not mounted, the facts; Close, Escape, Enter or a press outside closes it.
+- **Tests:** `rust-tc doctor` PASS, 1,215 tests; new: a drive's Properties show its usage and facts and close (a mounted drive over the test's own folder, then one not mounted). Proved by breaking five parts (Escape, the ring's words, Close, the facts, opening it from the panel); each failed.
+- **Not verified:** on screen (kwin-mcp at parity, W-173h; the drives listed in an isolated session are the real ones and must not be clicked, so it needs the mock device service there).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173f (step 3) An entry's Properties window on RUNE; Properties' state shared
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

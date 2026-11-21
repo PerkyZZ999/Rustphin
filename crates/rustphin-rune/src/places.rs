@@ -379,10 +379,7 @@ pub fn apply(ui: &mut Ui, effects: Vec<Effect>) {
                 let effects = ui.places.panel.set_choice(choice);
                 apply(ui, effects);
             }
-            Effect::DriveProperties(_) => ui.say(
-                "A drive's Properties come to this build with the dialogs (W-173f).".to_owned(),
-                false,
-            ),
+            Effect::DriveProperties(device) => crate::drive_view::open(ui, device),
         }
     }
 }
