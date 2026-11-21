@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-21 — W-173c (step 1) The RUNE shell
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** new crate `rustphin-rune` (binary `rustphin-rune`): `theme` (DESIGN.md's sRGB tokens decoded to RUNE's linear colours; text styles; the four bundled faces), `icons` (every Lucide SVG in `crates/rustphin/icons` turned into a RUNE `Icon` by `build.rs`), `chrome` (own title bar: `window_drag`, Minimise, Maximise or restore, Close, right-click → KWin's window menu; edge bands on the right and bottom that ask KWin's "Window Resize" at the press), `desktop` (per window: `WindowSurface`, blur, its watch, `Dnd`), `pane` (the core's snapshots in `virtual_rows` keyed by entry id; the title follows the snapshot shown), `app` (state, view, keys, the R-109 note), `main` (`--rune` hands the rest to RUNE's tools). Platform: `window_menu::resize` and `invoke_over` (KWin's shortcuts by name). Workspace: RUNE pinned at `c6df83fe` with its patch table; deny.toml allows its git source; `rust-tc layers` keeps RUNE out of core, platform, view and the Qt app, and cxx out of `rustphin-rune`. AGENTS.md and ARCHITECTURE.md list the crate.
+- **Tests:** `rust-tc doctor` PASS, 1,117 tests. New: 12 in `rustphin-rune` (headless `rune::Runtime`: a folder's entries by name with their count; Down and Enter open a folder and Alt+Up comes back; Enter on a file stays; the window stays solid with its note until KWin offers blur; a drag over the window says what a drop does; the own title bar follows the setting; tokens decode to the colour that draws as their hex; alpha kept; glass and opaque surfaces; text size; arguments for RUNE) and 1 in `window_menu` (an edge press asks for "Window Resize"). Proved by breaking: blur assumed, Enter ignored, the title-bar setting ignored, the drag message removed each failed a test. The test of Enter found a real fault first: the title named the new folder while the old folder's rows still showed; the title now follows the snapshot shown.
+- **On screen (isolated KWin session, debug build):** the borderless window with Rustphin's title bar, Lucide icons and Inter; no "no blur" note (KWin's watch reported blur); double-click on Documents opened it (title "Documents", "This folder is empty"); Alt+Up came back ("5 items"); right-click on the title bar opened KWin's window menu; a press on the right edge dragged to the right and down resized the window (KWin moves the bottom-right corner) and ended at the release. Headless `--rune --snap` drew the same window with the R-109 note (no compositor there).
+- **Not verified:** the glass look on the real desktop; drag and drop through this crate (the platform module is tested, the spike's equivalent seen with Dolphin); keyboard focus for the title bar's buttons.
+- **Waiver:** none
+
 ### 2026-11-21 — W-173b The platform's Wayland module
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

@@ -186,10 +186,11 @@ layers:
             status=1
         fi
     }
-    forbid rustphin-core 'gpui|wayland|zbus|cxx'
-    forbid rustphin-platform 'gpui|cxx'
-    forbid rustphin-view 'gpui|cxx'
-    forbid rustphin 'gpui'
+    forbid rustphin-core 'gpui|wayland|zbus|cxx|rune'
+    forbid rustphin-platform 'gpui|cxx|rune'
+    forbid rustphin-view 'gpui|cxx|rune'
+    forbid rustphin 'gpui|rune'
+    forbid rustphin-rune 'gpui|cxx'
     exit "$status"
 
 

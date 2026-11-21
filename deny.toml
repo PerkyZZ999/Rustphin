@@ -91,4 +91,5 @@ skip-tree = []
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-allow-git = []
+# RUNE and the crates it patches, pinned to one revision (D-042).
+allow-git = ["https://github.com/anomalyco/rune"]

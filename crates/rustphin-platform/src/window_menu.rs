@@ -5,6 +5,10 @@
 //! to run the shortcut "Window Operations Menu", as if its keys were
 //! pressed. KWin then opens the menu for the active window, at the window's
 //! top-left corner (the maintainer's choice over Qt Wayland's private API).
+//!
+//! RUNE cannot resize a window that draws its own title bar from its edges
+//! (W-173, D-042), so [`resize`] asks KWin's "Window Resize" shortcut the
+//! same way: KWin then resizes the active window interactively.
 
 use zbus::blocking::{Connection, Proxy};
 
@@ -15,6 +19,8 @@ const PATH: &str = "/component/kwin";
 const INTERFACE: &str = "org.kde.kglobalaccel.Component";
 /// The name KWin gives the shortcut that opens its window menu.
 pub const SHORTCUT: &str = "Window Operations Menu";
+/// The name KWin gives the shortcut that resizes the active window.
+pub const RESIZE: &str = "Window Resize";
 
 /// Why the window menu could not be asked for.
 #[derive(Debug, thiserror::Error)]
@@ -32,8 +38,24 @@ pub fn open() -> Result<(), WindowMenuError> {
 
 /// [`open`] over `connection`, asking the owner of `service`.
 pub fn open_over(connection: &Connection, service: &str) -> Result<(), WindowMenuError> {
+    invoke_over(connection, service, SHORTCUT)
+}
+
+/// Asks KWin, over the session bus, to resize the active window
+/// interactively.
+pub fn resize() -> Result<(), WindowMenuError> {
+    invoke_over(&Connection::session()?, SERVICE, RESIZE)
+}
+
+/// Runs KWin's shortcut `name` over `connection`, asking the owner of
+/// `service`.
+pub fn invoke_over(
+    connection: &Connection,
+    service: &str,
+    name: &str,
+) -> Result<(), WindowMenuError> {
     let proxy = Proxy::new(connection, service.to_owned(), PATH, INTERFACE)?;
-    proxy.call::<_, _, ()>("invokeShortcut", &(SHORTCUT,))?;
+    proxy.call::<_, _, ()>("invokeShortcut", &(name,))?;
     Ok(())
 }
 
@@ -89,6 +111,16 @@ mod tests {
         assert_eq!(
             incoming.recv_timeout(Duration::from_secs(2)).unwrap(),
             "Window Operations Menu"
+        );
+    }
+
+    #[test]
+    fn a_press_on_an_edge_asks_kwin_to_resize_the_window() {
+        let (_server, client, incoming) = pair(PATH);
+        invoke_over(&client, SERVICE, RESIZE).unwrap();
+        assert_eq!(
+            incoming.recv_timeout(Duration::from_secs(2)).unwrap(),
+            "Window Resize"
         );
     }
 

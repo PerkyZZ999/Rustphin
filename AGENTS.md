@@ -69,7 +69,7 @@ Notes on applying them here:
 
 ## Architecture rules
 
-Cargo workspace, dependencies point one way: `rustphin` → `rustphin-view` → `rustphin-platform` → `rustphin-core`.
+Cargo workspace, dependencies point one way: `rustphin` (Qt) and `rustphin-rune` (RUNE, until it replaces it at W-173i) → `rustphin-view` → `rustphin-platform` → `rustphin-core`.
 
 | Crate | Contains | Must not |
 |---|---|---|
@@ -77,8 +77,9 @@ Cargo workspace, dependencies point one way: `rustphin` → `rustphin-view` → 
 | `rustphin-platform` | XDG locations and atomic writes of Rustphin's files (`xdg`, `config`), the file clipboard, UDisks2 devices, the freedesktop trash, thumbnails, KDE's places file, MIME types, icon themes, applications and `mimeapps.list`, `kdeglobals`, templates, the terminal, properties (with the user's groups and a picture's header) and checksums (`checksum`), the FileManager1 and single-instance services, autostart, `/proc` facts, the C allocator's arena limit (`memory`), KWin's window menu (`window_menu`), blur behind a window and drag and drop with other applications on the toolkit's Wayland connection (`wayland`, D-042), the administrator helper client (`AdminFs`), kio-fuse remote folders, the byte-preserving `file://` URI codec, and the reader of other archive formats (`libarchive`, `archive_tool::ForeignArchives` with its 7-Zip/unrar fallback). The only crate allowed `unsafe` | Depend on Qt or cxx |
 | `rustphin-view` | Interface logic free of any toolkit, as plain data and functions: the command table and keys (`commands`); one pane's state between snapshots (`pane_state`) and its wording (`pane`); what an action on the selection means (`selection_actions`); the operations' sequencing, wording, questions and speed (`operation_board`, `operations`, `questions`, `transfer`); tabs and split views (`workspace`, `tabs`, `session`); the places panel's state, rows and groups (`places_panel`, `groups`, `place_menu`) and a drive's Properties (`drive_properties`) and an entry's Properties window (`properties_window`); context menus (`menu`, with `OpenMenu`) and Open with's application chooser (`app_chooser`); palette results and recent folders (`palette`, `history`); settings, Settings pages, each folder's view, the size new windows open at and the policy for damaged saved files (`settings`, `settings_form`, `preferences`, `folder_views`, `window_size`, `saved_file`); the toolbar's items, dialogs, Properties, archive menus, remote-folder wording, view geometry, formats, icon names; the design tokens (`colors`, `metrics`) | Depend on Qt or cxx |
 | `rustphin` | The binary and its Qt interface: QML (`qml/`); Rust QObjects through cxx-qt (`src/`), which turn `rustphin-view`'s decisions into Qt models and signals; the hub (`hub.rs`), which owns the engine's runners, the clipboard and the timers; paths across the QML boundary (`qml_path.rs`); the C++ shell (`cpp/`: windows, the QML engine, fonts, `KWindowEffects` blur) | Touch the filesystem directly for changes; hold logic that `rustphin-view` can hold; hand QML a path as plain text |
+| `rustphin-rune` | The interface on RUNE (W-173, D-042), built beside the Qt one until the switch: the window (`app`), its own title bar (`chrome`), the pane (`pane`), its Wayland services (`desktop`), DESIGN.md's tokens as RUNE colours (`theme`, decoding sRGB to RUNE's linear colours), the Lucide icons from `build.rs` (`icons`) | Touch the filesystem directly for changes; hold logic that `rustphin-view` can hold; depend on Qt or cxx |
 
-The layering is enforced by `rust-tc layers` (part of `rust-tc doctor`): the core may not depend on GPUI, Wayland, zbus or cxx crates; the platform layer and `rustphin-view` not on GPUI or cxx; nothing on GPUI. `deny.toml` bans `gpui-kit` and `gpui-pre`, and every HTTP client, TLS stack and telemetry crate (R-108, D-018).
+The layering is enforced by `rust-tc layers` (part of `rust-tc doctor`): the core may not depend on GPUI, Wayland, zbus, cxx or RUNE crates; the platform layer and `rustphin-view` not on GPUI, cxx or RUNE; `rustphin` not on GPUI or RUNE; `rustphin-rune` not on GPUI or cxx. `deny.toml` bans `gpui-kit` and `gpui-pre`, and every HTTP client, TLS stack and telemetry crate (R-108, D-018).
 
 - No work on the UI thread: listing, metadata, sorting, thumbnails and file operations run on the core's own worker pools and reach the UI as immutable snapshots over channels. No Tokio or other general async runtime in the core (D-009).
 - All file mutations go through the core's operation engine (D-011): write under a temporary name then rename; verify before deleting a move's source; never overwrite or permanently delete without an explicit user choice; delete means trash.
@@ -95,6 +96,8 @@ Requirements: Rust through rustup (stable, plus the `1.100.0` toolchain for the 
 rust-tc run                # build (release) and run, opening the home folder
 rust-tc run ~/Documents    # open a specific folder
 ```
+
+The RUNE interface being built beside the Qt one (W-173, RUNE_MIGRATION_PLAN.md) runs with `cargo run -p rustphin-rune -- [folder]`; arguments after `--rune` go to RUNE's own tools (`--rune --snap out.png` renders headless; give it an isolated `HOME`).
 
 Command line: `rustphin [folder…]` opens the folders (a file opens the folder that holds it), else the saved tabs; `--background` starts without a window; `--quit` ends the running Rustphin.
 

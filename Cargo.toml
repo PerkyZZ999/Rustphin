@@ -15,6 +15,11 @@ rustphin-core = { path = "crates/rustphin-core" }
 rustphin-platform = { path = "crates/rustphin-platform" }
 rustphin-view = { path = "crates/rustphin-view" }
 
+# RUNE, the interface toolkit being moved to (W-173, D-042): MIT, pinned to
+# one `dev` revision; an upgrade is a work item. Its patches below come from
+# the same revision (RUNE's README, "Depending on Rune").
+rune = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+
 jiff = "0.2"
 serde = { version = "1", features = ["derive"] }
 # Structured data handed to QML as JSON (W-114f). MIT or Apache-2.0.
@@ -81,6 +86,14 @@ unwrap_used = "deny"
 expect_used = "deny"
 dbg_macro = "deny"
 todo = "deny"
+
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
 
 # Optimise dependencies in debug builds: image decoding, archive codecs and
 # the cxx-qt glue are many times slower unoptimised. Workspace crates stay

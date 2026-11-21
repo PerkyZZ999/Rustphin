@@ -1,0 +1,323 @@
+//! A Rustphin window on RUNE: its state, its view and its keys (W-173c).
+
+use std::path::PathBuf;
+
+use rune::{Cx, El, Key, KeyEvent, Tx, Waker, col, el, row, text};
+use rustphin_view::{
+    metrics::{size, space},
+    preferences::{Loaded, Store},
+    settings::TitleBar,
+};
+
+use crate::{chrome, desktop::Desktop, pane::Pane, theme::Theme};
+
+/// One window's state.
+pub struct Ui {
+    /// The colours and type the window draws with now.
+    pub theme: Theme,
+    /// The browsing pane.
+    pub pane: Pane,
+    /// Blur and drag and drop.
+    pub desktop: Desktop,
+    store: Store,
+    start: PathBuf,
+    /// Whether `RUSTPHIN_OPAQUE` switched the glass off for this run.
+    forced_opaque: bool,
+    title: String,
+}
+
+impl Ui {
+    /// A window that will open `start`, with the saved settings.
+    pub fn new(start: PathBuf) -> Self {
+        Self::with_store(start, Store::new(Loaded::read()))
+    }
+
+    /// A window that will open `start` with the settings in `store`.
+    pub fn with_store(start: PathBuf, store: Store) -> Self {
+        let forced_opaque = std::env::var_os("RUSTPHIN_OPAQUE").is_some_and(|v| v != "0");
+        let mut ui = Self {
+            theme: Theme::new(
+                rustphin_view::settings::Theme {
+                    glass: false,
+                    blur_missing: false,
+                },
+                store.settings().text_size(),
+            ),
+            pane: Pane::default(),
+            desktop: Desktop::default(),
+            store,
+            start,
+            forced_opaque,
+            title: "Rustphin".to_owned(),
+        };
+        ui.follow_desktop();
+        ui
+    }
+
+    /// Whether the window draws its own title bar (Settings, Title bar).
+    pub fn own_title_bar(&self) -> bool {
+        self.store.settings().title_bar() == TitleBar::Rustphin
+    }
+
+    /// The theme the settings and the desktop give now: glass only once KWin
+    /// says it blurs (R-109).
+    fn follow_desktop(&mut self) {
+        let settings = self.store.settings();
+        let look = settings
+            .look()
+            .theme(self.forced_opaque, self.desktop.blur_offered);
+        self.theme = Theme::new(look, settings.text_size());
+    }
+}
+
+/// Starts the pane once RUNE gives the window its waker.
+pub fn setup(s: &mut Ui, waker: Waker) {
+    let start = s.start.clone();
+    s.pane.start(start, waker);
+}
+
+/// Takes what arrived from the core and the desktop since the last frame.
+pub fn poll(s: &mut Ui, _clock: f64, tx: &mut Tx) -> bool {
+    let mut changed = s.pane.take_snapshots();
+    if s.desktop.take_events() {
+        s.follow_desktop();
+        changed = true;
+    }
+    let title = s
+        .pane
+        .location()
+        .map(|path| match path.file_name() {
+            Some(name) => name.to_string_lossy().into_owned(),
+            None => path.to_string_lossy().into_owned(),
+        })
+        .unwrap_or_else(|| "Rustphin".to_owned());
+    if title != s.title {
+        tx.set_title(title.clone());
+        s.title = title;
+        changed = true;
+    }
+    changed
+}
+
+/// The keys of the pane, until the command table drives them (W-173d).
+pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    match ev.key {
+        Key::Down => s.pane.move_selection(1, tx),
+        Key::Up if ev.mods.alt => {
+            s.pane.up();
+        }
+        Key::Up => s.pane.move_selection(-1, tx),
+        Key::Left if ev.mods.alt => {
+            s.pane.back();
+        }
+        Key::Backspace => {
+            s.pane.back();
+        }
+        Key::Enter => {
+            s.pane.open_selected();
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// The window.
+pub fn view(s: &Ui, _cx: &mut Cx<Ui>) -> El {
+    let t = &s.theme;
+    let mut window = col().w_full().h_full().fill(t.window);
+    if s.own_title_bar() {
+        window = window.child(chrome::title_bar(t, &s.title));
+    }
+    let status = match (&s.desktop.drag_over, s.desktop.dropped.is_empty()) {
+        (Some(_), _) => "Drop to copy or move here".to_owned(),
+        (None, false) => format!("Dropped {} item(s)", s.desktop.dropped.len()),
+        (None, true) => s.pane.status(),
+    };
+    let status_line = row()
+        .key("status")
+        .w_full()
+        .h(size::STATUS)
+        .px(space::MD)
+        .center_y()
+        .fill(t.chrome)
+        .role("status")
+        .child(text(status).font(t.body()).color(t.text_muted).truncate());
+    let blur_note = (t.blur_missing).then(|| {
+        el().key("blur-missing")
+            .w_full()
+            .px(space::MD)
+            .py(space::XS)
+            .fill(t.chrome)
+            .child(
+                text("KWin offers no blur now, so the window is solid.")
+                    .font(t.body())
+                    .color(t.text_muted),
+            )
+    });
+    window = window.child(s.pane.view(t));
+    if let Some(note) = blur_note {
+        window = window.child(note);
+    }
+    window = window.child(status_line);
+    if s.own_title_bar() {
+        chrome::resize_edges(window)
+    } else {
+        window
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::{
+        fs,
+        time::{Duration, Instant},
+    };
+
+    use rune::{Env, Mods, Runtime};
+
+    use super::*;
+
+    /// A headless window on a folder holding two subfolders and a file.
+    fn window() -> (tempfile::TempDir, Runtime<Ui>) {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("Documents")).unwrap();
+        fs::create_dir(dir.path().join("Pictures")).unwrap();
+        fs::write(dir.path().join("notes.txt"), "x").unwrap();
+        let ui = Ui::with_store(dir.path().to_owned(), Store::new(Loaded::default()));
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = Runtime::new(ui, view, (900.0, 600.0), env);
+        rt.update(|s, _| setup(s, std::sync::Arc::new(|| {})));
+        (dir, rt)
+    }
+
+    /// Runs `poll` and frames until `done` holds, or fails after 5 s.
+    fn until(rt: &mut Runtime<Ui>, done: impl Fn(&Ui) -> bool) {
+        let start = Instant::now();
+        while !done(&rt.state) {
+            assert!(start.elapsed() < Duration::from_secs(5), "timed out");
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn row_names(rt: &Runtime<Ui>) -> Vec<String> {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.role == "listitem")
+            .filter_map(|e| e.label)
+            .collect()
+    }
+
+    fn key(rt: &mut Runtime<Ui>, key: Key, mods: Mods) {
+        rt.update(|s, tx| {
+            on_key(s, &KeyEvent { key, mods }, tx);
+        });
+    }
+
+    #[test]
+    fn a_folder_s_entries_show_by_name_with_their_count() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status() == "3 items");
+        assert_eq!(row_names(&rt), ["Documents", "Pictures", "notes.txt"]);
+    }
+
+    #[test]
+    fn enter_opens_the_selected_folder_and_alt_up_comes_back() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status() == "3 items");
+        key(&mut rt, Key::Down, Mods::default());
+        key(&mut rt, Key::Enter, Mods::default());
+        until(&mut rt, |s| s.title == "Documents");
+        assert_eq!(rt.state.pane.location(), Some(dir.path().join("Documents")));
+        assert_eq!(rt.state.pane.status(), "This folder is empty");
+        key(
+            &mut rt,
+            Key::Up,
+            Mods {
+                alt: true,
+                ..Mods::default()
+            },
+        );
+        until(&mut rt, |s| {
+            s.pane.location() == Some(dir.path().to_owned())
+        });
+    }
+
+    #[test]
+    fn enter_on_a_file_stays_in_the_folder() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status() == "3 items");
+        for _ in 0..3 {
+            key(&mut rt, Key::Down, Mods::default());
+        }
+        key(&mut rt, Key::Enter, Mods::default());
+        assert_eq!(rt.state.pane.location(), Some(dir.path().to_owned()));
+    }
+
+    #[test]
+    fn the_window_stays_solid_and_says_so_until_kwin_offers_blur() {
+        let (_dir, mut rt) = window();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.find("blur-missing").is_some(),
+            "the note shows while blur is unknown"
+        );
+        assert_eq!(rt.state.theme.window.a, 1.0);
+        rt.update(|s, _| {
+            s.desktop.blur_offered = true;
+            s.follow_desktop();
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("blur-missing").is_none());
+        assert!(rt.state.theme.window.a < 1.0, "glass once KWin blurs");
+    }
+
+    #[test]
+    fn a_drag_of_files_over_the_window_says_what_a_drop_does() {
+        let (_dir, mut rt) = window();
+        rt.update(|s, _| s.desktop.drag_over = Some((10.0, 10.0)));
+        rt.frame(1.0 / 60.0);
+        let status: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+        assert!(
+            status.iter().any(|t| t == "Drop to copy or move here"),
+            "{status:?}"
+        );
+    }
+
+    #[test]
+    fn the_own_title_bar_follows_the_setting() {
+        let (_dir, mut rt) = window();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("chrome/close").is_some());
+        let mut kde = Store::new(Loaded::default());
+        kde.update(|settings| {
+            let (look, size, hidden) = (
+                settings.look(),
+                settings.text_size(),
+                settings.hidden_opacity(),
+            );
+            settings.set_appearance(look, TitleBar::Kde, size, hidden);
+        });
+        let ui = Ui::with_store(PathBuf::from("/"), kde);
+        let mut rt = Runtime::new(
+            ui,
+            view,
+            (900.0, 600.0),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("chrome/close").is_none());
+    }
+}

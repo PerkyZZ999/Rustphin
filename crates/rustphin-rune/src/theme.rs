@@ -1,0 +1,142 @@
+//! DESIGN.md's tokens as RUNE draws them (D-017): the colours of
+//! `rustphin_view::colors`, decoded from sRGB to RUNE's linear colours, the
+//! type of `rustphin_view::metrics::text`, and the bundled fonts.
+
+use rune::{Color, TextStyle};
+use rustphin_view::{
+    colors::{self, Colors},
+    metrics::text,
+    settings::{TextSize, Theme as Look},
+};
+
+/// The bundled faces (`crates/rustphin/fonts`, D-025), given to RUNE at start.
+pub const FONTS: &[&[u8]] = &[
+    include_bytes!("../../rustphin/fonts/Inter-Regular.ttf"),
+    include_bytes!("../../rustphin/fonts/Inter-SemiBold.ttf"),
+    include_bytes!("../../rustphin/fonts/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../../rustphin/fonts/SpaceGrotesk-SemiBold.ttf"),
+];
+
+/// RUNE's two font slots: interface text and aligned data.
+pub const FAMILIES: (&str, &str) = (text::FAMILY_BODY, text::FAMILY_DATA);
+
+/// A DESIGN.md colour, sRGB with straight alpha, as RUNE's linear colour.
+pub fn color(c: colors::Color) -> Color {
+    Color {
+        r: rune::color::srgb_decode(c.r),
+        g: rune::color::srgb_decode(c.g),
+        b: rune::color::srgb_decode(c.b),
+        a: c.a,
+    }
+}
+
+/// The colours a window draws with, by role, and how its text is sized.
+#[derive(Debug, Clone, Copy)]
+pub struct Theme {
+    /// Window background.
+    pub window: Color,
+    /// Title bar, toolbar, places, status line.
+    pub chrome: Color,
+    /// The file list's surface.
+    pub content: Color,
+    /// Primary text.
+    pub text: Color,
+    /// Secondary text and inactive icons.
+    pub text_muted: Color,
+    /// Focus rings and selection edges.
+    pub accent: Color,
+    /// Selected entries' fill.
+    pub selection: Color,
+    /// Text on the selection.
+    pub on_selection: Color,
+    /// Fill under the pointer.
+    pub hover: Color,
+    /// Glass was wanted but the desktop offers no blur (R-109).
+    pub blur_missing: bool,
+    /// What every text size is multiplied by (Settings, Text size).
+    pub text_scale: f32,
+}
+
+impl Theme {
+    /// The theme for `look` with text at `size`.
+    pub fn new(look: Look, size: TextSize) -> Self {
+        let c = Colors::charcoal(look.glass);
+        Self {
+            window: color(c.window),
+            chrome: color(c.chrome),
+            content: color(c.content),
+            text: color(c.text),
+            text_muted: color(c.text_muted),
+            accent: color(c.accent),
+            selection: color(c.selection),
+            on_selection: color(c.on_selection),
+            hover: color(c.hover),
+            blur_missing: look.blur_missing,
+            text_scale: size.scale(),
+        }
+    }
+
+    /// Interface text (`body-md`).
+    pub fn body(&self) -> TextStyle {
+        TextStyle::new(text::BODY * self.text_scale, 400.0)
+    }
+
+    /// Entry names in the views.
+    pub fn name(&self) -> TextStyle {
+        TextStyle::new(text::NAME * self.text_scale, 400.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_token_decodes_to_the_linear_colour_that_draws_as_its_hex() {
+        let accent = color(colors::Color::rgb(0x4169e1));
+        assert_eq!(accent.hex().to_lowercase(), "#4169e1ff");
+        assert!(
+            accent.r < 0.06,
+            "decoded to linear light, not left in sRGB: {accent:?}"
+        );
+    }
+
+    #[test]
+    fn alpha_is_kept_as_authored() {
+        let hover = color(colors::Color::rgba(0xffffff0f));
+        assert!((hover.a - 15.0 / 255.0).abs() < 1e-6);
+        assert!((hover.r - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn glass_and_opaque_windows_differ_only_in_their_surfaces() {
+        let glass = Theme::new(
+            Look {
+                glass: true,
+                blur_missing: false,
+            },
+            TextSize::Normal,
+        );
+        let solid = Theme::new(
+            Look {
+                glass: false,
+                blur_missing: true,
+            },
+            TextSize::Normal,
+        );
+        assert!(glass.window.a < 1.0 && solid.window.a == 1.0);
+        assert_eq!(glass.text, solid.text);
+        assert!(solid.blur_missing);
+    }
+
+    #[test]
+    fn text_follows_the_text_size_setting() {
+        let look = Look {
+            glass: false,
+            blur_missing: false,
+        };
+        let larger = Theme::new(look, TextSize::Larger).body();
+        let normal = Theme::new(look, TextSize::Normal).body();
+        assert!(larger.size > normal.size);
+    }
+}
