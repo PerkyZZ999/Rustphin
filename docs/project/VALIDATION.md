@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-21 — W-173e (step 5) The command palette on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-view/src/palette.rs`: `candidates` (commands, the tabs, the places, the recent folders, Clear recent folders) taken out of the Qt `palette.rs`, typed (paths, not JSON) so a folder outside UTF-8 opens byte for byte; the Qt model now parses its JSON and calls it. `rustphin-rune`: `palette.rs` as `Palette.qml` draws it (a modal floating surface under the toolbar with the royal-blue outline and halo, the field with its accent border and search icon, up to seven results with icon, name, middle-cut trail and key, the chosen one on the selection with its edge, the note when nothing matches or the history has something to say), ranked by the core's fuzzy matching on a thread of its own, the newest query winning (`Results`); Up, Down, Tab, Shift+Tab, Enter, Escape, a press outside closes, a press on a result runs it; a command this build does not carry out yet says so. `history.rs`: the recent folders through `rustphin_view::history`, the Qt build's file, started only by real windows (tests never touch the user's history). `pane.rs` now keeps its listing and selection in `rustphin_view::pane_state::PaneState`, as the Qt pane does: older listings than the one asked for are passed over, and a folder listed in full for the first time is a visit. The toolbar's Split and Command palette buttons.
+- **Tests:** `rust-tc doctor` PASS, 1,163 tests; new: tabs, places and recent folders join the commands (a tab still opening is left out); places and recent folders outside UTF-8 keep their bytes; the palette finds Toggle split view from "split" and Enter runs it; it offers the tabs, Down goes to the next result, Escape closes it, a press on a result runs it; a command this build lacks says so; clearing the recent folders keeps it open to say so; the Split and palette buttons. Proved by breaking, one at a time: a place's and a recent folder's bytes, leaving out a tab with no folder, the tab's index (view); the ranking's answer, the tab chosen, Escape, Down's direction, the cleared note, a press on a result, both buttons (RUNE); each failed. An explicit focus request on reopening survived: the field takes the keyboard without it (the first failure was the test's missing frame), so it was removed.
+- **On screen (headless `--script` then `--snap --crop palette`, isolated HOME and state):** Ctrl+Shift+P and "rep": the tab and the recent folder "2026" first, then commands with their keys; long paths cut in the middle (a first snapshot let them run past the card, fixed). The run wrote its recent folders inside the isolated home.
+- **Not verified:** a live window (kwin-mcp); remote recent folders (the remote step).
+- **Limits:** a re-read folder's selection is matched by entry, not carried over by name as the Qt pane does on a worker (`PaneState::carry_to`); comes with the operations (W-173f).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173e (step 4) Tabs and split view on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

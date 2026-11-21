@@ -10,17 +10,16 @@ mod bridge;
 
 pub use bridge::qobject;
 
-use std::{pin::Pin, sync::Arc};
+use std::{path::PathBuf, pin::Pin, sync::Arc};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use rustphin_core::{SearchQuery, display_name};
+use rustphin_core::SearchQuery;
 use rustphin_platform::uri::{file_uri, path_from_uri};
 use rustphin_view::{
     commands::COMMANDS,
     location::Location,
-    palette::{Candidate, Results, Target, command_candidates, result_icon, split_label},
-    workspace::folder_label,
+    palette::{self, Candidate, Results, Target, result_icon, split_label},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +62,8 @@ impl Role {
 }
 
 /// The candidates for these tabs (a JSON list of `{title, path}`, the path
-/// shown only), places (a JSON list of `{title, uri}`) and recent folders.
+/// shown only), places (a JSON list of `{title, uri}`) and recent folders
+/// (`rustphin_view::palette::candidates`).
 fn candidates(tabs: &str, places: &str, recent: &[Location]) -> Vec<Candidate> {
     let listed = |json: &str, key: &str| -> Vec<(String, String)> {
         serde_json::from_str::<Vec<serde_json::Value>>(json)
@@ -77,55 +77,16 @@ fn candidates(tabs: &str, places: &str, recent: &[Location]) -> Vec<Candidate> {
             })
             .collect()
     };
-    let mut candidates: Vec<Candidate> = command_candidates();
-    for (index, (title, path)) in listed(tabs, "path").into_iter().enumerate() {
-        if !path.is_empty() {
-            candidates.push(Candidate::new(
-                format!("Tab: {title}"),
-                path,
-                String::new(),
-                Target::Tab(index),
-            ));
-        }
-    }
-    for (title, uri) in listed(places, "uri") {
-        // The URI keeps every byte of the folder's name (W-132).
-        let Some(path) = path_from_uri(uri.as_bytes()) else {
-            continue;
-        };
-        candidates.push(Candidate::new(
-            format!("Place: {title}"),
-            display_name(path.as_os_str().as_encoded_bytes()).into_owned(),
-            String::new(),
-            Target::Folder(path),
-        ));
-    }
-    for location in recent {
-        candidates.push(match location {
-            Location::Folder(path) => Candidate::new(
-                format!("Recent: {}", folder_label(path)),
-                display_name(path.as_os_str().as_encoded_bytes()).into_owned(),
-                String::new(),
-                Target::Folder(path.clone()),
-            ),
-            Location::Remote(address) => {
-                let shown = address.to_string();
-                Candidate::new(
-                    format!("Recent: {}", rustphin_view::remote::short_name(&shown)),
-                    shown,
-                    String::new(),
-                    Target::Remote(address.clone()),
-                )
-            }
-        });
-    }
-    candidates.push(Candidate::new(
-        "History: Clear recent folders".to_owned(),
-        "Forget saved folder visits on this computer".to_owned(),
-        String::new(),
-        Target::ClearHistory,
-    ));
-    candidates
+    let tabs: Vec<(String, Option<PathBuf>)> = listed(tabs, "path")
+        .into_iter()
+        .map(|(title, path)| (title, (!path.is_empty()).then(|| PathBuf::from(path))))
+        .collect();
+    // The URI keeps every byte of the folder's name (W-132).
+    let places: Vec<(String, PathBuf)> = listed(places, "uri")
+        .into_iter()
+        .filter_map(|(title, uri)| Some((title, path_from_uri(uri.as_bytes())?)))
+        .collect();
+    palette::candidates(&tabs, &places, recent)
 }
 
 /// What choosing `target` does, for QML. A folder goes as its `file://`

@@ -25,6 +25,14 @@ pub struct Location {
     spare: TextEdit,
 }
 
+impl Location {
+    /// What a field edits in the frame it closes in: RUNE asks a field
+    /// that has just gone for its text once more.
+    pub fn spare(&mut self) -> &mut TextEdit {
+        &mut self.spare
+    }
+}
+
 /// Shows the location as a field with all of it selected, so typing replaces
 /// it; Ctrl+L again with everything selected goes back to the crumbs, as
 /// Dolphin's replaceLocation does (W-076s).
@@ -133,6 +141,8 @@ fn button(t: &Theme, item: &Item) -> Option<El> {
         },
         Item::Hidden => |s, _| s.pane_mut().toggle_hidden(),
         Item::View => |s, _| s.pane_mut().next_mode(),
+        Item::Split => |s, _| s.tabs.toggle_split(),
+        Item::Palette => |s, _| crate::palette::open(s),
         // The other items come with their slices (W-173e, W-173f).
         _ => return None,
     };

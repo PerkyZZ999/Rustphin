@@ -8,6 +8,17 @@ under decision D-018. Neither this inventory nor the earlier replay
 guarantees secure erasure or the absence of network activity on every
 execution path.
 
+The RUNE interface being built beside the Qt one (W-173, D-042;
+`rustphin-rune`, not installed or shipped until the switch, W-173i) reads
+and writes the same files as the Qt interface, never files of its own: the
+settings and each folder's view, the place groups and KDE's shared places,
+the shared thumbnail cache, and since 2026-11-21 the recent folders
+(`recent-locations.toml`, its visits recorded as the Qt build records
+them; the palette's **History: Clear recent folders** clears them). It does
+not save the open tabs (`session.toml`) yet. Its single-instance service is
+`org.rustphin.RustphinRune` on the session bus. Its headless tests read and
+write none of these files.
+
 ## Connections and external applications
 
 Rustphin has no application-owned HTTP client, remote service, updater or

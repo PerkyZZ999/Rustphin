@@ -37,6 +37,10 @@ pub struct Ui {
     pub places: crate::places::PlacesSide,
     /// The location bar.
     pub location: crate::toolbar::Location,
+    /// The command palette, while it is open.
+    pub palette: Option<crate::palette::Palette>,
+    /// Whether the folders visited go in the recent folders; never in tests.
+    history: bool,
     /// Work posted back from other threads.
     inbox: crate::post::Inbox,
     /// The latest notice and whether it is an error, in the status line
@@ -50,6 +54,7 @@ impl Ui {
     pub fn new(start: PathBuf, service: Option<rune::AppHandle<Service>>) -> Self {
         let mut ui = Self::opening(start);
         ui.service = service;
+        ui.history = true;
         ui
     }
 
@@ -89,6 +94,8 @@ impl Ui {
             service: None,
             places: crate::places::PlacesSide::new(),
             location: crate::toolbar::Location::default(),
+            palette: None,
+            history: false,
             inbox: crate::post::Inbox::new(None),
             notice: None,
         };
@@ -104,6 +111,12 @@ impl Ui {
     /// The pane that has the keyboard, to change.
     pub fn pane_mut(&mut self) -> &mut Pane {
         self.tabs.active_mut()
+    }
+
+    /// Whether the folders visited go in the recent folders (not in tests,
+    /// which must never touch the user's history).
+    pub fn records_history(&self) -> bool {
+        self.history
     }
 
     /// Something workers post to the window with.
@@ -139,6 +152,9 @@ pub fn setup(s: &mut Ui, waker: Waker) {
     crate::places::start(s, &poster);
     s.icons = Some(crate::types::Icons::new(waker.clone()));
     s.tabs.start(waker);
+    if s.history {
+        crate::history::start();
+    }
 }
 
 /// The window is closing: the service counts it.
@@ -158,6 +174,11 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = posted;
     for pane in s.tabs.all_mut() {
         changed |= pane.take_snapshots() | pane.take_scroll() | pane.take_thumbnails();
+        if let Some(folder) = pane.take_visit()
+            && s.history
+        {
+            crate::history::visit(&folder);
+        }
     }
     s.tabs.report();
     let list = s.pane().list_key().to_owned();
@@ -274,6 +295,11 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     }
     if let Some(line) = notice_line {
         window = window.child(line);
+    }
+    // The palette floats over everything else.
+    let window_width = cx.layout_size("toolbar").map_or(f32::MAX, |[w, _]| w);
+    if let Some(palette) = crate::palette::view(s, window_width) {
+        window = window.child(palette);
     }
     if s.own_title_bar() {
         chrome::resize_edges(window)
@@ -1172,5 +1198,202 @@ mod tests {
         rt.frame(1.0 / 60.0);
         let order: Vec<u32> = rt.state.tabs.workspace().tabs().map(|t| t.key()).collect();
         assert_eq!(order, vec![keys[1], keys[0], keys[2]]);
+    }
+
+    fn type_text(rt: &mut Runtime<Ui>, words: &str) {
+        for c in words.chars() {
+            rt.key(KeyEvent {
+                key: Key::Text(c.to_string()),
+                mods: Mods::default(),
+            });
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
+    fn open_palette(rt: &mut Runtime<Ui>) {
+        let shift = Mods {
+            shift: true,
+            ..ctrl()
+        };
+        key(rt, Key::Command('p'), shift);
+        rt.frame(1.0 / 60.0);
+        until(rt, |s| {
+            s.palette.as_ref().is_some_and(|p| !p.results().is_empty())
+        });
+    }
+
+    /// The labels of the results listed, best first.
+    fn results(rt: &Runtime<Ui>) -> Vec<String> {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.role == "option" && !e.exiting)
+            .filter_map(|e| e.label)
+            .collect()
+    }
+
+    #[test]
+    fn the_palette_finds_a_command_by_a_few_letters_and_enter_runs_it() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        open_palette(&mut rt);
+        assert!(results(&rt).len() >= 7, "every command is offered");
+        type_text(&mut rt, "split");
+        until(&mut rt, |s| {
+            s.palette
+                .as_ref()
+                .is_some_and(|p| p.chosen_label() == Some("Workspace: Toggle split view"))
+        });
+        assert_eq!(
+            results(&rt).first().map(String::as_str),
+            Some("Workspace: Toggle split view")
+        );
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.state.palette.is_none(),
+            "running a result closes the palette"
+        );
+        assert!(rt.state.tabs.workspace().active().is_split());
+    }
+
+    #[test]
+    fn the_palette_offers_the_tabs_moves_with_the_arrows_and_escape_closes_it() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        // A second tab goes into Documents; the first stays where it was.
+        key(&mut rt, Key::Command('t'), ctrl());
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Down, Mods::default());
+        key(&mut rt, Key::Enter, Mods::default());
+        until(&mut rt, |s| s.title == "Documents");
+        key(
+            &mut rt,
+            Key::Text("1".into()),
+            Mods {
+                alt: true,
+                ..Mods::default()
+            },
+        );
+        until(&mut rt, |s| s.title != "Documents");
+        // The first tab shows; the palette takes us to the second.
+        open_palette(&mut rt);
+        type_text(&mut rt, "tab documents");
+        until(&mut rt, |s| {
+            s.palette
+                .as_ref()
+                .is_some_and(|p| p.chosen_label() == Some("Tab: Documents"))
+        });
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.palette.is_none(), "Escape closes it");
+        assert_eq!(rt.state.tabs.workspace().active_index(), 0);
+        // Down moves the highlight; a press on a result runs it.
+        open_palette(&mut rt);
+        let first = rt
+            .state
+            .palette
+            .as_ref()
+            .unwrap()
+            .chosen_label()
+            .map(str::to_owned);
+        rt.key(KeyEvent {
+            key: Key::Down,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        let second = rt
+            .state
+            .palette
+            .as_ref()
+            .unwrap()
+            .chosen_label()
+            .map(str::to_owned);
+        assert_eq!(first.as_ref(), results(&rt).first());
+        assert_eq!(
+            second.as_ref(),
+            results(&rt).get(1),
+            "Down goes to the next result"
+        );
+        type_text(&mut rt, "tab documents");
+        until(&mut rt, |s| {
+            s.palette
+                .as_ref()
+                .is_some_and(|p| p.chosen_label() == Some("Tab: Documents"))
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let row = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "option" && e.label.as_deref() == Some("Tab: Documents"))
+            .unwrap()
+            .rect;
+        rt.pointer_down(row[0] + 20.0, row[1] + row[3] / 2.0);
+        rt.pointer_up(row[0] + 20.0, row[1] + row[3] / 2.0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.palette.is_none());
+        assert_eq!(rt.state.tabs.workspace().active_index(), 1);
+    }
+
+    #[test]
+    fn a_command_this_build_lacks_says_so_instead_of_doing_nothing() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        open_palette(&mut rt);
+        type_text(&mut rt, "new folder");
+        until(&mut rt, |s| {
+            s.palette
+                .as_ref()
+                .is_some_and(|p| p.chosen_label() == Some("Files: New folder"))
+        });
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(&rt.state.notice, Some((words, false)) if words.contains("New folder")));
+    }
+
+    #[test]
+    fn clearing_the_recent_folders_keeps_the_palette_open_to_say_so() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        open_palette(&mut rt);
+        type_text(&mut rt, "clear recent");
+        until(&mut rt, |s| {
+            s.palette
+                .as_ref()
+                .is_some_and(|p| p.chosen_label() == Some("History: Clear recent folders"))
+        });
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.palette.is_some());
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.label.as_deref() == Some("Recent folders cleared.")
+                    || e.text.as_deref() == Some("Recent folders cleared."))
+        );
+    }
+
+    #[test]
+    fn the_split_and_palette_buttons_do_what_their_keys_do() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        tool(&mut rt, "split");
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.tabs.workspace().active().is_split());
+        tool(&mut rt, "palette");
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.palette.is_some());
     }
 }

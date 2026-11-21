@@ -2,7 +2,11 @@
 //! row a query's answer selects (W-114b2). The palette's window stays with
 //! each interface.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use rustphin_core::display_name;
+
+use crate::{location::Location, workspace::folder_label};
 
 /// What choosing a result does.
 #[derive(Debug, Clone)]
@@ -63,6 +67,64 @@ pub fn command_candidates() -> Vec<Candidate> {
             )
         })
         .collect()
+}
+
+/// Every row the palette offers: the commands, the window's tabs (each
+/// `(title, folder)`, a tab with no folder yet left out), the places
+/// (`(title, folder)`), the recent folders, newest first, and a row that
+/// forgets them. Folders are kept as paths, so a name that is not UTF-8
+/// opens byte for byte (W-132); the words shown are lossy.
+pub fn candidates(
+    tabs: &[(String, Option<PathBuf>)],
+    places: &[(String, PathBuf)],
+    recent: &[Location],
+) -> Vec<Candidate> {
+    let shown = |path: &Path| display_name(path.as_os_str().as_encoded_bytes()).into_owned();
+    let mut candidates = command_candidates();
+    for (index, (title, folder)) in tabs.iter().enumerate() {
+        if let Some(folder) = folder {
+            candidates.push(Candidate::new(
+                format!("Tab: {title}"),
+                shown(folder),
+                String::new(),
+                Target::Tab(index),
+            ));
+        }
+    }
+    for (title, folder) in places {
+        candidates.push(Candidate::new(
+            format!("Place: {title}"),
+            shown(folder),
+            String::new(),
+            Target::Folder(folder.clone()),
+        ));
+    }
+    for location in recent {
+        candidates.push(match location {
+            Location::Folder(path) => Candidate::new(
+                format!("Recent: {}", folder_label(path)),
+                shown(path),
+                String::new(),
+                Target::Folder(path.clone()),
+            ),
+            Location::Remote(address) => {
+                let words = address.to_string();
+                Candidate::new(
+                    format!("Recent: {}", crate::remote::short_name(&words)),
+                    words,
+                    String::new(),
+                    Target::Remote(address.clone()),
+                )
+            }
+        });
+    }
+    candidates.push(Candidate::new(
+        "History: Clear recent folders".to_owned(),
+        "Forget saved folder visits on this computer".to_owned(),
+        String::new(),
+        Target::ClearHistory,
+    ));
+    candidates
 }
 
 /// A result's label split into its category and its name: "View: Show
@@ -240,9 +302,58 @@ impl Results {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
-    use super::{Results, result_icon, split_label};
-    use crate::icons::Icon as I;
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::PathBuf};
+
+    use super::{Results, Target, candidates, result_icon, split_label};
+    use crate::{icons::Icon as I, location::Location};
+
+    #[test]
+    fn tabs_places_and_recent_folders_join_the_commands() {
+        let all = candidates(
+            &[
+                (
+                    "Pictures".to_owned(),
+                    Some(PathBuf::from("/home/u/Pictures")),
+                ),
+                ("Opening".to_owned(), None),
+            ],
+            &[("Home".to_owned(), PathBuf::from("/home/u"))],
+            &[Location::Folder("/srv/old".into())],
+        );
+        let labels: Vec<&str> = all.iter().map(|c| c.label.as_str()).collect();
+        assert!(labels.contains(&"Tab: Pictures"));
+        assert!(
+            !labels.contains(&"Tab: Opening"),
+            "a tab with no folder yet"
+        );
+        assert!(labels.contains(&"Place: Home"));
+        assert!(labels.contains(&"Recent: old"));
+        assert_eq!(labels.last(), Some(&"History: Clear recent folders"));
+        assert_eq!(labels.first(), Some(&"Navigation: Back"));
+        let tab = all.iter().find(|c| c.label == "Tab: Pictures").unwrap();
+        assert!(matches!(tab.target, Target::Tab(0)));
+        assert_eq!(tab.search, "Tab: Pictures /home/u/Pictures");
+    }
+
+    #[test]
+    fn places_and_recent_folders_outside_utf8_open_byte_for_byte() {
+        let folder = PathBuf::from(OsStr::from_bytes(b"/srv/caf\xe9"));
+        let all = candidates(
+            &[],
+            &[("Caf".to_owned(), folder.clone())],
+            &[Location::Folder(folder.clone())],
+        );
+        let opened: Vec<&PathBuf> = all
+            .iter()
+            .filter_map(|c| match &c.target {
+                Target::Folder(path) => Some(path),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(opened, vec![&folder, &folder]);
+    }
 
     #[test]
     fn a_command_shows_its_toolbar_or_menu_icon_and_others_their_category() {

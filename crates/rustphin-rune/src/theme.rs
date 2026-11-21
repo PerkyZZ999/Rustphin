@@ -42,6 +42,14 @@ pub struct Theme {
     pub chrome_raised: Color,
     /// The file list's surface.
     pub content: Color,
+    /// Floating surfaces: menus, the palette, dialogs (solid, D-017).
+    pub raised: Color,
+    /// Dims the window under a modal surface.
+    pub scrim: Color,
+    /// A floating surface's royal-blue outline.
+    pub border_accent: Color,
+    /// The soft halo just outside a floating surface (D-038).
+    pub glow: Color,
     /// Primary text.
     pub text: Color,
     /// Secondary text and inactive icons.
@@ -50,6 +58,8 @@ pub struct Theme {
     pub accent: Color,
     /// Selected entries' fill.
     pub selection: Color,
+    /// The selection under the pointer.
+    pub selection_hover: Color,
     /// Text on the selection.
     pub on_selection: Color,
     /// Dividers between regions.
@@ -79,10 +89,15 @@ impl Theme {
             chrome: color(c.chrome),
             chrome_raised: color(c.chrome_raised),
             content: color(c.content),
+            raised: color(c.raised),
+            scrim: color(c.scrim),
+            border_accent: color(c.border_accent),
+            glow: color(c.glow),
             text: color(c.text),
             text_muted: color(c.text_muted),
             accent: color(c.accent),
             selection: color(c.selection),
+            selection_hover: color(c.selection_hover),
             on_selection: color(c.on_selection),
             border: color(c.border),
             border_strong: color(c.border_strong),
@@ -103,6 +118,11 @@ impl Theme {
     /// Interface text (`body-md`).
     pub fn body(&self) -> TextStyle {
         TextStyle::new(text::BODY * self.text_scale, 400.0)
+    }
+
+    /// Secondary words: notes under a list, captions (`body-sm`).
+    pub fn small(&self) -> TextStyle {
+        TextStyle::new(text::SMALL * self.text_scale, 400.0)
     }
 
     /// Sizes, dates, paths and counts (`data-md`), in the data face.

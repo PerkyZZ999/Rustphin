@@ -87,6 +87,7 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
             s.tabs.activate_number(usize::from(number));
         }
         W::ToggleSplit => s.tabs.toggle_split(),
+        W::OpenPalette => crate::palette::open(s),
         W::FocusOtherView => s.tabs.focus_other(),
         // Tab: the other view; the places panel's turn comes with its
         // keyboard.

@@ -20,6 +20,7 @@ use rustphin_view::{
     pane::{
         Columns, PreviewPlace, StatusFacts, TypeAhead, entry_opacity, status_parts, total_size,
     },
+    pane_state::PaneState,
     thumbs::{Thumbs, has_thumbnail},
 };
 
@@ -59,9 +60,13 @@ pub struct Pane {
     serial: u32,
     model: Option<DirectoryModel>,
     incoming: Option<flume::Receiver<(Arc<Snapshot>, Keys)>>,
-    snapshot: Option<Arc<Snapshot>>,
+    /// The listing shown, the selection in it and what arrives next
+    /// (`rustphin_view::pane_state`, as in the Qt pane).
+    state: PaneState,
+    /// A folder listed in full for the first time since it was entered,
+    /// for the recent folders.
+    visited: Option<PathBuf>,
     keys: Keys,
-    selection: Selection,
     type_ahead: TypeAhead,
     options: ViewOptions,
     zone: TimeZone,
@@ -134,9 +139,9 @@ impl Pane {
             serial,
             model: None,
             incoming: None,
-            snapshot: None,
+            state: PaneState::default(),
+            visited: None,
             keys: Keys::default(),
-            selection: Selection::default(),
             type_ahead: TypeAhead::default(),
             options: ViewOptions {
                 details: true,
@@ -260,7 +265,8 @@ impl Pane {
         changed
     }
 
-    /// Takes the newest snapshot; true when the view must change.
+    /// Takes the newest snapshot; true when the view must change. One
+    /// older than the listing last asked for is passed over.
     pub fn take_snapshots(&mut self) -> bool {
         let Some(incoming) = &self.incoming else {
             return false;
@@ -268,40 +274,45 @@ impl Pane {
         let Some((snapshot, keys)) = incoming.try_iter().last() else {
             return false;
         };
+        // Keys only grow: the newest serve every listing.
         self.keys = keys;
-        let new_folder = self
-            .snapshot
-            .as_ref()
-            .is_none_or(|old| old.path() != snapshot.path());
-        if new_folder {
-            self.selection.clear();
+        let path = snapshot.path().to_owned();
+        let Some(arrival) = self.state.arrive(snapshot, None) else {
+            return false;
+        };
+        if arrival.new_folder {
             self.thumbs.get_mut().drop_waiting();
-            if let Some(view) = crate::prefs::with(|store| store.view_for(snapshot.path())) {
+            if let Some(view) = crate::prefs::with(|store| store.view_for(&path)) {
                 self.take_view(view);
             }
-        } else if self
-            .snapshot
-            .as_ref()
-            .is_some_and(|old| old.generation() != snapshot.generation())
-        {
+        } else if arrival.reread {
             // The folder was read again: its pictures may have changed.
-            self.thumbs.get_mut().forget_folder(snapshot.path());
+            self.thumbs.get_mut().forget_folder(&path);
         }
-        self.selection.sync(&snapshot);
-        self.snapshot = Some(snapshot);
+        if arrival.visited {
+            self.visited = Some(path);
+        }
         true
+    }
+
+    /// The folder listed in full for the first time since it was entered,
+    /// once, for the recent folders.
+    pub fn take_visit(&mut self) -> Option<PathBuf> {
+        self.visited.take()
     }
 
     /// The folder whose entries are shown, if any: the snapshot's, not the
     /// model's, so the title never names a folder before its entries show.
     pub fn location(&self) -> Option<PathBuf> {
-        self.snapshot.as_ref().map(|s| s.path().to_owned())
+        self.state.snapshot().map(|s| s.path().to_owned())
     }
 
-    /// Remembers when the listing of `generation` was asked for.
-    fn ask(&self, generation: Option<u64>) -> bool {
+    /// Remembers when the listing of `generation` was asked for; older
+    /// listings are passed over from now on.
+    fn ask(&mut self, generation: Option<u64>) -> bool {
         if let Some(generation) = generation {
             self.asked.set(Some((Instant::now(), generation)));
+            self.state.asked(generation);
         }
         generation.is_some()
     }
@@ -311,7 +322,7 @@ impl Pane {
     /// once, for the first frame that shows its entries (R-101).
     pub fn answered(&self) -> Option<(Instant, usize, bool)> {
         let (at, generation) = self.asked.get()?;
-        let snapshot = self.snapshot.as_ref()?;
+        let snapshot = self.state.snapshot()?;
         let shows = !snapshot.is_empty() || !snapshot.is_loading();
         if snapshot.generation() < generation || !shows {
             return None;
@@ -322,8 +333,8 @@ impl Pane {
 
     /// The rows of a listing that has finished arriving, if it has.
     pub fn loaded_rows(&self) -> Option<usize> {
-        self.snapshot
-            .as_ref()
+        self.state
+            .snapshot()
             .filter(|s| !s.is_loading())
             .map(|s| s.len())
     }
@@ -355,6 +366,9 @@ impl Pane {
     /// Reads the folder again.
     pub fn reload(&mut self) -> bool {
         let generation = self.model.as_mut().and_then(DirectoryModel::reload);
+        if let Some(generation) = generation {
+            self.state.reload_asked(generation);
+        }
         self.ask(generation)
     }
 
@@ -455,10 +469,10 @@ impl Pane {
 
     /// Opens the focused entry if it is a folder; true when it was.
     pub fn open_focused(&mut self) -> bool {
-        let Some(snapshot) = self.snapshot.clone() else {
+        let Some(snapshot) = self.state.snapshot().cloned() else {
             return false;
         };
-        let Some(row) = self.selection.focus_row(&snapshot) else {
+        let Some(row) = self.state.selection().focus_row(&snapshot) else {
             return false;
         };
         if !snapshot.is_container(row) {
@@ -471,25 +485,25 @@ impl Pane {
     /// A press on the entry `id`: select it alone, add or take it away
     /// (Ctrl), or extend to it (Shift), as in Dolphin.
     pub(crate) fn press(&mut self, id: u32, mods: rune::Mods) {
-        let Some(snapshot) = self.snapshot.clone() else {
+        let Some(snapshot) = self.state.snapshot().cloned() else {
             return;
         };
         let Some(row) = snapshot.row_of_entry(id) else {
             return;
         };
         if mods.shift {
-            self.selection.extend_to(&snapshot, row);
+            self.state.selection_mut().extend_to(&snapshot, row);
         } else if mods.ctrl {
-            self.selection.toggle(&snapshot, row);
+            self.state.selection_mut().toggle(&snapshot, row);
         } else {
-            self.selection.select_only(&snapshot, row);
+            self.state.selection_mut().select_only(&snapshot, row);
         }
     }
 
     /// The entry id of `name`, while it is listed.
     #[cfg(test)]
     pub(crate) fn id_of(&self, name: &str) -> Option<u32> {
-        let snapshot = self.snapshot.as_ref()?;
+        let snapshot = self.state.snapshot()?;
         snapshot
             .row_of(name.as_bytes())
             .map(|row| snapshot.entry_id(row))
@@ -499,7 +513,7 @@ impl Pane {
     /// (W-167).
     fn press_empty(&mut self) {
         if !std::mem::take(&mut self.band_ended) {
-            self.selection.clear();
+            self.state.selection_mut().clear();
         }
     }
 
@@ -507,7 +521,7 @@ impl Pane {
     /// touches are selected, added to the selection with Ctrl, as in the Qt
     /// pane.
     fn band_drag(&mut self, drag: &rune::Drag, mods: rune::Mods) {
-        let Some(snapshot) = self.snapshot.clone() else {
+        let Some(snapshot) = self.state.snapshot().cloned() else {
             return;
         };
         let [sx, sy] = self.scrolled.get();
@@ -523,7 +537,7 @@ impl Pane {
                 self.band_start = Some(at(drag.x, drag.y));
                 self.band_ended = false;
                 self.band_kept = if mods.ctrl {
-                    self.selection.clone()
+                    self.state.selection().clone()
                 } else {
                     Selection::default()
                 };
@@ -534,10 +548,14 @@ impl Pane {
                 let band = Rect::between(start, at(drag.x, drag.y));
                 let rows = self.grid(snapshot.len()).rows_in(band);
                 if mods.ctrl {
-                    self.selection = self.band_kept.clone();
-                    self.selection.select_rows(&snapshot, rows, true);
+                    *self.state.selection_mut() = self.band_kept.clone();
+                    self.state
+                        .selection_mut()
+                        .select_rows(&snapshot, rows, true);
                 } else {
-                    self.selection.select_rows(&snapshot, rows, false);
+                    self.state
+                        .selection_mut()
+                        .select_rows(&snapshot, rows, false);
                 }
                 self.band = Some(band);
             }
@@ -551,10 +569,10 @@ impl Pane {
     /// Moves the keyboard focus by `step`; with `extend`, selects the range
     /// to it (the arrows, Home, End, Page Up and Down, with Shift).
     pub fn step(&mut self, step: Step, extend: bool, tx: &mut Tx) {
-        let Some(snapshot) = self.snapshot.clone() else {
+        let Some(snapshot) = self.state.snapshot().cloned() else {
             return;
         };
-        let focus = self.selection.focus_row(&snapshot);
+        let focus = self.state.selection().focus_row(&snapshot);
         let target = self.grid(snapshot.len()).step(focus, step);
         self.focus_on(target, extend, tx);
     }
@@ -562,13 +580,13 @@ impl Pane {
     /// Jumps to the next entry starting with what was typed lately; false
     /// when `typed` is not text to look for.
     pub fn type_ahead(&mut self, typed: &str, tx: &mut Tx) -> bool {
-        let Some(snapshot) = self.snapshot.clone() else {
+        let Some(snapshot) = self.state.snapshot().cloned() else {
             return false;
         };
         if typed.trim().is_empty() {
             return false;
         }
-        let focus = self.selection.focus_row(&snapshot);
+        let focus = self.state.selection().focus_row(&snapshot);
         let target = self
             .type_ahead
             .find(typed, Instant::now(), &snapshot, focus);
@@ -578,16 +596,16 @@ impl Pane {
 
     /// Selects and reveals `target`, or extends the selection to it.
     fn focus_on(&mut self, target: Option<usize>, extend: bool, tx: &mut Tx) {
-        let Some(snapshot) = self.snapshot.clone() else {
+        let Some(snapshot) = self.state.snapshot().cloned() else {
             return;
         };
         let Some(row) = target.filter(|_| !snapshot.is_empty()) else {
             return;
         };
         if extend {
-            self.selection.extend_to(&snapshot, row);
+            self.state.selection_mut().extend_to(&snapshot, row);
         } else {
-            self.selection.select_only(&snapshot, row);
+            self.state.selection_mut().select_only(&snapshot, row);
         }
         if self.mode == ViewMode::Compact {
             self.reveal_column(row, tx);
@@ -598,21 +616,21 @@ impl Pane {
 
     /// Selects every entry (Ctrl+A).
     pub fn select_all(&mut self) {
-        if let Some(snapshot) = self.snapshot.clone() {
-            self.selection.select_all(&snapshot);
+        if let Some(snapshot) = self.state.snapshot().cloned() {
+            self.state.selection_mut().select_all(&snapshot);
         }
     }
 
     /// Selects exactly the entries that were not (Ctrl+Shift+A).
     pub fn invert_selection(&mut self) {
-        if let Some(snapshot) = self.snapshot.clone() {
-            self.selection.invert(&snapshot);
+        if let Some(snapshot) = self.state.snapshot().cloned() {
+            self.state.selection_mut().invert(&snapshot);
         }
     }
 
     /// Selects nothing (Escape).
     pub fn clear_selection(&mut self) {
-        self.selection.clear();
+        self.state.selection_mut().clear();
     }
 
     /// Folders before files, or mixed with them.
@@ -641,7 +659,7 @@ impl Pane {
 
     /// The key of the line of the list holding entry `row`: its first entry's.
     fn line_key(&self, row: usize) -> Option<&str> {
-        let snapshot = self.snapshot.as_ref()?;
+        let snapshot = self.state.snapshot()?;
         let first = row - row % self.lanes.get().max(1);
         self.keys
             .get(snapshot.entry_id(first) as usize)
@@ -650,10 +668,11 @@ impl Pane {
 
     /// The paths of the selected entries.
     pub fn selected_paths(&self) -> Vec<PathBuf> {
-        let Some(snapshot) = &self.snapshot else {
+        let Some(snapshot) = self.state.snapshot() else {
             return Vec::new();
         };
-        self.selection
+        self.state
+            .selection()
             .rows(snapshot)
             .into_iter()
             .map(|row| snapshot.entry_path(row))
@@ -665,7 +684,7 @@ impl Pane {
         if let Some(error) = &self.error {
             return error.clone();
         }
-        let Some(snapshot) = &self.snapshot else {
+        let Some(snapshot) = self.state.snapshot() else {
             return "Opening…".to_owned();
         };
         if snapshot.total() == 0 && !snapshot.is_loading() {
@@ -675,7 +694,7 @@ impl Pane {
             snapshot.generation(),
             snapshot.len(),
             snapshot.is_loading(),
-            self.selection.revision(),
+            self.state.selection().revision(),
         );
         if let Some((cached, words)) = &*self.status.borrow()
             && *cached == key
@@ -688,7 +707,7 @@ impl Pane {
     }
 
     fn status_words(&self, snapshot: &Snapshot) -> String {
-        let selected = self.selection.rows(snapshot);
+        let selected = self.state.selection().rows(snapshot);
         let parts = status_parts(&StatusFacts {
             shown: snapshot.len(),
             unfiltered: snapshot.unfiltered_len(),
@@ -840,9 +859,9 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
         _ => 1,
     };
     pane.lanes.set(lanes);
-    let count = pane.snapshot.as_ref().map_or(0, |s| s.len());
+    let count = pane.state.snapshot().map_or(0, |s| s.len());
     let lines = count.div_ceil(lanes);
-    let generation = pane.snapshot.as_ref().map_or(0, |s| s.generation());
+    let generation = pane.state.snapshot().map_or(0, |s| s.generation());
     let build = match pane.mode {
         ViewMode::Icons => icon_line,
         _ => entry_row,
@@ -889,7 +908,7 @@ fn compact(s: &Ui, at: At, width: f32, height: f32) -> El {
     let pitch = layout.cell_width.unwrap_or(1.0);
     let lanes = layout.rows((height - 2.0 * space::XS).max(0.0));
     pane.lanes.set(lanes);
-    let count = pane.snapshot.as_ref().map_or(0, |s| s.len());
+    let count = pane.state.snapshot().map_or(0, |s| s.len());
     let columns = count.div_ceil(lanes);
     let visible = ((width / pitch).floor() as usize).max(1);
     pane.compact_visible.set(visible);
@@ -969,14 +988,14 @@ fn with_band(s: &Ui, at: At, viewport: El) -> El {
 fn compact_cell(s: &Ui, at: At, i: usize) -> El {
     let t = &s.theme;
     let pane = s.tabs.at(at);
-    let Some(snapshot) = pane.snapshot.as_ref() else {
+    let Some(snapshot) = pane.state.snapshot() else {
         return el();
     };
     let layout = pane.layout();
     let id = snapshot.entry_id(i);
     let name = String::from_utf8_lossy(snapshot.name(i)).into_owned();
-    let selected = pane.selection.contains(snapshot, i);
-    let focused = pane.selection.focus_row(snapshot) == Some(i);
+    let selected = pane.state.selection().contains(snapshot, i);
+    let focused = pane.state.selection().focus_row(snapshot) == Some(i);
     let fill = match (selected, focused) {
         (true, _) => t.selection,
         (false, true) => t.current,
@@ -1018,8 +1037,8 @@ fn line_key(s: &Ui, at: At, line: usize) -> Cow<'_, str> {
     let pane = s.tabs.at(at);
     let first = line * pane.lanes.get().max(1);
     let key = pane
-        .snapshot
-        .as_ref()
+        .state
+        .snapshot()
         .and_then(|snapshot| pane.keys.get(snapshot.entry_id(first) as usize));
     Cow::Borrowed(key.map_or("", |key| &**key))
 }
@@ -1051,7 +1070,7 @@ fn entry_handlers(entry: El, at: At, id: u32) -> El {
 /// An entry's theme icon at `side` points, or the interface's own.
 fn entry_glyph(s: &Ui, at: At, i: usize, side: f32, selected: bool) -> El {
     let t = &s.theme;
-    let Some(snapshot) = s.tabs.at(at).snapshot.as_ref() else {
+    let Some(snapshot) = s.tabs.at(at).state.snapshot() else {
         return el();
     };
     let folder = snapshot.is_container(i);
@@ -1080,7 +1099,7 @@ fn entry_glyph(s: &Ui, at: At, i: usize, side: f32, selected: bool) -> El {
 /// made; asking makes it (`Thumbs::get`).
 fn thumbnail(s: &Ui, at: At, i: usize, typed: &[u8], side: f32) -> Option<rune::Image> {
     let pane = s.tabs.at(at);
-    let snapshot = pane.snapshot.as_ref()?;
+    let snapshot = pane.state.snapshot()?;
     let place = PreviewPlace {
         container: snapshot.is_container(i),
         previews_on: pane.thumbs.borrow().shown(),
@@ -1099,7 +1118,7 @@ fn thumbnail(s: &Ui, at: At, i: usize, typed: &[u8], side: f32) -> Option<rune::
 /// Line `line` of the icons view: its entries side by side.
 fn icon_line(s: &Ui, at: At, line: usize) -> El {
     let pane = s.tabs.at(at);
-    let Some(snapshot) = pane.snapshot.as_ref() else {
+    let Some(snapshot) = pane.state.snapshot() else {
         return el();
     };
     let lanes = pane.lanes.get().max(1);
@@ -1116,15 +1135,15 @@ fn icon_line(s: &Ui, at: At, line: usize) -> El {
 fn icon_cell(s: &Ui, at: At, i: usize) -> El {
     let t = &s.theme;
     let pane = s.tabs.at(at);
-    let Some(snapshot) = pane.snapshot.as_ref() else {
+    let Some(snapshot) = pane.state.snapshot() else {
         return el();
     };
     let layout = pane.layout();
     let cell = layout.cell_width.unwrap_or(layout.row_height);
     let id = snapshot.entry_id(i);
     let name = String::from_utf8_lossy(snapshot.name(i)).into_owned();
-    let selected = pane.selection.contains(snapshot, i);
-    let focused = pane.selection.focus_row(snapshot) == Some(i);
+    let selected = pane.state.selection().contains(snapshot, i);
+    let focused = pane.state.selection().focus_row(snapshot) == Some(i);
     let fill = match (selected, focused) {
         (true, _) => t.selection,
         (false, true) => t.current,
@@ -1171,8 +1190,8 @@ fn dragged_paths(pane: &Pane, id: u32) -> Vec<PathBuf> {
     if !paths.is_empty() {
         return paths;
     }
-    pane.snapshot
-        .as_ref()
+    pane.state
+        .snapshot()
         .and_then(|s| s.row_of_entry(id).map(|row| s.entry_path(row)))
         .into_iter()
         .collect()
@@ -1181,15 +1200,15 @@ fn dragged_paths(pane: &Pane, id: u32) -> Vec<PathBuf> {
 fn entry_row(s: &Ui, at: At, i: usize) -> El {
     let t = &s.theme;
     let pane = s.tabs.at(at);
-    let Some(snapshot) = pane.snapshot.as_ref() else {
+    let Some(snapshot) = pane.state.snapshot() else {
         return el();
     };
     let id = snapshot.entry_id(i);
     // Names are bytes; this lossy text is for drawing only.
     let name = String::from_utf8_lossy(snapshot.name(i)).into_owned();
     let folder = snapshot.is_container(i);
-    let selected = pane.selection.contains(snapshot, i);
-    let focused = pane.selection.focus_row(snapshot) == Some(i);
+    let selected = pane.state.selection().contains(snapshot, i);
+    let focused = pane.state.selection().focus_row(snapshot) == Some(i);
     let ink = if selected { t.on_selection } else { t.text };
     let fill = match (selected, focused) {
         (true, _) => t.selection,
