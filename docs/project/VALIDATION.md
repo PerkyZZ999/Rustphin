@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-21 — W-173a RUNE spike against the go/no-go criteria
+- **Phase:** 2 Discovery (spike, for D-042)
+- **Result:** pass, with two items open (edge resize of a borderless window; the cold-cache first start)
+- **Built:** `spikes/rune` (throwaway, outside the workspace): RUNE `dev` `c6df83fe`, a details list of a folder over `rustphin-core` with `virtual_rows` keyed by entry id and `virtual_rows_version` by snapshot generation; a translucent window; `src/wl.rs` takes the `wl_surface` from `WindowHandle::with_raw_handle`, recovers the display with `wl_proxy_get_display`, asks for blur through `ext-background-effect-v1`, and keeps a `wl_data_device` and `wl_pointer` of its own for drops in and drags out.
+- **Measured (isolated KWin session, 60 Hz, release build, Intel Arc B580 over Vulkan, the 500,000-entry folder):** folder opened again in the running window (F5): 143.7, 129.6, 128.8 ms to the frame showing all 500,000 rows. First sort by size while sizes loaded: 224.1 ms. Scrolling by chained glides at 3,000 pt/s: 1,200 intervals twice, median 16.66 ms, p95 18.41 and 18.47 ms, max 24.33 and 24.90 ms, 0 dropped (0.00%). Start to first frame: 1,097 ms on the very first launch (empty shader cache), then 465, 472, 399, 367, 394, 469 and 298 ms; the first entries were in the first frame. RssAnon after closing the window: 19.5 MB on a 4-entry folder (GPU released), 95 MB with 500,000 entries still held; 96 MB with 500,000 entries shown, 155 MB after the first size sort, 108–122 MB over three reloads.
+- **Observed:** blur asked for and KWin blurred Dolphin's window seen through the spike (isolated session); a row dragged into Dolphin opened Dolphin's drop menu and Copy Here wrote `a.txt` ("alpha"); a file dragged from Dolphin arrived as `file:///…/work/dest/from-dolphin.txt` (Dolphin offered `text/uri-list`, `application/x-kde4-urilist`, `application/vnd.portal.filetransfer`, `application/x-kde-source-id`); with `org.a11y.Status.IsEnabled` set on the session bus, AT-SPI lists each row as "table row" by name with a click action (nothing is exposed before that, as with Qt without its variable). `cargo deny check licenses bans` with the project's `deny.toml`: "bans ok, licenses ok" (duplicate-version warnings only). Built with Rust 1.100.0. Headless `--snap` of rune-kit's examples works on this machine.
+- **Found:** RUNE offers `.window_drag()` but no edge resize for a borderless window (winit's `drag_resize_window` is not exposed); RUNE does not hand out the Wayland display handle (worked around with `wl_proxy_get_display`); RUNE's native popup menus, file drops and drag-out are macOS/Windows only (in-app menus from rune-kit instead; drops and drags through our own data device).
+- **Not verified:** blur on the real desktop; drag to a non-KDE application; Move and Link drags; the file clipboard with RUNE windows (toolkit-independent code, not re-run); a stripped release size.
+- **Waiver:** none
+
 ### 2026-11-19 — W-170 Properties in tabs
 - **Phase:** 6 Implement (v0.2.0, S13)
 - **Result:** pass

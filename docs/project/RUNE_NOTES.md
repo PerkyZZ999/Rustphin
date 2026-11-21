@@ -1,0 +1,129 @@
+# RUNE: notes and references (W-173)
+
+Notes from reading RUNE for the move away from Qt (RUNE_MIGRATION_PLAN.md).
+RUNE is Anomaly's GPU-rendered Rust UI framework: https://github.com/anomalyco/rune.
+Read on 2026-11-21 at `dev` revision `c6df83fe` (pinned by the spike, W-173a).
+Everything here was read in the source or seen running; anything inferred is
+marked so.
+
+## What it is
+
+- A retained, keyed element tree rebuilt by a pure `view(&State, &mut Cx) -> El`
+  function; handlers (`on_press`, `on_drag`, `on_key`, …) are queued and run
+  between frames with `&mut State`, then the view runs again and the diff
+  retargets animated property tracks. Hover and press never re-run the view.
+- Its own stack below that: Taffy layout (`row()`, `col()`, `el()`, `text()`,
+  flexbox and grid), Parley text with its own glyph rasteriser, wgpu rendering
+  (one instanced "uber" pipeline, Vulkan on Linux), winit windows (a vendored
+  0.30 fork), AccessKit accessibility (AT-SPI on Linux through
+  `accesskit_unix`).
+- Crates: `rune` (core), `rune-core` (tokens, colours, themes as data),
+  `rune-motion` (springs, tweens, decay, keyframes, loops, choreography),
+  `rune-kit` (components with `@opencode/ui`'s names), `rune-fx` (GPU effects),
+  `rune-light` (lighting and glass), `rune-text`, `rune-image`, `rune-media`,
+  and smaller ones.
+- MIT licence (GPLv3-compatible). Pre-release: consumers pin a `dev` revision,
+  and "Breaking:" entries appear regularly in CHANGELOG.md. Upstream takes no
+  pull requests; bugs and ideas go in as issues.
+- Toolchain: edition 2024, pinned to Rust 1.99.1 upstream; builds on 1.100.
+  An app must copy Rune's `[patch.crates-io]` table (winit, sctk-adwaita,
+  parley_engine, wgpu-hal, accesskit_windows, accesskit_macos) at the same
+  revision. Linux build needs libxkbcommon and libwayland-client.
+
+## The parts Rustphin needs, and what RUNE has
+
+| Need | RUNE | Where |
+|---|---|---|
+| 500,000-row details list | `El::virtual_rows(count, est_h, key, build)` on a growth stack in a scroll viewport: only the mounted window is built; `virtual_rows_version` skips the per-row key calls | `crates/rune/src/el/virtual_rows.rs` |
+| Icons view (grid) | Virtual rows are vertical only: a grid is rows of N cells (`examples` `tree_swap.rs`) | |
+| Table with columns, sort, resize | `rune_kit::Table` (virtualised, 100k rows at 0.4 ms/frame p50) | `crates/rune-kit/src/containers/table.rs` |
+| Places panel, split view | `rune_kit::shell::{Sidebar, SplitView, PaneState}`, rows with rename-in-place and drag to reorder | `crates/rune-kit/src/shell/` |
+| Tabs | `rune_kit::shell::tab_strip` | |
+| Context menus | `rune_kit::context_menu`, `Menu` (submenus, checkbox and radio items), in-app, clipped to the window; native menus are macOS/Windows only | `crates/rune-kit/src/overlays/menu.rs` |
+| Dialogs, toasts, popovers, selects, comboboxes, tooltips | `rune_kit::{Dialog, Toast, Popover, Select, Combobox}`, `El::help` | `crates/rune-kit/src/overlays/` |
+| Command palette | `examples/launcher` (a palette window), `Combobox`, `PopupList`, `rune::Latest` for latest-wins background queries | |
+| Text fields, inline rename | `text_input`, `rune_kit::TextInput`, IME, undo, `.truncate_middle()` for names | README "Text fields" |
+| Keyboard | `Chord`/`Keybind` (`"mod+shift+t"`), focus groups with type-select, `on_key` routing order documented | README "Key routing" |
+| Several windows (Settings, Properties) | `App::window`, `run_windows`, `WindowSpec`, each with its own state type | README "Multiple windows" |
+| Background mode (W-110) | `App::windowless()`, `keep_running()`, `release_gpu_when_closed()`, `AppHandle::{open, activate(token), update}` from any thread | README "App lifetime" |
+| Thumbnails, icon theme | `Pixels` (thread-safe RGBA, latest wins), `ImageCache` (PNG, JPEG, SVG through resvg, mips), `cache.app_icon` | `crates/rune-image` |
+| Lucide icons | `icon(&Icon, size)` takes SVG bodies into the glyph atlas | |
+| Fonts | `AppSpec::fonts` (bundled faces), `AppSpec::families`, `Family::Named` | |
+| Translucent window | `WindowOptions { transparent: true }` | `crates/rune/src/window/spec.rs` |
+| Raw window handle | `App::on_window(|w| w.with_raw_handle(..))` gives the `wl_surface`; the display handle is not exposed (libwayland's `wl_proxy_get_display` recovers it) | `crates/rune/src/window/handle.rs:178` |
+| Clipboard | text, HTML, PNG through arboard; file lists stay ours (`rustphin-platform::clipboard`, data-control) | |
+| Portal file dialogs | `tx.open_folder(..)` with the `native-file-dialog` feature (XDG portal over zbus) | |
+| Reduced motion | read from KDE's animation duration factor; `Cx::reduced_motion` | |
+| Tests without a window | `Runtime::new(state, view, size, env)`, `rt.find`, `rt.pointer_down/up`, `rt.key`, `rt.presented(key)`, `rt.accessibility_json()`; `--snap`, `--tree`, `--script` on any debug binary | README "Agent tooling" |
+
+## Gaps on Linux and Wayland
+
+Confirmed in the source at `c6df83fe`:
+
+1. **Files dropped in from other applications:** none on Wayland. Rune only
+   consumes winit's `DroppedFile`, and the winit fork has no `wl_data_device`
+   on Wayland (X11 only).
+2. **Dragging files out to other applications:** macOS and Windows only
+   (`drag_out::SUPPORTED`).
+3. **Blur behind the window:** Rune never asks for it. The winit fork has
+   `set_blur` (`org_kde_kwin_blur`, which current KWin no longer
+   advertises, D-010) and Rune does not call it. `system_material` is macOS
+   only; `backdrop_blur` blurs Rune's own content, not the desktop.
+4. **Native popup menus:** none; rune-kit's in-app menus are clipped to the
+   window (no `xdg_popup`).
+5. **Window position:** cannot be set or read on Wayland (as with Qt).
+6. **Interactive layer-shell overlays:** unavailable on Wayland (not needed).
+7. **Media playback and recording:** none on Linux (not needed today).
+
+Rustphin closes 1–3 itself in `rustphin-platform`, on Rune's own Wayland
+connection, the way D-010 did for GPUI: `ext-background-effect-v1` for blur
+(the GPUI-era `blur.rs`, recoverable from commit 72ccb06) and a
+`wl_data_device` of our own on the window's surface for drops in and drags
+out. The spike (W-173a) checks both.
+
+## Motion vocabulary (for MOTION_PLAN.md)
+
+- Springs: `Spring::new(duration, bounce)`; tokens in `rune_core::tok::motion`
+  as (duration s, bounce), enter/exit: INSTANT .1/.1, SNAP .25/.2, SETTLE
+  .3/.24, REFLOW .4/.32, GLIDE .32/.26, MORPH .3+.16/.27+.08, POP .25+.15/.2+.05,
+  DRIFT .85/.6, CAMERA 1.2; `CSS_ENTER`, `CSS_EXIT`, `REDUCED_FADE` (.15 s).
+- Every animated property retargets with its velocity kept. Layout animates
+  per edge; `.lead()`, `.width_leads()`, `.ride_trailing()`.
+- Presence: `.transition(Transition::…)` with `opacity`, `scale`,
+  `scale_anchor`, `offset`, `move_edge`, `push`, `slide`, `blur_replace`,
+  `blur`, `draw`, `reveal`, `asymmetric`, `.hold_layout()`.
+- Stagger: `Stagger::new(gap).from(..)`, `.enter_delay(stagger.delay(i, n))`;
+  rows remounted by a virtual list never replay their entrance.
+- Shared elements: `El::matched(id)` (SwiftUI's matchedGeometryEffect).
+- `.press_scale(0.97)`, `.scale`, `.rotate`, `.origin`, `.offset`, `.blur(σ)`,
+  `.dissolve()` crossfades, `RollingText` (odometer digits), `Sequence`/`Beat`
+  for finite choreography, `LoopSpec` for loops, `Choreography` with cues.
+- `Live<T>` values move opacity, offset, scale, colours and rects without
+  re-running the view (progress bars, drag ghosts).
+- Sticky headers (`.sticky_top`, `.stuck_shadow`), scroll edge fades
+  (`.scroll_edge_fade`), glides (`Tx::scroll_to_with`), `Tx::keep_on_screen`.
+- `rune-fx`: glow, pulse, shimmer, sparkle, grain, aurora, distortion and fills;
+  `rune-light`: soft shadows, bevels, highlights, refracting glass. Both through
+  `App::compositor`.
+- Reduced motion is honoured everywhere: spatial travel snaps and fades take
+  `REDUCED_FADE`.
+
+## Testing with RUNE
+
+- Headless `Runtime` in unit tests (`examples/hello` has one): the view runs,
+  lays out and animates on a virtual clock; tests press, type and read
+  presented rects and the accessibility tree. This covers much of what
+  UI_SCENARIOS.md replays through kwin-mcp today.
+- Every debug build takes `--snap out.png`, `--tree` (elements and
+  accessibility as JSON), `--script steps.json`, `--trace`, `--video`.
+- kwin-mcp still drives the real window over AT-SPI for scenarios that need
+  the desktop (drag and drop, blur, activation).
+
+## References
+
+- Overview: https://github.com/anomalyco/rune
+- Core docs: https://github.com/anomalyco/rune/blob/dev/crates/rune/README.md
+- Components: https://github.com/anomalyco/rune/blob/dev/crates/rune-kit/README.md
+- Examples: https://github.com/anomalyco/rune/tree/dev/examples
+- Demos: https://github.com/anomalyco/rune/tree/dev/demo
+- Changelog: https://github.com/anomalyco/rune/blob/dev/CHANGELOG.md

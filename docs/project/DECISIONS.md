@@ -392,3 +392,16 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Reopen criteria:** The maintainer changes their mind on the mockup.
 - **Confirmed by / date:** The maintainer, 2026-11-19 (own window; Dolphin's choices; change the group; SHA1/SHA256/SHA512; tags and rating "I just don't want that in our app"; HTML mockup first)
 - **Supersedes / superseded by:** —
+
+## D-042 — Move the interface from Qt 6 and QML to RUNE
+- **Status:** decided
+- **Date:** 2026-11-21
+- **Context:** The maintainer asked to migrate the interface from Qt to RUNE (Anomaly's GPU-rendered Rust UI framework) "so we can do much more original and creative stuff to make Rustphin look fantastic and feel great", with a roadmap, a regression check, and a full-motion pass planned separately for their review. RUNE has no blur behind the window, no file drops and no drag-out on Wayland, and no edge resize for a borderless window (RUNE_NOTES.md).
+- **Decision:** Follow RUNE_MIGRATION_PLAN.md: build the RUNE interface beside the Qt one as `crates/rustphin-rune` (W-173b–h), then switch (W-173i), pinned to one RUNE `dev` revision (`c6df83fe` from the spike). Blur, drag and drop and edge resize are Rustphin's own, in `rustphin-platform::wayland`, on RUNE's Wayland connection (as D-010 did for GPUI). The Qt app stays the shipped one until W-173i.
+- **Rationale:** The spike W-173a passed: 129–144 ms to show 500,000 entries again in a running window, no dropped frame while scrolling them, 0.3–0.5 s to the first frame, 19.5 MB after the window closes (Qt 59 MB), blur and drag and drop both ways with Dolphin through Rustphin's own Wayland code, rows over AT-SPI, licences and bans ok, Rust 1.100. RUNE animates every property it draws, which the maintainer's motion goals need.
+- **Evidence:** VALIDATION.md 2026-11-21 (W-173a); RUNE_MIGRATION_PLAN.md "Spike results".
+- **Consequences:** A pre-release toolkit pinned by revision; its upgrades are work items. Rustphin owns more Wayland code. The very first start after a driver update takes about 1.1 s (shaders compiled). Edge resize of the own title bar is open (W-173b). Menus stay inside the window. QML, cxx-qt, the C++ shell, the qmllint plugin and qmlformat leave the toolchain at the switch.
+- **Alternatives:** Stay on Qt (rejected by the maintainer's request); GPUI again (left at D-034 for its blur, font start-up and churn).
+- **Reopen criteria:** A RUNE revision breaks the borrowed Wayland connection with no fix within a slice; the parity check (W-173h) finds a regression that RUNE cannot fix; RUNE is abandoned.
+- **Confirmed by / date:** The maintainer's request of 2026-11-21 ("refactor the project to migrate from QT to this new tech called RUNE"); the plan's open choices (edge resize, upstream issues) wait for their answer
+- **Supersedes / superseded by:** will supersede D-034 at W-173i; until then D-034 governs the shipped interface. D-017's design stays locked

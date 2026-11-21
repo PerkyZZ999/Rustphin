@@ -1,0 +1,30 @@
+[package]
+name = "rune-spike"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "GPL-3.0-or-later"
+
+# Throwaway W-173a spike (RUNE_MIGRATION_PLAN.md): outside the workspace.
+[workspace]
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+rustphin-core = { path = "../../crates/rustphin-core" }
+flume = "0.11"
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+
+# Rune's own patches, from the same revision (Rune's README, "Depending on Rune").
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+
+[profile.release]
+debug = 1

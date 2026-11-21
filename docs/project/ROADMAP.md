@@ -203,6 +203,15 @@ maintainer on 2026-11-14.
 other documents describe exactly what is built, and the UI scenarios they touch
 are replayed on screen.
 
+## Now — The RUNE interface (W-173, D-042)
+
+Asked for by the maintainer on 2026-11-21, ahead of the rest of S13: the
+interface moves from Qt 6 and QML to RUNE, built beside the Qt one and then
+switched, as RUNE_MIGRATION_PLAN.md lays out (spike W-173a passed). Then full
+motion (W-174, MOTION_PLAN.md, after the maintainer's review), an architecture
+pass (W-175) and a quality pass (W-176) over the whole codebase. S14–S16 follow
+on the RUNE interface.
+
 ## Release v0.1.0 (D-040)
 
 Planned with the maintainer on 2026-11-15. v0.1.0 is the work up to here, released

@@ -1,11 +1,28 @@
 # Work items (current slice)
 
 ## Current slice
-S13 — Fixes, hardening and improvements for v0.2.0 (D-040), below. S11's open items stay listed under Queue; its remaining checks moved into S13.
+The RUNE interface (W-173, D-042, RUNE_MIGRATION_PLAN.md), asked for by the maintainer on 2026-11-21, ahead of the rest of S13. Then the full-motion plan (W-174, after the maintainer's review), the architecture pass (W-175) and the quality pass (W-176).
+
+Before that: S13 — Fixes, hardening and improvements for v0.2.0 (D-040), below. S11's open items stay listed under Queue; its remaining checks moved into S13.
 
 Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-114i (2026-11-14); the open items below are checked against it.
 
 **Done when:** the S11 roadmap checks pass with evidence: contrast, keyboard operation, parser robustness, dependency licences and privacy. Outstanding safety and performance requirements remain visible before the two-week daily-driver trial.
+
+## The RUNE interface (W-173, D-042)
+
+- [x] W-173a — Spike (`spikes/rune`): 500,000 entries shown again in 129–144 ms, no dropped frame scrolling them, first frame 0.3–0.5 s (1.1 s with an empty shader cache), 19.5 MB after the window closes, blur and drag and drop both ways with Dolphin through Rustphin's own Wayland code, rows over AT-SPI, licences ok, Rust 1.100. RUNE_NOTES.md and RUNE_MIGRATION_PLAN.md written (2026-11-21).
+- [ ] W-173b — `rustphin-platform::wayland`: blur and its watch, drops in, drags out, edge resize for the own title bar (choice B in the plan).
+- [ ] W-173c — The shell: `crates/rustphin-rune`, toolchain, theme from the tokens, fonts, icons, own title bar, blur and opaque fallback, single instance, background mode, `FileManager1`, window size kept; cold start.
+- [ ] W-173d — Item views: details, icons, compact; selection, rubber band, keys, type-ahead, rename, thumbnails, sorting, columns, hidden files; R-101 on 500,000 entries.
+- [ ] W-173e — Places and groups, devices, tabs, split view, location bar, status bar, palette, context menus, filter.
+- [ ] W-173f — Operations and dialogs: notice bar, transfers, questions, Undo, Properties, drive Properties, batch rename, Compress to…, application chooser, Settings, administrator mode, remote folders.
+- [ ] W-173g — Exchange with the desktop: drag and drop (other apps, panes, tabs, places), file clipboard, open with, portal folder dialog, activation.
+- [ ] W-173h — Parity check: UI_SCENARIOS.md, KEYBOARD.md, mockups, accessibility, R-101 and R-020 again.
+- [ ] W-173i — The switch: `rustphin-rune` becomes `rustphin`; Qt removed; documents updated.
+- [ ] W-174 — Full motion (MOTION_PLAN.md), once the maintainer approves the plan.
+- [ ] W-175 — Architecture pass over the whole codebase (improve-codebase-architecture), one candidate per commit.
+- [ ] W-176 — Quality pass over the whole codebase (code-review-and-quality), one finding per commit.
 
 ## Queue
 - [x] W-072 — Namespace durability audit complete in W-072a/b/c: configuration writes, cross-filesystem destination/source ordering, and batch-journal publication/removal sync. Delayed errors preserve visible state; barriers and late errors fault-tested (401-test XFS full gate). Physical power loss, partial-source namespace durability and R-103 immediate-after-kill batch semantics remain unproved; no criterion waived.
