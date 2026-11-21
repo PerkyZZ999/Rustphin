@@ -16,6 +16,7 @@ mod post;
 mod prefs;
 mod service;
 mod theme;
+mod toolbar;
 mod types;
 
 use std::{path::PathBuf, process::ExitCode};

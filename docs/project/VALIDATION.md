@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-21 — W-173e (step 2) The toolbar and location bar on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/toolbar.rs`: the toolbar drawn from Settings' arrangement (`rustphin_view::toolbar_items`); Back, Forward, Up, Reload, View (next mode) and Hidden carried out, the other items left out until their slices (a separator only stands between two items shown); the location bar as in the Qt `LocationBar.qml`: a folder icon, up to four trailing crumbs for the window's width (`crumb_trail`, `crumbs_for_width`) with "…" for the rest, in the data face, a click on a crumb opening its folder, a click beside them, or Ctrl+L, showing a field with the whole location selected (Ctrl+L again goes back, as in Dolphin), Enter reading it with `interpret_typed` (a folder or the trash opens; a non-address keeps the field and says why), Escape closing it. The pane's Size column is right-aligned and Size and Modified use the data face, Type the body face, and the status line the small data face, as in the Qt rows.
+- **Tests:** `rust-tc doctor` PASS, 1,147 tests; new: the crumbs name the folders above and a click opens one; Ctrl+L selects the location, a typed folder opens, a non-address keeps the field with its reason, Escape and Ctrl+L twice bring the crumbs back; the Up and Back buttons. Proved by breaking, one at a time: the crumb's open, the typed folder's open, keeping the field, the select-all, the Ctrl+L toggle, Up, Back (each failed its test).
+- **On screen (headless `--snap`, isolated HOME):** the bar with Back, Forward, Up, Reload, the location (folder icon, "… snaphome › Documents › Reports › 2026"), View and Hidden, no stray separators; the first snapshot had shown one at each end and three crumbs, both fixed.
+- **Not verified:** typing into the field on a live window (the tests replace its text); remote addresses (opened with the remote step); the trash's icon in the location (with the trash store, W-173f).
+- **Limits:** the current crumb is not set in DemiBold as in Qt: the data face has no bundled semibold face, so it stands out by full-strength text and by being last.
+- **Waiver:** none
+
 ### 2026-11-21 — W-173e (step 1) The places panel on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

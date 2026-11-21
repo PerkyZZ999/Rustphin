@@ -34,6 +34,8 @@ pub struct Ui {
     service: Option<rune::AppHandle<Service>>,
     /// The places panel.
     pub places: crate::places::PlacesSide,
+    /// The location bar.
+    pub location: crate::toolbar::Location,
     /// Work posted back from other threads.
     inbox: crate::post::Inbox,
     /// The latest notice and whether it is an error, in the status line
@@ -94,6 +96,7 @@ impl Ui {
             title: "Rustphin".to_owned(),
             service: None,
             places: crate::places::PlacesSide::new(),
+            location: crate::toolbar::Location::default(),
             inbox: crate::post::Inbox::new(None),
             notice: None,
         };
@@ -204,6 +207,7 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
             s.pane.reload();
         }
         Key::Command('h') => s.pane.toggle_hidden(),
+        Key::Command('l') => crate::toolbar::edit_location(s),
         Key::Command('=' | '+') => s.pane.zoom_by(1),
         Key::Command('-') => s.pane.zoom_by(-1),
         Key::Command('0') => s.pane.zoom_by(0),
@@ -242,7 +246,12 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         .center_y()
         .fill(t.chrome)
         .role("status")
-        .child(text(status).font(t.body()).color(t.text_muted).truncate());
+        .child(
+            text(status)
+                .font(t.small_data())
+                .color(t.text_muted)
+                .truncate(),
+        );
     let blur_note = (t.blur_missing).then(|| {
         el().key("blur-missing")
             .w_full()
@@ -255,6 +264,9 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                     .color(t.text_muted),
             )
     });
+    // The crumbs shown follow the window's width, as in the Qt build.
+    let width = cx.layout_size("toolbar").map_or(f32::MAX, |[w, _]| w);
+    window = window.child(crate::toolbar::view(s, width));
     window = window.child(
         rune::row()
             .w_full()
@@ -829,5 +841,125 @@ mod tests {
             rt.find("pane/sort-Name").is_none(),
             "the first folder is in icons again"
         );
+    }
+
+    fn crumb(rt: &Runtime<Ui>, label: &str) -> Option<rune::ElementInfo> {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.role == "link" && e.label.as_deref() == Some(label))
+    }
+
+    #[test]
+    fn the_crumbs_name_the_folders_above_and_a_click_opens_one() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        key(&mut rt, Key::Down, Mods::default());
+        key(&mut rt, Key::Enter, Mods::default());
+        until(&mut rt, |s| s.title == "Documents");
+        rt.frame(1.0 / 60.0);
+        let parent = dir
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let [x, y, w, h] = crumb(&rt, &parent).unwrap().rect;
+        assert!(crumb(&rt, "Documents").is_some());
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        until(&mut rt, |s| {
+            s.pane.location() == Some(dir.path().to_owned())
+        });
+    }
+
+    #[test]
+    fn ctrl_l_takes_a_typed_folder_and_escape_brings_the_crumbs_back() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        let ctrl = Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        };
+        key(&mut rt, Key::Command('l'), ctrl);
+        rt.frame(1.0 / 60.0);
+        let edit = rt.state.location.editing.as_ref().unwrap();
+        assert_eq!(edit.selected(), edit.text, "the whole location is selected");
+        rt.update(|s, _| {
+            let edit = s.location.editing.as_mut().unwrap();
+            edit.replace_text("Pictures");
+        });
+        rt.frame(1.0 / 60.0);
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        until(&mut rt, |s| {
+            s.pane.location() == Some(dir.path().join("Pictures"))
+        });
+        assert!(rt.state.location.editing.is_none());
+
+        key(&mut rt, Key::Command('l'), ctrl);
+        rt.update(|s, _| {
+            s.location
+                .editing
+                .as_mut()
+                .unwrap()
+                .replace_text("1sftp://host/srv")
+        });
+        rt.frame(1.0 / 60.0);
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.state.location.editing.is_some(),
+            "the field stays to be corrected"
+        );
+        assert!(
+            matches!(&rt.state.notice, Some((words, true)) if words.contains("not an address"))
+        );
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.location.editing.is_none());
+
+        // Ctrl+L twice goes back to the crumbs, as in Dolphin.
+        key(&mut rt, Key::Command('l'), ctrl);
+        key(&mut rt, Key::Command('l'), ctrl);
+        assert!(rt.state.location.editing.is_none());
+    }
+
+    fn tool(rt: &mut Runtime<Ui>, id: &str) {
+        rt.frame(1.0 / 60.0);
+        let key = format!("toolbar/{id}");
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "button" && e.path.ends_with(&key))
+            .unwrap_or_else(|| panic!("no {key} button"))
+            .rect;
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+    }
+
+    #[test]
+    fn the_up_and_back_buttons_move_through_the_folders() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        key(&mut rt, Key::Down, Mods::default());
+        key(&mut rt, Key::Enter, Mods::default());
+        until(&mut rt, |s| s.title == "Documents");
+        tool(&mut rt, "up");
+        until(&mut rt, |s| {
+            s.pane.location() == Some(dir.path().to_owned())
+        });
+        tool(&mut rt, "back");
+        until(&mut rt, |s| {
+            s.pane.location() == Some(dir.path().join("Documents"))
+        });
     }
 }

@@ -51,6 +51,8 @@ pub struct Theme {
     pub on_selection: Color,
     /// Dividers between regions.
     pub border: Color,
+    /// Outlines of controls: the location field, outlined buttons.
+    pub border_strong: Color,
     /// The empty part of a progress or usage bar.
     pub track: Color,
     /// Error text and icons, and a nearly full drive's bar.
@@ -79,6 +81,7 @@ impl Theme {
             selection: color(c.selection),
             on_selection: color(c.on_selection),
             border: color(c.border),
+            border_strong: color(c.border_strong),
             track: color(c.track),
             danger: color(c.danger),
             current: color(c.current),
@@ -96,6 +99,16 @@ impl Theme {
     /// Interface text (`body-md`).
     pub fn body(&self) -> TextStyle {
         TextStyle::new(text::BODY * self.text_scale, 400.0)
+    }
+
+    /// Sizes, dates, paths and counts (`data-md`), in the data face.
+    pub fn data(&self) -> TextStyle {
+        TextStyle::new(text::DATA * self.text_scale, 400.0).mono()
+    }
+
+    /// The status line's figures (`data-sm`), in the data face.
+    pub fn small_data(&self) -> TextStyle {
+        TextStyle::new(text::SMALL * self.text_scale, 400.0).mono()
     }
 }
 

@@ -321,6 +321,16 @@ impl Pane {
         self.mode.layout(self.zoom)
     }
 
+    /// The next view mode, round: icons, compact, details (the View button).
+    pub fn next_mode(&mut self) {
+        let next = match self.mode {
+            ViewMode::Icons => ViewMode::Compact,
+            ViewMode::Compact => ViewMode::Details,
+            ViewMode::Details => ViewMode::Icons,
+        };
+        self.set_mode(next);
+    }
+
     /// Shows the entries as `mode` (Ctrl+1, Ctrl+3).
     pub fn set_mode(&mut self, mode: ViewMode) {
         self.mode = mode;
@@ -1083,11 +1093,14 @@ fn entry_row(s: &Ui, i: usize) -> El {
                 .grow(1.0)
                 .shrink(),
         );
-    let data = rune::TextStyle::new(layout.data_text * t.text_scale, 400.0);
+    let data = rune::TextStyle::new(layout.data_text * t.text_scale, 400.0).mono();
     if columns.size {
         let words = format::size_column(folder, metadata.map(|m| m.size));
         line = line.child(
-            el().w(size::COLUMN_SIZE)
+            row()
+                .w(size::COLUMN_SIZE)
+                .pr(space::SM)
+                .justify_end()
                 .child(text(words).font(data).color(t.text_muted)),
         );
     }
@@ -1097,6 +1110,7 @@ fn entry_row(s: &Ui, i: usize) -> El {
             .unwrap_or_default();
         line = line.child(
             el().w(size::COLUMN_MODIFIED)
+                .px(space::SM)
                 .child(text(words).font(data).color(t.text_muted).truncate()),
         );
     }
@@ -1107,7 +1121,14 @@ fn entry_row(s: &Ui, i: usize) -> El {
             .unwrap_or_default();
         line = line.child(
             el().w(size::COLUMN_TYPE)
-                .child(text(words).font(data).color(t.text_muted).truncate()),
+                .px(space::SM)
+                // Words, not figures: the body face at the data size.
+                .child(
+                    text(words)
+                        .font(rune::TextStyle::new(layout.data_text * t.text_scale, 400.0))
+                        .color(t.text_muted)
+                        .truncate(),
+                ),
         );
     }
     let line = entry_handlers(line, id);
