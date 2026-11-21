@@ -83,11 +83,6 @@ impl Theme {
     pub fn body(&self) -> TextStyle {
         TextStyle::new(text::BODY * self.text_scale, 400.0)
     }
-
-    /// Entry names in the views.
-    pub fn name(&self) -> TextStyle {
-        TextStyle::new(text::NAME * self.text_scale, 400.0)
-    }
 }
 
 #[cfg(test)]

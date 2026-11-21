@@ -23,6 +23,10 @@ pub struct Ui {
     pub desktop: Desktop,
     /// The frame log and scroll benchmark, when asked for.
     pub measure: Measure,
+    /// The theme's file-type icons, once RUNE gives the window its waker.
+    pub icons: Option<crate::types::Icons>,
+    /// Device pixels per point, as the last view saw them.
+    pub scale: std::cell::Cell<f32>,
     store: Store,
     start: PathBuf,
     /// Whether `RUSTPHIN_OPAQUE` switched the glass off for this run.
@@ -49,6 +53,7 @@ impl Ui {
     /// A window that will open `start` with the settings in `store`.
     pub fn with_store(start: PathBuf, store: Store) -> Self {
         let forced_opaque = std::env::var_os("RUSTPHIN_OPAQUE").is_some_and(|v| v != "0");
+        let hidden_opacity = store.settings().hidden_opacity() as f32 / 100.0;
         let mut ui = Self {
             theme: Theme::new(
                 rustphin_view::settings::Theme {
@@ -60,12 +65,15 @@ impl Ui {
             pane: Pane::default(),
             desktop: Desktop::default(),
             measure: Measure::from_env(),
+            icons: None,
+            scale: std::cell::Cell::new(1.0),
             store,
             start,
             forced_opaque,
             title: "Rustphin".to_owned(),
             service: None,
         };
+        ui.pane.hidden_opacity = hidden_opacity;
         ui.follow_desktop();
         ui
     }
@@ -88,6 +96,8 @@ impl Ui {
 
 /// Starts the pane once RUNE gives the window its waker.
 pub fn setup(s: &mut Ui, waker: Waker) {
+    crate::types::load(waker.clone());
+    s.icons = Some(crate::types::Icons::new(waker.clone()));
     let start = s.start.clone();
     s.pane.start(start, waker);
 }
@@ -147,6 +157,9 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
             s.pane.reload();
         }
         Key::Command('h') => s.pane.toggle_hidden(),
+        Key::Command('=' | '+') => s.pane.zoom_by(1),
+        Key::Command('-') => s.pane.zoom_by(-1),
+        Key::Command('0') => s.pane.zoom_by(0),
         Key::Command('q') => tx.quit(),
         _ => return s.pane.key(ev, tx),
     }
@@ -155,6 +168,7 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// The window.
 pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
+    s.scale.set(cx.env().scale);
     let t = &s.theme;
     let mut window = col().w_full().h_full().fill(t.window);
     if s.own_title_bar() {
@@ -493,5 +507,33 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.find("pane/sort-Size").is_none());
         assert!(rt.find("pane/sort-Name").is_some());
+    }
+
+    fn row_height(rt: &Runtime<Ui>) -> f32 {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.role == "listitem")
+            .map(|e| e.rect[3])
+            .unwrap()
+    }
+
+    #[test]
+    fn ctrl_plus_and_minus_zoom_the_rows_and_ctrl_0_resets() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        let normal = row_height(&rt);
+        let ctrl = Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        };
+        key(&mut rt, Key::Command('='), ctrl);
+        rt.frame(1.0 / 60.0);
+        let larger = row_height(&rt);
+        assert!(larger > normal, "{larger} > {normal}");
+        key(&mut rt, Key::Command('0'), ctrl);
+        key(&mut rt, Key::Command('-'), ctrl);
+        rt.frame(1.0 / 60.0);
+        assert!(row_height(&rt) < normal);
     }
 }

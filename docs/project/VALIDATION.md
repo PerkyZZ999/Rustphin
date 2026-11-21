@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173d (step 3) Theme icons and zoom on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/types.rs` (the MIME database and icon theme read once on a thread, `IconTheme::find` with the type's names then the generic folder or file icon, images through RUNE's `ImageCache` kept alive per window, paths cached per type and pixel size); `pane.rs` draws each entry's theme icon at the zoom level's size (`rustphin_view::layout::ViewMode::Details.layout`), its name and data at that level's sizes, a link as its target's type, hidden entries dimmed by `entry_opacity` (Settings' opacity); `app.rs` Ctrl+= (and +), Ctrl+-, Ctrl+0. `service.rs`/`main.rs`: arguments for RUNE's tools run one document window directly (headless runs never open the service's windows, so `--snap` had drawn an empty service window).
+- **Tests:** `rust-tc doctor` PASS, 1,131 tests; new: zoom keys make rows taller and shorter and Ctrl+0 resets; generic icons; no theme icon before the types are read.
+- **On screen (headless `--rune --snap`, isolated HOME, the system's breeze-dark theme):** folders, ZIP, text, JPEG, PDF, MP3 and Markdown each drawn with the theme's icon; Size and Modified columns; status "8 items (6 B), 1 hidden".
+- **Waiver:** none
+
 ### 2026-11-21 — W-173d (step 2) R-101 on the RUNE details view
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass for first entries and scrolling; one budget finding open

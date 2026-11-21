@@ -13,8 +13,9 @@ use rustphin_core::{
 };
 use rustphin_view::{
     format,
+    layout::{DEFAULT_ZOOM, Layout, ViewMode, ZOOM_LEVELS},
     metrics::{size, space},
-    pane::{Columns, StatusFacts, TypeAhead, status_parts, total_size},
+    pane::{Columns, StatusFacts, TypeAhead, entry_opacity, status_parts, total_size},
 };
 
 use crate::{app::Ui, icons, theme::Theme};
@@ -68,6 +69,10 @@ pub struct Pane {
     status: std::cell::RefCell<Option<(StatusKey, String)>>,
     /// When the listing on its way was asked for, and its generation.
     asked: Cell<Option<(Instant, u64)>>,
+    /// The zoom level, `0..ZOOM_LEVELS`.
+    zoom: usize,
+    /// Hidden entries' opacity (Settings, Appearance).
+    pub hidden_opacity: f32,
     /// Why the model could not start, said in the status line.
     error: Option<String>,
 }
@@ -89,6 +94,8 @@ impl Default for Pane {
             columns: Cell::new(Columns::for_width(f32::MAX)),
             status: std::cell::RefCell::new(None),
             asked: Cell::new(None),
+            zoom: DEFAULT_ZOOM,
+            hidden_opacity: rustphin_view::colors::HIDDEN_OPACITY,
             error: None,
         }
     }
@@ -213,6 +220,19 @@ impl Pane {
     pub fn reload(&mut self) -> bool {
         let generation = self.model.as_mut().and_then(DirectoryModel::reload);
         self.ask(generation)
+    }
+
+    /// The sizes the entries are drawn at, for the zoom level.
+    pub fn layout(&self) -> Layout {
+        ViewMode::Details.layout(self.zoom)
+    }
+
+    /// Zooms in (positive), out (negative), or back to the default (zero).
+    pub fn zoom_by(&mut self, step: isize) {
+        self.zoom = match step {
+            0 => DEFAULT_ZOOM,
+            _ => self.zoom.saturating_add_signed(step).min(ZOOM_LEVELS - 1),
+        };
     }
 
     /// Sorts by `key`; the same key again turns the order round.
@@ -399,8 +419,8 @@ impl Pane {
             .growth(GrowthSpec::default())
             .role("list")
             .label("Folder contents")
-            .virtual_rows(count, size::ROW, row_key, entry_row)
-            .virtual_rows_version(generation);
+            .virtual_rows(count, self.layout().row_height, row_key, entry_row)
+            .virtual_rows_version((generation, self.zoom));
         col()
             .w_full()
             .grow(1.0)
@@ -516,9 +536,29 @@ fn entry_row(s: &Ui, i: usize) -> El {
     };
     let metadata = snapshot.metadata(i);
     let columns = pane.columns.get();
+    let layout = pane.layout();
+    // A link looks like what it points to, as in Dolphin.
+    let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
+    let glyph = match s
+        .icons
+        .as_ref()
+        .and_then(|icons| icons.entry(typed, folder, layout.icon, s.scale.get()))
+    {
+        Some(image) => el().size(layout.icon, layout.icon).pixels(image.pixels()),
+        None => icon(
+            if folder { &icons::FOLDER } else { &icons::FILE },
+            layout.icon,
+        )
+        .color(if selected {
+            t.on_selection
+        } else {
+            t.text_muted
+        }),
+    };
+    let opacity = entry_opacity(snapshot.is_hidden(i), false, selected, pane.hidden_opacity);
     let mut line = row()
         .w_full()
-        .h(size::ROW)
+        .h(layout.row_height)
         .pr(space::SM)
         .gap(space::SM)
         .center_y()
@@ -552,30 +592,21 @@ fn entry_row(s: &Ui, i: usize) -> El {
                     Color::TRANSPARENT
                 }),
         )
-        .child(
-            icon(
-                if folder { &icons::FOLDER } else { &icons::FILE },
-                size::ICON,
-            )
-            .color(if selected {
-                t.on_selection
-            } else {
-                t.text_muted
-            }),
-        )
+        .child(glyph)
         .child(
             text(name)
-                .font(t.name())
+                .font(rune::TextStyle::new(layout.name_text * t.text_scale, 400.0))
                 .color(ink)
                 .truncate_middle()
                 .grow(1.0)
                 .shrink(),
         );
+    let data = rune::TextStyle::new(layout.data_text * t.text_scale, 400.0);
     if columns.size {
         let words = format::size_column(folder, metadata.map(|m| m.size));
         line = line.child(
             el().w(size::COLUMN_SIZE)
-                .child(text(words).font(t.body()).color(t.text_muted)),
+                .child(text(words).font(data).color(t.text_muted)),
         );
     }
     if columns.modified {
@@ -584,10 +615,14 @@ fn entry_row(s: &Ui, i: usize) -> El {
             .unwrap_or_default();
         line = line.child(
             el().w(size::COLUMN_MODIFIED)
-                .child(text(words).font(t.body()).color(t.text_muted).truncate()),
+                .child(text(words).font(data).color(t.text_muted).truncate()),
         );
     }
-    line
+    if opacity < 1.0 {
+        line.dim(opacity)
+    } else {
+        line
+    }
 }
 
 #[cfg(test)]

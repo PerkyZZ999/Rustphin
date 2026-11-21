@@ -1,0 +1,146 @@
+//! The desktop's file types and icon theme on RUNE (W-173d), read once in the
+//! background and shared by every window, as the Qt app's `types.rs` does:
+//! which type a name has and which theme icon draws it. Icons are loaded
+//! through RUNE's `ImageCache` and kept alive here, since the cache only shares
+//! handles someone holds.
+
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, OnceLock},
+};
+
+use rune::{Image, ImageCache, Waker};
+use rustphin_platform::{icons::IconTheme, mime::MimeDb, xdg};
+
+/// The icon theme when the desktop names none.
+const DEFAULT_THEME: &str = "breeze-dark";
+
+/// File types and the icon theme.
+pub struct Types {
+    /// File types by name.
+    pub mimes: MimeDb,
+    theme: IconTheme,
+}
+
+static TYPES: OnceLock<Arc<Types>> = OnceLock::new();
+
+/// The database once it is read; `None` until then.
+pub fn get() -> Option<&'static Arc<Types>> {
+    TYPES.get()
+}
+
+/// Starts reading the database in the background (once per process); `wake`
+/// is called when it is ready.
+pub fn load(wake: Waker) {
+    static STARTED: OnceLock<()> = OnceLock::new();
+    if STARTED.set(()).is_err() {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("rustphin-types".into())
+        .spawn(move || {
+            let data_dirs = xdg::data_dirs();
+            let theme = xdg::config_home()
+                .and_then(|config| rustphin_platform::icons::system_theme_name(&config))
+                .unwrap_or_else(|| DEFAULT_THEME.to_owned());
+            let types = Types {
+                mimes: MimeDb::load(&data_dirs),
+                theme: IconTheme::load(&theme, &data_dirs),
+            };
+            let _ = TYPES.set(Arc::new(types));
+            wake();
+        });
+    if let Err(error) = spawned {
+        eprintln!("rustphin: file types will not be read: {error}");
+    }
+}
+
+impl Types {
+    /// The type of an entry named `name`.
+    pub fn mime(&self, name: &[u8], is_folder: bool) -> &str {
+        self.mimes.mime_type(name, is_folder)
+    }
+
+    /// The theme's icon file for `mime` at `size` pixels: the type's own
+    /// names, most specific first, then the generic folder or file icon.
+    pub fn icon_path(&self, mime: &str, is_folder: bool, size: u32) -> Option<PathBuf> {
+        let mut names = self.mimes.icon_names(mime);
+        names.push(generic_icon(is_folder).to_owned());
+        self.theme.find(&names, size)
+    }
+}
+
+/// The theme's name for a folder or a file of no known type.
+pub fn generic_icon(is_folder: bool) -> &'static str {
+    if is_folder {
+        "folder"
+    } else {
+        "text-x-generic"
+    }
+}
+
+/// One window's loaded icons: the theme file of each (type, size) and its
+/// image, kept alive while the window lives.
+pub struct Icons {
+    cache: ImageCache,
+    paths: RefCell<HashMap<(String, bool, u32), Option<PathBuf>>>,
+    images: RefCell<HashMap<(PathBuf, u32, u32), Image>>,
+}
+
+impl Icons {
+    /// Icons loaded on RUNE's image worker; `wake` redraws when one is ready.
+    pub fn new(wake: Waker) -> Self {
+        Self {
+            cache: ImageCache::new(wake),
+            paths: RefCell::default(),
+            images: RefCell::default(),
+        }
+    }
+
+    /// The icon of an entry named `name` at `size` points and `scale`
+    /// device pixels per point, once the types are read and the theme has
+    /// one; `None` means drawing the interface's own icon instead.
+    pub fn entry(&self, name: &[u8], is_folder: bool, size: f32, scale: f32) -> Option<Image> {
+        let types = get()?;
+        let pixels = (size * scale).round().max(1.0) as u32;
+        let mime = types.mime(name, is_folder).to_owned();
+        let path = self
+            .paths
+            .borrow_mut()
+            .entry((mime, is_folder, pixels))
+            .or_insert_with_key(|(mime, folder, pixels)| types.icon_path(mime, *folder, *pixels))
+            .clone()?;
+        Some(self.image(&path, size, scale))
+    }
+
+    fn image(&self, path: &Path, size: f32, scale: f32) -> Image {
+        let key = (path.to_owned(), size.to_bits(), scale.to_bits());
+        self.images
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| self.cache.file(path, size, scale))
+            .clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_and_unknown_files_fall_back_to_the_generic_icons() {
+        assert_eq!(generic_icon(true), "folder");
+        assert_eq!(generic_icon(false), "text-x-generic");
+    }
+
+    #[test]
+    fn without_the_types_an_entry_has_no_theme_icon_yet() {
+        if get().is_some() {
+            return; // another test read them first in this process
+        }
+        let icons = Icons::new(Arc::new(|| {}));
+        assert!(icons.entry(b"notes.txt", false, 16.0, 1.0).is_none());
+    }
+}

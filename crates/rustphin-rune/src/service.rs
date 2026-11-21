@@ -73,6 +73,22 @@ fn window(
     folder: PathBuf,
     service: Option<AppHandle<Service>>,
 ) -> (WindowSpec<app::Ui>, AppHandle<app::Ui>) {
+    let (app, handle) = document(folder, service);
+    (WindowSpec::from_app(key, app), handle)
+}
+
+/// Runs one document window on `folder` alone, for RUNE's own tools
+/// (`--snap`, `--tree`, `--script`), which never open the service's windows.
+pub fn run_tools(folder: PathBuf, rune_args: Vec<String>) {
+    let (app, _) = document(folder, None);
+    app.args(rune_args).run();
+}
+
+/// The app of a document window on `folder`, and its handle.
+fn document(
+    folder: PathBuf,
+    service: Option<AppHandle<Service>>,
+) -> (App<app::Ui>, AppHandle<app::Ui>) {
     let ui = app::Ui::new(folder, service);
     let own_title_bar = ui.own_title_bar();
     let spec = AppSpec::<app::Ui> {
@@ -96,7 +112,7 @@ fn window(
         .on_window(move |window| desktop::on_window(&hooks, window))
         .on_close(app::closing)
         .on_frame_drawn(crate::measure::drawn);
-    (WindowSpec::from_app(key, app), handle)
+    (app, handle)
 }
 
 fn view(_: &Service, _: &mut Cx<Service>) -> El {

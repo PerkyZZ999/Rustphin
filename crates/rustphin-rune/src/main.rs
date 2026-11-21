@@ -13,6 +13,7 @@ mod measure;
 mod pane;
 mod service;
 mod theme;
+mod types;
 
 use std::{path::PathBuf, process::ExitCode};
 
@@ -53,6 +54,11 @@ fn main() -> ExitCode {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
     let launch = parse_launch(ours, &cwd);
     let folders: Vec<PathBuf> = launch.targets.into_iter().map(folder_of).collect();
+    if !rune_args.is_empty() {
+        let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
+        service::run_tools(folders.into_iter().next().unwrap_or(home), rune_args);
+        return ExitCode::SUCCESS;
+    }
     let activation = std::env::var("XDG_ACTIVATION_TOKEN")
         .ok()
         .filter(|t| !t.is_empty());
