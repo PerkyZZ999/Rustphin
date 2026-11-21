@@ -11,7 +11,8 @@ use rune::{
     Color, Cx, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input,
 };
 use rustphin_core::{
-    DirectoryModel, ModelEvent, NameFilter, RealFs, Selection, Snapshot, SortKey, ViewOptions,
+    DirectoryModel, LoadError, ModelEvent, NameFilter, RealFs, Selection, Snapshot, SortKey,
+    ViewOptions,
 };
 use rustphin_platform::thumbnails::{ThumbSize, Thumbnail};
 use rustphin_view::{
@@ -20,7 +21,8 @@ use rustphin_view::{
     layout::{DEFAULT_ZOOM, Grid, Layout, Rect, Step, ViewMode, ZOOM_LEVELS},
     metrics::{size, space},
     pane::{
-        Columns, PreviewPlace, StatusFacts, TypeAhead, entry_opacity, status_parts, total_size,
+        Columns, Failure, PreviewPlace, StatusFacts, TypeAhead, Way, empty_state, entry_opacity,
+        status_parts, total_size,
     },
     pane_state::PaneState,
     thumbs::{Thumbs, has_thumbnail},
@@ -48,6 +50,27 @@ fn keys_for(keys: &Keys, snapshot: &Snapshot) -> Keys {
     }
 }
 
+/// What reaches the pane from the model's thread, and from the threads that
+/// carry a selection over to a re-read listing.
+enum Incoming {
+    /// A listing, with the row keys for every entry id in it.
+    Listing(Arc<Snapshot>, Keys),
+    /// The folder shown went away; the model moved to an ancestor.
+    Moved { generation: u64, from: PathBuf },
+    /// Opening a folder failed; the model stays at it.
+    Failed {
+        generation: u64,
+        path: PathBuf,
+        error: LoadError,
+    },
+    /// The selection carried over by name to a re-read listing.
+    Carried {
+        snapshot: Arc<Snapshot>,
+        revision: u64,
+        selection: Selection,
+    },
+}
+
 /// What the status line depends on: the snapshot's generation, its rows,
 /// whether it is still loading, and the selection's revision.
 type StatusKey = (u64, usize, bool, u64);
@@ -61,7 +84,9 @@ pub struct Pane {
     /// Keys its other elements apart from other panes'.
     serial: u32,
     model: Option<DirectoryModel>,
-    incoming: Option<flume::Receiver<(Arc<Snapshot>, Keys)>>,
+    incoming: Option<flume::Receiver<Incoming>>,
+    /// Where carried selections are sent, to arrive with the model's news.
+    carried: Option<flume::Sender<Incoming>>,
     /// The listing shown, the selection in it and what arrives next
     /// (`rustphin_view::pane_state`, as in the Qt pane).
     state: PaneState,
@@ -145,6 +170,7 @@ impl Pane {
             serial,
             model: None,
             incoming: None,
+            carried: None,
             state: PaneState::default(),
             visited: None,
             filter: None,
@@ -223,18 +249,34 @@ impl Pane {
         match DirectoryModel::new(Arc::new(RealFs)) {
             Ok((mut model, events)) => {
                 let (sender, incoming) = flume::unbounded();
+                self.carried = Some(sender.clone());
                 let spawned = std::thread::Builder::new()
                     .name("rustphin-pane".into())
                     .spawn(move || {
                         let mut keys = Keys::default();
                         while let Ok(event) = events.recv() {
-                            if let ModelEvent::Snapshot(snapshot) = event {
-                                keys = keys_for(&keys, &snapshot);
-                                if sender.send((snapshot, keys.clone())).is_err() {
-                                    break;
+                            let news = match event {
+                                ModelEvent::Snapshot(snapshot) => {
+                                    keys = keys_for(&keys, &snapshot);
+                                    Incoming::Listing(snapshot, keys.clone())
                                 }
-                                wake();
+                                ModelEvent::Moved { generation, from } => {
+                                    Incoming::Moved { generation, from }
+                                }
+                                ModelEvent::Failed {
+                                    generation,
+                                    path,
+                                    error,
+                                } => Incoming::Failed {
+                                    generation,
+                                    path,
+                                    error,
+                                },
+                            };
+                            if sender.send(news).is_err() {
+                                break;
                             }
+                            wake();
                         }
                     });
                 if let Err(error) = spawned {
@@ -273,19 +315,110 @@ impl Pane {
         changed
     }
 
-    /// Takes the newest snapshot; true when the view must change. One
-    /// older than the listing last asked for is passed over.
+    /// Takes what the model said since the last frame; true when the view
+    /// must change. Of listings that came together only the newest (the
+    /// highest generation: the model's sorts can finish out of order) is
+    /// shown; one older than the listing last asked for is passed over. A
+    /// re-read of the folder shown first has its selection carried over by
+    /// name on the core's threads, as in the Qt pane.
     pub fn take_snapshots(&mut self) -> bool {
         let Some(incoming) = &self.incoming else {
             return false;
         };
-        let Some((snapshot, keys)) = incoming.try_iter().last() else {
-            return false;
+        let news: Vec<Incoming> = incoming.try_iter().collect();
+        let newest = news
+            .iter()
+            .enumerate()
+            .filter_map(|(at, news)| match news {
+                Incoming::Listing(snapshot, _) => Some((snapshot.generation(), at)),
+                _ => None,
+            })
+            .max()
+            .map(|(_, at)| at);
+        let mut changed = false;
+        for (at, news) in news.into_iter().enumerate() {
+            match news {
+                Incoming::Listing(snapshot, keys) => {
+                    // Keys only grow: the newest serve every listing.
+                    self.keys = keys;
+                    if Some(at) != newest || !self.state.is_current(snapshot.generation()) {
+                        continue;
+                    }
+                    match self.state.carry_to(&snapshot) {
+                        Some(carry) => self.carry(carry, snapshot),
+                        None => changed |= self.arrive(snapshot, None),
+                    }
+                }
+                Incoming::Carried {
+                    snapshot,
+                    revision,
+                    selection,
+                } => changed |= self.arrive(snapshot, Some((revision, selection))),
+                Incoming::Moved { generation, from } => {
+                    if self.state.moved(generation) {
+                        self.state.set_failure(Some(Failure {
+                            path: from,
+                            error: LoadError::NotFound,
+                            moved: true,
+                        }));
+                        changed = true;
+                    }
+                }
+                Incoming::Failed {
+                    generation,
+                    path,
+                    error,
+                } => {
+                    if self.state.failed(generation) {
+                        self.state.set_failure(Some(Failure {
+                            path,
+                            error,
+                            moved: false,
+                        }));
+                        changed = true;
+                    }
+                }
+            }
+        }
+        changed
+    }
+
+    /// Carries the selection over to `snapshot`, a re-read of the folder
+    /// shown, on the core's threads; the listing shows once it is done.
+    fn carry(&mut self, carry: rustphin_view::pane_state::Carry, snapshot: Arc<Snapshot>) {
+        let (Some(model), Some(back)) = (self.model.as_ref(), self.carried.clone()) else {
+            self.arrive(snapshot, None);
+            return;
         };
-        // Keys only grow: the newest serve every listing.
-        self.keys = keys;
+        let receive = model.carry_selection(carry.selection, carry.old, Arc::clone(&snapshot));
+        let revision = carry.revision;
+        let wake = self.wake.clone();
+        let spawned = std::thread::Builder::new()
+            .name("rustphin-carry".into())
+            .spawn(move || {
+                if let Ok(selection) = receive.recv()
+                    && back
+                        .send(Incoming::Carried {
+                            snapshot,
+                            revision,
+                            selection,
+                        })
+                        .is_ok()
+                    && let Some(wake) = wake
+                {
+                    wake();
+                }
+            });
+        if let Err(error) = spawned {
+            eprintln!("rustphin: a selection could not be carried over: {error}");
+        }
+    }
+
+    /// Shows `snapshot`, with the selection `carried` over to it when one
+    /// was; true when it was shown.
+    fn arrive(&mut self, snapshot: Arc<Snapshot>, carried: Option<(u64, Selection)>) -> bool {
         let path = snapshot.path().to_owned();
-        let Some(arrival) = self.state.arrive(snapshot, None) else {
+        let Some(arrival) = self.state.arrive(snapshot, carried) else {
             return false;
         };
         if arrival.new_folder {
@@ -306,6 +439,31 @@ impl Pane {
         true
     }
 
+    /// The failure said in place of the list, when the folder asked for
+    /// could not be opened and nothing is listed for it.
+    pub fn failure_in_place(&self) -> Option<&Failure> {
+        let failure = self.state.failure()?;
+        let listed = self
+            .state
+            .snapshot()
+            .is_some_and(|snapshot| snapshot.path() == failure.path);
+        failure
+            .in_place(Some(&failure.path), listed)
+            .then_some(failure)
+    }
+
+    /// The failure said in a banner over the listing (a folder that went
+    /// away, the pane showing the nearest one that is there).
+    pub fn failure_banner(&self) -> Option<String> {
+        let failure = self.state.failure()?;
+        self.failure_in_place().is_none().then(|| failure.message())
+    }
+
+    /// Whether going back is possible (the in-place error's way out).
+    pub fn can_go_back(&self) -> bool {
+        self.model.as_ref().is_some_and(DirectoryModel::can_go_back)
+    }
+
     /// The folder listed in full for the first time since it was entered,
     /// once, for the recent folders.
     pub fn take_visit(&mut self) -> Option<PathBuf> {
@@ -313,8 +471,12 @@ impl Pane {
     }
 
     /// The folder whose entries are shown, if any: the snapshot's, not the
-    /// model's, so the title never names a folder before its entries show.
+    /// model's, so the title never names a folder before its entries show;
+    /// a folder that could not be opened, while it is said in place.
     pub fn location(&self) -> Option<PathBuf> {
+        if let Some(failure) = self.failure_in_place() {
+            return Some(failure.path.clone());
+        }
         self.state.snapshot().map(|s| s.path().to_owned())
     }
 
@@ -479,6 +641,12 @@ impl Pane {
         field.set_selection(0, end);
         field.focused = true;
         tx.focus(self.part("filter"), false);
+    }
+
+    /// What the filter field holds, while it is open.
+    #[cfg(test)]
+    pub fn filter_text(&self) -> Option<&str> {
+        self.filter.as_ref().map(|field| field.text.as_str())
     }
 
     /// Whether the filter bar is open.
@@ -762,6 +930,9 @@ impl Pane {
         if let Some(error) = &self.error {
             return error.clone();
         }
+        if let Some(failure) = self.failure_in_place() {
+            return failure.status().to_owned();
+        }
         let Some(snapshot) = self.state.snapshot() else {
             return "Opening…".to_owned();
         };
@@ -895,6 +1066,31 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
         }
         frame = frame.child(header);
     }
+    // A folder that went away: the nearest one shows under this banner.
+    if let Some(message) = pane.failure_banner() {
+        frame = frame.child(
+            row()
+                .key(pane.part("banner"))
+                .w_full()
+                .min_h(size::CONTROL)
+                .px(space::MD)
+                .py(space::SM)
+                .gap(space::SM)
+                .center_y()
+                .fill(t.danger_surface)
+                .border(1.0, t.danger_border)
+                .role("alert")
+                .child(icon(&icons::TRIANGLE_ALERT, size::ICON).color(t.danger))
+                .child(
+                    text(message)
+                        .font(t.body())
+                        .color(t.text)
+                        .wrap()
+                        .grow(1.0)
+                        .shrink(),
+                ),
+        );
+    }
     frame = frame.child(list(s, cx, at));
     if let Some(field) = &pane.filter {
         frame = frame.child(filter_bar(s, at, field));
@@ -995,10 +1191,177 @@ fn filter_bar(s: &Ui, at: At, field: &TextEdit) -> El {
         )
 }
 
+/// What the pane says in place of the list, as the Qt pane does (mockup
+/// 28): a folder that could not be opened, with ways on; an empty folder,
+/// one with only hidden items, nothing matching the filter, the first
+/// entries still on their way. `None` while there are rows.
+fn in_place(s: &Ui, at: At) -> Option<El> {
+    let pane = s.tabs.at(at);
+    let t = &s.theme;
+    let (glyph, ink, heading, words, buttons) = if let Some(failure) = pane.failure_in_place() {
+        let way = Way::out(pane.can_go_back(), failure.path.parent().is_some());
+        let mut buttons = Vec::new();
+        if let Some(label) = way.label() {
+            let (glyph, go): (_, fn(&mut Pane)) = match way {
+                Way::Back => (&icons::ARROW_LEFT, |pane| {
+                    pane.back();
+                }),
+                _ => (&icons::ARROW_UP, |pane| {
+                    pane.up();
+                }),
+            };
+            buttons.push(outlined(s, at, "way", label, glyph, go));
+        }
+        buttons.push(outlined(
+            s,
+            at,
+            "home",
+            "Home folder",
+            &icons::HOUSE,
+            |pane| {
+                if let Some(home) = rustphin_platform::xdg::home() {
+                    pane.open(home);
+                }
+            },
+        ));
+        (
+            &icons::FOLDER_X,
+            t.danger,
+            failure.title().to_owned(),
+            failure.explanation(way),
+            buttons,
+        )
+    } else {
+        let snapshot = pane.state.snapshot()?;
+        if !snapshot.is_empty() {
+            return None;
+        }
+        let filter = pane
+            .filter
+            .as_ref()
+            .map(|field| field.text.clone())
+            .filter(|text| !text.is_empty());
+        let state = empty_state(
+            snapshot.is_loading(),
+            snapshot.total(),
+            snapshot.unfiltered_len(),
+            filter.as_deref(),
+            snapshot.path(),
+            false,
+        );
+        let mut buttons = Vec::new();
+        if state.offer_hidden {
+            buttons.push(outlined(
+                s,
+                at,
+                "show-hidden",
+                "Show hidden",
+                &icons::EYE,
+                Pane::toggle_hidden,
+            ));
+        }
+        if state.offer_clear_filter {
+            buttons.push(outlined(
+                s,
+                at,
+                "clear-filter",
+                "Clear filter",
+                &icons::FUNNEL_X,
+                Pane::close_filter,
+            ));
+        }
+        (
+            icons::by_name(state.icon).unwrap_or(&icons::FOLDER_OPEN),
+            t.text_muted,
+            state.heading,
+            state.text,
+            buttons,
+        )
+    };
+    let mut column = col()
+        .w_full()
+        .max_w(size::STATE_TEXT_MAX)
+        .gap(space::MD)
+        .items_center()
+        .child(icon(glyph, size::ICON_LARGE).color(ink))
+        .child(
+            text(heading)
+                .font(t.heading())
+                .color(t.text)
+                .align(rune::Align::Center)
+                .wrap()
+                .role("heading"),
+        );
+    if !words.is_empty() {
+        column = column.child(
+            text(words)
+                .font(t.body())
+                .color(t.text_muted)
+                .align(rune::Align::Center)
+                .wrap(),
+        );
+    }
+    if !buttons.is_empty() {
+        column = column.child(row().gap(space::SM).children(buttons));
+    }
+    Some(column)
+}
+
+/// An outlined button of the in-place state, acting on the pane `at`.
+fn outlined(
+    s: &Ui,
+    at: At,
+    id: &str,
+    label: &str,
+    glyph: &'static rune::Icon,
+    act: fn(&mut Pane),
+) -> El {
+    let t = &s.theme;
+    row()
+        .key(s.tabs.at(at).part(id))
+        .h(size::CONTROL)
+        .px(space::MD)
+        .gap(space::SM)
+        .center_y()
+        .radius(size::RADIUS)
+        .border(1.0, t.border_strong)
+        .hover(t.hover)
+        .role("button")
+        .label(label.to_owned())
+        .focusable(true)
+        .on_press(move |s: &mut Ui| {
+            s.focus_pane(at);
+            act(s.tabs.at_mut(at));
+        })
+        .child(icon(glyph, size::ICON).color(t.text_muted))
+        .child(text(label.to_owned()).font(t.body()).color(t.text))
+}
+
 /// The column headings and the list, built only where it shows.
 fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     let pane = s.tabs.at(at);
     let t = &s.theme;
+    if let Some(state) = in_place(s, at) {
+        let mut shown = col().w_full().grow(1.0).min_h(0.0).fill(t.content);
+        if pane.mode == ViewMode::Details {
+            shown = shown.child(pane.headings(t, pane.columns.get(), at));
+        }
+        return shown.child(
+            col()
+                .key(pane.part("state"))
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .px(space::LG)
+                .items_center()
+                .justify_center()
+                .on_secondary_press(move |s: &mut Ui, p: rune::PointerPress, _| {
+                    s.focus_pane(at);
+                    crate::menu::open(s, at, p.x, p.y, false);
+                })
+                .child(state),
+        );
+    }
     if pane.mode == ViewMode::Compact {
         let [width, height] = cx
             .layout_size(pane.list_key())
@@ -1489,6 +1852,49 @@ mod tests {
                 return (dir, snapshot);
             }
         }
+    }
+
+    /// The complete listings of one folder for two generations, the second
+    /// filtered to `b`.
+    fn two_generations() -> (tempfile::TempDir, Arc<Snapshot>, Arc<Snapshot>) {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a", "b"] {
+            std::fs::write(dir.path().join(name), "x").unwrap();
+        }
+        let (mut model, events) = DirectoryModel::new(Arc::new(RealFs)).unwrap();
+        let first = model.open(dir.path());
+        let complete = |generation: u64| loop {
+            if let Ok(ModelEvent::Snapshot(snapshot)) = events.recv()
+                && snapshot.generation() == generation
+                && !snapshot.is_loading()
+            {
+                return snapshot;
+            }
+        };
+        let older = complete(first);
+        let second = model.set_filter(NameFilter::new("b")).unwrap();
+        let newer = complete(second);
+        (dir, older, newer)
+    }
+
+    #[test]
+    fn of_listings_that_arrive_together_the_newest_generation_shows_whatever_their_order() {
+        let (_dir, older, newer) = two_generations();
+        let mut pane = Pane::new(1);
+        let (send, incoming) = flume::unbounded();
+        pane.incoming = Some(incoming);
+        pane.state.asked(newer.generation());
+        // The model's sorts finish out of order: the newer one arrives first.
+        send.send(Incoming::Listing(Arc::clone(&newer), Keys::default()))
+            .unwrap();
+        send.send(Incoming::Listing(older, Keys::default()))
+            .unwrap();
+        assert!(pane.take_snapshots());
+        assert_eq!(
+            pane.state.snapshot().map(|s| s.generation()),
+            Some(newer.generation())
+        );
+        assert_eq!(pane.state.snapshot().map(|s| s.len()), Some(1));
     }
 
     #[test]

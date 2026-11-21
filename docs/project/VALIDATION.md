@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-21 — W-173e (step 9) The pane's in-place states, failures and carried selection on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/pane.rs`: the model's every event now reaches the pane (`Incoming`: listings, a folder that went away, one that could not be opened, and selections carried over); a re-read of the folder shown has its selection carried over by name on the core's threads before it shows (`PaneState::carry_to`, `DirectoryModel::carry_selection`), as in the Qt pane; a failure is said in place of the list (`Failure::in_place`, `title`, `explanation`, `Way`, with Go back or Go up and Home folder), the location and status following it, or in a banner over the listing (a folder that went away); an empty listing says why in place (`pane::empty_state`: empty, only hidden items with Show hidden, nothing matching the filter with Clear filter, still loading), the heading in the heading face. `theme.rs`: `heading()`, `danger_surface`, `danger_border`.
+- **Bug found and fixed:** listings that arrived together were coalesced to the last to arrive, but the model's sorts finish out of order, so a newer listing could be passed over for a stale one and the pane kept an old listing (seen as the filter tests stalling under load). The pane now keeps the batch's highest generation. Regression test first: it failed with the old coalescing and passes now; 30 full runs clean after.
+- **Tests:** `rust-tc doctor` PASS, 1,180 tests; new: a folder that cannot be opened is said in place with a way back; a folder that goes away shows its parent under a banner; the selection stays when the folder is read again; an empty folder and a filter matching nothing say so in place, Clear filter works; a folder of hidden items offers to show them; of listings that arrive together the newest generation shows. Proved by breaking the carry, failures, moves, the location, the way button, Show hidden, Clear filter and the state's drawing; each failed. The tests' waits now allow 20 s on a loaded machine.
+- **On screen (headless `--snap` on a missing folder, isolated HOME):** "This folder does not exist" in the heading face, its explanation, Go up and Home folder, "Does not exist" in the status line, the title and crumbs naming the folder.
+- **Not verified:** a live window (kwin-mcp).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173e (step 8) The places panel's menu, rename, reorder and keyboard on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

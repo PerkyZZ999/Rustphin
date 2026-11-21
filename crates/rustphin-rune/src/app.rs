@@ -400,16 +400,17 @@ mod tests {
         (dir, rt)
     }
 
-    /// Runs `poll` and frames until `done` holds, or fails after 5 s.
+    /// Runs `poll` and frames until `done` holds, or fails after 20 s (a
+    /// loaded machine runs every test window at once).
     fn until(rt: &mut Runtime<Ui>, done: impl Fn(&Ui) -> bool) {
         let start = Instant::now();
         while !done(&rt.state) {
             assert!(
-                start.elapsed() < Duration::from_secs(5),
-                "timed out: title {:?}, status {:?}, filter open {}",
+                start.elapsed() < Duration::from_secs(20),
+                "timed out: title {:?}, status {:?}, filter {:?}",
                 rt.state.title,
                 rt.state.pane().status(),
-                rt.state.pane().filter_open()
+                rt.state.pane().filter_text()
             );
             rt.update(|s, tx| {
                 poll(s, 0.0, tx);
@@ -637,7 +638,7 @@ mod tests {
         let start = Instant::now();
         while row_names(&rt) != ["Pictures", "Documents", "notes.txt"] {
             assert!(
-                start.elapsed() < Duration::from_secs(5),
+                start.elapsed() < Duration::from_secs(20),
                 "{:?}",
                 row_names(&rt)
             );
@@ -1278,7 +1279,7 @@ mod tests {
             .any(|e| e.focused && e.key.as_deref().is_some_and(|k| k.ends_with(key)))
         {
             assert!(
-                start.elapsed() < Duration::from_secs(5),
+                start.elapsed() < Duration::from_secs(20),
                 "{key} never took the keyboard"
             );
             rt.frame(1.0 / 60.0);
@@ -1688,5 +1689,134 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.menu.is_none());
         assert!(matches!(&rt.state.notice, Some((words, false)) if words.contains("Properties")));
+    }
+
+    /// The heading said in place of the active pane's list, if any.
+    fn state_heading(rt: &Runtime<Ui>) -> Option<String> {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.role == "heading" && !e.exiting && e.path.contains("/state"))
+            .and_then(|e| e.text.or(e.label))
+    }
+
+    fn press_button(rt: &mut Runtime<Ui>, label: &str) {
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "button" && !e.exiting && e.label.as_deref() == Some(label))
+            .unwrap_or_else(|| panic!("no {label} button"))
+            .rect;
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_opened_is_said_in_place_with_a_way_back() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Gone")));
+        until(&mut rt, |s| s.title == "Gone");
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            state_heading(&rt).as_deref(),
+            Some("This folder does not exist")
+        );
+        assert_eq!(rt.state.pane().status(), "Does not exist");
+        press_button(&mut rt, "Go back");
+        until(&mut rt, |s| {
+            s.pane().location() == Some(dir.path().to_owned())
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(state_heading(&rt), None);
+    }
+
+    #[test]
+    fn a_folder_that_goes_away_shows_its_parent_under_a_banner() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Documents")));
+        until(&mut rt, |s| s.title == "Documents");
+        fs::remove_dir(dir.path().join("Documents")).unwrap();
+        until(&mut rt, |s| {
+            s.pane().location() == Some(dir.path().to_owned())
+        });
+        rt.frame(1.0 / 60.0);
+        let banner = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "alert" && !e.exiting)
+            .map(|e| format!("{:?}", e));
+        assert!(banner.is_some(), "the banner shows");
+        assert!(
+            rt.state
+                .pane()
+                .failure_banner()
+                .unwrap()
+                .contains("no longer exists")
+        );
+    }
+
+    #[test]
+    fn the_selection_stays_when_the_folder_is_read_again() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::End, Mods::default());
+        assert_eq!(names_selected(&rt), vec!["notes.txt"]);
+        fs::write(dir.path().join("new.txt"), "x").unwrap();
+        until(&mut rt, |s| s.pane().status().contains("4 items"));
+        assert_eq!(
+            names_selected(&rt),
+            vec!["notes.txt"],
+            "carried over by name"
+        );
+    }
+
+    #[test]
+    fn an_empty_folder_and_a_filter_matching_nothing_say_so_in_place() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Pictures")));
+        until(&mut rt, |s| {
+            s.title == "Pictures" && s.pane().loaded_rows().is_some()
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(state_heading(&rt).as_deref(), Some("This folder is empty"));
+        rt.update(|s, _| {
+            s.pane_mut().up();
+        });
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Command('i'), ctrl());
+        until_typing(&mut rt, "/filter");
+        type_text(&mut rt, "zzz");
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(0));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            state_heading(&rt).as_deref(),
+            Some("Nothing matches \u{201c}zzz\u{201d}")
+        );
+        press_button(&mut rt, "Clear filter");
+        assert!(!rt.state.pane().filter_open());
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+    }
+
+    #[test]
+    fn a_folder_of_hidden_items_offers_to_show_them() {
+        let (dir, mut rt) = window();
+        fs::write(dir.path().join("Pictures/.thumb"), "x").unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Pictures")));
+        until(&mut rt, |s| {
+            s.title == "Pictures" && s.pane().loaded_rows().is_some()
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            state_heading(&rt).as_deref(),
+            Some("This folder has only hidden items")
+        );
+        press_button(&mut rt, "Show hidden");
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(1));
     }
 }

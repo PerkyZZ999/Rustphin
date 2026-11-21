@@ -72,6 +72,10 @@ pub struct Theme {
     pub track: Color,
     /// Error text and icons, and a nearly full drive's bar.
     pub danger: Color,
+    /// Behind an error line or banner.
+    pub danger_surface: Color,
+    /// An error banner's outline.
+    pub danger_border: Color,
     /// The focused entry when it is not selected.
     pub current: Color,
     /// Fill under the pointer.
@@ -106,6 +110,8 @@ impl Theme {
             border_strong: color(c.border_strong),
             track: color(c.track),
             danger: color(c.danger),
+            danger_surface: color(c.danger_surface),
+            danger_border: color(c.danger_border),
             current: color(c.current),
             hover: color(c.hover),
             blur_missing: look.blur_missing,
@@ -126,6 +132,13 @@ impl Theme {
     /// Secondary words: notes under a list, captions (`body-sm`).
     pub fn small(&self) -> TextStyle {
         TextStyle::new(text::SMALL * self.text_scale, 400.0)
+    }
+
+    /// Headings of states and dialogs (`heading`), in the heading face.
+    pub fn heading(&self) -> TextStyle {
+        TextStyle::new(text::HEADING * self.text_scale, 600.0)
+            .family(rune::Family::Named(text::FAMILY_HEADING))
+            .lh(text::HEADING_LINE * self.text_scale)
     }
 
     /// Sizes, dates, paths and counts (`data-md`), in the data face.
