@@ -18,6 +18,9 @@ fn main() {
         .unwrap_or_default();
     names.sort();
     let mut out = String::new();
+    let mut lookup = String::from(
+        "/// The bundled icon named `name` (Lucide's own name), if bundled.\npub fn by_name(name: &str) -> Option<&'static rune::Icon> {\n    Some(match name {\n",
+    );
     for path in names {
         let (Some(stem), Ok(svg)) = (
             path.file_stem().and_then(|s| s.to_str()),
@@ -41,6 +44,7 @@ fn main() {
         } else {
             ident
         };
+        let _ = writeln!(lookup, "        {stem:?} => &{ident},");
         let _ = writeln!(
             out,
             "/// Lucide's `{stem}`.\npub static {ident}: rune::Icon = rune::Icon {{ name: {stem:?}, view: 24.0, body: {:?} }};",
@@ -49,6 +53,8 @@ fn main() {
             )
         );
     }
+    lookup.push_str("        _ => return None,\n    })\n}\n");
+    out.push_str(&lookup);
     let target = Path::new(&env::var("OUT_DIR").unwrap_or_default()).join("icons.rs");
     if let Err(error) = fs::write(&target, out) {
         panic!("cannot write {}: {error}", target.display());

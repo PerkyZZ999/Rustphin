@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-21 — W-173e (step 1) The places panel on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/post.rs` (workers post closures over the window's state, waking it; `poll` runs them, as the Qt app's `post.rs` queues onto the Qt thread); `places.rs`: the adapter of `rustphin_view::places_panel::PlacesPanel` — reads KDE's `user-places.xbel` and watches its folder, reads and saves `place-groups.toml` through `GroupsFile` (never over an unusable file, W-140), edits the shared file on a worker then tells the panel, lists and watches UDisks2 volumes with their usage, carries out the panel's effects (open a folder or the trash, mount then open, unmount, safely remove, notices); rows drawn from `PlacesPanel::view` (places, headings, separators, drive cards with a usage bar and free space, Eject), the current place with `selection` and its 2 px edge. Tests never read the user's own places or drives: the panel is detached, or over a fixture file with no device service. The window lays the panel beside the pane; notices go to the status line until the notice bar (W-173f).
+- **Tests:** `rust-tc doctor` PASS, 1,144 tests; new: the shared places show and the folder shown is the current one; a click on a place opens its folder (both over a fixture places file; proved by breaking opening and following).
+- **On screen (headless `--snap`, isolated HOME with its own places file):** Home, Work (current), Pictures, Reports, the Devices heading and drive cards with bars and free space (this machine's volumes, listed read-only from the system bus).
+- **Not verified:** mounting, unmounting and safely removing a real drive (never done in tests; the mock service in `rustphin-platform` covers the calls).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173d (step 8) Each folder's view and the Type column on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

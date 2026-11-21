@@ -49,6 +49,12 @@ pub struct Theme {
     pub selection: Color,
     /// Text on the selection.
     pub on_selection: Color,
+    /// Dividers between regions.
+    pub border: Color,
+    /// The empty part of a progress or usage bar.
+    pub track: Color,
+    /// Error text and icons, and a nearly full drive's bar.
+    pub danger: Color,
     /// The focused entry when it is not selected.
     pub current: Color,
     /// Fill under the pointer.
@@ -72,11 +78,19 @@ impl Theme {
             accent: color(c.accent),
             selection: color(c.selection),
             on_selection: color(c.on_selection),
+            border: color(c.border),
+            track: color(c.track),
+            danger: color(c.danger),
             current: color(c.current),
             hover: color(c.hover),
             blur_missing: look.blur_missing,
             text_scale: size.scale(),
         }
+    }
+
+    /// Small capital labels: headings, column titles, a drive's figures.
+    pub fn label(&self) -> TextStyle {
+        TextStyle::new(text::LABEL * self.text_scale, 600.0)
     }
 
     /// Interface text (`body-md`).

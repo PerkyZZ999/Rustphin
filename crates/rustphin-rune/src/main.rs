@@ -11,6 +11,8 @@ mod desktop;
 mod icons;
 mod measure;
 mod pane;
+mod places;
+mod post;
 mod prefs;
 mod service;
 mod theme;

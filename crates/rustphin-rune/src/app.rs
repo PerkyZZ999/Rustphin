@@ -32,6 +32,13 @@ pub struct Ui {
     title: String,
     /// The service that opened the window, told when it closes.
     service: Option<rune::AppHandle<Service>>,
+    /// The places panel.
+    pub places: crate::places::PlacesSide,
+    /// Work posted back from other threads.
+    inbox: crate::post::Inbox,
+    /// The latest notice and whether it is an error, in the status line
+    /// until the notice bar comes (W-173f).
+    pub notice: Option<(String, bool)>,
 }
 
 impl Ui {
@@ -52,7 +59,9 @@ impl Ui {
     #[cfg(test)]
     pub fn with_store(start: PathBuf, store: rustphin_view::preferences::Store) -> Self {
         crate::prefs::install(store);
-        Self::opening(start)
+        let mut ui = Self::opening(start);
+        ui.places = crate::places::PlacesSide::detached();
+        ui
     }
 
     /// A window that will open `start` with the shared settings.
@@ -84,6 +93,9 @@ impl Ui {
             forced_opaque,
             title: "Rustphin".to_owned(),
             service: None,
+            places: crate::places::PlacesSide::new(),
+            inbox: crate::post::Inbox::new(None),
+            notice: None,
         };
         ui.pane.hidden_opacity = hidden_opacity;
         ui.pane.take_view(view);
@@ -91,6 +103,16 @@ impl Ui {
             rustphin_view::thumbs::Thumbs::new(previews.limit_bytes(), previews.shown);
         ui.follow_desktop();
         ui
+    }
+
+    /// Something workers post to the window with.
+    pub fn poster(&self) -> crate::post::Poster {
+        self.inbox.poster()
+    }
+
+    /// Tells the user something; `is_error` when it went wrong.
+    pub fn say(&mut self, words: String, is_error: bool) {
+        self.notice = Some((words, is_error));
     }
 
     /// Whether the window draws its own title bar (Settings, Title bar).
@@ -111,6 +133,9 @@ impl Ui {
 /// Starts the pane once RUNE gives the window its waker.
 pub fn setup(s: &mut Ui, waker: Waker) {
     crate::types::load(waker.clone());
+    s.inbox = crate::post::Inbox::new(Some(waker.clone()));
+    let poster = s.poster();
+    crate::places::start(s, &poster);
     s.icons = Some(crate::types::Icons::new(waker.clone()));
     let start = s.start.clone();
     s.pane.start(start, waker);
@@ -125,8 +150,16 @@ pub fn closing(s: &mut Ui, _: &mut Tx) {
 
 /// Takes what arrived from the core and the desktop since the last frame.
 pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
+    let jobs = s.inbox.take();
+    let mut posted = !jobs.is_empty();
+    for job in jobs {
+        job(s);
+    }
     let mut changed = s.pane.take_snapshots() | s.pane.take_scroll() | s.pane.take_thumbnails();
     s.measure.poll(clock, s.pane.loaded_rows(), tx);
+    changed |= posted;
+    posted = crate::places::follow(s, s.pane.location());
+    changed |= posted;
     if s.desktop.take_events() {
         s.follow_desktop();
         changed = true;
@@ -191,10 +224,15 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if s.own_title_bar() {
         window = window.child(chrome::title_bar(t, &s.title));
     }
-    let status = match (&s.desktop.drag_over, s.desktop.dropped.is_empty()) {
-        (Some(_), _) => "Drop to copy or move here".to_owned(),
-        (None, false) => format!("Dropped {} item(s)", s.desktop.dropped.len()),
-        (None, true) => s.pane.status(),
+    let status = match (
+        &s.desktop.drag_over,
+        s.desktop.dropped.is_empty(),
+        &s.notice,
+    ) {
+        (Some(_), _, _) => "Drop to copy or move here".to_owned(),
+        (None, false, _) => format!("Dropped {} item(s)", s.desktop.dropped.len()),
+        (None, true, Some((words, _))) => words.clone(),
+        (None, true, None) => s.pane.status(),
     };
     let status_line = row()
         .key("status")
@@ -217,7 +255,20 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                     .color(t.text_muted),
             )
     });
-    window = window.child(crate::pane::view(s, cx));
+    window = window.child(
+        rune::row()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(crate::places::view(s))
+            .child(
+                rune::col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .h_full()
+                    .child(crate::pane::view(s, cx)),
+            ),
+    );
     if let Some(note) = blur_note {
         window = window.child(note);
     }
@@ -277,7 +328,7 @@ mod tests {
     fn row_names(rt: &Runtime<Ui>) -> Vec<String> {
         rt.elements()
             .into_iter()
-            .filter(|e| e.role == "listitem" && !e.exiting)
+            .filter(|e| e.role == "listitem" && !e.exiting && e.path.contains("pane/"))
             .filter_map(|e| e.label)
             .collect()
     }
@@ -574,7 +625,7 @@ mod tests {
         let tops: Vec<f32> = rt
             .elements()
             .into_iter()
-            .filter(|e| e.role == "listitem" && !e.exiting)
+            .filter(|e| e.role == "listitem" && !e.exiting && e.path.contains("pane/"))
             .map(|e| e.rect[1])
             .collect();
         assert_eq!(tops.len(), 3);
@@ -626,7 +677,7 @@ mod tests {
     fn shown(rt: &Runtime<Ui>) -> Vec<(String, [f32; 4])> {
         rt.elements()
             .into_iter()
-            .filter(|e| e.role == "listitem" && !e.exiting)
+            .filter(|e| e.role == "listitem" && !e.exiting && e.path.contains("pane/"))
             .filter_map(|e| Some((e.label?, e.rect)))
             .collect()
     }
@@ -687,7 +738,12 @@ mod tests {
     fn rect_of(rt: &Runtime<Ui>, name: &str) -> [f32; 4] {
         rt.elements()
             .into_iter()
-            .find(|e| e.role == "listitem" && !e.exiting && e.label.as_deref() == Some(name))
+            .find(|e| {
+                e.role == "listitem"
+                    && !e.exiting
+                    && e.path.contains("pane/")
+                    && e.label.as_deref() == Some(name)
+            })
             .map(|e| e.rect)
             .unwrap()
     }
