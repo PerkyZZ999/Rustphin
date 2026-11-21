@@ -6,7 +6,9 @@
 use rune::{KeyEvent, Tx};
 use rustphin_view::commands::{Action, Focus, PaneCommand, WindowCommand, pressed};
 
-use crate::app::Ui;
+use rustphin_view::selection_actions::SelectionAction;
+
+use crate::{app::Ui, hub, pane_ops};
 
 /// Runs what `ev` runs with the keyboard at `focus`; false when nothing
 /// took it.
@@ -73,6 +75,27 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
         P::ClearSelection if pane.filter_open() => pane.close_filter(),
         P::ClearSelection => pane.clear_selection(),
         P::Move { step, extend } => pane.step(step, extend, tx),
+        P::NewFolder => return pane_ops::act(s, SelectionAction::NewFolder),
+        P::NewFile => return pane_ops::act(s, SelectionAction::NewFile),
+        P::Duplicate => return pane_ops::act(s, SelectionAction::Duplicate),
+        P::MoveToTrash => return pane_ops::act(s, SelectionAction::MoveToTrash),
+        P::DeletePermanently => return pane_ops::act(s, SelectionAction::DeletePermanently),
+        P::Extract(how) => return pane_ops::act(s, SelectionAction::Extract(how)),
+        P::Compress(how) => return pane_ops::act(s, SelectionAction::Compress(how)),
+        P::Rename if s.pane().trash_dir().is_some() => {}
+        P::Rename => pane_ops::begin_rename(s),
+        P::OpenTrash => pane_ops::open_trash(s),
+        P::RestoreTrash => pane_ops::restore(s),
+        P::EmptyTrash => pane_ops::empty_trash(s),
+        P::Copy => pane_ops::pick_up(s, false),
+        P::Cut => pane_ops::pick_up(s, true),
+        P::Paste => pane_ops::paste(s),
+        P::CopyLocation => pane_ops::copy_location(s),
+        P::RecoverRenames => {
+            if let Some(directory) = s.pane().location() {
+                hub::start(rustphin_core::ops::Request::RecoverRenameBatch { directory });
+            }
+        }
         _ => return false,
     }
     true
@@ -82,6 +105,14 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
     use WindowCommand as W;
     match command {
         W::EditLocation => crate::toolbar::edit_location(s),
+        W::Undo => hub::undo(),
+        W::StopOperations => hub::cancel(None),
+        W::DismissNotice => hub::dismiss_notice(),
+        W::TrashActions => {
+            let at = s.tabs.active_at();
+            let [x, y, ..] = s.pane().list_rect();
+            crate::menu::open_trash(s, at, x + rustphin_view::metrics::space::LG, y);
+        }
         W::ShowFilter => s.pane_mut().show_filter(tx),
         W::Quit => tx.quit(),
         W::NewTab => crate::tabs_view::new_tab(s),

@@ -63,6 +63,9 @@ enum Incoming {
         path: PathBuf,
         error: LoadError,
     },
+    /// Something about the folder shown was found out (it is a trash):
+    /// the view changes.
+    Learnt,
     /// The selection carried over by name to a re-read listing.
     Carried {
         snapshot: Arc<Snapshot>,
@@ -93,6 +96,15 @@ pub struct Pane {
     /// A folder listed in full for the first time since it was entered,
     /// for the recent folders.
     visited: Option<PathBuf>,
+    /// The name field over the entry being renamed.
+    pub rename: Option<TextEdit>,
+    /// What the name field edits in the frame it closes in.
+    rename_spare: TextEdit,
+    /// The folder shown cannot be written to (checked off the UI thread).
+    read_only: Arc<std::sync::atomic::AtomicBool>,
+    /// The trash directory whose contents the folder shown is, if it is
+    /// one (found off the UI thread).
+    trash_dir: Arc<std::sync::Mutex<Option<PathBuf>>>,
     /// The filter bar's field, while it is open (Dolphin's filter bar).
     filter: Option<TextEdit>,
     /// What the filter field edits in the frame it closes in.
@@ -178,6 +190,10 @@ impl Pane {
             visited: None,
             filter: None,
             filter_spare: TextEdit::new(String::new()),
+            rename: None,
+            rename_spare: TextEdit::new(String::new()),
+            read_only: Arc::default(),
+            trash_dir: Arc::default(),
             keys: Keys::default(),
             type_ahead: TypeAhead::default(),
             options: ViewOptions {
@@ -225,6 +241,9 @@ impl Pane {
 
     /// What the pane's tab is called: its folder's name, once it shows.
     pub fn title(&self) -> Option<String> {
+        if let Some(dir) = self.trash_dir() {
+            return Some(rustphin_view::pane::trash_label(&dir));
+        }
         self.location()
             .map(|folder| rustphin_view::workspace::folder_label(&folder))
     }
@@ -357,7 +376,18 @@ impl Pane {
                     snapshot,
                     revision,
                     selection,
-                } => changed |= self.arrive(snapshot, Some((revision, selection))),
+                } => {
+                    // The selection changed while it was being carried
+                    // over: carry the one made since instead.
+                    if self.state.selection().revision() != revision
+                        && let Some(carry) = self.state.carry_to(&snapshot)
+                    {
+                        self.carry(carry, snapshot);
+                        continue;
+                    }
+                    changed |= self.arrive(snapshot, Some((revision, selection)));
+                }
+                Incoming::Learnt => changed = true,
                 Incoming::Moved { generation, from } => {
                     if self.state.moved(generation) {
                         self.state.set_failure(Some(Failure {
@@ -425,10 +455,17 @@ impl Pane {
         let Some(arrival) = self.state.arrive(snapshot, carried) else {
             return false;
         };
+        if let Some(name) = arrival.rename {
+            self.begin_renaming(name);
+        } else if self.state.renaming().is_none() {
+            self.rename = None;
+        }
         if arrival.new_folder {
             // The filter belongs to the folder it was typed in; the model
             // clears it on the way.
             self.filter = None;
+            self.check_writable(path.clone());
+            self.find_trash(path.clone());
             self.thumbs.get_mut().drop_waiting();
             if let Some(view) = crate::prefs::with(|store| store.view_for(&path)) {
                 self.take_view(view);
@@ -645,6 +682,107 @@ impl Pane {
         field.set_selection(0, end);
         field.focused = true;
         tx.focus(self.part("filter"), false);
+    }
+
+    /// The listing shown.
+    pub fn snapshot(&self) -> Option<&Arc<Snapshot>> {
+        self.state.snapshot()
+    }
+
+    /// The listing's state: the selection, what is renamed, what to select.
+    pub fn state(&self) -> &PaneState {
+        &self.state
+    }
+
+    /// The listing's state, to change.
+    pub fn state_mut(&mut self) -> &mut PaneState {
+        &mut self.state
+    }
+
+    /// The row with the keyboard focus.
+    pub fn focus_row(&self) -> Option<usize> {
+        let snapshot = self.state.snapshot()?;
+        self.state.selection().focus_row(snapshot)
+    }
+
+    /// The list viewport's rect in window points, as last laid out.
+    pub fn list_rect(&self) -> [f32; 4] {
+        self.list_rect.get()
+    }
+
+    /// Whether the folder shown cannot be written to, as last checked.
+    pub fn read_only(&self) -> bool {
+        self.read_only.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The trash directory the folder shown belongs to, when it is a
+    /// trash's contents.
+    pub fn trash_dir(&self) -> Option<PathBuf> {
+        self.trash_dir.lock().ok().and_then(|dir| dir.clone())
+    }
+
+    /// Finds out on a thread of its own whether `folder` is a trash's
+    /// contents; the window is woken when it is.
+    fn find_trash(&self, folder: PathBuf) {
+        let found = Arc::clone(&self.trash_dir);
+        if let Ok(mut dir) = found.lock() {
+            *dir = None;
+        }
+        let Some(trash) = crate::hub::with(|hub| hub.trash()) else {
+            return;
+        };
+        let (wake, news) = (self.wake.clone(), self.carried.clone());
+        let spawned = std::thread::Builder::new()
+            .name("rustphin-trash".into())
+            .spawn(move || {
+                let dir = trash.dir_showing(&folder);
+                let is_trash = dir.is_some();
+                if let Ok(mut shown) = found.lock() {
+                    *shown = dir;
+                }
+                if is_trash
+                    && news.is_some_and(|news| news.send(Incoming::Learnt).is_ok())
+                    && let Some(wake) = wake
+                {
+                    wake();
+                }
+            });
+        if let Err(error) = spawned {
+            eprintln!("rustphin: whether a folder is a trash is unknown: {error}");
+        }
+    }
+
+    /// Checks on a thread of its own whether `folder` can be written to.
+    fn check_writable(&self, folder: PathBuf) {
+        let read_only = Arc::clone(&self.read_only);
+        read_only.store(false, std::sync::atomic::Ordering::Relaxed);
+        let checked = std::thread::Builder::new()
+            .name("rustphin-writable".into())
+            .spawn(move || {
+                let cannot = !rustphin_platform::devices::can_write(&folder);
+                read_only.store(cannot, std::sync::atomic::Ordering::Relaxed);
+            });
+        if let Err(error) = checked {
+            eprintln!("rustphin: whether a folder can be written to is unknown: {error}");
+        }
+    }
+
+    /// Opens the name field over the entry called `name`, its name before
+    /// the extension selected.
+    pub fn begin_renaming(&mut self, name: Vec<u8>) {
+        let Some(is_folder) = self.state.snapshot().and_then(|snapshot| {
+            let row = snapshot.row_of(&name)?;
+            Some(snapshot.is_container(row))
+        }) else {
+            return;
+        };
+        let shown = rustphin_core::display_name(&name).into_owned();
+        let stem = rustphin_view::operations::stem_len(&shown, is_folder);
+        let mut field = TextEdit::new(shown);
+        field.set_selection(0, stem);
+        field.focused = true;
+        self.state.start_renaming(name);
+        self.rename = Some(field);
     }
 
     /// What the filter field holds, while it is open.
@@ -1095,6 +1233,47 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
                 ),
         );
     }
+    // The trash explains itself and offers its actions.
+    if pane.trash_dir().is_some() {
+        let title = pane.title().unwrap_or_default();
+        frame = frame.child(
+            col()
+                .key(pane.part("trash"))
+                .w_full()
+                .px(space::SM)
+                .py(space::SM)
+                .gap(space::XS)
+                .fill(t.chrome)
+                .role("group")
+                .label("Trash")
+                .description("Items stay here until the trash is emptied.")
+                .child(
+                    row()
+                        .w_full()
+                        .gap(space::SM)
+                        .center_y()
+                        .child(icon(&icons::TRASH, size::ICON).color(t.text))
+                        .child(text(title).font(t.body()).color(t.text).grow(1.0))
+                        .child(crate::widgets::button(
+                            t,
+                            pane.part("trash-actions"),
+                            "Trash actions",
+                            None,
+                            rustphin_view::questions::Style::Plain,
+                            true,
+                            move |s: &mut Ui, _| {
+                                let [x, y, _, h] = s.tabs.at(at).list_rect.get();
+                                crate::menu::open_trash(s, at, x + space::LG, y - h.min(0.0));
+                            },
+                        )),
+                )
+                .child(
+                    text("Items stay here until the trash is emptied.")
+                        .font(t.small())
+                        .color(t.text_muted),
+                ),
+        );
+    }
     frame = frame.child(list(s, cx, at));
     if let Some(field) = &pane.filter {
         frame = frame.child(filter_bar(s, at, field));
@@ -1251,7 +1430,7 @@ fn in_place(s: &Ui, at: At) -> Option<El> {
             snapshot.unfiltered_len(),
             filter.as_deref(),
             snapshot.path(),
-            false,
+            pane.trash_dir().is_some(),
         );
         let mut buttons = Vec::new();
         if state.offer_hidden {
@@ -1360,6 +1539,55 @@ pub fn menu_for_keyboard(s: &mut Ui) -> bool {
     let (mx, my) = (x + (2.0 * space::LG).min(w), y + below.clamp(0.0, h));
     crate::menu::open(s, at, mx, my, on_selection);
     true
+}
+
+/// The entry `i`'s name, or the name field over it while it is renamed:
+/// Enter renames it, Escape leaves it as it was.
+fn name_or_field(s: &Ui, at: At, i: usize, name: impl FnOnce() -> El) -> El {
+    let t = &s.theme;
+    let pane = s.tabs.at(at);
+    let renaming = pane
+        .state
+        .snapshot()
+        .is_some_and(|snapshot| pane.state.renaming() == Some(snapshot.name(i)));
+    let Some(field) = pane.rename.as_ref().filter(|_| renaming) else {
+        return name();
+    };
+    row()
+        .grow(1.0)
+        .shrink()
+        .h(size::BUTTON - space::XS)
+        .px(space::XS)
+        .center_y()
+        .radius(size::RADIUS)
+        .fill(t.content)
+        .border(2.0, t.accent)
+        .child(
+            text_input(field, t.body())
+                .key(pane.part("rename"))
+                .single_line()
+                .grow(1.0)
+                .color(t.text)
+                .label("New name")
+                .on_edit(move |s: &mut Ui| {
+                    let pane = s.tabs.at_mut(at);
+                    match pane.rename.as_mut() {
+                        Some(field) => field,
+                        None => &mut pane.rename_spare,
+                    }
+                })
+                .on_input_key(move |s: &mut Ui, key: &rune::KeyEvent, _| match key.key {
+                    rune::Key::Enter => {
+                        crate::pane_ops::finish_rename(s, at, true);
+                        true
+                    }
+                    rune::Key::Escape => {
+                        crate::pane_ops::finish_rename(s, at, false);
+                        true
+                    }
+                    _ => false,
+                }),
+        )
 }
 
 /// The column headings and the list, built only where it shows.
@@ -1557,7 +1785,8 @@ fn compact_cell(s: &Ui, at: At, i: usize) -> El {
         (false, true) => t.current,
         (false, false) => Color::TRANSPARENT,
     };
-    let opacity = entry_opacity(snapshot.is_hidden(i), false, selected, pane.hidden_opacity);
+    let cut = crate::hub::is_cut(&snapshot.entry_path(i));
+    let opacity = entry_opacity(snapshot.is_hidden(i), cut, selected, pane.hidden_opacity);
     let entry = row()
         .key(format!("e{id}"))
         .w(layout.cell_width.unwrap_or(1.0) - space::SM)
@@ -1572,14 +1801,14 @@ fn compact_cell(s: &Ui, at: At, i: usize) -> El {
         .label(name.clone())
         .focus_selected(selected)
         .child(entry_glyph(s, at, i, layout.icon, selected))
-        .child(
+        .child(name_or_field(s, at, i, || {
             text(name)
                 .font(rune::TextStyle::new(layout.name_text * t.text_scale, 400.0))
                 .color(if selected { t.on_selection } else { t.text })
                 .truncate_middle()
                 .grow(1.0)
-                .shrink(),
-        );
+                .shrink()
+        }));
     let entry = entry_handlers(entry, at, id);
     if opacity < 1.0 {
         entry.dim(opacity)
@@ -1665,7 +1894,7 @@ fn thumbnail(s: &Ui, at: At, i: usize, typed: &[u8], side: f32) -> Option<rune::
         container: snapshot.is_container(i),
         previews_on: pane.thumbs.borrow().shown(),
         edge: side,
-        in_trash: false,
+        in_trash: pane.trash_dir().is_some(),
         as_admin: false,
     };
     if !place.may_preview() || !has_thumbnail(crate::types::get()?.mime(typed, false)) {
@@ -1710,7 +1939,8 @@ fn icon_cell(s: &Ui, at: At, i: usize) -> El {
         (false, true) => t.current,
         (false, false) => Color::TRANSPARENT,
     };
-    let opacity = entry_opacity(snapshot.is_hidden(i), false, selected, pane.hidden_opacity);
+    let cut = crate::hub::is_cut(&snapshot.entry_path(i));
+    let opacity = entry_opacity(snapshot.is_hidden(i), cut, selected, pane.hidden_opacity);
     let entry = col()
         .key(format!("e{id}"))
         .w(cell - space::SM)
@@ -1728,14 +1958,14 @@ fn icon_cell(s: &Ui, at: At, i: usize) -> El {
         .label(name.clone())
         .focus_selected(selected)
         .child(entry_glyph(s, at, i, layout.icon, selected))
-        .child(
+        .child(name_or_field(s, at, i, || {
             text(name)
                 .font(rune::TextStyle::new(layout.name_text * t.text_scale, 400.0))
                 .color(if selected { t.on_selection } else { t.text })
                 .align(rune::Align::Center)
                 .max_lines(2)
-                .w(cell - 2.0 * space::SM),
-        );
+                .w(cell - 2.0 * space::SM)
+        }));
     let entry = entry_handlers(entry, at, id);
     if opacity < 1.0 {
         entry.dim(opacity)
@@ -1780,7 +2010,8 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
     let columns = pane.columns.get();
     let layout = pane.layout();
     let glyph = entry_glyph(s, at, i, layout.icon, selected);
-    let opacity = entry_opacity(snapshot.is_hidden(i), false, selected, pane.hidden_opacity);
+    let cut = crate::hub::is_cut(&snapshot.entry_path(i));
+    let opacity = entry_opacity(snapshot.is_hidden(i), cut, selected, pane.hidden_opacity);
     let mut line = row()
         .w_full()
         .h(layout.row_height)
@@ -1805,14 +2036,14 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
                 }),
         )
         .child(glyph)
-        .child(
+        .child(name_or_field(s, at, i, || {
             text(name)
                 .font(rune::TextStyle::new(layout.name_text * t.text_scale, 400.0))
                 .color(ink)
                 .truncate_middle()
                 .grow(1.0)
-                .shrink(),
-        );
+                .shrink()
+        }));
     let data = rune::TextStyle::new(layout.data_text * t.text_scale, 400.0).mono();
     if columns.size {
         let words = format::size_column(folder, metadata.map(|m| m.size));
@@ -1903,6 +2134,58 @@ mod tests {
         let second = model.set_filter(NameFilter::new("b")).unwrap();
         let newer = complete(second);
         (dir, older, newer)
+    }
+
+    #[test]
+    fn a_selection_made_while_a_re_read_is_carried_over_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a", "b"] {
+            std::fs::write(dir.path().join(name), "x").unwrap();
+        }
+        let (mut model, events) = DirectoryModel::new(Arc::new(RealFs)).unwrap();
+        let complete = |events: &flume::Receiver<ModelEvent>, generation: u64| loop {
+            if let Ok(ModelEvent::Snapshot(snapshot)) = events.recv()
+                && snapshot.generation() == generation
+                && !snapshot.is_loading()
+            {
+                return snapshot;
+            }
+        };
+        let first = model.open(dir.path());
+        let shown = complete(&events, first);
+        let mut pane = Pane::new(1);
+        let (send, incoming) = flume::unbounded();
+        pane.incoming = Some(incoming);
+        pane.carried = Some(send.clone());
+        pane.state.asked(first);
+        send.send(Incoming::Listing(Arc::clone(&shown), Keys::default()))
+            .unwrap();
+        pane.take_snapshots();
+        // The folder is read again; its carry-over starts…
+        let again = model.reload().unwrap();
+        let reread = complete(&events, again);
+        let carry = pane.state.carry_to(&reread).unwrap();
+        let stale = carry.revision;
+        // …and meanwhile the user selects "b".
+        let row = shown.row_of(b"b").unwrap();
+        pane.state.selection_mut().select_only(&shown, row);
+        pane.model = Some(model);
+        send.send(Incoming::Carried {
+            snapshot: reread,
+            revision: stale,
+            selection: Selection::default(),
+        })
+        .unwrap();
+        pane.take_snapshots();
+        let start = std::time::Instant::now();
+        while pane.selected_paths() != vec![dir.path().join("b")] {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(5),
+                "the selection was lost"
+            );
+            pane.take_snapshots();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     #[test]

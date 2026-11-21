@@ -1,0 +1,106 @@
+//! Controls the RUNE window draws in several places, as the Qt build's
+//! `OutlinedButton.qml`, `IconButton.qml` and `FloatingSurface.qml` draw
+//! them: buttons (outlined, primary, destructive), icon buttons, and the
+//! floating surface of menus, the palette and dialogs.
+
+use rune::{Color, El, Tx, col, el, icon, row, text};
+use rustphin_view::{
+    metrics::{size, space},
+    questions::Style,
+};
+
+use crate::{app::Ui, theme::Theme};
+
+/// The halo just outside a floating surface (D-038).
+pub const HALO: f32 = 2.0;
+
+/// A button with words, and an icon before them when `glyph` is given:
+/// outlined, or filled for the primary or a destructive action.
+pub fn button(
+    t: &Theme,
+    key: impl Into<String>,
+    label: &str,
+    glyph: Option<&'static rune::Icon>,
+    style: Style,
+    enabled: bool,
+    act: impl Fn(&mut Ui, &mut Tx) + 'static,
+) -> El {
+    let (fill, lit, ink, border) = match style {
+        Style::Plain => (Color::TRANSPARENT, t.hover, t.text, 1.0),
+        Style::Primary => (t.button_primary, t.button_primary_hover, t.on_button, 0.0),
+        Style::Destructive => (
+            t.button_destructive,
+            t.button_destructive_hover,
+            t.on_button,
+            0.0,
+        ),
+    };
+    let ink = if enabled { ink } else { t.text_disabled };
+    let mut button = row()
+        .key(key.into())
+        .h(size::BUTTON)
+        .px(space::MD)
+        .gap(space::SM)
+        .center_y()
+        .radius(size::RADIUS)
+        .fill(fill)
+        .border(border, t.border_strong)
+        .role("button")
+        .label(label.to_owned())
+        .disabled(!enabled);
+    if let Some(glyph) = glyph {
+        button = button.child(icon(glyph, size::ICON).color(ink));
+    }
+    button = button.child(text(label.to_owned()).font(t.body()).color(ink));
+    if !enabled {
+        return if style == Style::Plain {
+            button
+        } else {
+            button.dim(0.5)
+        };
+    }
+    button
+        .focusable(true)
+        .hover(lit)
+        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| act(s, tx))
+}
+
+/// A square button showing only `glyph`, with a tooltip.
+pub fn icon_button(
+    t: &Theme,
+    key: impl Into<String>,
+    glyph: &'static rune::Icon,
+    label: &str,
+    tip: &str,
+    act: impl Fn(&mut Ui, &mut Tx) + 'static,
+) -> El {
+    el().key(key.into())
+        .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
+        .center()
+        .radius(size::RADIUS)
+        .role("button")
+        .label(label.to_owned())
+        .help(tip.to_owned())
+        .focusable(true)
+        .hover(t.hover)
+        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| act(s, tx))
+        .child(icon(glyph, size::ICON).color(t.text))
+}
+
+/// A floating surface around `content`: solid, outlined in royal blue,
+/// with a soft halo just outside (D-017, D-038).
+pub fn surface(t: &Theme, key: impl Into<String>, content: El) -> El {
+    el().key(key.into())
+        .px(HALO)
+        .py(HALO)
+        .radius(size::RADIUS + HALO)
+        .border(HALO, t.glow)
+        .child(
+            col()
+                .w_full()
+                .radius(size::RADIUS)
+                .fill(t.raised)
+                .border(1.0, t.border_accent)
+                .child(content),
+        )
+}

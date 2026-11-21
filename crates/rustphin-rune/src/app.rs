@@ -41,6 +41,8 @@ pub struct Ui {
     pub keyboard_in_places: bool,
     /// Whether the places panel is shown (F9).
     pub places_shown: bool,
+    /// The serial of what operations created that the panes have selected.
+    created_serial: u64,
     /// What a test window would have started (`launch`).
     pub launched: Vec<crate::launch::Launch>,
     /// Text to put on the clipboard in the next frame.
@@ -53,9 +55,8 @@ pub struct Ui {
     history: bool,
     /// Work posted back from other threads.
     inbox: crate::post::Inbox,
-    /// The latest notice and whether it is an error, in the status line
-    /// until the notice bar comes (W-173f).
-    pub notice: Option<(String, bool)>,
+    /// The question's password field and "for all" box.
+    pub asking: crate::ops_view::Asking,
 }
 
 impl Ui {
@@ -77,6 +78,11 @@ impl Ui {
     #[cfg(test)]
     pub fn with_store(start: PathBuf, store: rustphin_view::preferences::Store) -> Self {
         crate::prefs::install(store);
+        // The operations' trash in a folder of the test's own; a clipboard
+        // only this process sees.
+        if let Ok(dir) = tempfile::tempdir() {
+            crate::hub::install_for_tests(dir.keep().join("Trash"));
+        }
         let mut ui = Self::opening(start);
         ui.places = crate::places::PlacesSide::detached();
         ui
@@ -110,9 +116,10 @@ impl Ui {
             places_shown: true,
             clip_text: None,
             launched: Vec::new(),
+            created_serial: 0,
             history: false,
             inbox: crate::post::Inbox::new(None),
-            notice: None,
+            asking: crate::ops_view::Asking::default(),
         };
         ui.follow_desktop();
         ui
@@ -153,7 +160,17 @@ impl Ui {
 
     /// Tells the user something; `is_error` when it went wrong.
     pub fn say(&mut self, words: String, is_error: bool) {
-        self.notice = Some((words, is_error));
+        crate::hub::say(words, is_error);
+    }
+
+    /// The notice shown and whether it is an error.
+    #[cfg(test)]
+    pub fn notice(&self) -> Option<(String, bool)> {
+        crate::hub::with(|hub| {
+            hub.board
+                .notice()
+                .map(|notice| (notice.text.clone(), notice.is_error))
+        })
     }
 
     /// Whether the window draws its own title bar (Settings, Title bar).
@@ -178,6 +195,7 @@ pub fn setup(s: &mut Ui, waker: Waker) {
     let poster = s.poster();
     crate::places::start(s, &poster);
     s.icons = Some(crate::types::Icons::new(waker.clone()));
+    crate::hub::register(waker.clone());
     s.tabs.start(waker);
     if s.history {
         crate::history::start();
@@ -199,6 +217,36 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         job(s);
     }
     let mut changed = posted;
+    // The operations: their events, the workers' answers, their timers.
+    let (operations, next) = crate::hub::poll(std::time::Instant::now());
+    changed |= operations;
+    if let Some(next) = next {
+        tx.wake_after(crate::hub::until(next));
+    }
+    // What an operation made in a pane's folder is selected once it shows.
+    let (serial, made) = crate::hub::with(|hub| {
+        let (serial, made) = hub.board.created();
+        (serial, made.to_vec())
+    });
+    if serial != s.created_serial {
+        s.created_serial = serial;
+        for pane in s.tabs.all_mut() {
+            let Some(folder) = pane.location() else {
+                continue;
+            };
+            let names: Vec<Vec<u8>> = made
+                .iter()
+                .filter(|path| path.parent() == Some(folder.as_path()))
+                .filter_map(|path| {
+                    path.file_name()
+                        .map(|name| name.as_encoded_bytes().to_vec())
+                })
+                .collect();
+            if !names.is_empty() {
+                pane.state_mut().select_all_when_seen(names);
+            }
+        }
+    }
     for pane in s.tabs.all_mut() {
         changed |= pane.take_snapshots() | pane.take_scroll() | pane.take_thumbnails();
         if let Some(folder) = pane.take_visit()
@@ -292,7 +340,7 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn is_field(key: &str) -> bool {
     key == crate::palette::FIELD
         || key == crate::places::RENAME
-        || (key.starts_with("pane/") && key.ends_with("/filter"))
+        || (key.starts_with("pane/") && (key.ends_with("/filter") || key.ends_with("/rename")))
 }
 
 /// The window.
@@ -303,17 +351,12 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if s.own_title_bar() {
         window = window.child(chrome::title_bar(t, &s.title));
     }
-    // Each pane has its status line; the window's says what the desktop
-    // and the notices say, until the notice bar (W-173f).
-    let said = match (
-        &s.desktop.drag_over,
-        s.desktop.dropped.is_empty(),
-        &s.notice,
-    ) {
-        (Some(_), _, _) => Some("Drop to copy or move here".to_owned()),
-        (None, false, _) => Some(format!("Dropped {} item(s)", s.desktop.dropped.len())),
-        (None, true, Some((words, _))) => Some(words.clone()),
-        (None, true, None) => None,
+    // Each pane has its status line; the window's says what a drag from
+    // another application is doing, until W-173g drops into the panes.
+    let said = match (&s.desktop.drag_over, s.desktop.dropped.is_empty()) {
+        (Some(_), _) => Some("Drop to copy or move here".to_owned()),
+        (None, false) => Some(format!("Dropped {} item(s)", s.desktop.dropped.len())),
+        (None, true) => None,
     };
     let notice_line = said.map(|said| {
         row()
@@ -367,10 +410,18 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if let Some(line) = notice_line {
         window = window.child(line);
     }
+    // What the file operations are doing and the latest notice.
+    if let Some(bar) = crate::ops_view::notice_bar(s) {
+        window = window.child(bar);
+    }
     // The palette floats over everything else.
     let window_width = cx.layout_size("toolbar").map_or(f32::MAX, |[w, _]| w);
     if let Some(palette) = crate::palette::view(s, window_width) {
         window = window.child(palette);
+    }
+    // An operation's question waits over everything but menus.
+    if let Some(question) = crate::ops_view::question(s) {
+        window = window.child(question);
     }
     let size = cx.layout_size("window").unwrap_or([f32::MAX, f32::MAX]);
     if let Some(menu) = crate::menu::view(s, size) {
@@ -422,10 +473,11 @@ mod tests {
         while !done(&rt.state) {
             assert!(
                 start.elapsed() < Duration::from_secs(20),
-                "timed out: title {:?}, status {:?}, filter {:?}",
+                "timed out: title {:?}, status {:?}, filter {:?}, notice {:?}",
                 rt.state.title,
                 rt.state.pane().status(),
-                rt.state.pane().filter_text()
+                rt.state.pane().filter_text(),
+                rt.state.notice()
             );
             rt.update(|s, tx| {
                 poll(s, 0.0, tx);
@@ -1026,7 +1078,7 @@ mod tests {
             "the field stays to be corrected"
         );
         assert!(
-            matches!(&rt.state.notice, Some((words, true)) if words.contains("not an address"))
+            matches!(&rt.state.notice(), Some((words, true)) if words.contains("not an address"))
         );
         rt.key(KeyEvent {
             key: Key::Escape,
@@ -1452,18 +1504,18 @@ mod tests {
         let (_dir, mut rt) = window();
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         open_palette(&mut rt);
-        type_text(&mut rt, "new folder");
+        type_text(&mut rt, "files properties");
         until(&mut rt, |s| {
             s.palette
                 .as_ref()
-                .is_some_and(|p| p.chosen_label() == Some("Files: New folder"))
+                .is_some_and(|p| p.chosen_label() == Some("Files: Properties"))
         });
         rt.key(KeyEvent {
             key: Key::Enter,
             mods: Mods::default(),
         });
         rt.frame(1.0 / 60.0);
-        assert!(matches!(&rt.state.notice, Some((words, false)) if words.contains("New folder")));
+        assert!(matches!(&rt.state.notice(), Some((words, false)) if words.contains("Properties")));
     }
 
     #[test]
@@ -1650,8 +1702,8 @@ mod tests {
         until(&mut rt, |s| {
             s.pane().location() == Some(dir.path().join("Documents"))
         });
-        // The folder's menu starts on New folder, which needs the
-        // operations: Enter says so instead of doing nothing.
+        // The folder's menu starts on New folder: Enter makes one and opens
+        // its name field.
         right_click(&mut rt, (500.0, 500.0));
         rt.key(KeyEvent {
             key: Key::Enter,
@@ -1659,10 +1711,10 @@ mod tests {
         });
         rt.frame(1.0 / 60.0);
         assert!(rt.state.menu.is_none());
-        assert!(
-            matches!(&rt.state.notice, Some((words, false)) if words.contains("New folder") && words.contains("W-173f")),
-            "{:?}",
-            rt.state.notice
+        until(&mut rt, |s| s.pane().rename.is_some());
+        assert_eq!(
+            fs::read_dir(dir.path().join("Documents")).unwrap().count(),
+            1
         );
     }
 
@@ -1705,7 +1757,7 @@ mod tests {
         rt.pointer_up(x + 30.0, y + h / 2.0);
         rt.frame(1.0 / 60.0);
         assert!(rt.state.menu.is_none());
-        assert!(matches!(&rt.state.notice, Some((words, false)) if words.contains("Properties")));
+        assert!(matches!(&rt.state.notice(), Some((words, false)) if words.contains("Properties")));
     }
 
     /// The heading said in place of the active pane's list, if any.
@@ -1918,5 +1970,253 @@ mod tests {
                 new_tab: false
             }]
         );
+    }
+
+    /// The names in `folder`, sorted.
+    fn names_in(folder: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(folder)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn select_named(rt: &mut Runtime<Ui>, name: &str) {
+        rt.update(|s, _| {
+            let id = s.pane().id_of(name).unwrap();
+            s.pane_mut().press(id, Mods::default());
+        });
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn press_key(rt: &mut Runtime<Ui>, key: Key) {
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[test]
+    fn delete_moves_to_the_trash_and_ctrl_z_brings_it_back() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Delete, Mods::default());
+        until(&mut rt, |_| !dir.path().join("notes.txt").exists());
+        until(&mut rt, |s| {
+            s.notice().is_some_and(|(words, _)| words.contains("trash"))
+        });
+        key(&mut rt, Key::Command('z'), ctrl());
+        until(&mut rt, |_| dir.path().join("notes.txt").exists());
+    }
+
+    #[test]
+    fn shift_delete_asks_first_and_escape_keeps_the_file() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        key(
+            &mut rt,
+            Key::Delete,
+            Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        );
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.role == "dialog" && !e.exiting),
+            "the question shows"
+        );
+        press_key(&mut rt, Key::Escape);
+        assert!(dir.path().join("notes.txt").exists());
+        key(
+            &mut rt,
+            Key::Delete,
+            Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        );
+        rt.frame(1.0 / 60.0);
+        press_key(&mut rt, Key::Enter);
+        until(&mut rt, |_| !dir.path().join("notes.txt").exists());
+    }
+
+    #[test]
+    fn f2_renames_in_place_with_the_name_before_the_extension_selected() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Function(2), Mods::default());
+        rt.frame(1.0 / 60.0);
+        let field = rt.state.pane().rename.as_ref().unwrap();
+        assert_eq!(field.selected(), "notes");
+        until_typing(&mut rt, "/rename");
+        rt.update(|s, _| {
+            s.pane_mut()
+                .rename
+                .as_mut()
+                .unwrap()
+                .replace_text("plans.txt")
+        });
+        rt.frame(1.0 / 60.0);
+        press_key(&mut rt, Key::Enter);
+        until(&mut rt, |_| dir.path().join("plans.txt").exists());
+        until(&mut rt, |rt_state| {
+            rt_state.pane().selected_paths() == vec![dir.path().join("plans.txt")]
+        });
+    }
+
+    #[test]
+    fn copy_and_paste_copies_into_the_folder() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Command('c'), ctrl());
+        until(&mut rt, |s| {
+            s.notice()
+                .is_some_and(|(words, _)| words.contains("Copied"))
+        });
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Documents")));
+        until(&mut rt, |s| {
+            s.title == "Documents" && s.pane().loaded_rows().is_some()
+        });
+        key(&mut rt, Key::Command('v'), ctrl());
+        until(&mut rt, |_| dir.path().join("Documents/notes.txt").exists());
+        assert!(
+            dir.path().join("notes.txt").exists(),
+            "a copy leaves the original"
+        );
+    }
+
+    #[test]
+    fn cut_and_paste_moves_and_a_name_taken_asks_what_to_do() {
+        let (dir, mut rt) = window();
+        fs::write(dir.path().join("Documents/notes.txt"), "older").unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Command('x'), ctrl());
+        until(&mut rt, |s| s.notice().is_some());
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Documents")));
+        until(&mut rt, |s| {
+            s.title == "Documents" && s.pane().loaded_rows().is_some()
+        });
+        key(&mut rt, Key::Command('v'), ctrl());
+        // The name is taken: the question asks; R replaces.
+        until(&mut rt, |_| {
+            crate::hub::with(|hub| hub.board.question(&jiff::tz::TimeZone::UTC).is_some())
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.role == "dialog" && !e.exiting)
+        );
+        press_key(&mut rt, Key::Text("r".into()));
+        until(&mut rt, |_| !dir.path().join("notes.txt").exists());
+        assert_eq!(
+            fs::read_to_string(dir.path().join("Documents/notes.txt")).unwrap(),
+            "x"
+        );
+    }
+
+    #[test]
+    fn duplicate_and_a_new_folder_named_in_place() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Command('d'), ctrl());
+        until(&mut rt, |_| names_in(dir.path()).len() == 5);
+        // F10: a new folder, its name field open; Enter keeps the name typed.
+        key(&mut rt, Key::Function(10), Mods::default());
+        until(&mut rt, |s| s.pane().rename.is_some());
+        until_typing(&mut rt, "/rename");
+        rt.update(|s, _| {
+            s.pane_mut()
+                .rename
+                .as_mut()
+                .unwrap()
+                .replace_text("Projects")
+        });
+        rt.frame(1.0 / 60.0);
+        press_key(&mut rt, Key::Enter);
+        until(&mut rt, |_| dir.path().join("Projects").is_dir());
+    }
+
+    #[test]
+    fn copy_location_puts_the_path_on_the_clipboard_as_text() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        let alt_ctrl = Mods {
+            alt: true,
+            ..ctrl()
+        };
+        key(&mut rt, Key::Command('c'), alt_ctrl);
+        let expected = dir.path().join("notes.txt").to_string_lossy().into_owned();
+        assert_eq!(rt.state.clip_text.as_deref(), Some(expected.as_str()));
+    }
+
+    fn run_pane(rt: &mut Runtime<Ui>, command: rustphin_view::commands::PaneCommand) {
+        rt.update(|s, tx| {
+            crate::commands::run(s, rustphin_view::commands::Action::Pane(command), tx);
+        });
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[test]
+    fn the_trash_shows_what_was_deleted_restores_it_and_empties_after_asking() {
+        use rustphin_view::commands::PaneCommand as P;
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Delete, Mods::default());
+        until(&mut rt, |_| !dir.path().join("notes.txt").exists());
+        run_pane(&mut rt, P::OpenTrash);
+        until(&mut rt, |s| {
+            s.pane().trash_dir().is_some() && s.pane().id_of("notes.txt").is_some()
+        });
+        assert_eq!(rt.state.pane().title().as_deref(), Some("Home trash"));
+        // The window's next poll takes the news and draws the header.
+        until(&mut rt, |s| s.pane().trash_dir().is_some());
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.find(&rt.state.pane().part("trash-actions")).is_some(),
+            "the trash explains itself"
+        );
+        select_named(&mut rt, "notes.txt");
+        run_pane(&mut rt, P::RestoreTrash);
+        until(&mut rt, |_| dir.path().join("notes.txt").exists());
+        // Again, then Empty trash: it asks, Enter empties.
+        rt.update(|s, _| {
+            s.pane_mut().back();
+        });
+        until(&mut rt, |s| {
+            s.pane().location() == Some(dir.path().to_owned())
+                && s.pane().id_of("notes.txt").is_some()
+        });
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Delete, Mods::default());
+        until(&mut rt, |_| !dir.path().join("notes.txt").exists());
+        run_pane(&mut rt, P::OpenTrash);
+        until(&mut rt, |s| {
+            s.pane().id_of("notes.txt").is_some() && s.pane().trash_dir().is_some()
+        });
+        run_pane(&mut rt, P::EmptyTrash);
+        until(&mut rt, |_| {
+            crate::hub::with(|hub| hub.board.question(&jiff::tz::TimeZone::UTC).is_some())
+        });
+        rt.frame(1.0 / 60.0);
+        press_key(&mut rt, Key::Enter);
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(0));
     }
 }

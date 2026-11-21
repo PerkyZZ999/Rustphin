@@ -10,13 +10,16 @@ mod chrome;
 mod commands;
 mod desktop;
 mod history;
+mod hub;
 mod icons;
 mod keys;
 mod launch;
 mod measure;
 mod menu;
+mod ops_view;
 mod palette;
 mod pane;
+mod pane_ops;
 mod places;
 mod post;
 mod prefs;
@@ -28,6 +31,7 @@ mod tabs_view;
 mod theme;
 mod toolbar;
 mod types;
+mod widgets;
 
 use std::{path::PathBuf, process::ExitCode};
 

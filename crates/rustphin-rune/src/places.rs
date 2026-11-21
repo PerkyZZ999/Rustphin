@@ -393,11 +393,7 @@ fn open(ui: &mut Ui, opening: Opening, new_tab: bool) {
         Opening::Folder(path) if new_tab => ui.tabs.open(path, false),
         Opening::Folder(path) => ui.pane_mut().open(path),
         Opening::Mount(device) => mount(ui, *device, true),
-        Opening::Trash => {
-            if let Some(trash) = xdg::data_home().map(|home| home.join("Trash/files")) {
-                ui.pane_mut().open(trash);
-            }
-        }
+        Opening::Trash => crate::pane_ops::open_trash(ui),
         Opening::Remote(address) => {
             crate::launch::launch(ui, crate::launch::Launch::Remote { address, new_tab });
         }

@@ -87,6 +87,37 @@ pub fn open(s: &mut Ui, pane: At, x: f32, y: f32, on_selection: bool) {
     s.menu = Some(Menu::new(rows, (x, y), Owner::Pane(pane, open)));
 }
 
+/// The trash's own menu for the pane `at`, showing a trash's contents:
+/// Restore, Empty trash…, and the other trashes to browse.
+pub fn open_trash(s: &mut Ui, pane: At, x: f32, y: f32) {
+    let shown = s.tabs.at(pane);
+    let Some(dir) = shown.trash_dir() else {
+        return;
+    };
+    let others: Vec<(String, std::path::PathBuf)> = crate::hub::with(|hub| hub.trash())
+        .map(|trash| {
+            trash
+                .dirs()
+                .into_iter()
+                .filter(|other| *other != dir)
+                .map(|other| {
+                    (
+                        rustphin_view::pane::trash_label(&other),
+                        other.join("files"),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let entries = rustphin_view::menu::trash_actions(!shown.selected_rows().is_empty(), others);
+    let mut open = OpenMenu::default();
+    if open.open(entries, ()).is_none() {
+        return;
+    }
+    let rows = open.rows().unwrap_or_default();
+    s.menu = Some(Menu::new(rows, (x, y), Owner::Pane(pane, open)));
+}
+
 /// Shows the places panel's menu, which it has just opened, at (`x`, `y`).
 pub fn open_places(s: &mut Ui, x: f32, y: f32) {
     if let Some(rows) = s.places.panel.menu_rows() {
@@ -110,9 +141,9 @@ fn facts(s: &Ui, pane: At, on_selection: bool) -> MenuFacts {
         on_selection,
         count: rows.len(),
         single_container,
-        in_trash: false,
+        in_trash: pane.trash_dir().is_some(),
         as_administrator: false,
-        read_only: false,
+        read_only: pane.read_only(),
         can_paste: false,
         applications: Vec::new(),
         types_ready: crate::types::get().is_some(),
@@ -148,11 +179,18 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
         }
         Owner::Pane(pane, mut open) => {
             s.tabs.focus(pane);
-            let done = open.choose(path).is_some_and(|(command, ())| {
-                command
-                    .action()
-                    .is_some_and(|action| crate::commands::run(s, Action::Pane(action), tx))
-            });
+            let done = open
+                .choose(path)
+                .is_some_and(|(command, ())| match command {
+                    // Another trash, to browse.
+                    MenuCommand::OpenTrash(files) => {
+                        s.tabs.at_mut(pane).open(files);
+                        true
+                    }
+                    command => command
+                        .action()
+                        .is_some_and(|action| crate::commands::run(s, Action::Pane(action), tx)),
+                });
             if !done {
                 s.say(
                     format!(

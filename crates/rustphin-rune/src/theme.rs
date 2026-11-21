@@ -82,6 +82,18 @@ pub struct Theme {
     pub hover: Color,
     /// What is in use: a drive's used space, progress.
     pub activity: Color,
+    /// Something done well: a finished operation's icon.
+    pub success: Color,
+    /// The primary button's fill, and under the pointer.
+    pub button_primary: Color,
+    /// The primary button under the pointer.
+    pub button_primary_hover: Color,
+    /// A destructive action's button.
+    pub button_destructive: Color,
+    /// A destructive action's button under the pointer.
+    pub button_destructive_hover: Color,
+    /// Words on a filled button.
+    pub on_button: Color,
     /// The tokens as authored, in sRGB, for what is drawn into pictures
     /// (a drive's ring).
     pub srgb: Colors,
@@ -97,6 +109,12 @@ impl Theme {
         let c = Colors::charcoal(look.glass);
         Self {
             activity: color(c.activity),
+            success: color(c.success),
+            button_primary: color(c.button_primary),
+            button_primary_hover: color(c.button_primary_hover),
+            button_destructive: color(c.button_destructive),
+            button_destructive_hover: color(c.button_destructive_hover),
+            on_button: color(c.on_button),
             srgb: c,
             window: color(c.window),
             chrome: color(c.chrome),
@@ -139,6 +157,13 @@ impl Theme {
     /// Secondary words: notes under a list, captions (`body-sm`).
     pub fn small(&self) -> TextStyle {
         TextStyle::new(text::SMALL * self.text_scale, 400.0)
+    }
+
+    /// A dialog's title (`title`), in the heading face.
+    pub fn title(&self) -> TextStyle {
+        TextStyle::new(text::TITLE * self.text_scale, 600.0)
+            .family(rune::Family::Named(text::FAMILY_HEADING))
+            .lh(text::TITLE_LINE * self.text_scale)
     }
 
     /// Headings of states and dialogs (`heading`), in the heading face.

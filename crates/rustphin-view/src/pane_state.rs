@@ -158,6 +158,16 @@ impl PaneState {
 
     /// Selects `names` together once every one has appeared in this folder.
     pub fn select_all_when_seen(&mut self, names: Vec<Vec<u8>>) {
+        // Already listed (the folder is watched, so an operation's entries
+        // can show before its end says what it made): selected at once, as
+        // no later listing may come.
+        if let Some(snapshot) = &self.snapshot
+            && !names.is_empty()
+            && snapshot.rows_of(&names).iter().all(Option::is_some)
+        {
+            select_names(&mut self.selection, snapshot, &names);
+            return;
+        }
         self.select_all_when_seen = names;
     }
 
@@ -655,6 +665,18 @@ mod tests {
             .put(Path::new("/a"), &[b"one", b"one copy", b"two", b"two copy"]);
         harness.reread();
         assert_eq!(harness.selected(), names(&[b"one copy", b"two copy"]));
+    }
+
+    #[test]
+    fn entries_already_listed_when_asked_for_are_selected_at_once() {
+        // A paste's copies can be listed (the folder is watched) before the
+        // operation's end says what it made: no later listing may come.
+        let mut harness = Harness::new();
+        harness.fs.put(Path::new("/a"), &[b"one", b"one copy"]);
+        harness.open(Path::new("/a"));
+        harness.select(&[b"one"]);
+        harness.pane.select_all_when_seen(names(&[b"one copy"]));
+        assert_eq!(harness.selected(), names(&[b"one copy"]));
     }
 
     #[test]

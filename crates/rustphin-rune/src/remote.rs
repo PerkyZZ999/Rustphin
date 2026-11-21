@@ -45,21 +45,24 @@ pub fn root_of(path: &Path) -> Option<(PathBuf, String)> {
 /// when `new_tab`; says why when it cannot.
 pub fn open(s: &mut Ui, address: RemoteAddress, new_tab: bool) {
     let shown = address.to_string();
-    s.say(format!("Connecting to {shown}\u{2026}"), false);
+    let ticket = crate::hub::say_until_withdrawn(format!("Connecting to {shown}\u{2026}"));
     let folders = folders();
     s.poster().spawn(
         "rustphin-remote",
         move || folders.mount(&address),
         move |ui, mounted| match mounted {
             Ok(path) => {
-                ui.notice = None;
+                crate::hub::withdraw(ticket);
                 if new_tab {
                     ui.tabs.open(path, false);
                 } else {
                     ui.pane_mut().open(path);
                 }
             }
-            Err(error) => ui.say(failure(&shown, &error), true),
+            Err(error) => {
+                crate::hub::withdraw(ticket);
+                ui.say(failure(&shown, &error), true);
+            }
         },
     );
 }

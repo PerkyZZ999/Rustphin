@@ -1,0 +1,217 @@
+//! What the active pane's commands do to files (W-126, W-173f), as the Qt
+//! pane does it: the pane hands its facts to
+//! `rustphin_view::selection_actions::plan` and carries out the plan
+//! through the hub (the engine, D-011); renaming in place; copying,
+//! cutting and pasting through the file clipboard; Copy location.
+
+use std::path::PathBuf;
+
+use rustphin_core::{display_name, ops::Request};
+use rustphin_view::{
+    operations::Listed,
+    selection_actions::{Facts, Plan, Select, Selected, SelectionAction, plan},
+};
+
+use crate::{app::Ui, hub, tabs::At};
+
+/// Carries out `action` on the active pane's selection as the planner
+/// decides; false when nothing applied.
+pub fn act(s: &mut Ui, action: SelectionAction) -> bool {
+    let at = s.tabs.active_at();
+    let pane = s.tabs.at(at);
+    let Some(snapshot) = pane.snapshot().cloned() else {
+        return false;
+    };
+    let rows = pane.selected_rows();
+    let types = crate::types::get();
+    let selected = rows
+        .iter()
+        .map(|&row| {
+            let is_dir = snapshot.is_container(row);
+            let name = snapshot.name(row);
+            Selected {
+                name,
+                is_dir,
+                listed: listed_of(&snapshot, row),
+                archive: (action.reads_archives() && !is_dir)
+                    .then(|| {
+                        let mime = types.as_ref().map(|types| types.mime(name, false));
+                        rustphin_view::archives::opener(name, mime)
+                    })
+                    .flatten(),
+            }
+        })
+        .collect();
+    let planned = plan(
+        action,
+        &Facts {
+            folder: snapshot.path(),
+            in_trash: pane.trash_dir().is_some(),
+            as_administrator: false,
+            read_only: pane.read_only(),
+            selected,
+            listing: &*snapshot,
+        },
+    );
+    match planned {
+        Plan::Nothing => return false,
+        Plan::Say(words) => hub::say(words, false),
+        Plan::Trash { paths, listed } => hub::trash(paths, listed),
+        Plan::Delete { paths, listed } => hub::delete(paths, listed),
+        Plan::Start { requests, select } => {
+            let pane = s.tabs.at_mut(at);
+            match select {
+                Select::Nothing => {}
+                Select::All(names) => pane.state_mut().select_all_when_seen(names),
+                Select::AndRename(name) => pane.state_mut().select_when_seen(name, true),
+            }
+            for request in requests {
+                hub::start(request);
+            }
+        }
+        // The dialogs come with W-173f's next steps.
+        Plan::Open(_) => hub::say(
+            "This dialog comes to this build with W-173f's next steps.".to_owned(),
+            false,
+        ),
+    }
+    true
+}
+
+/// What a question lists for the entry at `row`.
+pub fn listed_of(snapshot: &rustphin_core::Snapshot, row: usize) -> Listed {
+    let folder = snapshot.is_container(row);
+    Listed {
+        folder,
+        size: (!folder)
+            .then(|| snapshot.metadata(row).map(|meta| meta.size))
+            .flatten(),
+    }
+}
+
+/// The active pane's selected entries and what a question lists for each.
+fn listed_selection(s: &Ui) -> (Vec<PathBuf>, Vec<Listed>) {
+    let pane = s.pane();
+    let Some(snapshot) = pane.snapshot() else {
+        return Default::default();
+    };
+    pane.selected_rows()
+        .into_iter()
+        .map(|row| (snapshot.entry_path(row), listed_of(snapshot, row)))
+        .unzip()
+}
+
+/// F2: renames the focused entry in place, or several at once (batch
+/// rename) when more are selected.
+pub fn begin_rename(s: &mut Ui) {
+    if act(s, SelectionAction::BatchRename) {
+        return;
+    }
+    let pane = s.pane();
+    let name = pane.snapshot().and_then(|snapshot| {
+        let row = pane.focus_row()?;
+        pane.selected_rows()
+            .contains(&row)
+            .then(|| snapshot.name(row).to_vec())
+    });
+    if let Some(name) = name {
+        let at = s.tabs.active_at();
+        rename_name(s, at, name);
+    }
+}
+
+/// Opens the name field over the entry called `name` in the pane `at`,
+/// with its name before the extension selected.
+pub fn rename_name(s: &mut Ui, at: At, name: Vec<u8>) {
+    s.tabs.at_mut(at).begin_renaming(name);
+}
+
+/// Ends renaming in the pane `at`: renames the entry when `apply` and the
+/// name changed, then selects it under its new name.
+pub fn finish_rename(s: &mut Ui, at: At, apply: bool) {
+    let pane = s.tabs.at_mut(at);
+    let typed = pane
+        .rename
+        .take()
+        .map(|field| field.text.clone())
+        .unwrap_or_default();
+    let Some(old) = pane.state_mut().take_renaming() else {
+        return;
+    };
+    let unchanged = typed.is_empty() || typed == display_name(&old);
+    let path = pane.state().entry_path(&old).or_else(|| {
+        pane.location()
+            .map(|folder| folder.join(std::ffi::OsStr::new(&*display_name(&old))))
+    });
+    if let Some(path) = path.filter(|_| apply && !unchanged) {
+        pane.state_mut()
+            .select_when_seen(typed.clone().into_bytes(), false);
+        hub::start(Request::Rename {
+            path,
+            new_name: typed.into(),
+        });
+    }
+}
+
+/// Puts the selected entries on the clipboard; `cut` moves them on paste.
+pub fn pick_up(s: &mut Ui, cut: bool) {
+    let (paths, _) = listed_selection(s);
+    hub::pick_up(paths, cut);
+}
+
+/// Restore: brings the selected entries back from the trash shown.
+pub fn restore(s: &mut Ui) {
+    let Some(dir) = s.pane().trash_dir() else {
+        return;
+    };
+    let (contents, _) = listed_selection(s);
+    if !contents.is_empty() {
+        hub::restore(dir, contents);
+    }
+}
+
+/// Empty trash…: asks, then removes everything in the trash shown.
+pub fn empty_trash(s: &mut Ui) {
+    if let Some(dir) = s.pane().trash_dir() {
+        hub::empty_trash(dir);
+    }
+}
+
+/// Opens the user's own trash.
+pub fn open_trash(s: &mut Ui) {
+    match crate::hub::with(|hub| hub.trash()).map(|trash| trash.home_files_dir()) {
+        Some(Ok(folder)) => s.pane_mut().open(folder),
+        Some(Err(error)) => hub::say(format!("The trash could not be opened: {error}."), true),
+        None => hub::say("There is no trash for this user.".to_owned(), true),
+    }
+}
+
+/// Pastes the clipboard's files into the folder shown.
+pub fn paste(s: &mut Ui) {
+    if s.pane().trash_dir().is_some() {
+        return;
+    }
+    if let Some(folder) = s.pane().location() {
+        hub::paste(folder);
+    }
+}
+
+/// Copy location: the first selected entry's path (or remote address) as
+/// text on the clipboard.
+pub fn copy_location(s: &mut Ui) {
+    let (paths, _) = listed_selection(s);
+    let Some(path) = paths.into_iter().next() else {
+        return hub::say("Select an item to copy its location.".to_owned(), false);
+    };
+    let words =
+        crate::remote::address_of(&path).unwrap_or_else(|| path.to_string_lossy().into_owned());
+    s.clip_text = Some(words);
+    let name = path
+        .file_name()
+        .map(|name| display_name(name.as_encoded_bytes()).into_owned())
+        .unwrap_or_default();
+    hub::say(
+        format!("Copied the location of \u{201c}{name}\u{201d}."),
+        false,
+    );
+}

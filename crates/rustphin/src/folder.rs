@@ -673,22 +673,7 @@ impl qobject::FolderModel {
             {
                 // A re-sort or re-read of the folder shown: its selection is
                 // carried over by name on the core's threads first.
-                let carry = self.rust().pane.carry_to(&snapshot);
-                if let (Some(carry), Some(model)) = (carry, self.rust().model.as_ref()) {
-                    let receive =
-                        model.carry_selection(carry.selection, carry.old, snapshot.clone());
-                    let revision = carry.revision;
-                    let thread = self.qt_thread();
-                    std::thread::spawn(move || {
-                        if let Ok(selection) = receive.recv() {
-                            let _ = thread.queue(move |model| {
-                                model.show(snapshot, Some((revision, selection)))
-                            });
-                        }
-                    });
-                } else {
-                    self.show(snapshot, None);
-                }
+                self.carry_then_show(snapshot);
             }
             ModelEvent::Moved { generation, from } => {
                 if self.as_mut().rust_mut().pane.moved(generation) {
@@ -716,6 +701,36 @@ impl qobject::FolderModel {
             }
             ModelEvent::Snapshot(_) => {}
         }
+    }
+
+    /// Shows `snapshot`, first carrying the selection over to it by name on
+    /// the core's threads when it re-reads or re-sorts the folder shown.
+    fn carry_then_show(self: Pin<&mut Self>, snapshot: Arc<Snapshot>) {
+        let carry = self.rust().pane.carry_to(&snapshot);
+        if let (Some(carry), Some(model)) = (carry, self.rust().model.as_ref()) {
+            let receive = model.carry_selection(carry.selection, carry.old, snapshot.clone());
+            let revision = carry.revision;
+            let thread = self.qt_thread();
+            std::thread::spawn(move || {
+                if let Ok(selection) = receive.recv() {
+                    let _ = thread.queue(move |model| model.carried(snapshot, revision, selection));
+                }
+            });
+        } else {
+            self.show(snapshot, None);
+        }
+    }
+
+    /// A selection carried over to `snapshot`: shown with it, unless the
+    /// user changed the selection meanwhile, which is then carried instead
+    /// (it would otherwise be lost to the new listing).
+    fn carried(self: Pin<&mut Self>, snapshot: Arc<Snapshot>, revision: u64, selection: Selection) {
+        if self.rust().pane.selection().revision() != revision
+            && self.rust().pane.is_current(snapshot.generation())
+        {
+            return self.carry_then_show(snapshot);
+        }
+        self.show(snapshot, Some((revision, selection)));
     }
 
     /// Swaps in the newest snapshot, with the selection carried over to it
@@ -1849,7 +1864,10 @@ impl qobject::FolderModel {
                 .filter_map(|path| path.file_name().map(|name| name.as_bytes().to_vec()))
                 .collect();
             if !names.is_empty() {
+                // Entries listed already are selected at once: redraw.
                 self.as_mut().rust_mut().pane.select_all_when_seen(names);
+                self.as_mut().rows_changed(&[Role::Selected]);
+                self.as_mut().selection_changed();
             }
         }
         if self.rust().admin_changes != admin {

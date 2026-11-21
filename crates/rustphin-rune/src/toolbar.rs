@@ -66,13 +66,7 @@ fn submit(s: &mut Ui) {
     match interpret_typed(&edit.text, &base, home.as_deref()) {
         Typed::Nothing => {}
         Typed::Folder(path) => s.pane_mut().open(path),
-        Typed::Trash => {
-            if let Some(trash) =
-                rustphin_platform::xdg::data_home().map(|home| home.join("Trash/files"))
-            {
-                s.pane_mut().open(trash);
-            }
-        }
+        Typed::Trash => crate::pane_ops::open_trash(s),
         Typed::Remote(address) => crate::launch::launch(
             s,
             crate::launch::Launch::Remote {

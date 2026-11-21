@@ -1,0 +1,542 @@
+//! The application's file operations on RUNE (W-114f, W-173f), as the Qt
+//! build's `hub.rs` runs them: the core's operation engine, the clipboard
+//! and the trash, one for the process on the UI thread, shared by every
+//! window. What is shown and decided lives in `rustphin-view`'s
+//! [`OperationBoard`]; the hub feeds it the engine's events and acts on what
+//! it returns. All changes to files go through [`start`], which hands them
+//! to the engine's own threads (D-011).
+//!
+//! The engine's events and the workers' answers wait in channels until a
+//! window's `poll` takes them ([`poll`]); the threads that fill them wake
+//! every window. Headless tests install a hub over an in-memory clipboard
+//! and a trash in their own folder ([`install_for_tests`]), so a test never
+//! touches the user's clipboard or trash.
+
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+use rustphin_core::{
+    RealFs,
+    ops::{NoTrash, OpEvent, OpId, Operations, Request},
+};
+use rustphin_platform::{
+    archive_tool::ForeignArchives,
+    clipboard::{self, FileClip, FileClipboard},
+    trash::FreedesktopTrash,
+};
+use rustphin_view::{
+    format::{count, plural},
+    operation_board::{Expiry, FollowUp, Launch, OperationBoard, Reply, TrashEmptying},
+    operations::Listed,
+    questions::Answer,
+    transfer::SAMPLE,
+};
+
+/// Work handed to the hub from another thread.
+type Job = Box<dyn FnOnce(&mut Hub) + Send>;
+
+/// Wakes the windows, from any thread.
+type Wakers = Arc<Mutex<Vec<rune::Waker>>>;
+
+/// Something the hub has to do later.
+enum Timer {
+    /// Take a notice away, unless a newer one replaced it.
+    Expire(Expiry),
+    /// Look again: an operation may now be shown.
+    Redraw,
+    /// Measure the running operations' speed.
+    Tick,
+}
+
+/// The hub's state: the engine's runner, the board it reports to, the
+/// clipboard and the trash.
+pub struct Hub {
+    ops: Operations,
+    trash: Option<Arc<FreedesktopTrash>>,
+    /// What the operations show, and what the clipboard holds.
+    pub board: OperationBoard,
+    clipboard: Arc<dyn FileClipboard>,
+    _clipboard_watch: Option<clipboard::WatchGuard>,
+    events: flume::Receiver<OpEvent>,
+    jobs: (flume::Sender<Job>, flume::Receiver<Job>),
+    wakers: Wakers,
+    timers: Vec<(Instant, Timer)>,
+    ticking: bool,
+    /// Bumped whenever the board may show something else.
+    revision: u64,
+}
+
+thread_local! {
+    static HUB: RefCell<Option<Hub>> = const { RefCell::new(None) };
+}
+
+/// Runs `look` on the hub, starting it over the user's trash and the
+/// session's clipboard the first time.
+pub fn with<R>(look: impl FnOnce(&mut Hub) -> R) -> R {
+    HUB.with(|hub| {
+        let mut hub = hub.borrow_mut();
+        let hub = hub.get_or_insert_with(|| {
+            let fs = Arc::new(RealFs);
+            let trash = FreedesktopTrash::for_user(fs).map(Arc::new);
+            Hub::new(trash, clipboard::for_session())
+        });
+        look(hub)
+    })
+}
+
+/// A hub over an in-memory clipboard and a trash in `trash` (a folder of
+/// the test's own), for this thread's tests.
+#[cfg(test)]
+pub fn install_for_tests(trash: PathBuf) {
+    use std::os::unix::fs::MetadataExt as _;
+    let uid = std::fs::metadata(trash.parent().unwrap_or(&trash)).map_or(0, |m| m.uid());
+    let fs = Arc::new(RealFs);
+    let trash = Arc::new(FreedesktopTrash::new(fs, trash, uid));
+    HUB.with(|hub| {
+        *hub.borrow_mut() = Some(Hub::new(
+            Some(trash),
+            Arc::new(rustphin_platform::clipboard::LocalClipboard::default()),
+        ));
+    });
+}
+
+impl Hub {
+    fn new(trash: Option<Arc<FreedesktopTrash>>, clipboard: Arc<dyn FileClipboard>) -> Self {
+        let engine_trash: Arc<dyn rustphin_core::ops::Trash> = match &trash {
+            Some(trash) => trash.clone(),
+            None => {
+                eprintln!("rustphin: no data directory is known, so there is no trash");
+                Arc::new(NoTrash)
+            }
+        };
+        // Archives Rustphin does not read itself: libarchive, else 7-Zip (D-036).
+        let foreign = Arc::new(ForeignArchives::installed());
+        let (ops, engine_events) = Operations::new(Arc::new(RealFs), engine_trash, foreign);
+        let wakers = Wakers::default();
+        let (events_in, events) = flume::unbounded();
+        let woken = Arc::clone(&wakers);
+        let forwarded = std::thread::Builder::new()
+            .name("rustphin-ops".into())
+            .spawn(move || {
+                while let Ok(event) = engine_events.recv() {
+                    if events_in.send(event).is_err() {
+                        break;
+                    }
+                    wake(&woken);
+                }
+            });
+        if let Err(error) = forwarded {
+            eprintln!("rustphin: the operations' events cannot be followed: {error}");
+        }
+        let jobs = flume::unbounded::<Job>();
+        let (send, woken) = (jobs.0.clone(), Arc::clone(&wakers));
+        let watch = clipboard.watch(Box::new(move || {
+            if send
+                .send(Box::new(|hub: &mut Hub| hub.refresh_clip()))
+                .is_ok()
+            {
+                wake(&woken);
+            }
+        }));
+        let hub = Self {
+            ops,
+            trash,
+            board: OperationBoard::new(),
+            clipboard,
+            _clipboard_watch: watch,
+            events,
+            jobs,
+            wakers,
+            timers: Vec::new(),
+            ticking: false,
+            revision: 0,
+        };
+        hub.refresh_clip();
+        hub
+    }
+
+    /// Runs `work` on a thread of its own, then `then` with its answer on
+    /// the hub, from a window's next poll.
+    fn spawn<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+        then: impl FnOnce(&mut Hub, T) + Send + 'static,
+    ) {
+        let (send, wakers) = (self.jobs.0.clone(), Arc::clone(&self.wakers));
+        let spawned = std::thread::Builder::new()
+            .name("rustphin-hub".into())
+            .spawn(move || {
+                let answer = work();
+                let job: Job = Box::new(move |hub| then(hub, answer));
+                if send.send(job).is_ok() {
+                    wake(&wakers);
+                }
+            });
+        if let Err(error) = spawned {
+            eprintln!("rustphin: a worker could not start: {error}");
+        }
+    }
+
+    /// Takes the notice away once `expiry` has passed.
+    fn schedule(&mut self, expiry: Option<Expiry>) {
+        if let Some(expiry) = expiry {
+            self.timers
+                .push((Instant::now() + expiry.after, Timer::Expire(expiry)));
+        }
+    }
+
+    /// Starts `launch`, with its words.
+    fn launch(&mut self, launch: Launch) {
+        let id = self.ops.start(launch.request);
+        if let Some(words) = launch.words {
+            self.board.describe(id, words);
+        }
+    }
+
+    /// The desktop trash, when there is one.
+    pub fn trash(&self) -> Option<Arc<FreedesktopTrash>> {
+        self.trash.clone()
+    }
+
+    fn on_event(&mut self, event: OpEvent) {
+        let FollowUp {
+            redraw_after,
+            expiry,
+        } = self.board.on_event(event, Instant::now());
+        if let Some(delay) = redraw_after {
+            self.timers.push((Instant::now() + delay, Timer::Redraw));
+        }
+        self.schedule(expiry);
+        if !self.ticking && self.board.running_count() > 0 {
+            self.ticking = true;
+            self.timers.push((Instant::now() + SAMPLE, Timer::Tick));
+        }
+    }
+
+    /// Reads the clipboard again, in the background.
+    fn refresh_clip(&self) {
+        let clipboard = Arc::clone(&self.clipboard);
+        // An unreadable clipboard holds nothing for us.
+        self.spawn(
+            move || clipboard.read().ok().flatten(),
+            |hub, clip| {
+                hub.board.clip_read(clip);
+            },
+        );
+    }
+}
+
+/// Wakes every window.
+fn wake(wakers: &Wakers) {
+    if let Ok(wakers) = wakers.lock() {
+        for wake in wakers.iter() {
+            wake();
+        }
+    }
+}
+
+/// Lets a window be woken when the operations or the clipboard change.
+pub fn register(waker: rune::Waker) {
+    with(|hub| {
+        if let Ok(mut wakers) = hub.wakers.lock() {
+            wakers.push(waker);
+        }
+    });
+}
+
+/// Takes the engine's events, the workers' answers and the timers that are
+/// due; gives whether the board may show something else, and when to look
+/// again.
+pub fn poll(now: Instant) -> (bool, Option<Instant>) {
+    with(|hub| {
+        let before = hub.revision;
+        let events: Vec<OpEvent> = hub.events.try_iter().collect();
+        let changed = !events.is_empty();
+        for event in events {
+            hub.on_event(event);
+        }
+        let jobs: Vec<Job> = hub.jobs.1.try_iter().collect();
+        let changed = changed || !jobs.is_empty();
+        for job in jobs {
+            job(hub);
+        }
+        let (due, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut hub.timers)
+            .into_iter()
+            .partition(|(at, _)| *at <= now);
+        hub.timers = waiting;
+        let changed = changed || !due.is_empty();
+        for (_, timer) in due {
+            match timer {
+                Timer::Expire(expiry) => hub.board.expire(expiry),
+                Timer::Redraw => {}
+                Timer::Tick => match hub.board.tick(now) {
+                    Some(delay) => hub.timers.push((now + delay, Timer::Tick)),
+                    None => hub.ticking = false,
+                },
+            }
+        }
+        if changed {
+            hub.revision += 1;
+        }
+        let next = hub.timers.iter().map(|(at, _)| *at).min();
+        (hub.revision != before, next)
+    })
+}
+
+/// Marks the board changed, for what a window did to it directly.
+fn changed(hub: &mut Hub) {
+    hub.revision += 1;
+}
+
+/// Starts a file operation in the background.
+pub fn start(request: Request) {
+    with(|hub| {
+        hub.ops.start(request);
+        changed(hub);
+    });
+}
+
+/// Whether `path` was cut and is waiting to be pasted somewhere.
+pub fn is_cut(path: &Path) -> bool {
+    HUB.with(|hub| {
+        hub.try_borrow()
+            .ok()
+            .is_some_and(|hub| hub.as_ref().is_some_and(|hub| hub.board.is_cut(path)))
+    })
+}
+
+/// Reverts the latest operation, or says that there is none.
+pub fn undo() {
+    with(|hub| {
+        if hub.ops.undo().is_none() {
+            let expiry = hub.board.nothing_to_undo();
+            hub.schedule(expiry);
+        }
+        changed(hub);
+    });
+}
+
+/// Asks the operation shown in progress, or the one `id`, to stop.
+pub fn cancel(id: Option<OpId>) {
+    with(|hub| {
+        if let Some(id) = hub.board.to_cancel(id) {
+            hub.ops.cancel(id);
+        }
+    });
+}
+
+/// Moves `paths` to the trash, asking first when Settings says so.
+pub fn trash(paths: Vec<PathBuf>, listed: Vec<Listed>) {
+    if paths.is_empty() {
+        return;
+    }
+    let ask = crate::prefs::with(|store| store.settings().confirmations().trash);
+    with(|hub| {
+        if let Some(launch) = hub.board.trash(paths, listed, ask, false) {
+            hub.launch(launch);
+        }
+        changed(hub);
+    });
+}
+
+/// Asks for confirmation, then deletes `paths` for good.
+pub fn delete(paths: Vec<PathBuf>, listed: Vec<Listed>) {
+    if !paths.is_empty() {
+        with(|hub| {
+            hub.board.delete(paths, listed, false);
+            changed(hub);
+        });
+    }
+}
+
+/// Answers the question shown.
+pub fn answer(answer: Answer, apply_to_all: bool, password: Option<String>) {
+    with(|hub| {
+        match hub.board.answer(answer, apply_to_all, password) {
+            Some(Reply::Resolve(id, resolution)) => hub.ops.resolve(id, resolution),
+            Some(Reply::Recover(id, recovery)) => hub.ops.recover(id, recovery),
+            Some(Reply::Password(id, password)) => hub.ops.give_password(id, password),
+            Some(Reply::Start(launch)) => hub.launch(launch),
+            None => {}
+        }
+        changed(hub);
+    });
+}
+
+/// Brings the trashed entries whose contents are `contents` back from the
+/// trash directory `dir`.
+pub fn restore(dir: PathBuf, contents: Vec<PathBuf>) {
+    with(|hub| {
+        let Some(trash) = hub.trash() else {
+            return;
+        };
+        hub.spawn(
+            move || trash.items_for(&dir, &contents),
+            |hub, found| match found {
+                Ok((items, without_record)) => {
+                    if without_record > 0 {
+                        let expiry = hub.board.say(
+                            format!(
+                                "{} {} no record of where it came from and cannot be restored. Move it out by hand.",
+                                count(without_record),
+                                plural(without_record, "entry has", "entries have")
+                            ),
+                            true,
+                        );
+                        hub.schedule(expiry);
+                    }
+                    if !items.is_empty() {
+                        hub.ops.start(Request::Restore { items });
+                    }
+                }
+                Err(error) => {
+                    let expiry = hub
+                        .board
+                        .say(format!("The trash could not be read: {error}."), true);
+                    hub.schedule(expiry);
+                }
+            },
+        );
+    });
+}
+
+/// Asks for confirmation, then removes everything in the trash directory
+/// `dir`.
+pub fn empty_trash(dir: PathBuf) {
+    let ask = crate::prefs::with(|store| store.settings().confirmations().empty_trash);
+    with(|hub| {
+        let Some(trash) = hub.trash() else {
+            return;
+        };
+        hub.spawn(
+            move || {
+                trash
+                    .list_dir(&dir)
+                    .and_then(|entries| Ok((entries.len(), trash.everything_in(&dir)?)))
+            },
+            move |hub, found| match found {
+                Ok((entries, paths)) => match hub.board.empty_trash(entries, paths, ask) {
+                    TrashEmptying::Said(expiry) => hub.schedule(expiry),
+                    TrashEmptying::Asked => {}
+                    TrashEmptying::Start(launch) => hub.launch(launch),
+                },
+                Err(error) => {
+                    let expiry = hub
+                        .board
+                        .say(format!("The trash could not be read: {error}."), true);
+                    hub.schedule(expiry);
+                }
+            },
+        );
+    });
+}
+
+/// Puts `paths` on the clipboard, to be copied or, with `cut`, moved by the
+/// next paste, here or in another application.
+pub fn pick_up(paths: Vec<PathBuf>, cut: bool) {
+    if paths.is_empty() {
+        return;
+    }
+    with(|hub| {
+        let clip = FileClip { paths, cut };
+        let clipboard = Arc::clone(&hub.clipboard);
+        let written = clip.clone();
+        hub.spawn(
+            move || clipboard.write(&written),
+            move |hub, written| {
+                let expiry = match written {
+                    Ok(()) => {
+                        let shared = hub.clipboard.is_shared();
+                        hub.board.picked_up(clip, shared)
+                    }
+                    Err(error) => hub.board.say(
+                        format!("The clipboard could not be written: {error}."),
+                        true,
+                    ),
+                };
+                hub.schedule(expiry);
+            },
+        );
+    });
+}
+
+/// Copies or moves the files on the clipboard into `into`.
+pub fn paste(into: PathBuf) {
+    with(|hub| {
+        let clipboard = Arc::clone(&hub.clipboard);
+        hub.spawn(
+            move || {
+                let read = clipboard.read();
+                if let Ok(Some(clip)) = &read
+                    && clip.cut
+                {
+                    // A move happens once: the clipboard is emptied, as
+                    // other file managers do.
+                    let _ = clipboard.clear();
+                }
+                read
+            },
+            move |hub, read| match read {
+                Ok(Some(clip)) => {
+                    let launch = hub.board.paste(clip, into, false);
+                    hub.launch(launch);
+                }
+                Ok(None) => {
+                    let expiry = hub
+                        .board
+                        .say("The clipboard holds no files.".to_owned(), false);
+                    hub.schedule(expiry);
+                }
+                Err(error) => {
+                    let expiry = hub
+                        .board
+                        .say(format!("The clipboard could not be read: {error}."), true);
+                    hub.schedule(expiry);
+                }
+            },
+        );
+    });
+}
+
+/// Shows `text` as the latest message.
+pub fn say(text: String, is_error: bool) {
+    with(|hub| {
+        let expiry = hub.board.say(text, is_error);
+        hub.schedule(expiry);
+        changed(hub);
+    });
+}
+
+/// Dismisses the message being shown.
+pub fn dismiss_notice() {
+    with(|hub| {
+        hub.board.dismiss();
+        changed(hub);
+    });
+}
+
+/// Shows `text`, which reports no error, until [`withdraw`] is called with
+/// the returned ticket or a later message replaces it.
+pub fn say_until_withdrawn(text: String) -> u64 {
+    with(|hub| {
+        changed(hub);
+        hub.board.say_until_withdrawn(text)
+    })
+}
+
+/// Removes the message shown under `ticket`, unless a later one replaced it.
+pub fn withdraw(ticket: u64) {
+    with(|hub| {
+        hub.board.withdraw(ticket);
+        changed(hub);
+    });
+}
+
+/// How long until `at`, from now; none once it has passed.
+pub fn until(at: Instant) -> Duration {
+    at.saturating_duration_since(Instant::now())
+}
