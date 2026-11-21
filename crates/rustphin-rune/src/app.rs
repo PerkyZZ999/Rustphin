@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use rune::{Cx, El, Key, KeyEvent, Tx, Waker, col, el, row, text};
 use rustphin_view::{
     metrics::{size, space},
-    preferences::{Loaded, Store},
     settings::TitleBar,
 };
 
@@ -27,7 +26,6 @@ pub struct Ui {
     pub icons: Option<crate::types::Icons>,
     /// Device pixels per point, as the last view saw them.
     pub scale: std::cell::Cell<f32>,
-    store: Store,
     start: PathBuf,
     /// Whether `RUSTPHIN_OPAQUE` switched the glass off for this run.
     forced_opaque: bool,
@@ -40,41 +38,55 @@ impl Ui {
     /// A window that will open `start`, with the saved settings, opened by
     /// `service`.
     pub fn new(start: PathBuf, service: Option<rune::AppHandle<Service>>) -> Self {
-        let mut ui = Self::with_store(start, Store::new(Loaded::read()));
+        let mut ui = Self::opening(start);
         ui.service = service;
         ui
     }
 
     /// The state RUNE asks for before the window's own is given; never shown.
     pub fn placeholder() -> Self {
-        Self::with_store(PathBuf::from("/"), Store::new(Loaded::default()))
+        Self::opening(PathBuf::from("/"))
     }
 
-    /// A window that will open `start` with the settings in `store`.
-    pub fn with_store(start: PathBuf, store: Store) -> Self {
+    /// A window on `start` over `store` instead of the saved settings.
+    #[cfg(test)]
+    pub fn with_store(start: PathBuf, store: rustphin_view::preferences::Store) -> Self {
+        crate::prefs::install(store);
+        Self::opening(start)
+    }
+
+    /// A window that will open `start` with the shared settings.
+    fn opening(start: PathBuf) -> Self {
         let forced_opaque = std::env::var_os("RUSTPHIN_OPAQUE").is_some_and(|v| v != "0");
-        let hidden_opacity = store.settings().hidden_opacity() as f32 / 100.0;
+        let (hidden_opacity, text_size, previews, view) = crate::prefs::with(|store| {
+            let settings = store.settings();
+            (
+                settings.hidden_opacity() as f32 / 100.0,
+                settings.text_size(),
+                settings.previews(),
+                store.default_view(),
+            )
+        });
         let mut ui = Self {
             theme: Theme::new(
                 rustphin_view::settings::Theme {
                     glass: false,
                     blur_missing: false,
                 },
-                store.settings().text_size(),
+                text_size,
             ),
             pane: Pane::default(),
             desktop: Desktop::default(),
             measure: Measure::from_env(),
             icons: None,
             scale: std::cell::Cell::new(1.0),
-            store,
             start,
             forced_opaque,
             title: "Rustphin".to_owned(),
             service: None,
         };
         ui.pane.hidden_opacity = hidden_opacity;
-        let previews = ui.store.settings().previews();
+        ui.pane.take_view(view);
         *ui.pane.thumbs.get_mut() =
             rustphin_view::thumbs::Thumbs::new(previews.limit_bytes(), previews.shown);
         ui.follow_desktop();
@@ -83,17 +95,16 @@ impl Ui {
 
     /// Whether the window draws its own title bar (Settings, Title bar).
     pub fn own_title_bar(&self) -> bool {
-        self.store.settings().title_bar() == TitleBar::Rustphin
+        crate::prefs::with(|store| store.settings().title_bar()) == TitleBar::Rustphin
     }
 
     /// The theme the settings and the desktop give now: glass only once KWin
     /// says it blurs (R-109).
     fn follow_desktop(&mut self) {
-        let settings = self.store.settings();
-        let look = settings
-            .look()
-            .theme(self.forced_opaque, self.desktop.blur_offered);
-        self.theme = Theme::new(look, settings.text_size());
+        let (look, text_size) =
+            crate::prefs::with(|store| (store.settings().look(), store.settings().text_size()));
+        let look = look.theme(self.forced_opaque, self.desktop.blur_offered);
+        self.theme = Theme::new(look, text_size);
     }
 }
 
@@ -228,6 +239,7 @@ mod tests {
     };
 
     use rune::{Env, Mods, Runtime};
+    use rustphin_view::preferences::{Loaded, Store};
 
     use super::*;
 
@@ -713,5 +725,53 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert_eq!(names_selected(&rt), ["Pictures", "notes.txt"]);
         assert!(rt.find("pane/band").is_none());
+    }
+
+    #[test]
+    fn with_a_view_per_folder_each_folder_comes_back_as_it_was_left() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("Documents")).unwrap();
+        fs::write(dir.path().join("notes.txt"), "x").unwrap();
+        let mut store = Store::new(Loaded::default());
+        store.update(|settings| settings.set_per_folder(true));
+        let ui = Ui::with_store(dir.path().to_owned(), store);
+        let mut rt = Runtime::new(
+            ui,
+            view,
+            (900.0, 600.0),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        rt.update(|s, _| setup(s, std::sync::Arc::new(|| {})));
+        until(&mut rt, |s| s.pane.status().starts_with("2 items"));
+        let ctrl = Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        };
+        key(&mut rt, Key::Command('1'), ctrl);
+        key(&mut rt, Key::Home, Mods::default());
+        key(&mut rt, Key::Enter, Mods::default());
+        until(&mut rt, |s| s.title == "Documents");
+        assert!(
+            rt.find("pane/sort-Name").is_some(),
+            "Documents has the default view"
+        );
+        key(
+            &mut rt,
+            Key::Up,
+            Mods {
+                alt: true,
+                ..Mods::default()
+            },
+        );
+        until(&mut rt, |s| s.title != "Documents");
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.find("pane/sort-Name").is_none(),
+            "the first folder is in icons again"
+        );
     }
 }

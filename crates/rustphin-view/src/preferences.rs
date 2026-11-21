@@ -13,6 +13,7 @@ use std::{
 
 use crate::{
     folder_views::{FolderView, FolderViews},
+    location::Location,
     saved_file::{FileIssue, SavedFile},
     settings::{Click, Settings},
     window_size::{Shown, WindowSize},
@@ -285,6 +286,38 @@ impl Store {
 }
 
 impl Store {
+    /// The view a pane takes on arriving in `folder` while each folder keeps
+    /// its own view (Settings, Views): its own, or the default for one never
+    /// set. `None` while every folder shares the default view.
+    pub fn view_for(&self, folder: &Path) -> Option<FolderView> {
+        self.settings().per_folder().then(|| {
+            self.folder_view(&Location::Folder(folder.to_owned()).to_saved())
+                .unwrap_or_else(|| self.default_view())
+        })
+    }
+
+    /// The default view as the settings hold it.
+    pub fn default_view(&self) -> FolderView {
+        let settings = self.settings();
+        FolderView {
+            mode: settings.mode(),
+            zoom: settings.zoom(),
+            options: settings.options(),
+        }
+    }
+
+    /// Keeps a pane's view: as `folder`'s own while each folder keeps its
+    /// view, else as the default (D-029).
+    pub fn save_view(&mut self, folder: &Path, view: FolderView) {
+        if self.settings().per_folder() && !folder.as_os_str().is_empty() {
+            self.set_folder_view(Location::Folder(folder.to_owned()).to_saved(), view);
+        } else {
+            self.update(|settings| settings.set_view(view.mode, view.zoom, view.options));
+        }
+    }
+}
+
+impl Store {
     /// The size a new window opens at.
     pub fn window_size(&self) -> WindowSize {
         self.window_size
@@ -375,6 +408,45 @@ impl Job {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::layout::ViewMode;
+
+    fn icons_view(store: &Store) -> FolderView {
+        let default = store.default_view();
+        FolderView {
+            mode: ViewMode::Icons,
+            zoom: 4,
+            options: rustphin_core::ViewOptions {
+                details: false,
+                ..default.options
+            },
+        }
+    }
+
+    #[test]
+    fn with_one_view_for_all_folders_a_pane_s_view_becomes_the_default() {
+        let mut store = Store::new(Loaded::default());
+        assert_eq!(store.view_for(Path::new("/srv/a")), None);
+        let view = icons_view(&store);
+        store.save_view(Path::new("/srv/a"), view);
+        assert_eq!(store.default_view(), view);
+        assert_eq!(
+            store.folder_view(&Location::Folder("/srv/a".into()).to_saved()),
+            None
+        );
+    }
+
+    #[test]
+    fn with_a_view_per_folder_each_keeps_its_own_and_others_take_the_default() {
+        let mut store = Store::new(Loaded::default());
+        store.update(|settings| settings.set_per_folder(true));
+        let default = store.default_view();
+        assert_eq!(store.view_for(Path::new("/srv/a")), Some(default));
+        let view = icons_view(&store);
+        store.save_view(Path::new("/srv/a"), view);
+        assert_eq!(store.view_for(Path::new("/srv/a")), Some(view));
+        assert_eq!(store.view_for(Path::new("/srv/b")), Some(default));
+        assert_eq!(store.default_view(), default, "the default is untouched");
+    }
 
     #[test]
     fn only_the_newest_text_is_written() {

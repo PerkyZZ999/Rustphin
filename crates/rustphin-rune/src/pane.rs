@@ -13,6 +13,7 @@ use rustphin_core::{
 };
 use rustphin_platform::thumbnails::{ThumbSize, Thumbnail};
 use rustphin_view::{
+    folder_views::FolderView,
     format,
     layout::{DEFAULT_ZOOM, Grid, Layout, Rect, Step, ViewMode, ZOOM_LEVELS},
     metrics::{size, space},
@@ -233,6 +234,9 @@ impl Pane {
         if new_folder {
             self.selection.clear();
             self.thumbs.get_mut().drop_waiting();
+            if let Some(view) = crate::prefs::with(|store| store.view_for(snapshot.path())) {
+                self.take_view(view);
+            }
         } else if self
             .snapshot
             .as_ref()
@@ -320,6 +324,12 @@ impl Pane {
     /// Shows the entries as `mode` (Ctrl+1, Ctrl+3).
     pub fn set_mode(&mut self, mode: ViewMode) {
         self.mode = mode;
+        let options = ViewOptions {
+            details: mode == ViewMode::Details,
+            ..self.options
+        };
+        self.set_options(options);
+        self.save_view();
     }
 
     /// The arrangement of the entries now.
@@ -333,6 +343,32 @@ impl Pane {
             0 => DEFAULT_ZOOM,
             _ => self.zoom.saturating_add_signed(step).min(ZOOM_LEVELS - 1),
         };
+        self.save_view();
+    }
+
+    /// Shows a folder's view: its mode, zoom, order and hidden files.
+    pub fn take_view(&mut self, view: FolderView) {
+        self.mode = view.mode;
+        self.zoom = view.zoom.min(ZOOM_LEVELS - 1);
+        let options = ViewOptions {
+            details: view.mode == ViewMode::Details,
+            ..view.options
+        };
+        if options != self.options {
+            self.set_options(options);
+        }
+    }
+
+    /// Keeps the view shown: as the folder's own while each folder keeps its
+    /// view, else as the default (Settings, Views).
+    fn save_view(&self) {
+        let view = FolderView {
+            mode: self.mode,
+            zoom: self.zoom,
+            options: self.options,
+        };
+        let folder = self.location().unwrap_or_default();
+        crate::prefs::with(|store| store.save_view(&folder, view));
     }
 
     /// Sorts by `key`; the same key again turns the order round.
@@ -343,6 +379,7 @@ impl Pane {
             descending,
             ..self.options
         });
+        self.save_view();
     }
 
     /// Shows or hides hidden files.
@@ -352,6 +389,7 @@ impl Pane {
             show_hidden,
             ..self.options
         });
+        self.save_view();
     }
 
     fn set_options(&mut self, options: ViewOptions) {
@@ -636,6 +674,9 @@ impl Pane {
                 SortKey::Modified,
                 Some(size::COLUMN_MODIFIED),
             ));
+        }
+        if columns.kind {
+            line = line.child(heading("Type", SortKey::Type, Some(size::COLUMN_TYPE)));
         }
         line
     }
@@ -1056,6 +1097,16 @@ fn entry_row(s: &Ui, i: usize) -> El {
             .unwrap_or_default();
         line = line.child(
             el().w(size::COLUMN_MODIFIED)
+                .child(text(words).font(data).color(t.text_muted).truncate()),
+        );
+    }
+    if columns.kind {
+        let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
+        let words = crate::types::get()
+            .map(|types| types.description(types.mime(typed, folder)).to_string())
+            .unwrap_or_default();
+        line = line.child(
+            el().w(size::COLUMN_TYPE)
                 .child(text(words).font(data).color(t.text_muted).truncate()),
         );
     }

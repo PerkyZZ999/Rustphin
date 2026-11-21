@@ -1366,18 +1366,14 @@ impl qobject::FolderModel {
         );
         let location = self.rust().folder();
         prefs::with(|store| {
-            if store.settings().per_folder() && !location.as_os_str().is_empty() {
-                store.set_folder_view(
-                    Location::Folder(location).to_saved(),
-                    FolderView {
-                        mode,
-                        zoom,
-                        options,
-                    },
-                );
-            } else {
-                store.update(|settings| settings.set_view(mode, zoom, options));
-            }
+            store.save_view(
+                &location,
+                FolderView {
+                    mode,
+                    zoom,
+                    options,
+                },
+            )
         });
     }
 
@@ -1399,13 +1395,7 @@ impl qobject::FolderModel {
     /// view, or the default for one never set.
     fn adopt_folder_view(self: Pin<&mut Self>) {
         let location = self.rust().folder();
-        let view = prefs::with(|store| {
-            store.settings().per_folder().then(|| {
-                store
-                    .folder_view(&Location::Folder(location).to_saved())
-                    .unwrap_or_else(|| default_view(store.settings()))
-            })
-        });
+        let view = prefs::with(|store| store.view_for(&location));
         if let Some(view) = view {
             self.apply_view(view);
         }
@@ -1420,7 +1410,7 @@ impl qobject::FolderModel {
                     .is_some();
             (
                 store.view_epoch(),
-                (!own).then(|| default_view(store.settings())),
+                (!own).then(|| store.default_view()),
                 store.opens_with_one_click(),
                 store.settings().previews().limit_bytes(),
                 store.settings().previews().shown,
@@ -2321,15 +2311,6 @@ impl qobject::FolderModel {
             None if compress => self.compress_requested(ticket),
             None => self.batch_rename_requested(ticket),
         }
-    }
-}
-
-/// The default view as the settings hold it.
-fn default_view(settings: &rustphin_view::settings::Settings) -> FolderView {
-    FolderView {
-        mode: settings.mode(),
-        zoom: settings.zoom(),
-        options: settings.options(),
     }
 }
 

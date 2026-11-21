@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173d (step 8) Each folder's view and the Type column on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-view/src/preferences.rs`: `Store::view_for` (a folder's own view, or the default, while each folder keeps its view; `None` otherwise), `Store::default_view`, `Store::save_view` (as the folder's own or as the default, D-029), taken out of the Qt pane's `save_view` and `adopt_folder_view`, which now call them. `rustphin-rune`: `prefs.rs`, one store per process on the UI thread (each window had read and written its own); the pane starts from the default view, takes a folder's view when it arrives, and saves on a mode, zoom, sort or hidden-files change; the Type column (`types::Types::description`, cached by type; sorted by type).
+- **Tests:** `rust-tc doctor` PASS, 1,142 tests; new: with one view for all folders a pane's view becomes the default; with a view per folder each keeps its own and others take the default; in the RUNE window, a folder left in icons comes back in icons while a folder never set opens in the default details (proved by breaking the adoption and the save).
+- **On screen (headless `--snap`, 1,100 points wide):** Size, Modified and Type columns ("Folder", "Zip archive", "Plain text document", "JPEG image", "PDF document", "MP3 audio").
+- **Waiver:** none
+
 ### 2026-11-21 — W-173d (step 7) Rubber band and empty space on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

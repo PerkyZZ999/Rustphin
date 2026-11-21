@@ -22,6 +22,8 @@ pub struct Types {
     /// File types by name.
     pub mimes: MimeDb,
     theme: IconTheme,
+    /// Type descriptions already looked up, by type.
+    descriptions: std::sync::Mutex<HashMap<String, Arc<str>>>,
 }
 
 static TYPES: OnceLock<Arc<Types>> = OnceLock::new();
@@ -48,6 +50,7 @@ pub fn load(wake: Waker) {
             let types = Types {
                 mimes: MimeDb::load(&data_dirs),
                 theme: IconTheme::load(&theme, &data_dirs),
+                descriptions: std::sync::Mutex::default(),
             };
             let _ = TYPES.set(Arc::new(types));
             wake();
@@ -61,6 +64,18 @@ impl Types {
     /// The type of an entry named `name`.
     pub fn mime(&self, name: &[u8], is_folder: bool) -> &str {
         self.mimes.mime_type(name, is_folder)
+    }
+
+    /// What `mime` is called ("PNG image"), for the Type column.
+    pub fn description(&self, mime: &str) -> Arc<str> {
+        let mut known = self
+            .descriptions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        known
+            .entry(mime.to_owned())
+            .or_insert_with(|| self.mimes.description(mime).into())
+            .clone()
     }
 
     /// The theme's icon file for `mime` at `size` pixels: the type's own
