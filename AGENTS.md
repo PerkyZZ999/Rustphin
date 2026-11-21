@@ -189,6 +189,17 @@ Qt and QML:
 - Blur is behind the window only. Menus, the palette and dialogs are solid surfaces by design (D-017, `docs/DESIGN.md`).
 - The app bundles static faces of the design's fonts (`crates/rustphin/fonts/`, every `.ttf` there is registered); a new weight in `docs/DESIGN.md` needs a new face there.
 
+RUNE (the interface being built in `crates/rustphin-rune`, W-173):
+
+- `rune::Color` is linear light; DESIGN.md's tokens are sRGB. Convert through `theme::color` (it decodes), never by writing the token's numbers into a `Color`.
+- `on_press` runs on release inside the element. Anything that must act while the button is held (a window edge, a drag out) uses `on_drag` with `Phase::Down` or the first `Phase::Move`.
+- `El::pin` takes (left, top, right, bottom).
+- `virtual_rows` asks every row's key whenever the row count changes: keys must not allocate per row (the pane lends keys made on the model's thread), and nothing in the view may walk all entries per commit (cache it).
+- The headless `rune::Runtime` carries no modifier state with pointer presses and runs no `poll` or `on_key` by itself: tests call `app::poll`, `app::on_key` and the press handling through `rt.update`.
+- AT-SPI shows RUNE windows only once the session's accessibility bus is enabled (`busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true` on the isolated session's bus), as `QT_LINUX_ACCESSIBILITY_ALWAYS_ON` was for Qt.
+- `RUNE_COMMIT_BUDGET_MS=16` prints every commit over budget with where its time went.
+- The RUNE build serves `org.rustphin.RustphinRune`, never the Qt app's bus name or `FileManager1`, until the switch.
+
 Testing with kwin-mcp:
 
 - The user's Dolphin reports Ctrl+V as an ambiguous shortcut; in UI tests paste through Dolphin's context menu.
