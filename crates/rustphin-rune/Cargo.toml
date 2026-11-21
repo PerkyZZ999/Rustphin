@@ -15,6 +15,7 @@ rustphin-core.workspace = true
 rustphin-platform.workspace = true
 rustphin-view.workspace = true
 flume.workspace = true
+jiff.workspace = true
 rune.workspace = true
 
 [dev-dependencies]

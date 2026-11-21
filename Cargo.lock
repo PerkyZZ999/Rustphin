@@ -3759,6 +3759,7 @@ name = "rustphin-rune"
 version = "0.1.0"
 dependencies = [
  "flume",
+ "jiff",
  "rune",
  "rustphin-core",
  "rustphin-platform",

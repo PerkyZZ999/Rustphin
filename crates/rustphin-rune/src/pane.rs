@@ -1,29 +1,63 @@
-//! One browsing pane on RUNE (W-173c; the full item views are W-173d): the
-//! folder's entries from the core's snapshots as a details list, built only
-//! where it shows (`virtual_rows`, keyed by the core's entry id so a row keeps
-//! its identity across sorts and live updates).
+//! One browsing pane on RUNE (W-173d): the folder's entries from the core's
+//! snapshots as a details list, built only where it shows (`virtual_rows`,
+//! keyed by the core's entry id so a row keeps its identity across sorts and
+//! live updates). Selection is the core's (`Selection`, by entry id); the
+//! wording and decisions are `rustphin_view::pane`'s, as in the Qt pane.
 
-use std::{borrow::Cow, path::PathBuf, sync::Arc};
+use std::{borrow::Cow, cell::Cell, path::PathBuf, sync::Arc, time::Instant};
 
-use rune::{Color, El, GrowthSpec, ScrollSpec, Tx, col, el, icon, row, text};
-use rustphin_core::{DirectoryModel, ModelEvent, RealFs, Snapshot};
-use rustphin_view::metrics::{size, space};
+use jiff::tz::TimeZone;
+use rune::{Color, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text};
+use rustphin_core::{
+    DirectoryModel, ModelEvent, RealFs, Selection, Snapshot, SortKey, ViewOptions,
+};
+use rustphin_view::{
+    format,
+    metrics::{size, space},
+    pane::{Columns, StatusFacts, TypeAhead, status_parts, total_size},
+};
 
 use crate::{app::Ui, icons, theme::Theme};
 
-/// The list's scroll viewport, for scroll requests.
+/// The list's scroll viewport, for scroll requests and its width.
 pub const LIST: &str = "pane/list";
 
+/// How many rows Page Up and Page Down move.
+const PAGE_ROWS: usize = 20;
+
 /// A pane: the model it asks, the snapshot it shows, and what is selected.
-#[derive(Default)]
 pub struct Pane {
     model: Option<DirectoryModel>,
     incoming: Option<flume::Receiver<Arc<Snapshot>>>,
     snapshot: Option<Arc<Snapshot>>,
-    /// The selected entry, by the core's entry id (stable across sorts).
-    selected: Option<u32>,
+    selection: Selection,
+    type_ahead: TypeAhead,
+    options: ViewOptions,
+    zone: TimeZone,
+    /// The detail columns that fit, as the last view measured them; the rows
+    /// built after it read them.
+    columns: Cell<Columns>,
     /// Why the model could not start, said in the status line.
     error: Option<String>,
+}
+
+impl Default for Pane {
+    fn default() -> Self {
+        Self {
+            model: None,
+            incoming: None,
+            snapshot: None,
+            selection: Selection::default(),
+            type_ahead: TypeAhead::default(),
+            options: ViewOptions {
+                details: true,
+                ..ViewOptions::default()
+            },
+            zone: TimeZone::system(),
+            columns: Cell::new(Columns::for_width(f32::MAX)),
+            error: None,
+        }
+    }
 }
 
 impl Pane {
@@ -49,6 +83,7 @@ impl Pane {
                     self.error = Some(format!("The folder cannot be listed: {error}"));
                     return;
                 }
+                let _ = model.set_options(self.options);
                 model.open(folder);
                 self.model = Some(model);
                 self.incoming = Some(incoming);
@@ -62,12 +97,19 @@ impl Pane {
         let Some(incoming) = &self.incoming else {
             return false;
         };
-        let newest = incoming.try_iter().last();
-        let changed = newest.is_some();
-        if let Some(snapshot) = newest {
-            self.snapshot = Some(snapshot);
+        let Some(snapshot) = incoming.try_iter().last() else {
+            return false;
+        };
+        let new_folder = self
+            .snapshot
+            .as_ref()
+            .is_none_or(|old| old.path() != snapshot.path());
+        if new_folder {
+            self.selection.clear();
         }
-        changed
+        self.selection.sync(&snapshot);
+        self.snapshot = Some(snapshot);
+        true
     }
 
     /// The folder whose entries are shown, if any: the snapshot's, not the
@@ -79,18 +121,13 @@ impl Pane {
     /// Opens `folder` in the pane.
     pub fn open(&mut self, folder: PathBuf) {
         if let Some(model) = self.model.as_mut() {
-            self.selected = None;
             model.open(folder);
         }
     }
 
     /// Goes to the parent folder; false at the root.
     pub fn up(&mut self) -> bool {
-        let went = self.model.as_mut().and_then(DirectoryModel::up).is_some();
-        if went {
-            self.selected = None;
-        }
-        went
+        self.model.as_mut().and_then(DirectoryModel::up).is_some()
     }
 
     /// Goes back in the pane's history; false when there is nothing back.
@@ -98,12 +135,54 @@ impl Pane {
         self.model.as_mut().and_then(DirectoryModel::back).is_some()
     }
 
-    /// Opens the selected entry if it is a folder; true when it was.
-    pub fn open_selected(&mut self) -> bool {
-        let Some((snapshot, id)) = self.snapshot.clone().zip(self.selected) else {
+    /// Goes forward in the pane's history; false when there is nothing.
+    pub fn forward(&mut self) -> bool {
+        self.model
+            .as_mut()
+            .and_then(DirectoryModel::forward)
+            .is_some()
+    }
+
+    /// Reads the folder again.
+    pub fn reload(&mut self) -> bool {
+        self.model
+            .as_mut()
+            .and_then(DirectoryModel::reload)
+            .is_some()
+    }
+
+    /// Sorts by `key`; the same key again turns the order round.
+    pub fn sort_by(&mut self, key: SortKey) {
+        let descending = self.options.sort == key && !self.options.descending;
+        self.set_options(ViewOptions {
+            sort: key,
+            descending,
+            ..self.options
+        });
+    }
+
+    /// Shows or hides hidden files.
+    pub fn toggle_hidden(&mut self) {
+        let show_hidden = !self.options.show_hidden;
+        self.set_options(ViewOptions {
+            show_hidden,
+            ..self.options
+        });
+    }
+
+    fn set_options(&mut self, options: ViewOptions) {
+        self.options = options;
+        if let Some(model) = self.model.as_mut() {
+            let _ = model.set_options(options);
+        }
+    }
+
+    /// Opens the focused entry if it is a folder; true when it was.
+    pub fn open_focused(&mut self) -> bool {
+        let Some(snapshot) = self.snapshot.clone() else {
             return false;
         };
-        let Some(row) = snapshot.row_of_entry(id) else {
+        let Some(row) = self.selection.focus_row(&snapshot) else {
             return false;
         };
         if !snapshot.is_container(row) {
@@ -113,48 +192,121 @@ impl Pane {
         true
     }
 
-    /// Moves the selection `by` rows (negative: up), clamped to the list.
-    pub fn move_selection(&mut self, by: isize, tx: &mut Tx) {
-        let Some(snapshot) = &self.snapshot else {
+    /// A press on the entry `id`: select it alone, add or take it away
+    /// (Ctrl), or extend to it (Shift), as in Dolphin.
+    pub(crate) fn press(&mut self, id: u32, mods: rune::Mods) {
+        let Some(snapshot) = self.snapshot.clone() else {
             return;
         };
-        if snapshot.is_empty() {
+        let Some(row) = snapshot.row_of_entry(id) else {
             return;
+        };
+        if mods.shift {
+            self.selection.extend_to(&snapshot, row);
+        } else if mods.ctrl {
+            self.selection.toggle(&snapshot, row);
+        } else {
+            self.selection.select_only(&snapshot, row);
         }
-        let current = self.selected.and_then(|id| snapshot.row_of_entry(id));
-        let row = match current {
-            Some(row) => row.saturating_add_signed(by).min(snapshot.len() - 1),
-            None => 0,
-        };
-        let id = snapshot.entry_id(row);
-        self.selected = Some(id);
-        tx.scroll_into_view(id.to_string());
     }
 
-    /// The path of the entry `id`, while it is listed.
-    pub fn path_of(&self, id: u32) -> Option<PathBuf> {
+    /// The entry id of `name`, while it is listed.
+    #[cfg(test)]
+    pub(crate) fn id_of(&self, name: &str) -> Option<u32> {
         let snapshot = self.snapshot.as_ref()?;
         snapshot
-            .row_of_entry(id)
-            .map(|row| snapshot.entry_path(row))
+            .row_of(name.as_bytes())
+            .map(|row| snapshot.entry_id(row))
     }
 
-    /// The status line: the count, or what is happening.
+    /// A key over the list; true when the pane took it.
+    pub fn key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let Some(snapshot) = self.snapshot.clone() else {
+            return false;
+        };
+        let last = snapshot.len().saturating_sub(1);
+        let focus = self.selection.focus_row(&snapshot);
+        let moving = matches!(
+            ev.key,
+            Key::Up | Key::Down | Key::Home | Key::End | Key::PageUp | Key::PageDown
+        );
+        let target = match &ev.key {
+            Key::Down => Some(focus.map_or(0, |r| (r + 1).min(last))),
+            Key::Up => Some(focus.map_or(0, |r| r.saturating_sub(1))),
+            Key::Home => Some(0),
+            Key::End => Some(last),
+            Key::PageDown => Some(focus.map_or(0, |r| (r + PAGE_ROWS).min(last))),
+            Key::PageUp => Some(focus.map_or(0, |r| r.saturating_sub(PAGE_ROWS))),
+            Key::Escape => {
+                self.selection.clear();
+                return true;
+            }
+            Key::Command('a') => {
+                self.selection.select_all(&snapshot);
+                return true;
+            }
+            Key::Text(typed) if !ev.mods.cmd && !ev.mods.alt && !typed.trim().is_empty() => self
+                .type_ahead
+                .find(typed, Instant::now(), &snapshot, focus),
+            _ => return false,
+        };
+        let Some(row) = target.filter(|_| !snapshot.is_empty()) else {
+            return true;
+        };
+        if moving && ev.mods.shift {
+            self.selection.extend_to(&snapshot, row);
+        } else {
+            self.selection.select_only(&snapshot, row);
+        }
+        tx.scroll_into_view(snapshot.entry_id(row).to_string());
+        true
+    }
+
+    /// The paths of the selected entries.
+    pub fn selected_paths(&self) -> Vec<PathBuf> {
+        let Some(snapshot) = &self.snapshot else {
+            return Vec::new();
+        };
+        self.selection
+            .rows(snapshot)
+            .into_iter()
+            .map(|row| snapshot.entry_path(row))
+            .collect()
+    }
+
+    /// The status line, in `rustphin_view::pane`'s words.
     pub fn status(&self) -> String {
         if let Some(error) = &self.error {
             return error.clone();
         }
-        match &self.snapshot {
-            None => "Opening…".to_owned(),
-            Some(s) if s.is_loading() => format!("{} items so far…", s.len()),
-            Some(s) if s.is_empty() => "This folder is empty".to_owned(),
-            Some(s) if s.len() == 1 => "1 item".to_owned(),
-            Some(s) => format!("{} items", s.len()),
+        let Some(snapshot) = &self.snapshot else {
+            return "Opening…".to_owned();
+        };
+        if snapshot.total() == 0 && !snapshot.is_loading() {
+            return "This folder is empty".to_owned();
+        }
+        let selected = self.selection.rows(snapshot);
+        let parts = status_parts(&StatusFacts {
+            shown: snapshot.len(),
+            unfiltered: snapshot.unfiltered_len(),
+            total: snapshot.total(),
+            selected: selected.len(),
+            loading: snapshot.is_loading(),
+            shown_size: total_size(snapshot, 0..snapshot.len()),
+            selected_size: total_size(snapshot, selected.iter().copied()),
+            ..StatusFacts::default()
+        });
+        match parts.selection {
+            Some(selection) => format!("{selection} · {}", parts.total),
+            None => parts.total,
         }
     }
 
-    /// The list, built only where it shows.
-    pub fn view(&self, t: &Theme) -> El {
+    /// The column headings and the list, built only where it shows.
+    pub fn view(&self, t: &Theme, cx: &mut Cx<Ui>) -> El {
+        let width = cx.layout_size(LIST).map_or(f32::MAX, |[w, _]| w);
+        let columns = Columns::for_width(width);
+        self.columns.set(columns);
         let count = self.snapshot.as_ref().map_or(0, |s| s.len());
         let generation = self.snapshot.as_ref().map_or(0, |s| s.generation());
         let rows = col()
@@ -167,15 +319,74 @@ impl Pane {
             .virtual_rows(count, size::ROW, row_key, entry_row)
             .virtual_rows_version(generation);
         col()
-            .key(LIST)
             .w_full()
             .grow(1.0)
             .min_h(0.0)
             .fill(t.content)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(rows)
+            .child(self.headings(t, columns))
+            .child(
+                col()
+                    .key(LIST)
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    })
+                    .child(rows),
+            )
+    }
+
+    fn headings(&self, t: &Theme, columns: Columns) -> El {
+        let heading = |label: &'static str, key: SortKey, width: Option<f32>| {
+            let sorted = self.options.sort == key;
+            let arrow = match (sorted, self.options.descending) {
+                (false, _) => None,
+                (true, false) => Some(&icons::ARROW_UP),
+                (true, true) => Some(&icons::ARROW_DOWN),
+            };
+            let mut cell = row()
+                .key(format!("pane/sort-{label}"))
+                .h_full()
+                .px(space::SM)
+                .gap(space::XS)
+                .center_y()
+                .role("columnheader")
+                .label(label)
+                .focusable(true)
+                .hover(t.hover)
+                .on_press(move |s: &mut Ui| s.pane.sort_by(key))
+                .child(text(label).font(t.body()).color(if sorted {
+                    t.text
+                } else {
+                    t.text_muted
+                }));
+            if let Some(arrow) = arrow {
+                cell = cell.child(icon(arrow, size::ICON_SMALL).color(t.text_muted));
+            }
+            match width {
+                Some(w) => cell.w(w),
+                None => cell.grow(1.0),
+            }
+        };
+        let mut line = row()
+            .key("pane/headings")
+            .w_full()
+            .h(size::ROW)
+            .px(space::XS)
+            .fill(t.chrome)
+            .child(heading("Name", SortKey::Name, None));
+        if columns.size {
+            line = line.child(heading("Size", SortKey::Size, Some(size::COLUMN_SIZE)));
+        }
+        if columns.modified {
+            line = line.child(heading(
+                "Modified",
+                SortKey::Modified,
+                Some(size::COLUMN_MODIFIED),
+            ));
+        }
+        line
     }
 }
 
@@ -186,46 +397,76 @@ fn row_key(s: &Ui, i: usize) -> Cow<'_, str> {
     }
 }
 
+/// The paths a drag from the entry `id` carries: the selection, or the entry
+/// alone when nothing is selected.
+fn dragged_paths(pane: &Pane, id: u32) -> Vec<PathBuf> {
+    let paths = pane.selected_paths();
+    if !paths.is_empty() {
+        return paths;
+    }
+    pane.snapshot
+        .as_ref()
+        .and_then(|s| s.row_of_entry(id).map(|row| s.entry_path(row)))
+        .into_iter()
+        .collect()
+}
+
 fn entry_row(s: &Ui, i: usize) -> El {
     let t = &s.theme;
-    let Some(snapshot) = s.pane.snapshot.as_ref() else {
+    let pane = &s.pane;
+    let Some(snapshot) = pane.snapshot.as_ref() else {
         return el();
     };
     let id = snapshot.entry_id(i);
     // Names are bytes; this lossy text is for drawing only.
     let name = String::from_utf8_lossy(snapshot.name(i)).into_owned();
     let folder = snapshot.is_container(i);
-    let selected = s.pane.selected == Some(id);
+    let selected = pane.selection.contains(snapshot, i);
+    let focused = pane.selection.focus_row(snapshot) == Some(i);
     let ink = if selected { t.on_selection } else { t.text };
-    row()
+    let fill = match (selected, focused) {
+        (true, _) => t.selection,
+        (false, true) => t.current,
+        (false, false) => Color::TRANSPARENT,
+    };
+    let metadata = snapshot.metadata(i);
+    let columns = pane.columns.get();
+    let mut line = row()
         .w_full()
         .h(size::ROW)
-        .px(space::SM)
+        .pr(space::SM)
         .gap(space::SM)
         .center_y()
-        .radius(rustphin_view::metrics::size::RADIUS)
-        .fill(if selected {
-            t.selection
-        } else {
-            Color::TRANSPARENT
-        })
+        .radius(size::RADIUS)
+        .fill(fill)
         .hover(t.hover)
         .role("listitem")
         .label(name.clone())
-        .on_press(move |s: &mut Ui| s.pane.selected = Some(id))
+        .focus_selected(selected)
+        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.pane.press(id, tx.mods()))
         .on_drag(move |s: &mut Ui, drag, _| {
             // The first move past the threshold hands the drag to the desktop.
             if drag.phase == rune::Phase::Move && drag.data == 0.0 {
                 drag.data = 1.0;
-                if let Some(path) = s.pane.path_of(id) {
-                    s.desktop.drag_out(&[path]);
-                }
+                let paths = dragged_paths(&s.pane, id);
+                s.desktop.drag_out(&paths);
             }
         })
         .on_double_press(move |s: &mut Ui| {
-            s.pane.selected = Some(id);
-            s.pane.open_selected();
+            s.pane.press(id, rune::Mods::default());
+            s.pane.open_focused();
         })
+        // A selected entry's 2 px royal-blue edge (DESIGN.md).
+        .child(
+            el().key("edge")
+                .w(size::SELECTION_BAR)
+                .h_full()
+                .fill(if selected {
+                    t.accent
+                } else {
+                    Color::TRANSPARENT
+                }),
+        )
         .child(
             icon(
                 if folder { &icons::FOLDER } else { &icons::FILE },
@@ -244,5 +485,22 @@ fn entry_row(s: &Ui, i: usize) -> El {
                 .truncate_middle()
                 .grow(1.0)
                 .shrink(),
-        )
+        );
+    if columns.size {
+        let words = format::size_column(folder, metadata.map(|m| m.size));
+        line = line.child(
+            el().w(size::COLUMN_SIZE)
+                .child(text(words).font(t.body()).color(t.text_muted)),
+        );
+    }
+    if columns.modified {
+        let words = metadata
+            .map(|m| format::timestamp(m.modified, &pane.zone))
+            .unwrap_or_default();
+        line = line.child(
+            el().w(size::COLUMN_MODIFIED)
+                .child(text(words).font(t.body()).color(t.text_muted).truncate()),
+        );
+    }
+    line
 }

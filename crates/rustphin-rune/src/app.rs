@@ -117,30 +117,38 @@ pub fn poll(s: &mut Ui, _clock: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The keys of the pane, until the command table drives them (W-173d).
+/// The window's keys (KEYBOARD.md), then the list's. The command table
+/// drives them once the toolbar and the palette come (W-173e).
 pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let mods = ev.mods;
     match ev.key {
-        Key::Down => s.pane.move_selection(1, tx),
-        Key::Up if ev.mods.alt => {
+        Key::Up if mods.alt => {
             s.pane.up();
         }
-        Key::Up => s.pane.move_selection(-1, tx),
-        Key::Left if ev.mods.alt => {
+        Key::Left if mods.alt => {
             s.pane.back();
+        }
+        Key::Right if mods.alt => {
+            s.pane.forward();
         }
         Key::Backspace => {
             s.pane.back();
         }
         Key::Enter => {
-            s.pane.open_selected();
+            s.pane.open_focused();
         }
-        _ => return false,
+        Key::Function(5) => {
+            s.pane.reload();
+        }
+        Key::Command('h') => s.pane.toggle_hidden(),
+        Key::Command('q') => tx.quit(),
+        _ => return s.pane.key(ev, tx),
     }
     true
 }
 
 /// The window.
-pub fn view(s: &Ui, _cx: &mut Cx<Ui>) -> El {
+pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     let t = &s.theme;
     let mut window = col().w_full().h_full().fill(t.window);
     if s.own_title_bar() {
@@ -172,7 +180,7 @@ pub fn view(s: &Ui, _cx: &mut Cx<Ui>) -> El {
                     .color(t.text_muted),
             )
     });
-    window = window.child(s.pane.view(t));
+    window = window.child(s.pane.view(t, cx));
     if let Some(note) = blur_note {
         window = window.child(note);
     }
@@ -203,6 +211,7 @@ mod tests {
         fs::create_dir(dir.path().join("Documents")).unwrap();
         fs::create_dir(dir.path().join("Pictures")).unwrap();
         fs::write(dir.path().join("notes.txt"), "x").unwrap();
+        fs::write(dir.path().join(".secret"), "x").unwrap();
         let ui = Ui::with_store(dir.path().to_owned(), Store::new(Loaded::default()));
         let env = Env {
             system_dark: true,
@@ -244,14 +253,14 @@ mod tests {
     #[test]
     fn a_folder_s_entries_show_by_name_with_their_count() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status() == "3 items");
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
         assert_eq!(row_names(&rt), ["Documents", "Pictures", "notes.txt"]);
     }
 
     #[test]
     fn enter_opens_the_selected_folder_and_alt_up_comes_back() {
         let (dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status() == "3 items");
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
         key(&mut rt, Key::Down, Mods::default());
         key(&mut rt, Key::Enter, Mods::default());
         until(&mut rt, |s| s.title == "Documents");
@@ -273,7 +282,7 @@ mod tests {
     #[test]
     fn enter_on_a_file_stays_in_the_folder() {
         let (dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status() == "3 items");
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
         for _ in 0..3 {
             key(&mut rt, Key::Down, Mods::default());
         }
@@ -337,5 +346,146 @@ mod tests {
         );
         rt.frame(1.0 / 60.0);
         assert!(rt.find("chrome/close").is_none());
+    }
+
+    fn names_selected(rt: &Runtime<Ui>) -> Vec<String> {
+        let mut names: Vec<_> = rt
+            .state
+            .pane
+            .selected_paths()
+            .iter()
+            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// A press on `name` with `mods`, as the row's handler makes it.
+    fn press(rt: &mut Runtime<Ui>, name: &str, mods: Mods) {
+        let id = rt.state.pane.id_of(name).unwrap();
+        rt.update(|s, _| s.pane.press(id, mods));
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[test]
+    fn a_click_on_a_row_selects_it_alone() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        let row = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "listitem" && e.label.as_deref() == Some("Pictures"))
+            .unwrap();
+        let [x, y, w, h] = row.rect;
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(names_selected(&rt), ["Pictures"]);
+    }
+
+    #[test]
+    fn ctrl_adds_to_the_selection_and_shift_extends_it() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        press(&mut rt, "Documents", Mods::default());
+        assert_eq!(names_selected(&rt), ["Documents"]);
+        press(
+            &mut rt,
+            "notes.txt",
+            Mods {
+                ctrl: true,
+                cmd: true,
+                ..Mods::default()
+            },
+        );
+        assert_eq!(names_selected(&rt), ["Documents", "notes.txt"]);
+        press(&mut rt, "Documents", Mods::default());
+        press(
+            &mut rt,
+            "notes.txt",
+            Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        );
+        assert_eq!(names_selected(&rt), ["Documents", "Pictures", "notes.txt"]);
+    }
+
+    #[test]
+    fn shift_with_the_arrows_extends_and_escape_clears() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        key(&mut rt, Key::Down, Mods::default());
+        key(
+            &mut rt,
+            Key::Down,
+            Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        );
+        assert_eq!(names_selected(&rt), ["Documents", "Pictures"]);
+        key(&mut rt, Key::Escape, Mods::default());
+        assert!(names_selected(&rt).is_empty());
+    }
+
+    #[test]
+    fn typing_a_name_s_first_letters_jumps_to_it() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        key(&mut rt, Key::Text("n".into()), Mods::default());
+        assert_eq!(names_selected(&rt), ["notes.txt"]);
+    }
+
+    #[test]
+    fn the_name_heading_turns_the_order_round_folders_first() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        let (x, y) = rt.find("pane/sort-Name").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        let start = Instant::now();
+        while row_names(&rt) != ["Pictures", "Documents", "notes.txt"] {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "{:?}",
+                row_names(&rt)
+            );
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt.find("pane/sort-Name").is_some());
+    }
+
+    #[test]
+    fn ctrl_h_shows_the_hidden_files() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        key(
+            &mut rt,
+            Key::Command('h'),
+            Mods {
+                ctrl: true,
+                cmd: true,
+                ..Mods::default()
+            },
+        );
+        until(&mut rt, |s| s.pane.status().starts_with("4 items"));
+        assert!(row_names(&rt).contains(&".secret".to_owned()));
+    }
+
+    #[test]
+    fn a_narrow_pane_keeps_the_names_and_drops_the_columns() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        assert!(rt.find("pane/sort-Size").is_some());
+        rt.set_viewport((320.0, 600.0), 1.0);
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("pane/sort-Size").is_none());
+        assert!(rt.find("pane/sort-Name").is_some());
     }
 }

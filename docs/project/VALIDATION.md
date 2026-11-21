@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-21 — W-173d (step 1) The details view on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/pane.rs` rebuilt on the core's `Selection` (by entry id) and `rustphin_view::pane` (`status_parts`, `total_size`, `Columns::for_width`, `TypeAhead`, `format::size_column`, `format::timestamp`): click selects alone, Ctrl toggles, Shift extends; Up, Down, Home, End, Page Up and Down move the focus and select (with Shift, extend); Ctrl+A, Escape; typed letters jump by name; headings sort (the same one again reverses; the core keeps folders first); Size and Modified columns leave as the pane narrows; the focused entry takes `current`, a selected one `selection` and its 2 px `accent` edge; a drag carries the selection. `app.rs`: Alt+Up, Alt+Left, Alt+Right, Backspace, Enter, F5, Ctrl+H, Ctrl+Q, then the pane's keys.
+- **Tests:** `rust-tc doctor` PASS, 1,127 tests. New in `rustphin-rune` (headless `rune::Runtime`): a click selects alone; Ctrl adds and Shift extends; Shift with the arrows extends and Escape clears; typed letters jump; the Name heading reverses the order with folders first; Ctrl+H shows hidden files; a narrow pane drops the columns and keeps the names. Proved by breaking: Shift with arrows, Ctrl, Escape, type-ahead, the hidden toggle and the width rule each failed a test.
+- **Found:** RUNE's headless input carries no modifier state with a pointer press, so the Ctrl and Shift tests call the row's press handling with the modifiers the handler reads from `Tx::mods`.
+- **Not verified:** on screen in this step; R-101 on 500,000 entries with these rows (next).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173c (step 2) One RUNE Rustphin per session, background mode
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

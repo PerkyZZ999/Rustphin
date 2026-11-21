@@ -49,6 +49,8 @@ pub struct Theme {
     pub selection: Color,
     /// Text on the selection.
     pub on_selection: Color,
+    /// The focused entry when it is not selected.
+    pub current: Color,
     /// Fill under the pointer.
     pub hover: Color,
     /// Glass was wanted but the desktop offers no blur (R-109).
@@ -70,6 +72,7 @@ impl Theme {
             accent: color(c.accent),
             selection: color(c.selection),
             on_selection: color(c.on_selection),
+            current: color(c.current),
             hover: color(c.hover),
             blur_missing: look.blur_missing,
             text_scale: size.scale(),
