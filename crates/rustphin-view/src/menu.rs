@@ -316,6 +316,103 @@ fn json_under<C: Command>(entries: &[MenuEntry<C>], prefix: &str) -> serde_json:
     serde_json::Value::Array(walk(entries, prefix))
 }
 
+/// A menu row as an interface draws it: what [`to_json`] says of it, typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DrawnRow {
+    /// The words on the row; empty for a separator.
+    pub label: String,
+    /// The key that does the same outside the menu; empty when none.
+    pub shortcut: String,
+    /// What the row shows before its words; `None` for a separator.
+    pub icon: Option<RowIcon>,
+    /// Whether it can be chosen (a submenu: whether anything in it can).
+    pub enabled: bool,
+    /// Its path, for [`OpenMenu::choose`] ("4.2": the menu's number first).
+    pub path: String,
+    /// What kind of row it is.
+    pub kind: DrawnKind,
+}
+
+/// What kind of row a [`DrawnRow`] is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DrawnKind {
+    /// A command.
+    Item,
+    /// A row that opens these rows beside the menu.
+    Submenu(Vec<DrawnRow>),
+    /// A hairline between groups.
+    Separator,
+}
+
+/// `entries` as an interface draws them, with every path starting
+/// `prefix.` (none when empty).
+pub fn drawn<C: Command>(entries: &[MenuEntry<C>], prefix: &str) -> Vec<DrawnRow> {
+    entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let path = if prefix.is_empty() {
+                index.to_string()
+            } else {
+                format!("{prefix}.{index}")
+            };
+            match entry {
+                MenuEntry::Item {
+                    label,
+                    command,
+                    enabled,
+                } => DrawnRow {
+                    label: label.clone(),
+                    shortcut: command.shortcut().unwrap_or_default(),
+                    icon: Some(command.row_icon()),
+                    enabled: *enabled,
+                    kind: DrawnKind::Item,
+                    path,
+                },
+                MenuEntry::Submenu { label, icon, items } => DrawnRow {
+                    label: label.clone(),
+                    shortcut: String::new(),
+                    icon: Some(RowIcon::Symbol(*icon)),
+                    enabled: entry.enabled_choice(),
+                    kind: DrawnKind::Submenu(drawn(items, &path)),
+                    path,
+                },
+                MenuEntry::Separator => DrawnRow {
+                    label: String::new(),
+                    shortcut: String::new(),
+                    icon: None,
+                    enabled: false,
+                    kind: DrawnKind::Separator,
+                    path,
+                },
+            }
+        })
+        .collect()
+}
+
+/// The rows as the keyboard walks them ([`on_key`]), each command being
+/// the row's path.
+pub fn by_path(rows: &[DrawnRow]) -> Vec<MenuEntry<String>> {
+    rows.iter()
+        .map(|row| match &row.kind {
+            DrawnKind::Item => MenuEntry::Item {
+                label: row.label.clone(),
+                command: row.path.clone(),
+                enabled: row.enabled,
+            },
+            DrawnKind::Submenu(items) => MenuEntry::Submenu {
+                label: row.label.clone(),
+                icon: match &row.icon {
+                    Some(RowIcon::Symbol(icon)) => *icon,
+                    _ => crate::icons::Icon::ChevronRight,
+                },
+                items: by_path(items),
+            },
+            DrawnKind::Separator => MenuEntry::Separator,
+        })
+        .collect()
+}
+
 /// How a row's icon is named for QML.
 fn icon_text(icon: &RowIcon) -> String {
     match icon {
@@ -373,6 +470,13 @@ impl<C: Command + Clone, Ctx> OpenMenu<C, Ctx> {
         let json = json_under(&entries, &self.opened.to_string()).to_string();
         self.shown = Some((self.opened, entries, context));
         Some(json)
+    }
+
+    /// The open menu's rows as an interface draws them, their paths
+    /// carrying the menu's number as the JSON's do.
+    pub fn rows(&self) -> Option<Vec<DrawnRow>> {
+        let (opened, entries, _) = self.shown.as_ref()?;
+        Some(drawn(entries, &opened.to_string()))
     }
 
     /// Whether a menu is open.
@@ -1413,6 +1517,44 @@ mod tests {
         assert_eq!(command_at(&entries, "1"), None);
         assert_eq!(command_at(&entries, "2"), None);
         assert_eq!(command_at(&entries, "9"), None);
+    }
+
+    #[test]
+    fn the_drawn_rows_say_what_the_json_says_and_the_keyboard_runs_their_paths() {
+        let entries = vec![
+            item("Open", MenuCommand::Open, true),
+            MenuEntry::Separator,
+            MenuEntry::Submenu {
+                label: "Edit".into(),
+                icon: crate::icons::Icon::Menu,
+                items: vec![
+                    item("Copy", MenuCommand::Copy, true),
+                    item("Paste", MenuCommand::Paste, false),
+                ],
+            },
+        ];
+        let mut menu: OpenMenu<MenuCommand> = OpenMenu::default();
+        let json: serde_json::Value =
+            serde_json::from_str(&menu.open(entries, ()).unwrap()).unwrap();
+        let rows = menu.rows().unwrap();
+        assert_eq!(rows[0].label, "Open");
+        assert_eq!(rows[0].shortcut, json[0]["shortcut"]);
+        assert_eq!(rows[0].path, json[0]["path"]);
+        assert_eq!(rows[1].kind, DrawnKind::Separator);
+        let DrawnKind::Submenu(items) = &rows[2].kind else {
+            panic!("a submenu");
+        };
+        assert_eq!(items[1].path, json[2]["items"][1]["path"]);
+        assert!(rows[2].enabled && !items[1].enabled);
+        // Down, then Enter opens the submenu; Enter runs Copy by its path.
+        let keys = by_path(&rows);
+        let mut state = initial(&keys).unwrap();
+        assert_eq!(on_key(&keys, &mut state, MenuKey::Down), MenuEffect::Stay);
+        assert_eq!(on_key(&keys, &mut state, MenuKey::Accept), MenuEffect::Stay);
+        let MenuEffect::Run(path) = on_key(&keys, &mut state, MenuKey::Accept) else {
+            panic!("Copy runs");
+        };
+        assert_eq!(menu.choose(&path), Some((MenuCommand::Copy, ())));
     }
 
     fn item(label: &str, command: MenuCommand, enabled: bool) -> MenuEntry {

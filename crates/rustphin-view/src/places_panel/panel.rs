@@ -708,6 +708,11 @@ impl PlacesPanel {
         Some(vec![Effect::Menu(json), Effect::Focus])
     }
 
+    /// The open menu's rows, as an interface draws them.
+    pub fn menu_rows(&self) -> Option<Vec<crate::menu::DrawnRow>> {
+        self.menu.rows()
+    }
+
     /// Runs the menu entry at `path` (as the menu's JSON gives it); an
     /// empty path closes the menu. A path from a menu since replaced
     /// does nothing.

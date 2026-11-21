@@ -20,8 +20,13 @@ pub fn run(s: &mut Ui, action: Action, tx: &mut Tx) -> bool {
     match action {
         Action::Pane(command) => pane(s, command, tx),
         Action::Window(command) => window(s, command, tx),
-        // The places panel's keyboard comes with its remaining steps.
-        Action::Places(_) => false,
+        Action::Places(command) => match s.places.panel.run(command) {
+            Some(effects) => {
+                crate::places::apply(s, effects);
+                true
+            }
+            None => false,
+        },
     }
 }
 
@@ -92,10 +97,44 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
         W::ToggleSplit => s.tabs.toggle_split(),
         W::OpenPalette => crate::palette::open(s),
         W::FocusOtherView => s.tabs.focus_other(),
-        // Tab: the other view; the places panel's turn comes with its
-        // keyboard.
-        W::OtherPane if s.tabs.workspace().active().is_split() => s.tabs.focus_other(),
+        // Tab: the left view, the right one when split, the places panel.
+        W::OtherPane => other_pane(s),
+        W::FocusPlaces if s.places_shown => crate::places::take_keyboard(s),
+        W::ToggleSidebar => {
+            s.places_shown = !s.places_shown;
+            s.keyboard_in_places = false;
+        }
+        W::AddPlace => {
+            if let Some(folder) = s.pane().location() {
+                let effects = s.places.panel.add_folder(folder, None);
+                crate::places::apply(s, effects);
+            }
+        }
         _ => return false,
     }
     true
+}
+
+/// Tab: the keyboard goes on to the next of the left view, the right view
+/// of a split and the places panel, round again (W-076).
+fn other_pane(s: &mut Ui) {
+    use rustphin_view::workspace::{FocusStop, next_focus};
+    let at = s.tabs.active_at();
+    let split = s.tabs.workspace().active().is_split();
+    let from = match (s.keyboard_in_places, at.side) {
+        (true, _) => FocusStop::Places,
+        (false, 0) => FocusStop::Left,
+        (false, _) => FocusStop::Right,
+    };
+    match next_focus(from, split, s.places_shown, false) {
+        FocusStop::Places => crate::places::take_keyboard(s),
+        FocusStop::Left => s.focus_pane(crate::tabs::At {
+            tab: at.tab,
+            side: 0,
+        }),
+        FocusStop::Right => s.focus_pane(crate::tabs::At {
+            tab: at.tab,
+            side: 1,
+        }),
+    }
 }

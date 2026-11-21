@@ -10,8 +10,8 @@ use rune::{El, Key, KeyEvent, Tx, col, el, icon, row, text};
 use rustphin_view::{
     commands::Action,
     menu::{
-        MenuCommand, MenuEffect, MenuEntry, MenuFacts, MenuKey, MenuState, column_height,
-        context_menu, initial, on_key, opens_upward,
+        DrawnKind, DrawnRow, MenuCommand, MenuEffect, MenuEntry, MenuFacts, MenuKey, MenuState,
+        OpenMenu, RowIcon, by_path, column_height, context_menu, initial, on_key, opens_upward,
     },
     metrics::{size, space},
 };
@@ -25,29 +25,52 @@ const CHROME: f32 = 2.0 * space::XS + 2.0 + 2.0 * HALO;
 /// A separator's height.
 const SEPARATOR: f32 = space::SM + 1.0;
 
-/// An open context menu: its rows, where the keyboard is, where it opened
-/// and the pane it acts on.
-pub struct ContextMenu {
-    entries: Vec<MenuEntry>,
-    state: Option<MenuState>,
-    at: (f32, f32),
-    pane: At,
+/// Who takes the row chosen in a menu.
+pub enum Owner {
+    /// A pane's context menu, for the pane `At`.
+    Pane(At, OpenMenu<MenuCommand>),
+    /// The places panel's menu (`PlacesPanel::run_menu`).
+    Places,
 }
 
-impl ContextMenu {
+/// An open menu: its rows, where the keyboard is, where it opened and who
+/// takes what is chosen.
+pub struct Menu {
+    rows: Vec<DrawnRow>,
+    keys: Vec<MenuEntry<String>>,
+    state: Option<MenuState>,
+    at: (f32, f32),
+    owner: Owner,
+}
+
+impl Menu {
+    fn new(rows: Vec<DrawnRow>, at: (f32, f32), owner: Owner) -> Self {
+        let keys = by_path(&rows);
+        Self {
+            state: initial(&keys),
+            keys,
+            rows,
+            at,
+            owner,
+        }
+    }
+
     /// The words of the row the keyboard is on.
     #[cfg(test)]
     pub fn highlighted(&self) -> Option<&str> {
         let state = self.state?;
-        rustphin_view::menu::labels(&self.entries)
-            .get(state.cursor)
-            .copied()
+        self.rows.get(state.cursor).map(|row| row.label.as_str())
     }
 
     /// The rows' words, separators as empty words.
     #[cfg(test)]
     pub fn labels(&self) -> Vec<&str> {
-        rustphin_view::menu::labels(&self.entries)
+        self.rows.iter().map(|row| row.label.as_str()).collect()
+    }
+
+    /// Whether it is the places panel's.
+    pub fn is_places(&self) -> bool {
+        matches!(self.owner, Owner::Places)
     }
 }
 
@@ -56,16 +79,19 @@ impl ContextMenu {
 /// Nothing opens when nothing in it could be chosen.
 pub fn open(s: &mut Ui, pane: At, x: f32, y: f32, on_selection: bool) {
     let facts = facts(s, pane, on_selection);
-    let entries = context_menu(&facts);
-    if entries.is_empty() {
+    let mut open = OpenMenu::default();
+    if open.open(context_menu(&facts), ()).is_none() {
         return;
     }
-    s.menu = Some(ContextMenu {
-        state: initial(&entries),
-        entries,
-        at: (x, y),
-        pane,
-    });
+    let rows = open.rows().unwrap_or_default();
+    s.menu = Some(Menu::new(rows, (x, y), Owner::Pane(pane, open)));
+}
+
+/// Shows the places panel's menu, which it has just opened, at (`x`, `y`).
+pub fn open_places(s: &mut Ui, x: f32, y: f32) {
+    if let Some(rows) = s.places.panel.menu_rows() {
+        s.menu = Some(Menu::new(rows, (x, y), Owner::Places));
+    }
 }
 
 /// What the RUNE build knows for the menu now. The clipboard, the
@@ -96,40 +122,59 @@ fn facts(s: &Ui, pane: At, on_selection: bool) -> MenuFacts {
     }
 }
 
-/// Closes the menu.
+/// Closes the menu without running anything.
 fn close(s: &mut Ui) {
-    s.menu = None;
-}
-
-/// Closes the menu and runs `command` on its pane; a command this build
-/// does not carry out yet says so.
-fn run(s: &mut Ui, command: MenuCommand, tx: &mut Tx) {
-    let Some(menu) = s.menu.take() else {
-        return;
-    };
-    s.tabs.focus(menu.pane);
-    let done = command
-        .action()
-        .is_some_and(|action| crate::commands::run(s, Action::Pane(action), tx));
-    if !done {
-        s.say(
-            format!(
-                "\u{201c}{}\u{201d} comes to this build with the operations (W-173f).",
-                label_of(&menu.entries, &command).unwrap_or("This")
-            ),
-            false,
-        );
+    if let Some(menu) = s.menu.take()
+        && menu.is_places()
+    {
+        let effects = s.places.panel.run_menu("");
+        crate::places::apply(s, effects);
     }
 }
 
-/// The words of the row that runs `command`.
-fn label_of<'a>(entries: &'a [MenuEntry], command: &MenuCommand) -> Option<&'a str> {
-    entries.iter().find_map(|entry| match entry {
-        MenuEntry::Item {
-            label, command: c, ..
-        } if c == command => Some(label.as_str()),
-        MenuEntry::Submenu { items, .. } => label_of(items, command),
-        _ => None,
+/// Closes the menu and hands the row at `path` to its owner. A pane
+/// command this build does not carry out yet says so.
+fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
+    let Some(menu) = s.menu.take() else {
+        return;
+    };
+    let label = find(&menu.rows, path)
+        .map(|row| row.label.clone())
+        .unwrap_or_default();
+    match menu.owner {
+        Owner::Places => {
+            let effects = s.places.panel.run_menu(path);
+            crate::places::apply(s, effects);
+        }
+        Owner::Pane(pane, mut open) => {
+            s.tabs.focus(pane);
+            let done = open.choose(path).is_some_and(|(command, ())| {
+                command
+                    .action()
+                    .is_some_and(|action| crate::commands::run(s, Action::Pane(action), tx))
+            });
+            if !done {
+                s.say(
+                    format!(
+                        "\u{201c}{label}\u{201d} comes to this build with the operations (W-173f)."
+                    ),
+                    false,
+                );
+            }
+        }
+    }
+}
+
+/// The row at `path`, in the menu or a submenu.
+fn find<'a>(rows: &'a [DrawnRow], path: &str) -> Option<&'a DrawnRow> {
+    rows.iter().find_map(|row| {
+        if row.path == path {
+            return Some(row);
+        }
+        match &row.kind {
+            DrawnKind::Submenu(items) => find(items, path),
+            _ => None,
+        }
     })
 }
 
@@ -150,19 +195,27 @@ fn key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(state) = menu.state.as_mut() else {
         return false;
     };
-    match on_key(&menu.entries, state, key) {
+    match on_key(&menu.keys, state, key) {
         MenuEffect::Stay => {}
         MenuEffect::Close => close(s),
-        MenuEffect::Run(command) => run(s, command, tx),
+        MenuEffect::Run(path) => run(s, &path, tx),
     }
     true
+}
+
+/// A row's height in the menu.
+fn row_height(row: &DrawnRow) -> f32 {
+    match row.kind {
+        DrawnKind::Separator => SEPARATOR,
+        _ => size::MENU_ROW,
+    }
 }
 
 /// The menu over the window, when one is open.
 pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     let menu = s.menu.as_ref()?;
     let height =
-        column_height(&menu.entries, size::MENU_ROW, SEPARATOR, CHROME).min(size::MENU_VISIBLE);
+        column_height(&menu.keys, size::MENU_ROW, SEPARATOR, CHROME).min(size::MENU_VISIBLE);
     let (x, y) = menu.at;
     let top = if opens_upward(height, window[1] - y, y) {
         (y - height).max(0.0)
@@ -171,9 +224,9 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     };
     let left = x.min(window[0] - size::MENU).max(0.0);
     let state = menu.state;
-    let rows = menu.entries.iter().enumerate().map(|(index, entry)| {
+    let rows = menu.rows.iter().enumerate().map(|(index, row)| {
         let cursor = state.is_some_and(|state| state.cursor == index);
-        entry_row(s, entry, cursor, Path::Top(index))
+        entry_row(s, row, cursor, Place::Top(index))
     });
     let card = surface(s, "menu", rows)
         .modal(true, close)
@@ -181,7 +234,11 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         .autofocus()
         .on_key(|s: &mut Ui, ev: &KeyEvent, tx: &mut Tx| key(s, ev, tx))
         .role("menu")
-        .label("Context menu");
+        .label(if menu.is_places() {
+            "Places menu"
+        } else {
+            "Context menu"
+        });
     let mut layer = el()
         .key("menu/layer")
         .absolute(left, top)
@@ -189,14 +246,11 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         .child(card);
     // The open submenu, beside its row.
     if let Some(state) = state.filter(|state| state.submenu)
-        && let Some(MenuEntry::Submenu { items, .. }) = menu.entries.get(state.cursor)
+        && let Some(DrawnKind::Submenu(items)) = menu.rows.get(state.cursor).map(|row| &row.kind)
     {
-        let row_top = menu.entries[..state.cursor]
+        let row_top = menu.rows[..state.cursor]
             .iter()
-            .map(|entry| match entry {
-                MenuEntry::Separator => SEPARATOR,
-                _ => size::MENU_ROW,
-            })
+            .map(row_height)
             .sum::<f32>();
         let beside = if left + 2.0 * size::MENU <= window[0] {
             size::MENU
@@ -206,7 +260,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         let sub_rows = items
             .iter()
             .enumerate()
-            .map(|(index, entry)| entry_row(s, entry, state.sub_cursor == index, Path::Sub(index)));
+            .map(|(index, row)| entry_row(s, row, state.sub_cursor == index, Place::Sub(index)));
         layer = layer.child(
             el().absolute(beside, row_top)
                 .w(size::MENU + 2.0 * HALO)
@@ -244,45 +298,39 @@ fn surface(s: &Ui, key: &str, rows: impl IntoIterator<Item = El>) -> El {
 
 /// Which row: of the menu, or of its open submenu.
 #[derive(Clone, Copy)]
-enum Path {
+enum Place {
     Top(usize),
     Sub(usize),
 }
 
 /// One row: icon, words, key; a chevron for a submenu; a hairline for a
 /// separator.
-fn entry_row(s: &Ui, entry: &MenuEntry, cursor: bool, path: Path) -> El {
+fn entry_row(s: &Ui, drawn: &DrawnRow, cursor: bool, place: Place) -> El {
     let t = &s.theme;
-    let (label, glyph, shortcut, enabled, submenu) = match entry {
-        MenuEntry::Separator => {
+    let submenu = match drawn.kind {
+        DrawnKind::Separator => {
             return el()
                 .w_full()
                 .h(SEPARATOR)
                 .center()
                 .child(el().w_full().h(size::HAIRLINE).fill(t.border));
         }
-        MenuEntry::Item {
-            label,
-            command,
-            enabled,
-        } => (label, command.icon(), command.shortcut(), *enabled, false),
-        MenuEntry::Submenu { label, icon, items } => (
-            label,
-            *icon,
-            None,
-            items
-                .iter()
-                .any(|item| matches!(item, MenuEntry::Item { enabled: true, .. })),
-            true,
-        ),
+        DrawnKind::Submenu(_) => true,
+        DrawnKind::Item => false,
     };
+    let enabled = drawn.enabled;
     let ink = if enabled { t.text } else { t.text_disabled };
     let quiet = if enabled {
         t.text_muted
     } else {
         t.text_disabled
     };
-    let glyph = icons::by_name(&glyph.lucide_name()).unwrap_or(&icons::FILE);
+    // An application's own icon comes with Open with (W-173g).
+    let glyph = match &drawn.icon {
+        Some(RowIcon::Symbol(symbol)) => icons::by_name(&symbol.lucide_name()),
+        _ => None,
+    }
+    .unwrap_or(&icons::APP_WINDOW);
     let mut line = row()
         .w_full()
         .h(size::MENU_ROW)
@@ -296,22 +344,27 @@ fn entry_row(s: &Ui, entry: &MenuEntry, cursor: bool, path: Path) -> El {
             rune::Color::TRANSPARENT
         })
         .role("menuitem")
-        .label(match &shortcut {
-            Some(keys) => format!("{label} ({keys})"),
-            None => label.clone(),
+        .label(if drawn.shortcut.is_empty() {
+            drawn.label.clone()
+        } else {
+            format!("{} ({})", drawn.label, drawn.shortcut)
         })
         .disabled(!enabled)
         .child(icon(glyph, size::ICON).color(quiet))
         .child(
-            text(label.clone())
+            text(drawn.label.clone())
                 .font(t.body())
                 .color(ink)
                 .truncate()
                 .grow(1.0)
                 .shrink(),
         );
-    if let Some(keys) = shortcut {
-        line = line.child(text(keys).font(t.small_data()).color(quiet));
+    if !drawn.shortcut.is_empty() {
+        line = line.child(
+            text(drawn.shortcut.clone())
+                .font(t.small_data())
+                .color(quiet),
+        );
     }
     if submenu {
         line = line.child(icon(&icons::CHEVRON_RIGHT, size::ICON_SMALL).color(quiet));
@@ -319,31 +372,31 @@ fn entry_row(s: &Ui, entry: &MenuEntry, cursor: bool, path: Path) -> El {
     if !enabled {
         return line;
     }
-    let command = match entry {
-        MenuEntry::Item { command, .. } => Some(command.clone()),
-        _ => None,
-    };
+    let path = drawn.path.clone();
     line.hover(t.hover)
-        .on_hover(move |s: &mut Ui| point_at(s, path, submenu))
-        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| match &command {
-            Some(command) => run(s, command.clone(), tx),
-            None => point_at(s, path, true),
+        .on_hover(move |s: &mut Ui| point_at(s, place, submenu))
+        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
+            if submenu {
+                point_at(s, place, true);
+            } else {
+                run(s, &path, tx);
+            }
         })
 }
 
 /// The pointer is on a row: the keyboard follows it, and a submenu's row
 /// opens its submenu.
-fn point_at(s: &mut Ui, path: Path, submenu: bool) {
+fn point_at(s: &mut Ui, place: Place, submenu: bool) {
     let Some(state) = s.menu.as_mut().and_then(|menu| menu.state.as_mut()) else {
         return;
     };
-    match path {
-        Path::Top(index) => {
+    match place {
+        Place::Top(index) => {
             state.cursor = index;
             state.submenu = submenu;
             state.sub_cursor = 0;
         }
-        Path::Sub(index) => {
+        Place::Sub(index) => {
             state.submenu = true;
             state.sub_cursor = index;
         }

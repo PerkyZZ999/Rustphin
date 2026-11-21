@@ -37,8 +37,14 @@ pub struct Ui {
     pub places: crate::places::PlacesSide,
     /// The location bar.
     pub location: crate::toolbar::Location,
-    /// The context menu, while it is open.
-    pub menu: Option<crate::menu::ContextMenu>,
+    /// Whether the places panel has the keyboard, not the list.
+    pub keyboard_in_places: bool,
+    /// Whether the places panel is shown (F9).
+    pub places_shown: bool,
+    /// Text to put on the clipboard in the next frame.
+    pub clip_text: Option<String>,
+    /// The menu open, the pane's or the places panel's.
+    pub menu: Option<crate::menu::Menu>,
     /// The command palette, while it is open.
     pub palette: Option<crate::palette::Palette>,
     /// Whether the folders visited go in the recent folders; never in tests.
@@ -98,6 +104,9 @@ impl Ui {
             location: crate::toolbar::Location::default(),
             palette: None,
             menu: None,
+            keyboard_in_places: false,
+            places_shown: true,
+            clip_text: None,
             history: false,
             inbox: crate::post::Inbox::new(None),
             notice: None,
@@ -114,6 +123,12 @@ impl Ui {
     /// The pane that has the keyboard, to change.
     pub fn pane_mut(&mut self) -> &mut Pane {
         self.tabs.active_mut()
+    }
+
+    /// Gives the keyboard to the pane `at` (a press in it).
+    pub fn focus_pane(&mut self, at: crate::tabs::At) {
+        self.tabs.focus(at);
+        self.keyboard_in_places = false;
     }
 
     /// Whether the folders visited go in the recent folders (not in tests,
@@ -184,6 +199,9 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         }
     }
     s.tabs.report();
+    if let Some(words) = s.clip_text.take() {
+        tx.copy(words);
+    }
     let list = s.pane().list_key().to_owned();
     s.measure.poll(clock, s.pane().loaded_rows(), &list, tx);
     posted = crate::places::follow(s, s.pane().location());
@@ -216,9 +234,32 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let typing = tx.focused().is_some_and(is_field);
     let focus = if typing || s.location.editing.is_some() {
         Focus::Field
+    } else if s.keyboard_in_places && s.places_shown {
+        Focus::Places
     } else {
         Focus::List
     };
+    // The panel's own keys, as PlacesPanel.qml takes them: Tab goes on
+    // round the window, Escape hands the keyboard back to the list.
+    if focus == Focus::Places {
+        match ev.key {
+            Key::Tab if !ev.mods.ctrl => {
+                crate::commands::run(
+                    s,
+                    rustphin_view::commands::Action::Window(
+                        rustphin_view::commands::WindowCommand::OtherPane,
+                    ),
+                    tx,
+                );
+                return true;
+            }
+            Key::Escape => {
+                s.keyboard_in_places = false;
+                return true;
+            }
+            _ => {}
+        }
+    }
     if crate::commands::key(s, ev, focus, tx) {
         return true;
     }
@@ -234,7 +275,9 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// palette's search, a pane's filter (the location field is known by its
 /// state).
 fn is_field(key: &str) -> bool {
-    key == crate::palette::FIELD || (key.starts_with("pane/") && key.ends_with("/filter"))
+    key == crate::palette::FIELD
+        || key == crate::places::RENAME
+        || (key.starts_with("pane/") && key.ends_with("/filter"))
 }
 
 /// The window.
@@ -293,7 +336,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .child(crate::places::view(s))
+            .children(s.places_shown.then(|| crate::places::view(s)))
             .child(
                 rune::col()
                     .grow(1.0)
@@ -361,7 +404,13 @@ mod tests {
     fn until(rt: &mut Runtime<Ui>, done: impl Fn(&Ui) -> bool) {
         let start = Instant::now();
         while !done(&rt.state) {
-            assert!(start.elapsed() < Duration::from_secs(5), "timed out");
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "timed out: title {:?}, status {:?}, filter open {}",
+                rt.state.title,
+                rt.state.pane().status(),
+                rt.state.pane().filter_open()
+            );
             rt.update(|s, tx| {
                 poll(s, 0.0, tx);
             });
@@ -398,7 +447,10 @@ mod tests {
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         key(&mut rt, Key::Down, Mods::default());
         key(&mut rt, Key::Enter, Mods::default());
-        until(&mut rt, |s| s.title == "Documents");
+        // The listing may still be arriving when the title changes.
+        until(&mut rt, |s| {
+            s.title == "Documents" && s.pane().loaded_rows().is_some()
+        });
         assert_eq!(
             rt.state.pane().location(),
             Some(dir.path().join("Documents"))
@@ -1217,6 +1269,22 @@ mod tests {
         assert_eq!(order, vec![keys[1], keys[0], keys[2]]);
     }
 
+    /// Runs frames until a text field keyed `…key` has the keyboard.
+    fn until_typing(rt: &mut Runtime<Ui>, key: &str) {
+        let start = Instant::now();
+        while !rt
+            .elements()
+            .iter()
+            .any(|e| e.focused && e.key.as_deref().is_some_and(|k| k.ends_with(key)))
+        {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "{key} never took the keyboard"
+            );
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
     fn type_text(rt: &mut Runtime<Ui>, words: &str) {
         for c in words.chars() {
             rt.key(KeyEvent {
@@ -1424,6 +1492,7 @@ mod tests {
         key(&mut rt, Key::Command('i'), ctrl());
         rt.frame(1.0 / 60.0);
         assert!(rt.state.pane().filter_open());
+        until_typing(&mut rt, "/filter");
         type_text(&mut rt, "doc");
         until(&mut rt, |_| true);
         until(&mut rt, |s| s.pane().status().starts_with("1 item"));
@@ -1447,7 +1516,7 @@ mod tests {
         let (dir, mut rt) = window();
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         key(&mut rt, Key::Text("/".into()), Mods::default());
-        rt.frame(1.0 / 60.0);
+        until_typing(&mut rt, "/filter");
         type_text(&mut rt, "o");
         until(&mut rt, |s| s.pane().status().starts_with("2 items"));
         // Enter hands the keyboard back to the list, where the arrows work.
@@ -1465,6 +1534,7 @@ mod tests {
         assert!(names_selected(&rt).is_empty(), "then the selection");
         // A filter does not follow the pane into another folder.
         key(&mut rt, Key::Command('i'), ctrl());
+        until_typing(&mut rt, "/filter");
         type_text(&mut rt, "o");
         until(&mut rt, |s| s.pane().status().starts_with("2 items"));
         rt.update(|s, _| s.pane_mut().open(dir.path().join("Documents")));

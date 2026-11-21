@@ -821,7 +821,7 @@ impl Pane {
                 .focusable(true)
                 .hover(t.hover)
                 .on_press(move |s: &mut Ui| {
-                    s.tabs.focus(at);
+                    s.focus_pane(at);
                     s.tabs.at_mut(at).sort_by(key);
                 })
                 .child(text(label).font(t.body()).color(if sorted {
@@ -881,7 +881,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
             .fill(if current { t.chrome_raised } else { t.chrome })
             .role("heading")
             .label(location.clone())
-            .on_press(move |s: &mut Ui| s.tabs.focus(at))
+            .on_press(move |s: &mut Ui| s.focus_pane(at))
             .child(
                 row().w_full().grow(1.0).px(space::MD).center_y().child(
                     text(location)
@@ -1117,17 +1117,17 @@ fn with_band(s: &Ui, at: At, viewport: El) -> El {
     let pane = s.tabs.at(at);
     let viewport = viewport
         .on_press(move |s: &mut Ui| {
-            s.tabs.focus(at);
+            s.focus_pane(at);
             s.tabs.at_mut(at).press_empty();
         })
         .on_drag(move |s: &mut Ui, drag, tx: &mut Tx| {
             let mods = tx.mods();
-            s.tabs.focus(at);
+            s.focus_pane(at);
             s.tabs.at_mut(at).band_drag(drag, mods);
         })
         // A right-click beside the entries: the folder's own menu.
         .on_secondary_press(move |s: &mut Ui, p: rune::PointerPress, _| {
-            s.tabs.focus(at);
+            s.focus_pane(at);
             crate::menu::open(s, at, p.x, p.y, false);
         });
     let mut area = col().w_full().grow(1.0).min_h(0.0).child(viewport);
@@ -1213,7 +1213,7 @@ fn line_key(s: &Ui, at: At, line: usize) -> Cow<'_, str> {
 fn entry_handlers(entry: El, at: At, id: u32) -> El {
     entry
         .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
-            s.tabs.focus(at);
+            s.focus_pane(at);
             s.tabs.at_mut(at).press(id, tx.mods());
         })
         .on_drag(move |s: &mut Ui, drag, _| {
@@ -1225,13 +1225,13 @@ fn entry_handlers(entry: El, at: At, id: u32) -> El {
             }
         })
         .on_double_press(move |s: &mut Ui| {
-            s.tabs.focus(at);
+            s.focus_pane(at);
             let pane = s.tabs.at_mut(at);
             pane.press(id, rune::Mods::default());
             pane.open_focused();
         })
         .on_secondary_press(move |s: &mut Ui, p: rune::PointerPress, _| {
-            s.tabs.focus(at);
+            s.focus_pane(at);
             s.tabs.at_mut(at).press_for_menu(id);
             crate::menu::open(s, at, p.x, p.y, true);
         })

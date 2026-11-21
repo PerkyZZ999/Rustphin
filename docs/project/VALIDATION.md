@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-21 — W-173e (step 8) The places panel's menu, rename, reorder and keyboard on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-view/src/menu.rs`: `DrawnRow`/`DrawnKind` and `drawn`, a menu typed as an interface draws it (what the JSON says), `by_path` (the rows for the keyboard, each command its path), `OpenMenu::rows`; `PlacesPanel::menu_rows`. `rustphin-rune`: `menu.rs` now draws any `DrawnRow`s and hands the chosen path to its owner, a pane (`OpenMenu`) or the places panel (`run_menu`). `places.rs`, as `PlacesPanel.qml`: a right-click on a row or below the rows opens the panel's menu; Rename… (F2) edits the name in place (Enter keeps it, Escape puts it back); a middle click opens a place in a tab behind; a drag moves a row by the rows' heights (`drop_row`); Copy location (through `tx.copy`), Show hidden places (saved in Settings), Open in new tab; a drive's Properties says it comes with W-173f. The keyboard: a press gives the panel the keyboard, the table's panel keys run there (`commands::Focus::Places`, `PlacesPanel::run`), Tab goes round the views and the panel (`workspace::next_focus`), Escape goes back to the list; Ctrl+Shift+D adds the folder shown, Ctrl+Shift+G makes a group, F9 hides or shows the panel.
+- **Tests:** `rust-tc doctor` PASS, 1,174 tests; new: the drawn rows say what the JSON says and the keyboard runs their paths (view); a place is renamed from its menu in the shared file; the panel's keys move and open, Tab goes round with the list, F9 hides it; a middle click opens a place in a tab behind; dragging a place onto another puts it before, Ctrl+Shift+D adds the folder shown (RUNE). Proved by breaking the numbered paths, the path as command, the key, a submenu's enabled state (view), and the menu's opening, the name field, Enter's keep, the tab behind, the drop's target, the drag's direction, adding a place, F9, Tab in the panel, the panel's keyboard, running a menu row (RUNE); each failed.
+- **Flaky tests found and fixed:** under load the filter tests typed before the field had the keyboard (they now wait for it, `until_typing`), and a test read the status before the listing finished; 20 full runs clean after.
+- **Not verified:** a live window (kwin-mcp); dropping folders from the views onto the panel (W-173g's drag and drop).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173e (step 7) Context menus on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

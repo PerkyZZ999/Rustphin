@@ -27,7 +27,7 @@ use rustphin_view::{
     saved_file::SavedFile,
 };
 
-use crate::{app::Ui, icons, post::Poster, theme::Theme};
+use crate::{app::Ui, icons, post::Poster};
 
 /// How long the places file and the volumes settle before they are read
 /// again after a change.
@@ -52,6 +52,12 @@ pub struct PlacesSide {
     _watch: Option<WatchGuard>,
     /// The panel's width, from Settings.
     pub width: f32,
+    /// The name being edited in place (F2, Rename…, a new group).
+    pub rename: Option<rune::TextEdit>,
+    /// What the name field edits in the frame it closes in.
+    rename_spare: rune::TextEdit,
+    /// Where the menu the panel is opening goes, in window points.
+    menu_at: (f32, f32),
     /// Reads the places and groups files and watches them; off in tests
     /// unless they give their own files.
     live: bool,
@@ -76,6 +82,9 @@ impl PlacesSide {
             devices: Arc::new(NoDevices),
             _watch: None,
             width,
+            rename: None,
+            rename_spare: rune::TextEdit::new(String::new()),
+            menu_at: (0.0, 0.0),
             live: true,
             with_devices: true,
         }
@@ -329,27 +338,58 @@ pub fn apply(ui: &mut Ui, effects: Vec<Effect>) {
             Effect::Relayout | Effect::Focus => {}
             Effect::SaveGroups => save_groups(ui),
             Effect::EditPlaces(edit) => edit_places(ui, edit),
-            Effect::Open {
-                opening,
-                new_tab: _,
-            } => open(ui, opening),
+            Effect::Open { opening, new_tab } => open(ui, opening, new_tab),
             Effect::Mount(device) => mount(ui, device, false),
             Effect::Unmount(device) => remove(ui, device, false),
             Effect::SafelyRemove(device) => remove(ui, device, true),
             Effect::Say(words) => ui.say(words, false),
-            // The name field, the menu, copying, a drive's Properties and the
-            // hidden places setting come with W-173e's next steps.
-            Effect::Rename(_)
-            | Effect::Menu(_)
-            | Effect::CopyLocation(_)
-            | Effect::DriveProperties(_)
-            | Effect::ShowHidden(_) => {}
+            Effect::Rename(name) => {
+                let mut field = rune::TextEdit::new(name);
+                let end = field.text.len();
+                field.set_selection(0, end);
+                field.focused = true;
+                ui.places.rename = Some(field);
+            }
+            Effect::Menu(json) if json.is_empty() => {
+                if ui.menu.as_ref().is_some_and(crate::menu::Menu::is_places) {
+                    ui.menu = None;
+                }
+            }
+            Effect::Menu(_) => {
+                let (x, y) = ui.places.menu_at;
+                crate::menu::open_places(ui, x, y);
+            }
+            // A path outside UTF-8 is copied with replacement characters,
+            // as the views' Copy location does.
+            Effect::CopyLocation(path) => {
+                ui.clip_text = Some(path.to_string_lossy().into_owned());
+            }
+            Effect::ShowHidden(show) => {
+                let choice = crate::prefs::with(|store| {
+                    store.update(|settings| {
+                        let choice = settings.places();
+                        settings.set_places(rustphin_view::settings::PlacesChoice {
+                            show_hidden: show,
+                            ..choice
+                        });
+                    });
+                    store.settings().places()
+                });
+                let effects = ui.places.panel.set_choice(choice);
+                apply(ui, effects);
+            }
+            Effect::DriveProperties(_) => ui.say(
+                "A drive's Properties come to this build with the dialogs (W-173f).".to_owned(),
+                false,
+            ),
         }
     }
 }
 
-fn open(ui: &mut Ui, opening: Opening) {
+fn open(ui: &mut Ui, opening: Opening, new_tab: bool) {
     match opening {
+        // A middle click opens it in a tab behind this one, as in Qt.
+        Opening::Folder(path) if new_tab => ui.tabs.open(path, false),
         Opening::Folder(path) => ui.pane_mut().open(path),
         Opening::Mount(device) => mount(ui, *device, true),
         Opening::Trash => {
@@ -434,7 +474,7 @@ pub fn view(s: &Ui) -> El {
         .label("Places");
     for (at, row) in side.panel.rows().iter().enumerate() {
         if let Some(view) = side.panel.view(row) {
-            list = list.child(place_row(t, at, &view));
+            list = list.child(place_row(s, at, &view));
         }
     }
     if !side.panel.has_places() {
@@ -456,6 +496,13 @@ pub fn view(s: &Ui) -> El {
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
+        // A right-click below the rows: the panel's own menu.
+        .on_secondary_press(|s: &mut Ui, p: rune::PointerPress, _| {
+            s.keyboard_in_places = true;
+            s.places.menu_at = (p.x, p.y);
+            let effects = s.places.panel.open_menu(None).unwrap_or_default();
+            apply(s, effects);
+        })
         // A press below the rows takes the focus off every row (W-167).
         .on_press(|s: &mut Ui| {
             let effects = s.places.panel.focus_on(None);
@@ -465,7 +512,8 @@ pub fn view(s: &Ui) -> El {
 }
 
 /// One row: a place, a volume, a heading or a separator.
-fn place_row(t: &Theme, at: usize, view: &RowView) -> El {
+fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
+    let t = &s.theme;
     match view.kind {
         RowKind::Separator => {
             return el()
@@ -490,17 +538,16 @@ fn place_row(t: &Theme, at: usize, view: &RowView) -> El {
                 .center_y()
                 .role("button")
                 .label(view.title.clone())
-                .on_press(move |s: &mut Ui| {
-                    let effects = s.places.panel.activate(at, false);
-                    apply(s, effects);
-                })
+                .on_press(move |s: &mut Ui| press(s, at, false));
+            heading = row_handlers(heading, at)
                 .child(icon(chevron, size::ICON_SMALL).color(t.text_muted))
-                .child(
-                    text(view.title.to_uppercase())
+                .child(match renamed(s, at) {
+                    Some(field) => field,
+                    None => text(view.title.to_uppercase())
                         .font(t.label())
                         .color(t.text_muted)
                         .grow(1.0),
-                );
+                });
             if !view.detail.is_empty() {
                 heading = heading.child(
                     text(view.detail.clone())
@@ -514,12 +561,17 @@ fn place_row(t: &Theme, at: usize, view: &RowView) -> El {
     }
     let glyph = icons::by_name(view.icon).unwrap_or(&icons::FOLDER);
     let ink = if view.current { t.on_selection } else { t.text };
-    let mut name = col().grow(1.0).shrink().gap(2.0).child(
-        text(view.title.clone())
-            .font(t.body())
-            .color(ink)
-            .truncate(),
-    );
+    let mut name = col()
+        .grow(1.0)
+        .shrink()
+        .gap(2.0)
+        .child(match renamed(s, at) {
+            Some(field) => field,
+            None => text(view.title.clone())
+                .font(t.body())
+                .color(ink)
+                .truncate(),
+        });
     if view.usage >= 0.0 {
         let bar_ink = if view.nearly_full { t.danger } else { t.accent };
         name = name.child(
@@ -554,20 +606,20 @@ fn place_row(t: &Theme, at: usize, view: &RowView) -> El {
         .px(space::MD)
         .gap(space::SM)
         .center_y()
-        .fill(if view.current {
-            t.selection
-        } else {
-            Color::TRANSPARENT
-        })
         .hover(t.hover)
         .role("listitem")
         .label(view.title.clone())
         .description(view.description.clone())
         .focus_selected(view.current)
-        .on_press(move |s: &mut Ui| {
-            let effects = s.places.panel.activate(at, false);
-            apply(s, effects);
+        .fill(if view.current {
+            t.selection
+        } else if view.focused && s.keyboard_in_places {
+            t.current
+        } else {
+            Color::TRANSPARENT
         })
+        .on_press(move |s: &mut Ui| press(s, at, false))
+        .on_middle_press(move |s: &mut Ui, _| press(s, at, true))
         // The current place's 2 px royal-blue edge (DESIGN.md).
         .child(
             el().w(size::SELECTION_BAR)
@@ -601,7 +653,139 @@ fn place_row(t: &Theme, at: usize, view: &RowView) -> El {
                 .child(icon(&icons::ARROW_UP_FROM_LINE, size::ICON).color(t.text_muted)),
         );
     }
+    let line = row_handlers(line, at);
     if view.hidden { line.dim(0.6) } else { line }
+}
+
+/// A press on the row at `at`: the panel takes the keyboard and opens it,
+/// in a new tab with the middle button.
+fn press(s: &mut Ui, at: usize, new_tab: bool) {
+    s.keyboard_in_places = true;
+    let effects = s.places.panel.activate(at, new_tab);
+    apply(s, effects);
+}
+
+/// What every row does besides a press: a right-click opens its menu, a
+/// drag moves it (onto a group, before a place).
+fn row_handlers(line: El, at: usize) -> El {
+    line.on_secondary_press(move |s: &mut Ui, p: rune::PointerPress, _| {
+        s.keyboard_in_places = true;
+        s.places.menu_at = (p.x, p.y);
+        let effects = s.places.panel.open_menu(Some(at)).unwrap_or_default();
+        apply(s, effects);
+    })
+    .on_drag(move |s: &mut Ui, drag, _| {
+        if drag.phase == rune::Phase::Up
+            && !drag.cancelled()
+            && drag.dy.abs() >= size::PLACE_ROW / 2.0
+        {
+            let to = row_at(s, at, drag.dy);
+            if to != at {
+                let effects = s.places.panel.drop_row(at, to);
+                apply(s, effects);
+            }
+        }
+    })
+}
+
+/// The row a drag from the row at `from` ends on, `dy` points down (up when
+/// negative), from the rows' heights.
+fn row_at(s: &Ui, from: usize, dy: f32) -> usize {
+    let panel = &s.places.panel;
+    let heights: Vec<f32> = panel
+        .rows()
+        .iter()
+        .map(|row| panel.view(row).map_or(0.0, |view| row_height(&view)))
+        .collect();
+    let mut at = from;
+    let mut left = dy.abs() - heights.get(from).copied().unwrap_or(0.0) / 2.0;
+    while left > 0.0 {
+        let next = if dy > 0.0 { at + 1 } else { at.wrapping_sub(1) };
+        let Some(height) = heights.get(next) else {
+            break;
+        };
+        at = next;
+        left -= height;
+    }
+    at
+}
+
+/// How tall a row is drawn.
+fn row_height(view: &RowView) -> f32 {
+    match view.kind {
+        RowKind::Separator => size::PLACE_SEPARATOR,
+        RowKind::Heading | RowKind::Group => size::PLACE_ROW,
+        RowKind::Place | RowKind::Device => {
+            if view.usage >= 0.0 || !view.figures.is_empty() {
+                size::DEVICE_CARD
+            } else {
+                size::PLACE_ROW
+            }
+        }
+    }
+}
+
+/// The name field over the row at `at`, when its name is being edited:
+/// Enter keeps the name, Escape puts it back.
+fn renamed(s: &Ui, at: usize) -> Option<El> {
+    let field = s.places.rename.as_ref()?;
+    let row = s.places.panel.rows().get(at)?;
+    if s.places.panel.renaming() != Some(row) {
+        return None;
+    }
+    let t = &s.theme;
+    Some(
+        rune::text_input(field, t.body())
+            .key(RENAME)
+            .single_line()
+            .grow(1.0)
+            .color(t.text)
+            .label("Name")
+            .on_edit(|s: &mut Ui| match s.places.rename.as_mut() {
+                Some(field) => field,
+                None => &mut s.places.rename_spare,
+            })
+            .on_input_key(|s: &mut Ui, key: &rune::KeyEvent, _| match key.key {
+                rune::Key::Enter => {
+                    finish_rename(s, true);
+                    true
+                }
+                rune::Key::Escape => {
+                    finish_rename(s, false);
+                    true
+                }
+                _ => false,
+            }),
+    )
+}
+
+/// The name field's key.
+pub const RENAME: &str = "places/rename";
+
+/// Ends editing a name: keeps what was typed when `apply_it`.
+fn finish_rename(s: &mut Ui, apply_it: bool) {
+    let typed = s
+        .places
+        .rename
+        .take()
+        .map(|field| field.text.clone())
+        .unwrap_or_default();
+    let effects = s.places.panel.finish_rename(&typed, apply_it);
+    apply(s, effects);
+}
+
+/// Gives the panel the keyboard (Tab, Shift+Tab): the row it had, else
+/// the current place, else the first row.
+pub fn take_keyboard(s: &mut Ui) {
+    s.keyboard_in_places = true;
+    if s.places.panel.focused().is_none() {
+        let rows = s.places.panel.rows();
+        let current = rows
+            .iter()
+            .position(|row| s.places.panel.view(row).is_some_and(|view| view.current));
+        let effects = s.places.panel.focus_on(current.or(Some(0)));
+        apply(s, effects);
+    }
 }
 
 /// Marks the place showing `folder` as current; true when that changed.
@@ -686,7 +870,10 @@ mod tests {
 
     fn place(rt: &Runtime<Ui>, title: &str) -> Option<rune::ElementInfo> {
         rt.elements().into_iter().find(|e| {
-            e.path.contains("places/") && e.role == "listitem" && e.label.as_deref() == Some(title)
+            e.path.contains("places/")
+                && e.role == "listitem"
+                && !e.exiting
+                && e.label.as_deref() == Some(title)
         })
     }
 
@@ -717,5 +904,158 @@ mod tests {
         until(&mut rt, |rt| {
             rt.state.pane().location() == Some(dir.path().join("Music"))
         });
+    }
+
+    fn centre(rt: &mut Runtime<Ui>, title: &str) -> (f32, f32) {
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, w, h] = place(rt, title)
+            .unwrap_or_else(|| panic!("no place {title}"))
+            .rect;
+        (x + w / 2.0, y + h / 2.0)
+    }
+
+    fn key(rt: &mut Runtime<Ui>, key: rune::Key, mods: rune::Mods) {
+        rt.update(|s, tx| {
+            app::on_key(s, &rune::KeyEvent { key, mods }, tx);
+        });
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn titles(rt: &Runtime<Ui>) -> Vec<String> {
+        let panel = &rt.state.places.panel;
+        panel
+            .rows()
+            .iter()
+            .filter_map(|row| panel.view(row))
+            .filter(|view| view.kind == RowKind::Place)
+            .map(|view| view.title)
+            .collect()
+    }
+
+    /// Runs the row labelled `label` of the open menu by a press.
+    fn choose(rt: &mut Runtime<Ui>, label: &str) {
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, _, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.role == "menuitem" && e.label.as_deref().is_some_and(|l| l.starts_with(label))
+            })
+            .unwrap_or_else(|| panic!("no {label} in the menu"))
+            .rect;
+        rt.pointer_down(x + 30.0, y + h / 2.0);
+        rt.pointer_up(x + 30.0, y + h / 2.0);
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[test]
+    fn a_place_is_renamed_from_its_menu_in_the_shared_file() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Music").is_some());
+        let at = centre(&mut rt, "Music");
+        rt.pointer_move(at.0, at.1);
+        rt.secondary_down(at.0, at.1);
+        rt.secondary_up(at.0, at.1);
+        rt.frame(1.0 / 60.0);
+        choose(&mut rt, "Rename");
+        assert_eq!(
+            rt.state.places.rename.as_ref().map(|f| f.text.as_str()),
+            Some("Music")
+        );
+        rt.update(|s, _| s.places.rename.as_mut().unwrap().replace_text("Tunes"));
+        rt.frame(1.0 / 60.0);
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Enter,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.places.rename.is_none());
+        until(&mut rt, |rt| titles(rt).contains(&"Tunes".to_owned()));
+        let saved = std::fs::read_to_string(dir.path().join("user-places.xbel")).unwrap();
+        assert!(saved.contains("<title>Tunes</title>"), "{saved}");
+    }
+
+    #[test]
+    fn the_panel_s_keys_move_and_open_and_tab_goes_round_with_the_list() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Projects").is_some());
+        let none = rune::Mods::default();
+        // Tab from the list gives the panel the keyboard, on the current place.
+        key(&mut rt, rune::Key::Tab, none);
+        assert!(rt.state.keyboard_in_places);
+        key(&mut rt, rune::Key::Up, none);
+        key(&mut rt, rune::Key::Enter, none);
+        until(&mut rt, |rt| {
+            rt.state.pane().location() == Some(dir.path().join("Music"))
+        });
+        // Tab again goes back to the list.
+        key(&mut rt, rune::Key::Tab, none);
+        assert!(!rt.state.keyboard_in_places);
+        // F9 hides the panel; Tab then stays in the list.
+        key(&mut rt, rune::Key::Function(9), none);
+        assert!(place(&rt, "Music").is_none());
+        key(&mut rt, rune::Key::Tab, none);
+        assert!(!rt.state.keyboard_in_places);
+    }
+
+    #[test]
+    fn a_middle_click_opens_a_place_in_a_tab_behind() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Music").is_some());
+        let (x, y) = centre(&mut rt, "Music");
+        rt.pointer_move(x, y);
+        rt.button_down(x, y, rune::PointerButton::Middle);
+        rt.button_up(x, y, rune::PointerButton::Middle);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.tabs.workspace().len(), 2);
+        assert_eq!(
+            rt.state.tabs.workspace().active_index(),
+            0,
+            "the tab opens behind"
+        );
+        let second = rt.state.tabs.workspace().tab(1).unwrap().key();
+        until(&mut rt, |rt| {
+            rt.state
+                .tabs
+                .at(crate::tabs::At {
+                    tab: second,
+                    side: 0,
+                })
+                .location()
+                == Some(dir.path().join("Music"))
+        });
+    }
+
+    #[test]
+    fn dragging_a_place_onto_another_puts_it_before_and_ctrl_shift_d_adds_the_folder() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| titles(rt).len() == 2);
+        assert_eq!(titles(&rt), vec!["Music", "Projects"]);
+        let (x, y) = centre(&mut rt, "Projects");
+        rt.pointer_down(x, y);
+        for step in 1..=8 {
+            rt.pointer_move(x, y - step as f32 * 5.0);
+            rt.frame(1.0 / 60.0);
+        }
+        rt.pointer_up(x, y - 40.0);
+        rt.frame(1.0 / 60.0);
+        until(&mut rt, |rt| titles(rt) == vec!["Projects", "Music"]);
+        // Ctrl+Shift+D adds the folder shown, from Music.
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Music/")));
+        std::fs::create_dir(dir.path().join("Music/Live")).unwrap();
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Music/Live")));
+        until(&mut rt, |rt| {
+            rt.state.pane().location() == Some(dir.path().join("Music/Live"))
+        });
+        let ctrl_shift = rune::Mods {
+            ctrl: true,
+            cmd: true,
+            shift: true,
+            ..rune::Mods::default()
+        };
+        key(&mut rt, rune::Key::Command('d'), ctrl_shift);
+        until(&mut rt, |rt| titles(rt).contains(&"Live".to_owned()));
     }
 }
