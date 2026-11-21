@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-11-21 — W-173d (step 7) Rubber band and empty space on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `pane.rs`: the list's viewport takes a press on empty space (`Selection::clear`, so the focus goes too, W-167) and a drag there (`band_drag`): the band in content points (scroll offset from the viewport's scroll hook, less each mode's padding), the entries it touches from `Grid::rows_in`, replacing the selection or added to the one it started with under Ctrl, as the Qt pane does; drawn over the list as an inert outlined rectangle. RUNE also runs the press of the release that ends a drag, so a band marks its end and that press is ignored.
+- **Tests:** `rust-tc doctor` PASS, 1,139 tests; new: a press on empty space clears the selection and focus (the arrows start again from the first entry); a band dragged up from empty space selects the rows it crosses and is drawn while dragging. Found by the band test first: the release's press cleared what the band selected. Proved by breaking the clear, the band's selection and its end mark.
+- **Waiver:** none
+
 ### 2026-11-21 — W-173d (step 6) Thumbnails on RUNE; `rustphin_view::thumbs`
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

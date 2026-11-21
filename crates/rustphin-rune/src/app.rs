@@ -671,4 +671,47 @@ mod tests {
             "the last column is built"
         );
     }
+
+    fn rect_of(rt: &Runtime<Ui>, name: &str) -> [f32; 4] {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.role == "listitem" && !e.exiting && e.label.as_deref() == Some(name))
+            .map(|e| e.rect)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_press_on_empty_space_clears_the_selection_and_focus() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        key(&mut rt, Key::Down, Mods::default());
+        assert_eq!(names_selected(&rt), ["Documents"]);
+        rt.pointer_down(450.0, 500.0);
+        rt.pointer_up(450.0, 500.0);
+        rt.frame(1.0 / 60.0);
+        assert!(names_selected(&rt).is_empty());
+        key(&mut rt, Key::Down, Mods::default());
+        assert_eq!(
+            names_selected(&rt),
+            ["Documents"],
+            "arrows start again from the first entry"
+        );
+    }
+
+    #[test]
+    fn a_band_dragged_from_empty_space_selects_the_rows_it_crosses() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        let pictures = rect_of(&rt, "Pictures");
+        rt.pointer_down(450.0, 500.0);
+        for y in [450.0, 300.0, 200.0, pictures[1] + 2.0] {
+            rt.pointer_move(450.0, y);
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.find("pane/band").is_some(), "the band is drawn");
+        rt.pointer_up(450.0, pictures[1] + 2.0);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(names_selected(&rt), ["Pictures", "notes.txt"]);
+        assert!(rt.find("pane/band").is_none());
+    }
 }

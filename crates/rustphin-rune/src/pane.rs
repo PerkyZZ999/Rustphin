@@ -14,7 +14,7 @@ use rustphin_core::{
 use rustphin_platform::thumbnails::{ThumbSize, Thumbnail};
 use rustphin_view::{
     format,
-    layout::{DEFAULT_ZOOM, Grid, Layout, Step, ViewMode, ZOOM_LEVELS},
+    layout::{DEFAULT_ZOOM, Grid, Layout, Rect, Step, ViewMode, ZOOM_LEVELS},
     metrics::{size, space},
     pane::{
         Columns, PreviewPlace, StatusFacts, TypeAhead, entry_opacity, status_parts, total_size,
@@ -86,6 +86,16 @@ pub struct Pane {
     compact_visible: Cell<usize>,
     /// Wakes the window from the scroll handler.
     wake: Option<rune::Waker>,
+    /// The list's scroll offset in points, as the scroll last left it.
+    scrolled: Rc<Cell<[f32; 2]>>,
+    /// A rubber band being drawn: where it started, in content points, and
+    /// the selection a Ctrl band adds to.
+    band_start: Option<(f32, f32)>,
+    band: Option<Rect>,
+    band_kept: Selection,
+    /// A band just ended: RUNE runs the press of the same release after the
+    /// drag's end, which must not clear what the band selected.
+    band_ended: bool,
     /// Pictures' thumbnails, asked for by the cells as they are built.
     pub thumbs: std::cell::RefCell<Thumbs>,
     finished_thumbs: Option<flume::Receiver<Thumbnail>>,
@@ -119,6 +129,11 @@ impl Default for Pane {
             compact_first: 0,
             compact_visible: Cell::new(1),
             wake: None,
+            scrolled: Rc::default(),
+            band_start: None,
+            band: None,
+            band_kept: Selection::default(),
+            band_ended: false,
             thumbs: std::cell::RefCell::default(),
             finished_thumbs: None,
             hidden_opacity: rustphin_view::colors::HIDDEN_OPACITY,
@@ -390,6 +405,59 @@ impl Pane {
             .map(|row| snapshot.entry_id(row))
     }
 
+    /// A press on the list's empty space: nothing stays selected or focused
+    /// (W-167).
+    fn press_empty(&mut self) {
+        if !std::mem::take(&mut self.band_ended) {
+            self.selection.clear();
+        }
+    }
+
+    /// A drag over the list's empty space draws a rubber band; the entries it
+    /// touches are selected, added to the selection with Ctrl, as in the Qt
+    /// pane.
+    fn band_drag(&mut self, drag: &rune::Drag, mods: rune::Mods) {
+        let Some(snapshot) = self.snapshot.clone() else {
+            return;
+        };
+        let [sx, sy] = self.scrolled.get();
+        // Content points: how far the list has scrolled, less its padding
+        // (sideways in the details and icons views, above in compact).
+        let (pad_x, pad_y) = match self.mode {
+            ViewMode::Compact => (0.0, space::XS),
+            _ => (space::XS, 0.0),
+        };
+        let at = |x: f32, y: f32| (x + sx - pad_x, y + sy - pad_y);
+        match drag.phase {
+            rune::Phase::Down => {
+                self.band_start = Some(at(drag.x, drag.y));
+                self.band_ended = false;
+                self.band_kept = if mods.ctrl {
+                    self.selection.clone()
+                } else {
+                    Selection::default()
+                };
+                self.band = None;
+            }
+            rune::Phase::Move => {
+                let Some(start) = self.band_start else { return };
+                let band = Rect::between(start, at(drag.x, drag.y));
+                let rows = self.grid(snapshot.len()).rows_in(band);
+                if mods.ctrl {
+                    self.selection = self.band_kept.clone();
+                    self.selection.select_rows(&snapshot, rows, true);
+                } else {
+                    self.selection.select_rows(&snapshot, rows, false);
+                }
+                self.band = Some(band);
+            }
+            rune::Phase::Up => {
+                self.band_start = None;
+                self.band_ended = self.band.take().is_some();
+            }
+        }
+    }
+
     /// A key over the list; true when the pane took it.
     pub fn key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let Some(snapshot) = self.snapshot.clone() else {
@@ -584,7 +652,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
             .grow(1.0)
             .min_h(0.0)
             .fill(t.content)
-            .child(compact(s, width, height));
+            .child(with_band(s, compact(s, width, height)));
     }
     let width = cx.layout_size(LIST).map_or(f32::MAX, |[w, _]| w);
     let columns = Columns::for_width(width);
@@ -615,17 +683,18 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if pane.mode == ViewMode::Details {
         shown = shown.child(pane.headings(t, columns));
     }
-    shown.child(
-        col()
-            .key(LIST)
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(rows),
-    )
+    let scrolled = pane.scrolled.clone();
+    let list = col()
+        .key(LIST)
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .on_scroll_offset(move |at| scrolled.set(at.offset))
+        .child(rows);
+    shown.child(with_band(s, list))
 }
 
 /// The compact view: entries down each column, the columns side by side,
@@ -645,6 +714,7 @@ fn compact(s: &Ui, width: f32, height: f32) -> El {
     let first = pane.compact_first.saturating_sub(1).min(columns);
     let last = (pane.compact_first + visible + 1).min(columns);
     let seen = pane.compact_seen.clone();
+    let scrolled = pane.scrolled.clone();
     let wake = pane.wake.clone();
     let strip = row()
         .key("pane/columns")
@@ -667,6 +737,7 @@ fn compact(s: &Ui, width: f32, height: f32) -> El {
         .label("Folder contents")
         .scroll_x()
         .on_scroll_offset(move |at| {
+            scrolled.set(at.offset);
             let column = (at.offset[0].max(0.0) / pitch) as usize;
             if seen.get() != column {
                 seen.set(column);
@@ -676,6 +747,36 @@ fn compact(s: &Ui, width: f32, height: f32) -> El {
             }
         })
         .child(strip)
+}
+
+/// The list's scroll viewport with what its empty space does: a press clears
+/// the selection, a drag draws a rubber band, drawn over the list.
+fn with_band(s: &Ui, viewport: El) -> El {
+    let t = &s.theme;
+    let pane = &s.pane;
+    let viewport = viewport
+        .on_press(|s: &mut Ui| s.pane.press_empty())
+        .on_drag(|s: &mut Ui, drag, tx: &mut Tx| {
+            let mods = tx.mods();
+            s.pane.band_drag(drag, mods);
+        });
+    let mut area = col().w_full().grow(1.0).min_h(0.0).child(viewport);
+    if let Some(band) = pane.band {
+        let [sx, sy] = pane.scrolled.get();
+        let (pad_x, pad_y) = match pane.mode {
+            ViewMode::Compact => (0.0, space::XS),
+            _ => (space::XS, 0.0),
+        };
+        area = area.child(
+            el().key("pane/band")
+                .absolute(band.left - sx + pad_x, band.top - sy + pad_y)
+                .size(band.right - band.left, band.bottom - band.top)
+                .fill(t.accent.alpha(0.15))
+                .border(1.0, t.accent)
+                .inert(),
+        );
+    }
+    area
 }
 
 /// Entry `i` in the compact view: its small icon beside its name.
