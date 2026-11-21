@@ -519,6 +519,41 @@ pub fn clashes() -> Vec<(&'static str, &'static str, &'static str, &'static str)
     clashes_in(COMMANDS)
 }
 
+/// Which part of a window has the keyboard, for [`pressed`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    /// The file list of the active pane.
+    List,
+    /// The places panel.
+    Places,
+    /// A text field: the location, the filter, a name being edited. The
+    /// field keeps the keys it edits with; window shortcuts still reach.
+    Field,
+}
+
+/// The command a press of `sequence` runs while the keyboard is at `focus`,
+/// as the Qt window's shortcuts and key handlers decide it: a key the
+/// places panel claims first, then window shortcuts, then the list's
+/// shortcuts and the pane's keys, or the panel's. Sequences are compared
+/// in [`canonical`] form, so "Ctrl+Shift+=" finds "Ctrl++".
+pub fn pressed(sequence: &str, focus: Focus) -> Option<Action> {
+    let catchers: &[Catcher] = match focus {
+        Focus::List => &[Catcher::Window, Catcher::List, Catcher::Pane],
+        Focus::Places => &[Catcher::PlacesFirst, Catcher::Window, Catcher::Places],
+        Focus::Field => &[Catcher::Window],
+    };
+    let form = canonical(sequence);
+    catchers.iter().find_map(|catcher| {
+        COMMANDS.iter().find_map(|command| {
+            command
+                .keys
+                .iter()
+                .any(|key| key.catcher == *catcher && canonical(key.sequence) == form)
+                .then_some(command.action)
+        })
+    })
+}
+
 fn clashes_in(
     commands: &[Command],
 ) -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
@@ -1272,6 +1307,47 @@ pub const COMMANDS: &[Command] = &[
 mod tests {
     use super::*;
     use crate::menu::{self, MenuEntry, MenuFacts};
+
+    #[test]
+    fn a_press_runs_what_the_keyboard_s_place_catches() {
+        use Focus::{Field, List, Places};
+        let new_tab = Some(Action::Window(WindowCommand::NewTab));
+        // Window shortcuts reach every place, a field included.
+        assert_eq!(pressed("Ctrl+T", List), new_tab);
+        assert_eq!(pressed("Ctrl+T", Field), new_tab);
+        // Other spellings of one press find the command.
+        assert_eq!(
+            pressed("Ctrl+Shift+=", List),
+            Some(Action::Pane(PaneCommand::ZoomIn))
+        );
+        assert_eq!(
+            pressed("Ctrl+Shift+Tab", List),
+            Some(Action::Window(WindowCommand::PreviousTab))
+        );
+        // Keys that edit text are the list's or the panel's, never a field's.
+        let up = Action::Pane(PaneCommand::Move {
+            step: Step::Up,
+            extend: false,
+        });
+        assert_eq!(pressed("Up", List), Some(up));
+        assert_eq!(pressed("Up", Field), None);
+        assert_eq!(
+            pressed("Up", Places),
+            Some(Action::Places(PlacesCommand::FocusPrevious))
+        );
+        assert_eq!(
+            pressed("Delete", List),
+            Some(Action::Pane(PaneCommand::MoveToTrash))
+        );
+        assert_eq!(pressed("Delete", Field), None);
+        // The panel claims Alt+Up before the window's Up.
+        assert_eq!(pressed("Alt+Up", List), Some(Action::Pane(PaneCommand::Up)));
+        assert_eq!(
+            pressed("Alt+Up", Places),
+            Some(Action::Places(PlacesCommand::MoveUp))
+        );
+        assert_eq!(pressed("Ctrl+Alt+Shift+F12", List), None);
+    }
 
     #[test]
     fn every_command_has_its_own_id_and_a_category() {

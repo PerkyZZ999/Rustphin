@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-11-21 — W-173e (step 3) The RUNE window's keys from the command table
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-view/src/commands.rs`: `Focus` (list, places panel, text field) and `pressed`, which command a press runs there, as the Qt window decides it: keys the panel claims first, then window shortcuts, then the list's and the pane's keys or the panel's, compared in canonical form. `rustphin-rune`: `keys.rs` writes a RUNE press as the table writes keys ("Ctrl+Shift+T"); `commands.rs` carries out the commands this build has (navigation, views, zoom, sorting, hidden files, folders first, selection and focus moves, the location, Quit) and declines the rest, so their keys fall through; the hand-written key match in `app.rs` is gone and the pane's key handling is split into those commands (`step`, `type_ahead`, `select_all`, `invert_selection`, `clear_selection`, `toggle_folders_first`). The list's reveal is scoped to the list (`scroll_into_view_in`).
+- **Tests:** `rust-tc doctor` PASS, 1,150 tests; new: presses find their commands in each place (window shortcuts in a field, the text-editing keys never there, the panel's Alt+Up first, other spellings of Ctrl++); RUNE presses become the table's sequences (Ctrl+T, Ctrl+Shift+T, Shift+Tab, Alt+2, Alt+Up, F3, Enter, Ctrl+Page Down, three forms of Ctrl++), letters left to type-ahead. Proved by breaking the canonical comparison, the field's limit and the panel-first order in the view, and Shift, Page Down's name, single-character text and the function keys' names in RUNE; each failed. The window's earlier key tests (arrows, Enter, Escape, Ctrl+A, zoom, modes, Alt+Up, Backspace) pass unchanged through the table.
+- **Waiver:** none
+
 ### 2026-11-21 — W-173e (step 2) The toolbar and location bar on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

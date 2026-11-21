@@ -7,7 +7,7 @@
 use std::{borrow::Cow, cell::Cell, path::PathBuf, rc::Rc, sync::Arc, time::Instant};
 
 use jiff::tz::TimeZone;
-use rune::{Color, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, icon, row, text};
 use rustphin_core::{
     DirectoryModel, ModelEvent, RealFs, Selection, Snapshot, SortKey, ViewOptions,
 };
@@ -506,44 +506,43 @@ impl Pane {
         }
     }
 
-    /// A key over the list; true when the pane took it.
-    pub fn key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    /// Moves the keyboard focus by `step`; with `extend`, selects the range
+    /// to it (the arrows, Home, End, Page Up and Down, with Shift).
+    pub fn step(&mut self, step: Step, extend: bool, tx: &mut Tx) {
+        let Some(snapshot) = self.snapshot.clone() else {
+            return;
+        };
+        let focus = self.selection.focus_row(&snapshot);
+        let target = self.grid(snapshot.len()).step(focus, step);
+        self.focus_on(target, extend, tx);
+    }
+
+    /// Jumps to the next entry starting with what was typed lately; false
+    /// when `typed` is not text to look for.
+    pub fn type_ahead(&mut self, typed: &str, tx: &mut Tx) -> bool {
         let Some(snapshot) = self.snapshot.clone() else {
             return false;
         };
+        if typed.trim().is_empty() {
+            return false;
+        }
         let focus = self.selection.focus_row(&snapshot);
-        let step = match &ev.key {
-            Key::Up => Some(Step::Up),
-            Key::Down => Some(Step::Down),
-            Key::Left if !ev.mods.alt => Some(Step::Left),
-            Key::Right if !ev.mods.alt => Some(Step::Right),
-            Key::Home => Some(Step::First),
-            Key::End => Some(Step::Last),
-            Key::PageUp => Some(Step::PageUp),
-            Key::PageDown => Some(Step::PageDown),
-            _ => None,
-        };
-        let moving = step.is_some();
-        let target = match (&ev.key, step) {
-            (_, Some(step)) => self.grid(snapshot.len()).step(focus, step),
-            (Key::Escape, _) => {
-                self.selection.clear();
-                return true;
-            }
-            (Key::Command('a'), _) => {
-                self.selection.select_all(&snapshot);
-                return true;
-            }
-            (Key::Text(typed), _) if !ev.mods.cmd && !ev.mods.alt && !typed.trim().is_empty() => {
-                self.type_ahead
-                    .find(typed, Instant::now(), &snapshot, focus)
-            }
-            _ => return false,
+        let target = self
+            .type_ahead
+            .find(typed, Instant::now(), &snapshot, focus);
+        self.focus_on(target, false, tx);
+        true
+    }
+
+    /// Selects and reveals `target`, or extends the selection to it.
+    fn focus_on(&mut self, target: Option<usize>, extend: bool, tx: &mut Tx) {
+        let Some(snapshot) = self.snapshot.clone() else {
+            return;
         };
         let Some(row) = target.filter(|_| !snapshot.is_empty()) else {
-            return true;
+            return;
         };
-        if moving && ev.mods.shift {
+        if extend {
             self.selection.extend_to(&snapshot, row);
         } else {
             self.selection.select_only(&snapshot, row);
@@ -551,9 +550,37 @@ impl Pane {
         if self.mode == ViewMode::Compact {
             self.reveal_column(row, tx);
         } else if let Some(key) = self.line_key(row) {
-            tx.scroll_into_view(key.to_owned());
+            tx.scroll_into_view_in(LIST, key.to_owned());
         }
-        true
+    }
+
+    /// Selects every entry (Ctrl+A).
+    pub fn select_all(&mut self) {
+        if let Some(snapshot) = self.snapshot.clone() {
+            self.selection.select_all(&snapshot);
+        }
+    }
+
+    /// Selects exactly the entries that were not (Ctrl+Shift+A).
+    pub fn invert_selection(&mut self) {
+        if let Some(snapshot) = self.snapshot.clone() {
+            self.selection.invert(&snapshot);
+        }
+    }
+
+    /// Selects nothing (Escape).
+    pub fn clear_selection(&mut self) {
+        self.selection.clear();
+    }
+
+    /// Folders before files, or mixed with them.
+    pub fn toggle_folders_first(&mut self) {
+        let folders_first = !self.options.folders_first;
+        self.set_options(ViewOptions {
+            folders_first,
+            ..self.options
+        });
+        self.save_view();
     }
 
     /// Compact: scrolls sideways so entry `row`'s column shows.

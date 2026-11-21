@@ -7,8 +7,10 @@
 
 mod app;
 mod chrome;
+mod commands;
 mod desktop;
 mod icons;
+mod keys;
 mod measure;
 mod pane;
 mod places;

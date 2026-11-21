@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use rune::{Cx, El, Key, KeyEvent, Tx, Waker, col, el, row, text};
 use rustphin_view::{
+    commands::Focus,
     metrics::{size, space},
     settings::TitleBar,
 };
@@ -183,41 +184,23 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The window's keys (KEYBOARD.md), then the list's. The command table
-/// drives them once the toolbar and the palette come (W-173e).
+/// A key: the command the table gives it (KEYBOARD.md), else type-ahead
+/// in the list.
 pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let mods = ev.mods;
-    match ev.key {
-        Key::Up if mods.alt => {
-            s.pane.up();
-        }
-        Key::Left if mods.alt => {
-            s.pane.back();
-        }
-        Key::Right if mods.alt => {
-            s.pane.forward();
-        }
-        Key::Backspace => {
-            s.pane.back();
-        }
-        Key::Enter => {
-            s.pane.open_focused();
-        }
-        Key::Function(5) => {
-            s.pane.reload();
-        }
-        Key::Command('h') => s.pane.toggle_hidden(),
-        Key::Command('l') => crate::toolbar::edit_location(s),
-        Key::Command('=' | '+') => s.pane.zoom_by(1),
-        Key::Command('-') => s.pane.zoom_by(-1),
-        Key::Command('0') => s.pane.zoom_by(0),
-        Key::Command('1') => s.pane.set_mode(rustphin_view::layout::ViewMode::Icons),
-        Key::Command('2') => s.pane.set_mode(rustphin_view::layout::ViewMode::Compact),
-        Key::Command('3') => s.pane.set_mode(rustphin_view::layout::ViewMode::Details),
-        Key::Command('q') => tx.quit(),
-        _ => return s.pane.key(ev, tx),
+    let focus = if s.location.editing.is_some() {
+        Focus::Field
+    } else {
+        Focus::List
+    };
+    if crate::commands::key(s, ev, focus, tx) {
+        return true;
     }
-    true
+    match &ev.key {
+        Key::Text(typed) if focus == Focus::List && !ev.mods.ctrl && !ev.mods.alt => {
+            s.pane.type_ahead(typed, tx)
+        }
+        _ => false,
+    }
 }
 
 /// The window.
