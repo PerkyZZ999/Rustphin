@@ -12,8 +12,8 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 ## The RUNE interface (W-173, D-042)
 
 - [x] W-173a — Spike (`spikes/rune`): 500,000 entries shown again in 129–144 ms, no dropped frame scrolling them, first frame 0.3–0.5 s (1.1 s with an empty shader cache), 19.5 MB after the window closes, blur and drag and drop both ways with Dolphin through Rustphin's own Wayland code, rows over AT-SPI, licences ok, Rust 1.100. RUNE_NOTES.md and RUNE_MIGRATION_PLAN.md written (2026-11-21).
-- [ ] W-173b — `rustphin-platform::wayland`: blur and its watch, drops in, drags out, edge resize for the own title bar (choice B in the plan).
-- [ ] W-173c — The shell: `crates/rustphin-rune`, toolchain, theme from the tokens, fonts, icons, own title bar, blur and opaque fallback, single instance, background mode, `FileManager1`, window size kept; cold start.
+- [x] W-173b — `rustphin-platform::wayland` (2026-11-21): `WindowSurface` (a window's `wl_surface` and the display recovered from it), `blur` and its watch (the GPUI-era code and tests of 72ccb06, taking a `WindowSurface`), and `dnd`: file drags over the window as events with decoded paths and the agreed action (Copy, Move, Ask; Wayland has no Link action), drags out from the held press with Copy and Move. 25 tests against an in-process compositor. Edge resize moved to W-173c, where the title bar is.
+- [ ] W-173c — The shell: `crates/rustphin-rune`, toolchain, theme from the tokens, fonts, icons, own title bar with edge resize (choice B in the plan), blur and opaque fallback, single instance, background mode, `FileManager1`, window size kept; cold start.
 - [ ] W-173d — Item views: details, icons, compact; selection, rubber band, keys, type-ahead, rename, thumbnails, sorting, columns, hidden files; R-101 on 500,000 entries.
 - [ ] W-173e — Places and groups, devices, tabs, split view, location bar, status bar, palette, context menus, filter.
 - [ ] W-173f — Operations and dialogs: notice bar, transfers, questions, Undo, Properties, drive Properties, batch rename, Compress to…, application chooser, Settings, administrator mode, remote folders.

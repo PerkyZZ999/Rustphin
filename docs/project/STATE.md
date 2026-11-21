@@ -37,7 +37,7 @@
 - None for the agent. The real-desktop and hardware checks above wait on the maintainer.
 
 ## Next action
-- The RUNE interface (D-042, RUNE_MIGRATION_PLAN.md): W-173a spike passed (2026-11-21); next W-173b (`rustphin-platform::wayland`) and W-173c (the shell in `crates/rustphin-rune`). The Qt app stays the shipped one until W-173i. Waiting on the maintainer: the edge-resize choice and whether to file issues upstream (plan, decisions B and C), and the review of MOTION_PLAN.md before W-174.
+- The RUNE interface (D-042, RUNE_MIGRATION_PLAN.md): W-173a spike passed and W-173b (`rustphin-platform::wayland`: blur, drag and drop) done (2026-11-21); next W-173c (the shell in `crates/rustphin-rune`). The Qt app stays the shipped one until W-173i. Waiting on the maintainer: the edge-resize choice and whether to file issues upstream (plan, decisions B and C), and the review of MOTION_PLAN.md before W-174.
 - v0.2.0, Slice S13 (ROADMAP.md, WORK_ITEMS.md): the rest of S13: the maintainer's real-desktop checks and the two-week trial (W-165 to W-172 done 2026-11-19) (W-168–W-170 are the maintainer's first daily-driver findings, 2026-11-19: Reload's feedback, Open With missing, Properties in tabs).
 - Then v0.2.0 "Daily driver": S13 fixes and hardening (the trial and the real-desktop checks move here), S14 the PKGBUILD, S15 service menus, S16 quick preview.
 - For the maintainer on the real desktop: after installing a build, run `rustphin --quit` once so the new build answers launches; then the checks under "Manual" above.

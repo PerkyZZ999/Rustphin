@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173b The platform's Wayland module
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-platform/src/wayland.rs`: `WindowSurface::of(&dyn HasWindowHandle)` takes a window's `wl_surface` and recovers its `wl_display` with libwayland's `wl_proxy_get_display` (`wayland-sys`, feature `libwayland_client_1_23`; RUNE does not hand out the display handle). `wayland/blur.rs`, `blur_watch.rs` and their tests restored from commit 72ccb06 (`ext-background-effect-v1`), now taking a `WindowSurface`. `wayland/dnd.rs`: a `wl_data_device` and a `wl_pointer` of our own on the seat, on an event queue of our own dispatched by a thread that stops when `Dnd` drops; drags carrying `text/uri-list` over the window's own surface are accepted (Copy, Move, Ask offered, Copy preferred) and reported as `Entered`, `Moved`, `Left` and `Dropped` with the paths decoded byte for byte and the agreed action; `drag_out` starts from the latest press's serial with a source offering `text/uri-list` and the chosen actions, and reports `DragFinished` with the target's action or `DragCancelled`. Wayland has no "link" action, so Link stays for an Ask menu.
+- **Tests:** `rust-tc doctor` PASS, 1,104 tests. 25 in `wayland` against an in-process compositor (`wayland-server`, dev-only): 14 restored blur and watch tests, 2 for `WindowSurface`, 9 for drag and drop (a file drag accepted, moved and dropped with a non-UTF-8 path; a drag without files refused and unreported; a drag over another window left to it; a drag that leaves; no drag out without a press; a drag out from the press's serial giving the URI list and the target's Move; a cancelled drag out; actions read from Wayland). Each guard proved by breaking it: accepting other surfaces, never accepting, losing the press serial, skipping `finish`, dropping the paths, ignoring the target's action each failed a test.
+- **Not verified:** on a real compositor in this form (the spike's equivalent code was, W-173a); the module has no caller until W-173c.
+- **Waiver:** none
+
 ### 2026-11-21 — W-173a RUNE spike against the go/no-go criteria
 - **Phase:** 2 Discovery (spike, for D-042)
 - **Result:** pass, with two items open (edge resize of a borderless window; the cold-cache first start)
