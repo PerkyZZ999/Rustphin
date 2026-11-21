@@ -37,6 +37,8 @@ pub struct Ui {
     pub places: crate::places::PlacesSide,
     /// The location bar.
     pub location: crate::toolbar::Location,
+    /// The context menu, while it is open.
+    pub menu: Option<crate::menu::ContextMenu>,
     /// The command palette, while it is open.
     pub palette: Option<crate::palette::Palette>,
     /// Whether the folders visited go in the recent folders; never in tests.
@@ -95,6 +97,7 @@ impl Ui {
             places: crate::places::PlacesSide::new(),
             location: crate::toolbar::Location::default(),
             palette: None,
+            menu: None,
             history: false,
             inbox: crate::post::Inbox::new(None),
             notice: None,
@@ -238,7 +241,7 @@ fn is_field(key: &str) -> bool {
 pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     s.scale.set(cx.env().scale);
     let t = &s.theme;
-    let mut window = col().w_full().h_full().fill(t.window);
+    let mut window = col().key("window").w_full().h_full().fill(t.window);
     if s.own_title_bar() {
         window = window.child(chrome::title_bar(t, &s.title));
     }
@@ -310,6 +313,10 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     let window_width = cx.layout_size("toolbar").map_or(f32::MAX, |[w, _]| w);
     if let Some(palette) = crate::palette::view(s, window_width) {
         window = window.child(palette);
+    }
+    let size = cx.layout_size("window").unwrap_or([f32::MAX, f32::MAX]);
+    if let Some(menu) = crate::menu::view(s, size) {
+        window = window.child(menu);
     }
     if s.own_title_bar() {
         chrome::resize_edges(window)
@@ -1463,5 +1470,153 @@ mod tests {
         rt.update(|s, _| s.pane_mut().open(dir.path().join("Documents")));
         until(&mut rt, |s| s.title == "Documents");
         assert!(!rt.state.pane().filter_open());
+    }
+
+    /// Where the row of `name` is in the active pane, once still.
+    fn entry_at(rt: &mut Runtime<Ui>, name: &str) -> (f32, f32) {
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, _, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "listitem" && !e.exiting && e.label.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("no row {name}"))
+            .rect;
+        (x + 40.0, y + h / 2.0)
+    }
+
+    fn right_click(rt: &mut Runtime<Ui>, (x, y): (f32, f32)) {
+        rt.pointer_move(x, y);
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn menu_labels(rt: &Runtime<Ui>) -> Vec<String> {
+        rt.state
+            .menu
+            .as_ref()
+            .map(|menu| menu.labels().into_iter().map(str::to_owned).collect())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_right_click_on_an_entry_selects_it_and_offers_what_can_be_done_with_it() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let at = entry_at(&mut rt, "notes.txt");
+        right_click(&mut rt, at);
+        assert_eq!(names_selected(&rt), vec!["notes.txt"]);
+        let labels = menu_labels(&rt);
+        assert_eq!(labels.first().map(String::as_str), Some("Open"));
+        for wanted in ["Copy", "Rename", "Move to trash", "Properties"] {
+            assert!(labels.iter().any(|l| l == wanted), "{wanted} in {labels:?}");
+        }
+        // Escape closes it, running nothing.
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.menu.is_none());
+    }
+
+    #[test]
+    fn a_right_click_inside_the_selection_keeps_it_and_beside_the_entries_offers_the_folder_s_menu()
+    {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Command('a'), ctrl());
+        let at = entry_at(&mut rt, "Pictures");
+        right_click(&mut rt, at);
+        assert_eq!(names_selected(&rt).len(), 3, "the selection stays");
+        assert!(menu_labels(&rt).iter().any(|l| l == "Copy"));
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        // Below the rows: the folder's menu, with New folder.
+        right_click(&mut rt, (500.0, 500.0));
+        assert!(
+            menu_labels(&rt).iter().any(|l| l == "New folder"),
+            "{:?}",
+            menu_labels(&rt)
+        );
+        assert!(!menu_labels(&rt).iter().any(|l| l == "Rename"));
+    }
+
+    #[test]
+    fn enter_runs_the_highlighted_row_and_rows_this_build_lacks_say_so() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let at = entry_at(&mut rt, "Documents");
+        right_click(&mut rt, at);
+        // "Open" is highlighted first: Enter goes into the folder.
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.menu.is_none());
+        until(&mut rt, |s| {
+            s.pane().location() == Some(dir.path().join("Documents"))
+        });
+        // The folder's menu starts on New folder, which needs the
+        // operations: Enter says so instead of doing nothing.
+        right_click(&mut rt, (500.0, 500.0));
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.menu.is_none());
+        assert!(
+            matches!(&rt.state.notice, Some((words, false)) if words.contains("New folder") && words.contains("W-173f")),
+            "{:?}",
+            rt.state.notice
+        );
+    }
+
+    #[test]
+    fn the_arrows_move_through_the_menu_and_a_press_runs_a_row() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let at = entry_at(&mut rt, "Documents");
+        right_click(&mut rt, at);
+        let highlighted = |rt: &Runtime<Ui>| {
+            rt.state
+                .menu
+                .as_ref()
+                .and_then(|m| m.highlighted())
+                .map(str::to_owned)
+        };
+        assert_eq!(highlighted(&rt).as_deref(), Some("Open"));
+        for (pressed, then) in [(Key::Down, "Cut"), (Key::Down, "Copy"), (Key::Up, "Cut")] {
+            rt.key(KeyEvent {
+                key: pressed,
+                mods: Mods::default(),
+            });
+            rt.frame(1.0 / 60.0);
+            assert_eq!(highlighted(&rt).as_deref(), Some(then));
+        }
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, _, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.role == "menuitem"
+                    && e.label
+                        .as_deref()
+                        .is_some_and(|l| l.starts_with("Properties"))
+            })
+            .unwrap()
+            .rect;
+        rt.pointer_down(x + 30.0, y + h / 2.0);
+        rt.pointer_up(x + 30.0, y + h / 2.0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.menu.is_none());
+        assert!(matches!(&rt.state.notice, Some((words, false)) if words.contains("Properties")));
     }
 }

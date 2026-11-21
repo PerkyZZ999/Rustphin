@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-21 — W-173e (step 7) Context menus on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/menu.rs`: menus drawn in the window, as the Qt `JsonMenu.qml` draws them (RUNE has native menus only on macOS and Windows): a floating surface at the pointer with the thin royal-blue outline and halo, opening upward when there is no room below (`opens_upward`, `column_height`), scrolling past twelve rows; rows with their icon, words and key, disabled rows dimmed and passed over, a submenu beside its row; the arrows, Enter, a press outside or Escape (the modal's), the pointer moving the highlight and opening submenus. What it offers is `rustphin_view::menu::context_menu` over what the RUNE build knows (the selection, whether one folder is selected, the type database); a right-click on an entry selects it alone unless it is already selected, beside the entries opens the folder's menu. A row runs its pane command through `commands.rs`; rows whose operations come with W-173f say so.
+- **Tests:** `rust-tc doctor` PASS, 1,169 tests; new: a right-click on an entry selects it and offers Open first, Copy, Rename, Move to trash, Properties, and Escape closes it; a right-click inside the selection keeps it, beside the entries offers the folder's menu (New folder, no Rename); Enter runs the highlighted Open and enters the folder, and a row this build lacks says so; Down, Down, Up move Open → Cut → Copy → Cut; a press on Properties runs it. Proved by breaking, one at a time: keeping the selection, selecting on a right-click, the folder's menu, Down's direction, running a row from a key and from a press, the facts' selection; each failed. Escape's own mapping survived, the modal dismissing the menu already, and was removed.
+- **On screen (headless `--script` with a secondary click then `--snap`, isolated HOME):** the menu over the folder "Inside" with Open, Cut (highlighted after Down), Copy, Paste dimmed, Copy location, Duplicate here, Rename, Move to trash, Delete…, Compress ›, Properties, keys in the data face. A first snapshot drew the halo as a heavy shadow and cut the last row; both fixed.
+- **Not verified:** a live window (kwin-mcp); the Menu key and Shift+F10 (the RUNE list is not a focusable element yet).
+- **Limits:** Open with, Paste, archive rows, trash and administrator rows wait for the facts W-173f and W-173g bring (the clipboard, the applications, archive types, the trash store); the places panel's, the tab strip's and the view menus reuse this surface in their steps.
+- **Waiver:** none
+
 ### 2026-11-21 — W-173e (step 6) The filter bar on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

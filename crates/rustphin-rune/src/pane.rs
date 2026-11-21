@@ -716,6 +716,34 @@ impl Pane {
             .map(|key| &**key)
     }
 
+    /// The rows selected, in order.
+    pub fn selected_rows(&self) -> Vec<usize> {
+        self.state
+            .snapshot()
+            .map(|snapshot| self.state.selection().rows(snapshot))
+            .unwrap_or_default()
+    }
+
+    /// Whether the entry at `row` can be entered.
+    pub fn is_container(&self, row: usize) -> bool {
+        self.state
+            .snapshot()
+            .is_some_and(|snapshot| snapshot.is_container(row))
+    }
+
+    /// A right-click on the entry `id`: it is selected alone unless it is
+    /// already in the selection, as in Dolphin.
+    fn press_for_menu(&mut self, id: u32) {
+        let Some(snapshot) = self.state.snapshot().cloned() else {
+            return;
+        };
+        if let Some(row) = snapshot.row_of_entry(id)
+            && !self.state.selection().contains(&snapshot, row)
+        {
+            self.state.selection_mut().select_only(&snapshot, row);
+        }
+    }
+
     /// The paths of the selected entries.
     pub fn selected_paths(&self) -> Vec<PathBuf> {
         let Some(snapshot) = self.state.snapshot() else {
@@ -1096,6 +1124,11 @@ fn with_band(s: &Ui, at: At, viewport: El) -> El {
             let mods = tx.mods();
             s.tabs.focus(at);
             s.tabs.at_mut(at).band_drag(drag, mods);
+        })
+        // A right-click beside the entries: the folder's own menu.
+        .on_secondary_press(move |s: &mut Ui, p: rune::PointerPress, _| {
+            s.tabs.focus(at);
+            crate::menu::open(s, at, p.x, p.y, false);
         });
     let mut area = col().w_full().grow(1.0).min_h(0.0).child(viewport);
     if let Some(band) = pane.band {
@@ -1196,6 +1229,11 @@ fn entry_handlers(entry: El, at: At, id: u32) -> El {
             let pane = s.tabs.at_mut(at);
             pane.press(id, rune::Mods::default());
             pane.open_focused();
+        })
+        .on_secondary_press(move |s: &mut Ui, p: rune::PointerPress, _| {
+            s.tabs.focus(at);
+            s.tabs.at_mut(at).press_for_menu(id);
+            crate::menu::open(s, at, p.x, p.y, true);
         })
 }
 

@@ -54,6 +54,8 @@ pub struct Theme {
     pub text: Color,
     /// Secondary text and inactive icons.
     pub text_muted: Color,
+    /// What cannot be chosen now: a disabled menu row.
+    pub text_disabled: Color,
     /// Focus rings and selection edges.
     pub accent: Color,
     /// Selected entries' fill.
@@ -95,6 +97,7 @@ impl Theme {
             glow: color(c.glow),
             text: color(c.text),
             text_muted: color(c.text_muted),
+            text_disabled: color(c.text_disabled),
             accent: color(c.accent),
             selection: color(c.selection),
             selection_hover: color(c.selection_hover),

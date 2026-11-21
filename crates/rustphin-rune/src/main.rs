@@ -13,6 +13,7 @@ mod history;
 mod icons;
 mod keys;
 mod measure;
+mod menu;
 mod palette;
 mod pane;
 mod places;
