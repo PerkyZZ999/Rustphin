@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-21 — W-173d (step 6) Thumbnails on RUNE; `rustphin_view::thumbs`
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** new `rustphin-view/src/thumbs.rs`: `has_thumbnail` and `Thumbs` (the platform `Thumbnailer`, known and waiting thumbnails, the size limit and Settings' switch, `forget_folder` when a folder is read again), moved out of the Qt pane's `folder.rs`, which now uses it. `rustphin-rune`: the pane starts the thumbnailer with its model, forwards finished thumbnails with a wake (`take_thumbnails`), drops waiting requests on a new folder and forgets a re-read folder's; `entry_glyph` draws a picture's thumbnail fitted in the icon's square when `PreviewPlace::may_preview` and the type has one; `types::Icons::picture`.
+- **Tests:** `rust-tc doctor` PASS, 1,137 tests; new in `thumbs`: a finished thumbnail is known and a new limit forgets it; reading a folder again forgets only its files (both proved by breaking `set_limit` and `forget_folder`); the decodable-types test moved with it.
+- **On screen (headless `--rune --script` then `--snap`, isolated HOME and cache):** three generated PNGs (portrait, square, landscape) shown as their thumbnails in the icons view, aspect kept; `~/.cache/thumbnails/normal` and `large` hold them (the freedesktop cache Dolphin shares).
+- **Not verified:** the Qt pane's thumbnails after the move (unit tests only); RUNE thumbnails under a large picture folder while scrolling.
+- **Waiver:** none
+
 ### 2026-11-21 — W-173d (step 5) The compact view on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

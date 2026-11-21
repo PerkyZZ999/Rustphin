@@ -19,7 +19,7 @@ pub use bridge::qobject;
 
 use std::{
     cell::RefCell,
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     os::unix::ffi::OsStrExt as _,
     path::{Path, PathBuf},
     pin::Pin,
@@ -36,11 +36,7 @@ use rustphin_core::{
     DirectoryModel, EntryKind, LoadError, ModelEvent, NameFilter, RealFs, Selection, Snapshot,
     SortKey, ViewOptions, display_name,
 };
-use rustphin_platform::{
-    thumbnails::{ThumbSize, ThumbnailCache, Thumbnailer},
-    trash::FreedesktopTrash,
-    xdg,
-};
+use rustphin_platform::{thumbnails::ThumbSize, trash::FreedesktopTrash, xdg};
 use rustphin_view::{
     commands::{self, Action, PaneCommand},
     folder_views::FolderView,
@@ -51,6 +47,7 @@ use rustphin_view::{
     pane::{self, Failure, StatusFacts, TypeAhead, Typed, Way},
     pane_state::PaneState,
     selection_actions::{self, Dialog, Facts, Plan, Select, Selected, SelectionAction},
+    thumbs::Thumbs,
     toolbar_items::Item,
 };
 
@@ -110,63 +107,6 @@ impl Role {
             Role::Opacity => "fade",
             Role::Link => "link",
             Role::Renaming => "renaming",
-        }
-    }
-}
-
-/// Threads making thumbnails for one pane.
-const THUMB_WORKERS: usize = 2;
-/// Thumbnail answers remembered before the oldest are thrown away.
-const MAX_KNOWN: usize = 8192;
-
-/// Which pictures may be shown small instead of their type's icon.
-fn has_thumbnail(mime: &str) -> bool {
-    matches!(
-        mime,
-        "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/bmp" | "image/x-bmp"
-    )
-}
-
-/// The pane's thumbnails: which are ready, which are being made.
-#[derive(Default)]
-struct Thumbs {
-    thumbnailer: Option<Thumbnailer>,
-    known: HashMap<(PathBuf, ThumbSize), Option<PathBuf>>,
-    waiting: HashSet<(PathBuf, ThumbSize)>,
-    limit: u64,
-    /// Settings, Views shows pictures' thumbnails at all.
-    shown: bool,
-}
-
-impl Thumbs {
-    /// The thumbnail if made; asks for it otherwise.
-    fn get(&mut self, file: PathBuf, size: ThumbSize) -> Option<PathBuf> {
-        let key = (file, size);
-        if let Some(known) = self.known.get(&key) {
-            return known.clone();
-        }
-        if let Some(thumbnailer) = &self.thumbnailer
-            && self.waiting.insert(key.clone())
-            && let Some(dropped) = thumbnailer.request(key.0, key.1)
-        {
-            self.waiting.remove(&dropped);
-        }
-        None
-    }
-
-    fn remember(&mut self, key: (PathBuf, ThumbSize), thumb: Option<PathBuf>) {
-        self.waiting.remove(&key);
-        if self.known.len() >= MAX_KNOWN {
-            self.known.clear();
-        }
-        self.known.insert(key, thumb);
-    }
-
-    fn drop_waiting(&mut self) {
-        if let Some(thumbnailer) = &self.thumbnailer {
-            for dropped in thumbnailer.clear() {
-                self.waiting.remove(&dropped);
-            }
         }
     }
 }
@@ -343,11 +283,10 @@ impl Default for FolderModelRust {
             type_ahead: TypeAhead::default(),
             types: None,
             descriptions: RefCell::new(HashMap::new()),
-            thumbs: RefCell::new(Thumbs {
-                limit: settings.previews().limit_bytes(),
-                shown: settings.previews().shown,
-                ..Thumbs::default()
-            }),
+            thumbs: RefCell::new(Thumbs::new(
+                settings.previews().limit_bytes(),
+                settings.previews().shown,
+            )),
             trash_store: crate::hub::with(|hub| hub.trash()),
             trash_dir: None,
             options,
@@ -424,7 +363,7 @@ impl FolderModelRust {
         // root (docs/project/ADMIN_MODE.md).
         let place = pane::PreviewPlace {
             container: snapshot.is_container(row),
-            previews_on: self.thumbs.borrow().shown,
+            previews_on: self.thumbs.borrow().shown(),
             edge,
             in_trash: self.trash_dir.is_some(),
             as_admin: self.as_admin,
@@ -433,7 +372,8 @@ impl FolderModelRust {
             return None;
         }
         let name = snapshot.link_target_name(row).unwrap_or(snapshot.name(row));
-        if !has_thumbnail(self.types.as_ref()?.mimes.mime_type(name, false)) {
+        if !rustphin_view::thumbs::has_thumbnail(self.types.as_ref()?.mimes.mime_type(name, false))
+        {
             return None;
         }
         let size = ThumbSize::for_edge(edge as u32);
@@ -655,10 +595,8 @@ impl qobject::FolderModel {
             let files = templates::load(folder.as_deref(), &xdg::data_dirs());
             let _ = thread.queue(move |mut model| model.as_mut().rust_mut().new_files = files);
         });
-        if let Some(cache) = ThumbnailCache::for_user() {
-            let (thumbnailer, results) = Thumbnailer::start(cache, THUMB_WORKERS);
-            thumbnailer.set_limit(self.rust().thumbs.borrow().limit);
-            self.rust().thumbs.borrow_mut().thumbnailer = Some(thumbnailer);
+        let results = self.rust().thumbs.borrow_mut().start();
+        if let Some(results) = results {
             let thread = self.qt_thread();
             std::thread::spawn(move || {
                 while let Ok(first) = results.recv() {
@@ -806,9 +744,7 @@ impl qobject::FolderModel {
                 thumbs.drop_waiting();
             } else if arrival.reread {
                 let folder = snapshot.path();
-                thumbs
-                    .known
-                    .retain(|(file, _), _| file.parent() != Some(folder));
+                thumbs.forget_folder(folder);
             }
         }
         self.as_mut().count_changed();
@@ -997,7 +933,7 @@ impl qobject::FolderModel {
                 {
                     rows.push(row);
                 }
-                thumbs.remember((done.file, done.size), done.thumb);
+                thumbs.remember(done);
             }
         }
         for row in rows {
@@ -1500,17 +1436,10 @@ impl qobject::FolderModel {
         {
             let rust = self.rust();
             let mut thumbs = rust.thumbs.borrow_mut();
-            if thumbs.limit != limit {
-                thumbs.limit = limit;
-                if let Some(thumbnailer) = &thumbs.thumbnailer {
-                    thumbnailer.set_limit(limit);
-                }
-                thumbs.known.clear();
-                thumbs.waiting.clear();
-            }
+            thumbs.set_limit(limit);
             // Thumbnails switched off or on: the rows are drawn again below,
             // with their type icons or asking for their pictures.
-            thumbs.shown = shown;
+            thumbs.set_shown(shown);
         }
         let width = self.rust().width;
         self.as_mut().set_width(f64::from(width));
@@ -2480,13 +2409,6 @@ mod tests {
         assert_eq!(mode_of(0), ViewMode::Icons);
         assert_eq!(mode_of(1), ViewMode::Compact);
         assert_eq!(mode_of(2), ViewMode::Details);
-    }
-
-    #[test]
-    fn only_decodable_pictures_get_thumbnails() {
-        assert!(has_thumbnail("image/png"));
-        assert!(!has_thumbnail("image/svg+xml"));
-        assert!(!has_thumbnail("video/mp4"));
     }
 
     /// W-161: Rename from the context menu ended at once, unchanged: the

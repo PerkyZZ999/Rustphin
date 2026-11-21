@@ -74,6 +74,9 @@ impl Ui {
             service: None,
         };
         ui.pane.hidden_opacity = hidden_opacity;
+        let previews = ui.store.settings().previews();
+        *ui.pane.thumbs.get_mut() =
+            rustphin_view::thumbs::Thumbs::new(previews.limit_bytes(), previews.shown);
         ui.follow_desktop();
         ui
     }
@@ -111,7 +114,7 @@ pub fn closing(s: &mut Ui, _: &mut Tx) {
 
 /// Takes what arrived from the core and the desktop since the last frame.
 pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = s.pane.take_snapshots() | s.pane.take_scroll();
+    let mut changed = s.pane.take_snapshots() | s.pane.take_scroll() | s.pane.take_thumbnails();
     s.measure.poll(clock, s.pane.loaded_rows(), tx);
     if s.desktop.take_events() {
         s.follow_desktop();

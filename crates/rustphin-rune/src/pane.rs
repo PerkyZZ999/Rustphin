@@ -11,11 +11,15 @@ use rune::{Color, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, ic
 use rustphin_core::{
     DirectoryModel, ModelEvent, RealFs, Selection, Snapshot, SortKey, ViewOptions,
 };
+use rustphin_platform::thumbnails::{ThumbSize, Thumbnail};
 use rustphin_view::{
     format,
     layout::{DEFAULT_ZOOM, Grid, Layout, Step, ViewMode, ZOOM_LEVELS},
     metrics::{size, space},
-    pane::{Columns, StatusFacts, TypeAhead, entry_opacity, status_parts, total_size},
+    pane::{
+        Columns, PreviewPlace, StatusFacts, TypeAhead, entry_opacity, status_parts, total_size,
+    },
+    thumbs::{Thumbs, has_thumbnail},
 };
 
 use crate::{app::Ui, icons, theme::Theme};
@@ -82,6 +86,9 @@ pub struct Pane {
     compact_visible: Cell<usize>,
     /// Wakes the window from the scroll handler.
     wake: Option<rune::Waker>,
+    /// Pictures' thumbnails, asked for by the cells as they are built.
+    pub thumbs: std::cell::RefCell<Thumbs>,
+    finished_thumbs: Option<flume::Receiver<Thumbnail>>,
     /// Hidden entries' opacity (Settings, Appearance).
     pub hidden_opacity: f32,
     /// Why the model could not start, said in the status line.
@@ -112,6 +119,8 @@ impl Default for Pane {
             compact_first: 0,
             compact_visible: Cell::new(1),
             wake: None,
+            thumbs: std::cell::RefCell::default(),
+            finished_thumbs: None,
             hidden_opacity: rustphin_view::colors::HIDDEN_OPACITY,
             error: None,
         }
@@ -123,6 +132,23 @@ impl Pane {
     /// model's thread whenever a snapshot is ready.
     pub fn start(&mut self, folder: PathBuf, wake: rune::Waker) {
         self.wake = Some(wake.clone());
+        if let Some(results) = self.thumbs.get_mut().start() {
+            let (sender, finished) = flume::unbounded();
+            let wake = wake.clone();
+            let spawned = std::thread::Builder::new()
+                .name("rustphin-thumbs".into())
+                .spawn(move || {
+                    while let Ok(done) = results.recv() {
+                        if sender.send(done).is_err() {
+                            break;
+                        }
+                        wake();
+                    }
+                });
+            if spawned.is_ok() {
+                self.finished_thumbs = Some(finished);
+            }
+        }
         match DirectoryModel::new(Arc::new(RealFs)) {
             Ok((mut model, events)) => {
                 let (sender, incoming) = flume::unbounded();
@@ -153,6 +179,20 @@ impl Pane {
         }
     }
 
+    /// Takes finished thumbnails; true when some arrived and rows must be
+    /// drawn again.
+    pub fn take_thumbnails(&mut self) -> bool {
+        let Some(finished) = &self.finished_thumbs else {
+            return false;
+        };
+        let mut any = false;
+        for done in finished.try_iter() {
+            self.thumbs.get_mut().remember(done);
+            any = true;
+        }
+        any
+    }
+
     /// Takes the compact column the scroll reached; true when the columns
     /// built must change.
     pub fn take_scroll(&mut self) -> bool {
@@ -177,6 +217,14 @@ impl Pane {
             .is_none_or(|old| old.path() != snapshot.path());
         if new_folder {
             self.selection.clear();
+            self.thumbs.get_mut().drop_waiting();
+        } else if self
+            .snapshot
+            .as_ref()
+            .is_some_and(|old| old.generation() != snapshot.generation())
+        {
+            // The folder was read again: its pictures may have changed.
+            self.thumbs.get_mut().forget_folder(snapshot.path());
         }
         self.selection.sync(&snapshot);
         self.snapshot = Some(snapshot);
@@ -717,6 +765,11 @@ fn entry_glyph(s: &Ui, i: usize, side: f32, selected: bool) -> El {
     let folder = snapshot.is_container(i);
     // A link looks like what it points to, as in Dolphin.
     let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
+    if let Some(picture) = thumbnail(s, i, typed, side) {
+        return el()
+            .size(side, side)
+            .pixels_fit(picture.pixels(), rune::SurfaceFit::Fit);
+    }
     match s
         .icons
         .as_ref()
@@ -729,6 +782,26 @@ fn entry_glyph(s: &Ui, i: usize, side: f32, selected: bool) -> El {
             t.text_muted
         }),
     }
+}
+
+/// Entry `i`'s thumbnail at `side` points, when it may have one and it is
+/// made; asking makes it (`Thumbs::get`).
+fn thumbnail(s: &Ui, i: usize, typed: &[u8], side: f32) -> Option<rune::Image> {
+    let pane = &s.pane;
+    let snapshot = pane.snapshot.as_ref()?;
+    let place = PreviewPlace {
+        container: snapshot.is_container(i),
+        previews_on: pane.thumbs.borrow().shown(),
+        edge: side,
+        in_trash: false,
+        as_admin: false,
+    };
+    if !place.may_preview() || !has_thumbnail(crate::types::get()?.mime(typed, false)) {
+        return None;
+    }
+    let size = ThumbSize::for_edge((side * s.scale.get()).round() as u32);
+    let png = pane.thumbs.borrow_mut().get(snapshot.entry_path(i), size)?;
+    Some(s.icons.as_ref()?.picture(&png, side, s.scale.get()))
 }
 
 /// Line `line` of the icons view: its entries side by side.

@@ -115,6 +115,12 @@ impl Icons {
         Some(self.image(&path, size, scale))
     }
 
+    /// A picture file (a thumbnail) at `size` points, kept while the window
+    /// lives.
+    pub fn picture(&self, path: &Path, size: f32, scale: f32) -> Image {
+        self.image(path, size, scale)
+    }
+
     fn image(&self, path: &Path, size: f32, scale: f32) -> Image {
         let key = (path.to_owned(), size.to_bits(), scale.to_bits());
         self.images
