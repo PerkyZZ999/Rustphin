@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173f (step 2) The transfer and problems dialogs on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/ops_view.rs`, as `TransferDialog.qml` and `ProblemsDialog.qml`: the progress line's Details and "Show running operations" open the transfer dialog, a card per running operation from `OperationBoard::transfers` (icon, label, its own Stop named "Stop: …", progress bar, what is done, the entry worked on, the speed and time left or "Measuring the speed…", the peak, the speed over the last minute), or the sentence saying nothing runs; it closes itself when the last operation it showed ends, as KDE's copy window does. The notice's Details and "Show what the last operation left out" open the problems dialog (each path in the data face with its reason), or say the last operation left nothing out; it closes when the problems go with the notice. Both are floating surfaces over a scrim, closed by Close, Escape or a press outside; a question still comes over them. `graph.rs` rasterizes the speed line (RUNE draws no lines), segment by segment over the pixels near it; `types.rs` keeps each card's picture until its points change and forgets those of operations gone.
+- **Tests:** `rust-tc doctor` PASS, 1,200 tests; new: the transfer dialog shows each running operation and closes after the last (an empty one stays until closed); the notice's Details list what the operation left out (and the command says when nothing was); the graph's line runs through the speeds newest at the right; a short history sits at the right and one point draws nothing. Proved by breaking nine parts (closing after the last, staying open when empty, marking a card seen, the notice's Details, the "nothing left out" words, closing with the problems, the Stop button's name, the graph's placing and height); each failed. A tenth (the graph's guard against one point) survived as equivalent, since one point makes no segment: the guard was removed.
+- **Not verified:** on screen (a running operation cannot be held open in a headless script; a live window waits for the kwin-mcp pass at parity, W-173h); Stop on a card was not pressed in a test (the question over the dialog takes the pointer while the move waits), it calls the same `hub::cancel` as the progress line's Stop with the card's operation.
+- **Waiver:** none
+
 ### 2026-11-21 — W-173f (step 1) File operations on RUNE: the hub, notices, questions, rename, clipboard, trash
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

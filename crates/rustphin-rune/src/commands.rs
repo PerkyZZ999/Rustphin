@@ -107,6 +107,8 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
         W::EditLocation => crate::toolbar::edit_location(s),
         W::Undo => hub::undo(),
         W::StopOperations => hub::cancel(None),
+        W::ShowOperations => crate::ops_view::show_operations(s),
+        W::ShowProblems => crate::ops_view::show_problems(s),
         W::DismissNotice => hub::dismiss_notice(),
         W::TrashActions => {
             let at = s.tabs.active_at();

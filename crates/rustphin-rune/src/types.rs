@@ -102,6 +102,8 @@ pub struct Icons {
     cache: ImageCache,
     paths: RefCell<HashMap<(String, bool, u32), Option<PathBuf>>>,
     images: RefCell<HashMap<(PathBuf, u32, u32), Image>>,
+    /// Each running operation's speed graph, as last drawn and what from.
+    graphs: RefCell<HashMap<String, (Vec<u32>, Image)>>,
 }
 
 impl Icons {
@@ -111,6 +113,7 @@ impl Icons {
             cache: ImageCache::new(wake),
             paths: RefCell::default(),
             images: RefCell::default(),
+            graphs: RefCell::default(),
         }
     }
 
@@ -170,6 +173,44 @@ impl Icons {
             .clone()
     }
 
+    /// The speed graph of the operation `id`, `width` by `height` points:
+    /// drawn again only when its points or size change. Graphs of operations
+    /// not in `shown` are forgotten.
+    pub fn graph(&self, id: &str, graph: &Graph, shown: &[&str]) -> Image {
+        let Graph {
+            points,
+            span,
+            width,
+            height,
+            scale,
+            ink,
+        } = *graph;
+        let mut graphs = self.graphs.borrow_mut();
+        graphs.retain(|known, _| shown.contains(&known.as_str()));
+        let mut signature: Vec<u32> = points.iter().map(|point| point.to_bits()).collect();
+        signature.extend([
+            span as u32,
+            width.to_bits(),
+            height.to_bits(),
+            scale.to_bits(),
+        ]);
+        signature.extend([ink.r, ink.g, ink.b, ink.a].map(f32::to_bits));
+        if let Some((known, image)) = graphs.get(id)
+            && *known == signature
+        {
+            return image.clone();
+        }
+        let (w, h) = (
+            (width * scale).round().max(1.0) as u32,
+            (height * scale).round().max(1.0) as u32,
+        );
+        let image = self
+            .cache
+            .rgba(w, h, crate::graph::pixels(w, h, points, span, scale, ink));
+        graphs.insert(id.to_owned(), (signature, image.clone()));
+        image
+    }
+
     fn image(&self, path: &Path, size: f32, scale: f32) -> Image {
         let key = (path.to_owned(), size.to_bits(), scale.to_bits());
         self.images
@@ -178,6 +219,21 @@ impl Icons {
             .or_insert_with(|| self.cache.file(path, size, scale))
             .clone()
     }
+}
+
+/// What a speed graph is drawn from.
+pub struct Graph<'a> {
+    /// Each second's speed, 0 to 1 of the peak, oldest first.
+    pub points: &'a [f32],
+    /// How many seconds the width holds.
+    pub span: usize,
+    /// Its size in points.
+    pub width: f32,
+    pub height: f32,
+    /// Device pixels per point.
+    pub scale: f32,
+    /// The line's colour.
+    pub ink: rustphin_view::colors::Color,
 }
 
 #[cfg(test)]

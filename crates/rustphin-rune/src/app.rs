@@ -57,6 +57,8 @@ pub struct Ui {
     inbox: crate::post::Inbox,
     /// The question's password field and "for all" box.
     pub asking: crate::ops_view::Asking,
+    /// The transfer or the problems dialog, while one is open.
+    pub ops_dialog: Option<crate::ops_view::Dialog>,
 }
 
 impl Ui {
@@ -120,6 +122,7 @@ impl Ui {
             history: false,
             inbox: crate::post::Inbox::new(None),
             asking: crate::ops_view::Asking::default(),
+            ops_dialog: None,
         };
         ui.follow_desktop();
         ui
@@ -220,6 +223,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     // The operations: their events, the workers' answers, their timers.
     let (operations, next) = crate::hub::poll(std::time::Instant::now());
     changed |= operations;
+    changed |= crate::ops_view::follow_dialog(s);
     if let Some(next) = next {
         tx.wake_after(crate::hub::until(next));
     }
@@ -419,11 +423,15 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if let Some(palette) = crate::palette::view(s, window_width) {
         window = window.child(palette);
     }
+    // The transfer or the problems dialog, under a question that comes.
+    let size = cx.layout_size("window").unwrap_or([f32::MAX, f32::MAX]);
+    if let Some(dialog) = crate::ops_view::dialog(s, size) {
+        window = window.child(dialog);
+    }
     // An operation's question waits over everything but menus.
     if let Some(question) = crate::ops_view::question(s) {
         window = window.child(question);
     }
-    let size = cx.layout_size("window").unwrap_or([f32::MAX, f32::MAX]);
     if let Some(menu) = crate::menu::view(s, size) {
         window = window.child(menu);
     }
@@ -448,6 +456,7 @@ mod tests {
 
     use super::*;
     use crate::tabs;
+    use rustphin_view::commands::WindowCommand;
 
     /// A headless window on a folder holding two subfolders and a file.
     fn window() -> (tempfile::TempDir, Runtime<Ui>) {
@@ -2124,6 +2133,153 @@ mod tests {
             fs::read_to_string(dir.path().join("Documents/notes.txt")).unwrap(),
             "x"
         );
+    }
+
+    /// The words shown, leaving out what is on its way out.
+    fn shown_texts(rt: &Runtime<Ui>) -> Vec<String> {
+        rt.elements()
+            .into_iter()
+            .filter(|e| !e.exiting)
+            .filter_map(|e| e.text)
+            .collect()
+    }
+
+    /// A click in the middle of the element `key`.
+    fn click(rt: &mut Runtime<Ui>, key: &str) {
+        let (x, y) = centre(rt, key);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn run_window(rt: &mut Runtime<Ui>, command: WindowCommand) {
+        rt.update(|s, tx| {
+            crate::commands::run(s, rustphin_view::commands::Action::Window(command), tx);
+        });
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[test]
+    fn the_transfer_dialog_shows_each_running_operation_and_closes_after_the_last() {
+        let (dir, mut rt) = window();
+        // Nothing runs: the dialog says so and stays until closed.
+        run_window(&mut rt, WindowCommand::ShowOperations);
+        assert!(
+            shown_texts(&rt)
+                .iter()
+                .any(|words| words.starts_with("No operation is running"))
+        );
+        rt.update(|s, _| {
+            crate::ops_view::follow_dialog(s);
+        });
+        assert!(rt.state.ops_dialog.is_some(), "an empty dialog stays open");
+        click(&mut rt, "transfers/close");
+        assert_eq!(rt.state.ops_dialog, None);
+
+        // A move waits on a question long enough to be shown on a card.
+        fs::write(dir.path().join("Documents/notes.txt"), "older").unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Command('x'), ctrl());
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Documents")));
+        until(&mut rt, |s| {
+            s.title == "Documents" && s.pane().loaded_rows().is_some()
+        });
+        key(&mut rt, Key::Command('v'), ctrl());
+        until(&mut rt, |_| {
+            crate::hub::with(|hub| !hub.board.transfers(std::time::Instant::now()).is_empty())
+        });
+        run_window(&mut rt, WindowCommand::ShowOperations);
+        rt.update(|s, _| {
+            crate::ops_view::follow_dialog(s);
+        });
+        rt.frame(1.0 / 60.0);
+        let elements = rt.elements();
+        let card = elements
+            .iter()
+            .find(|e| e.role == "group" && e.path.contains("transfers/cards/") && e.label.is_some())
+            .unwrap_or_else(|| panic!("no card for the move"));
+        let label = card.label.clone().unwrap_or_default();
+        assert!(label.starts_with("Moving"), "{label}");
+        assert!(elements.iter().any(|e| {
+            e.role == "button"
+                && e.label
+                    .as_deref()
+                    .is_some_and(|l| l.starts_with("Stop: Moving"))
+        }));
+        assert!(elements.iter().any(|e| {
+            e.label
+                .as_deref()
+                .is_some_and(|l| l.starts_with("Speed over the last minute"))
+        }));
+        // Once the move ends the dialog closes itself.
+        rt.update(|s, _| crate::ops_view::answer(s, rustphin_view::questions::Answer::Replace));
+        until(&mut rt, |s| s.ops_dialog.is_none());
+        assert!(dir.path().join("Documents/notes.txt").exists());
+    }
+
+    #[test]
+    fn the_notice_s_details_list_what_the_operation_left_out() {
+        use rustphin_core::ops::{Finished, OpEvent, OpId, Outcome, Request, Skipped};
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        // Nothing was left out: the command says so.
+        run_window(&mut rt, WindowCommand::ShowProblems);
+        assert_eq!(rt.state.ops_dialog, None);
+        assert!(
+            rt.state
+                .notice()
+                .is_some_and(|(words, _)| words.contains("left nothing out"))
+        );
+        let left = dir.path().join("Documents/locked.txt");
+        crate::hub::with(|hub| {
+            let now = std::time::Instant::now();
+            let id = OpId::from_u64(900);
+            let _ = hub.board.on_event(
+                OpEvent::Started {
+                    id,
+                    request: Request::Copy {
+                        sources: vec![dir.path().join("Documents")],
+                        into: dir.path().join("Pictures"),
+                    },
+                    undo: false,
+                },
+                now,
+            );
+            let _ = hub.board.on_event(
+                OpEvent::Finished {
+                    id,
+                    result: Finished::Done(Outcome {
+                        completed: true,
+                        changes: Vec::new(),
+                        skipped: vec![Skipped {
+                            path: left.clone(),
+                            reason: "Permission denied".to_owned(),
+                        }],
+                    }),
+                },
+                now,
+            );
+        });
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "ops/problems");
+        assert_eq!(rt.state.ops_dialog, Some(crate::ops_view::Dialog::Problems));
+        let words = shown_texts(&rt);
+        assert!(
+            words.iter().any(|w| w.ends_with(": what was left out")),
+            "{words:?}"
+        );
+        assert!(words.contains(&left.to_string_lossy().into_owned()));
+        assert!(words.contains(&"Permission denied".to_owned()));
+        click(&mut rt, "problems/close");
+        assert_eq!(rt.state.ops_dialog, None);
+        // Dismissing the notice takes the problems with it.
+        rt.update(|s, _| crate::ops_view::show_problems(s));
+        crate::hub::dismiss_notice();
+        rt.update(|s, _| {
+            crate::ops_view::follow_dialog(s);
+        });
+        assert_eq!(rt.state.ops_dialog, None);
     }
 
     #[test]
