@@ -37,6 +37,9 @@ pub struct Theme {
     pub window: Color,
     /// Title bar, toolbar, places, status line.
     pub chrome: Color,
+    /// Raised chrome: the tab strip's line, the location of the split pane
+    /// with the keyboard.
+    pub chrome_raised: Color,
     /// The file list's surface.
     pub content: Color,
     /// Primary text.
@@ -74,6 +77,7 @@ impl Theme {
         Self {
             window: color(c.window),
             chrome: color(c.chrome),
+            chrome_raised: color(c.chrome_raised),
             content: color(c.content),
             text: color(c.text),
             text_muted: color(c.text_muted),

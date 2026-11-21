@@ -350,11 +350,11 @@ pub fn apply(ui: &mut Ui, effects: Vec<Effect>) {
 
 fn open(ui: &mut Ui, opening: Opening) {
     match opening {
-        Opening::Folder(path) => ui.pane.open(path),
+        Opening::Folder(path) => ui.pane_mut().open(path),
         Opening::Mount(device) => mount(ui, *device, true),
         Opening::Trash => {
             if let Some(trash) = xdg::data_home().map(|home| home.join("Trash/files")) {
-                ui.pane.open(trash);
+                ui.pane_mut().open(trash);
             }
         }
         Opening::Remote(_) | Opening::NetworkFolder(_) => ui.say(
@@ -373,7 +373,7 @@ fn mount(ui: &mut Ui, device: Device, then_open: bool) {
         move || service.mount(&device),
         move |ui, mounted| {
             match (mounted, then_open) {
-                (Ok(path), true) => ui.pane.open(path),
+                (Ok(path), true) => ui.pane_mut().open(path),
                 (Ok(_), false) => ui.say(format!("\u{201c}{name}\u{201d} was mounted."), false),
                 (Err(error), _) => ui.say(
                     format!("\u{201c}{name}\u{201d} could not be mounted: {error}."),
@@ -715,7 +715,7 @@ mod tests {
         rt.pointer_down(x + w / 2.0, y + h / 2.0);
         rt.pointer_up(x + w / 2.0, y + h / 2.0);
         until(&mut rt, |rt| {
-            rt.state.pane.location() == Some(dir.path().join("Music"))
+            rt.state.pane().location() == Some(dir.path().join("Music"))
         });
     }
 }

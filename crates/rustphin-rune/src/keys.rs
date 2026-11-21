@@ -39,9 +39,10 @@ pub fn sequence(ev: &KeyEvent) -> Option<String> {
     };
     let mods = ev.mods;
     let mut parts: Vec<&str> = Vec::new();
-    // Off macOS RUNE sets `cmd` with Ctrl; Ctrl is what the table means.
+    // Off macOS RUNE's `cmd` is the Ctrl key ("the primary shortcut
+    // modifier"), set with `ctrl`; either means the table's Ctrl.
     for (held, name) in [
-        (mods.ctrl, "Ctrl"),
+        (mods.ctrl || mods.cmd, "Ctrl"),
         (mods.alt, "Alt"),
         (mods.shift, "Shift"),
         (mods.logo, "Meta"),
@@ -122,6 +123,18 @@ mod tests {
         assert_eq!(press(Key::Command('+'), CTRL), zoom);
         assert_eq!(press(Key::Command('='), shift), zoom);
         assert_eq!(press(Key::Command('='), CTRL), zoom);
+    }
+
+    #[test]
+    fn cmd_alone_is_ctrl() {
+        let cmd = Mods {
+            cmd: true,
+            ..Mods::default()
+        };
+        assert_eq!(
+            press(Key::Command('t'), cmd),
+            Some(Action::Window(WindowCommand::NewTab))
+        );
     }
 
     #[test]

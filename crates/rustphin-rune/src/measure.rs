@@ -14,7 +14,7 @@ use std::{
 use rune::{Runtime, Spring, Tx};
 use rustphin_view::pane::frame_report;
 
-use crate::{app::Ui, pane};
+use crate::app::Ui;
 
 /// How many frame intervals one benchmark verdict counts.
 const BENCH_FRAMES: usize = 1200;
@@ -44,9 +44,9 @@ impl Measure {
         }
     }
 
-    /// Keeps the benchmark's list moving: a glide of a second, retargeted
+    /// Keeps the benchmark's list (the active pane's, keyed `list`) moving: a glide of a second, retargeted
     /// before it ends, so the list never rests.
-    pub fn poll(&self, clock: f64, loaded_rows: Option<usize>, tx: &mut Tx) {
+    pub fn poll(&self, clock: f64, loaded_rows: Option<usize>, list: &str, tx: &mut Tx) {
         if !self.scroll_bench || clock < self.next_glide.get() {
             return;
         }
@@ -54,12 +54,7 @@ impl Measure {
             let glide = self.glide.get() + 1;
             self.glide.set(glide);
             self.next_glide.set(clock + 1.0);
-            tx.scroll_to_with(
-                pane::LIST,
-                0.0,
-                glide as f32 * BENCH_SPEED,
-                Spring::new(1.2, 0.0),
-            );
+            tx.scroll_to_with(list, 0.0, glide as f32 * BENCH_SPEED, Spring::new(1.2, 0.0));
             tx.wake_after(std::time::Duration::from_secs(1));
         }
     }
@@ -100,7 +95,7 @@ pub fn drawn(rt: &Runtime<Ui>) {
         return;
     }
     s.measure.frame_drawn(Instant::now());
-    if let Some((asked, rows, loading)) = s.pane.answered() {
+    if let Some((asked, rows, loading)) = s.pane().answered() {
         eprintln!(
             "rustphin: first entries: {:.1} ms to the frame showing {rows} rows{}, own memory {} kB",
             asked.elapsed().as_secs_f64() * 1e3,

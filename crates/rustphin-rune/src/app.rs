@@ -10,15 +10,16 @@ use rustphin_view::{
 };
 
 use crate::{
-    chrome, desktop::Desktop, measure::Measure, pane::Pane, service::Service, theme::Theme,
+    chrome, desktop::Desktop, measure::Measure, pane::Pane, service::Service, tabs::Tabs,
+    theme::Theme,
 };
 
 /// One window's state.
 pub struct Ui {
     /// The colours and type the window draws with now.
     pub theme: Theme,
-    /// The browsing pane.
-    pub pane: Pane,
+    /// The tabs and the panes they hold.
+    pub tabs: Tabs,
     /// Blur and drag and drop.
     pub desktop: Desktop,
     /// The frame log and scroll benchmark, when asked for.
@@ -27,7 +28,6 @@ pub struct Ui {
     pub icons: Option<crate::types::Icons>,
     /// Device pixels per point, as the last view saw them.
     pub scale: std::cell::Cell<f32>,
-    start: PathBuf,
     /// Whether `RUSTPHIN_OPAQUE` switched the glass off for this run.
     forced_opaque: bool,
     title: String,
@@ -70,15 +70,7 @@ impl Ui {
     /// A window that will open `start` with the shared settings.
     fn opening(start: PathBuf) -> Self {
         let forced_opaque = std::env::var_os("RUSTPHIN_OPAQUE").is_some_and(|v| v != "0");
-        let (hidden_opacity, text_size, previews, view) = crate::prefs::with(|store| {
-            let settings = store.settings();
-            (
-                settings.hidden_opacity() as f32 / 100.0,
-                settings.text_size(),
-                settings.previews(),
-                store.default_view(),
-            )
-        });
+        let text_size = crate::prefs::with(|store| store.settings().text_size());
         let mut ui = Self {
             theme: Theme::new(
                 rustphin_view::settings::Theme {
@@ -87,12 +79,11 @@ impl Ui {
                 },
                 text_size,
             ),
-            pane: Pane::default(),
+            tabs: Tabs::new(start),
             desktop: Desktop::default(),
             measure: Measure::from_env(),
             icons: None,
             scale: std::cell::Cell::new(1.0),
-            start,
             forced_opaque,
             title: "Rustphin".to_owned(),
             service: None,
@@ -101,12 +92,18 @@ impl Ui {
             inbox: crate::post::Inbox::new(None),
             notice: None,
         };
-        ui.pane.hidden_opacity = hidden_opacity;
-        ui.pane.take_view(view);
-        *ui.pane.thumbs.get_mut() =
-            rustphin_view::thumbs::Thumbs::new(previews.limit_bytes(), previews.shown);
         ui.follow_desktop();
         ui
+    }
+
+    /// The pane that has the keyboard.
+    pub fn pane(&self) -> &Pane {
+        self.tabs.active()
+    }
+
+    /// The pane that has the keyboard, to change.
+    pub fn pane_mut(&mut self) -> &mut Pane {
+        self.tabs.active_mut()
     }
 
     /// Something workers post to the window with.
@@ -141,8 +138,7 @@ pub fn setup(s: &mut Ui, waker: Waker) {
     let poster = s.poster();
     crate::places::start(s, &poster);
     s.icons = Some(crate::types::Icons::new(waker.clone()));
-    let start = s.start.clone();
-    s.pane.start(start, waker);
+    s.tabs.start(waker);
 }
 
 /// The window is closing: the service counts it.
@@ -159,17 +155,21 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     for job in jobs {
         job(s);
     }
-    let mut changed = s.pane.take_snapshots() | s.pane.take_scroll() | s.pane.take_thumbnails();
-    s.measure.poll(clock, s.pane.loaded_rows(), tx);
-    changed |= posted;
-    posted = crate::places::follow(s, s.pane.location());
+    let mut changed = posted;
+    for pane in s.tabs.all_mut() {
+        changed |= pane.take_snapshots() | pane.take_scroll() | pane.take_thumbnails();
+    }
+    s.tabs.report();
+    let list = s.pane().list_key().to_owned();
+    s.measure.poll(clock, s.pane().loaded_rows(), &list, tx);
+    posted = crate::places::follow(s, s.pane().location());
     changed |= posted;
     if s.desktop.take_events() {
         s.follow_desktop();
         changed = true;
     }
     let title = s
-        .pane
+        .pane()
         .location()
         .map(|path| match path.file_name() {
             Some(name) => name.to_string_lossy().into_owned(),
@@ -197,7 +197,7 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     match &ev.key {
         Key::Text(typed) if focus == Focus::List && !ev.mods.ctrl && !ev.mods.alt => {
-            s.pane.type_ahead(typed, tx)
+            s.pane_mut().type_ahead(typed, tx)
         }
         _ => false,
     }
@@ -211,30 +211,34 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if s.own_title_bar() {
         window = window.child(chrome::title_bar(t, &s.title));
     }
-    let status = match (
+    // Each pane has its status line; the window's says what the desktop
+    // and the notices say, until the notice bar (W-173f).
+    let said = match (
         &s.desktop.drag_over,
         s.desktop.dropped.is_empty(),
         &s.notice,
     ) {
-        (Some(_), _, _) => "Drop to copy or move here".to_owned(),
-        (None, false, _) => format!("Dropped {} item(s)", s.desktop.dropped.len()),
-        (None, true, Some((words, _))) => words.clone(),
-        (None, true, None) => s.pane.status(),
+        (Some(_), _, _) => Some("Drop to copy or move here".to_owned()),
+        (None, false, _) => Some(format!("Dropped {} item(s)", s.desktop.dropped.len())),
+        (None, true, Some((words, _))) => Some(words.clone()),
+        (None, true, None) => None,
     };
-    let status_line = row()
-        .key("status")
-        .w_full()
-        .h(size::STATUS)
-        .px(space::MD)
-        .center_y()
-        .fill(t.chrome)
-        .role("status")
-        .child(
-            text(status)
-                .font(t.small_data())
-                .color(t.text_muted)
-                .truncate(),
-        );
+    let notice_line = said.map(|said| {
+        row()
+            .key("notice")
+            .w_full()
+            .h(size::STATUS)
+            .px(space::MD)
+            .center_y()
+            .fill(t.chrome)
+            .role("status")
+            .child(
+                text(said)
+                    .font(t.small_data())
+                    .color(t.text_muted)
+                    .truncate(),
+            )
+    });
     let blur_note = (t.blur_missing).then(|| {
         el().key("blur-missing")
             .w_full()
@@ -261,13 +265,16 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                     .grow(1.0)
                     .min_w(0.0)
                     .h_full()
-                    .child(crate::pane::view(s, cx)),
+                    .child(crate::tabs_view::strip(s, cx))
+                    .child(crate::tabs_view::page(s, cx)),
             ),
     );
     if let Some(note) = blur_note {
         window = window.child(note);
     }
-    window = window.child(status_line);
+    if let Some(line) = notice_line {
+        window = window.child(line);
+    }
     if s.own_title_bar() {
         chrome::resize_edges(window)
     } else {
@@ -288,6 +295,7 @@ mod tests {
     use rustphin_view::preferences::{Loaded, Store};
 
     use super::*;
+    use crate::tabs;
 
     /// A headless window on a folder holding two subfolders and a file.
     fn window() -> (tempfile::TempDir, Runtime<Ui>) {
@@ -337,19 +345,22 @@ mod tests {
     #[test]
     fn a_folder_s_entries_show_by_name_with_their_count() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         assert_eq!(row_names(&rt), ["Documents", "Pictures", "notes.txt"]);
     }
 
     #[test]
     fn enter_opens_the_selected_folder_and_alt_up_comes_back() {
         let (dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         key(&mut rt, Key::Down, Mods::default());
         key(&mut rt, Key::Enter, Mods::default());
         until(&mut rt, |s| s.title == "Documents");
-        assert_eq!(rt.state.pane.location(), Some(dir.path().join("Documents")));
-        assert_eq!(rt.state.pane.status(), "This folder is empty");
+        assert_eq!(
+            rt.state.pane().location(),
+            Some(dir.path().join("Documents"))
+        );
+        assert_eq!(rt.state.pane().status(), "This folder is empty");
         key(
             &mut rt,
             Key::Up,
@@ -359,19 +370,19 @@ mod tests {
             },
         );
         until(&mut rt, |s| {
-            s.pane.location() == Some(dir.path().to_owned())
+            s.pane().location() == Some(dir.path().to_owned())
         });
     }
 
     #[test]
     fn enter_on_a_file_stays_in_the_folder() {
         let (dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         for _ in 0..3 {
             key(&mut rt, Key::Down, Mods::default());
         }
         key(&mut rt, Key::Enter, Mods::default());
-        assert_eq!(rt.state.pane.location(), Some(dir.path().to_owned()));
+        assert_eq!(rt.state.pane().location(), Some(dir.path().to_owned()));
     }
 
     #[test]
@@ -435,7 +446,7 @@ mod tests {
     fn names_selected(rt: &Runtime<Ui>) -> Vec<String> {
         let mut names: Vec<_> = rt
             .state
-            .pane
+            .pane()
             .selected_paths()
             .iter()
             .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
@@ -446,15 +457,15 @@ mod tests {
 
     /// A press on `name` with `mods`, as the row's handler makes it.
     fn press(rt: &mut Runtime<Ui>, name: &str, mods: Mods) {
-        let id = rt.state.pane.id_of(name).unwrap();
-        rt.update(|s, _| s.pane.press(id, mods));
+        let id = rt.state.pane().id_of(name).unwrap();
+        rt.update(|s, _| s.pane_mut().press(id, mods));
         rt.frame(1.0 / 60.0);
     }
 
     #[test]
     fn a_click_on_a_row_selects_it_alone() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         let row = rt
             .elements()
             .into_iter()
@@ -470,7 +481,7 @@ mod tests {
     #[test]
     fn ctrl_adds_to_the_selection_and_shift_extends_it() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         press(&mut rt, "Documents", Mods::default());
         assert_eq!(names_selected(&rt), ["Documents"]);
         press(
@@ -498,7 +509,7 @@ mod tests {
     #[test]
     fn shift_with_the_arrows_extends_and_escape_clears() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         key(&mut rt, Key::Down, Mods::default());
         key(
             &mut rt,
@@ -516,7 +527,7 @@ mod tests {
     #[test]
     fn typing_a_name_s_first_letters_jumps_to_it() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         key(&mut rt, Key::Text("n".into()), Mods::default());
         assert_eq!(names_selected(&rt), ["notes.txt"]);
     }
@@ -524,8 +535,8 @@ mod tests {
     #[test]
     fn the_name_heading_turns_the_order_round_folders_first() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
-        let (x, y) = rt.find("pane/sort-Name").unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let (x, y) = rt.find(&rt.state.pane().part("sort-Name")).unwrap();
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         let start = Instant::now();
@@ -541,13 +552,13 @@ mod tests {
             rt.frame(1.0 / 60.0);
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(rt.find("pane/sort-Name").is_some());
+        assert!(rt.find(&rt.state.pane().part("sort-Name")).is_some());
     }
 
     #[test]
     fn ctrl_h_shows_the_hidden_files() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         key(
             &mut rt,
             Key::Command('h'),
@@ -557,20 +568,20 @@ mod tests {
                 ..Mods::default()
             },
         );
-        until(&mut rt, |s| s.pane.status().starts_with("4 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("4 items"));
         assert!(row_names(&rt).contains(&".secret".to_owned()));
     }
 
     #[test]
     fn a_narrow_pane_keeps_the_names_and_drops_the_columns() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
-        assert!(rt.find("pane/sort-Size").is_some());
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        assert!(rt.find(&rt.state.pane().part("sort-Size")).is_some());
         rt.set_viewport((320.0, 600.0), 1.0);
         rt.frame(1.0 / 60.0);
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("pane/sort-Size").is_none());
-        assert!(rt.find("pane/sort-Name").is_some());
+        assert!(rt.find(&rt.state.pane().part("sort-Size")).is_none());
+        assert!(rt.find(&rt.state.pane().part("sort-Name")).is_some());
     }
 
     fn row_height(rt: &Runtime<Ui>) -> f32 {
@@ -584,7 +595,7 @@ mod tests {
     #[test]
     fn ctrl_plus_and_minus_zoom_the_rows_and_ctrl_0_resets() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         let normal = row_height(&rt);
         let ctrl = Mods {
             ctrl: true,
@@ -604,7 +615,7 @@ mod tests {
     #[test]
     fn ctrl_1_lays_the_entries_out_side_by_side_and_ctrl_3_brings_the_details_back() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         let ctrl = Mods {
             ctrl: true,
             cmd: true,
@@ -614,7 +625,7 @@ mod tests {
         rt.frame(1.0 / 60.0);
         rt.frame(1.0 / 60.0);
         assert!(
-            rt.find("pane/sort-Name").is_none(),
+            rt.find(&rt.state.pane().part("sort-Name")).is_none(),
             "the icons view has no headings"
         );
         let tops: Vec<f32> = rt
@@ -630,13 +641,13 @@ mod tests {
         );
         key(&mut rt, Key::Command('3'), ctrl);
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("pane/sort-Name").is_some());
+        assert!(rt.find(&rt.state.pane().part("sort-Name")).is_some());
     }
 
     #[test]
     fn in_the_icons_view_right_moves_to_the_neighbour() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         let ctrl = Mods {
             ctrl: true,
             cmd: true,
@@ -680,7 +691,7 @@ mod tests {
     #[test]
     fn compact_fills_columns_downwards_and_builds_only_those_in_view() {
         let (_dir, mut rt) = big_window(400, (700.0, 400.0));
-        until(&mut rt, |s| s.pane.status().starts_with("400 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("400 items"));
         let ctrl = Mods {
             ctrl: true,
             cmd: true,
@@ -708,7 +719,7 @@ mod tests {
     #[test]
     fn scrolling_compact_sideways_builds_the_columns_reached() {
         let (_dir, mut rt) = big_window(400, (700.0, 400.0));
-        until(&mut rt, |s| s.pane.status().starts_with("400 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("400 items"));
         let ctrl = Mods {
             ctrl: true,
             cmd: true,
@@ -746,7 +757,7 @@ mod tests {
     #[test]
     fn a_press_on_empty_space_clears_the_selection_and_focus() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         key(&mut rt, Key::Down, Mods::default());
         assert_eq!(names_selected(&rt), ["Documents"]);
         rt.pointer_down(450.0, 500.0);
@@ -764,18 +775,21 @@ mod tests {
     #[test]
     fn a_band_dragged_from_empty_space_selects_the_rows_it_crosses() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         let pictures = rect_of(&rt, "Pictures");
         rt.pointer_down(450.0, 500.0);
         for y in [450.0, 300.0, 200.0, pictures[1] + 2.0] {
             rt.pointer_move(450.0, y);
             rt.frame(1.0 / 60.0);
         }
-        assert!(rt.find("pane/band").is_some(), "the band is drawn");
+        assert!(
+            rt.find(&rt.state.pane().part("band")).is_some(),
+            "the band is drawn"
+        );
         rt.pointer_up(450.0, pictures[1] + 2.0);
         rt.frame(1.0 / 60.0);
         assert_eq!(names_selected(&rt), ["Pictures", "notes.txt"]);
-        assert!(rt.find("pane/band").is_none());
+        assert!(rt.find(&rt.state.pane().part("band")).is_none());
     }
 
     #[test]
@@ -796,7 +810,7 @@ mod tests {
             },
         );
         rt.update(|s, _| setup(s, std::sync::Arc::new(|| {})));
-        until(&mut rt, |s| s.pane.status().starts_with("2 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("2 items"));
         let ctrl = Mods {
             ctrl: true,
             cmd: true,
@@ -807,7 +821,7 @@ mod tests {
         key(&mut rt, Key::Enter, Mods::default());
         until(&mut rt, |s| s.title == "Documents");
         assert!(
-            rt.find("pane/sort-Name").is_some(),
+            rt.find(&rt.state.pane().part("sort-Name")).is_some(),
             "Documents has the default view"
         );
         key(
@@ -821,7 +835,7 @@ mod tests {
         until(&mut rt, |s| s.title != "Documents");
         rt.frame(1.0 / 60.0);
         assert!(
-            rt.find("pane/sort-Name").is_none(),
+            rt.find(&rt.state.pane().part("sort-Name")).is_none(),
             "the first folder is in icons again"
         );
     }
@@ -835,7 +849,7 @@ mod tests {
     #[test]
     fn the_crumbs_name_the_folders_above_and_a_click_opens_one() {
         let (dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         key(&mut rt, Key::Down, Mods::default());
         key(&mut rt, Key::Enter, Mods::default());
         until(&mut rt, |s| s.title == "Documents");
@@ -851,14 +865,14 @@ mod tests {
         rt.pointer_down(x + w / 2.0, y + h / 2.0);
         rt.pointer_up(x + w / 2.0, y + h / 2.0);
         until(&mut rt, |s| {
-            s.pane.location() == Some(dir.path().to_owned())
+            s.pane().location() == Some(dir.path().to_owned())
         });
     }
 
     #[test]
     fn ctrl_l_takes_a_typed_folder_and_escape_brings_the_crumbs_back() {
         let (dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         let ctrl = Mods {
             ctrl: true,
             cmd: true,
@@ -878,7 +892,7 @@ mod tests {
             mods: Mods::default(),
         });
         until(&mut rt, |s| {
-            s.pane.location() == Some(dir.path().join("Pictures"))
+            s.pane().location() == Some(dir.path().join("Pictures"))
         });
         assert!(rt.state.location.editing.is_none());
 
@@ -932,17 +946,231 @@ mod tests {
     #[test]
     fn the_up_and_back_buttons_move_through_the_folders() {
         let (dir, mut rt) = window();
-        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         key(&mut rt, Key::Down, Mods::default());
         key(&mut rt, Key::Enter, Mods::default());
         until(&mut rt, |s| s.title == "Documents");
         tool(&mut rt, "up");
         until(&mut rt, |s| {
-            s.pane.location() == Some(dir.path().to_owned())
+            s.pane().location() == Some(dir.path().to_owned())
         });
         tool(&mut rt, "back");
         until(&mut rt, |s| {
-            s.pane.location() == Some(dir.path().join("Documents"))
+            s.pane().location() == Some(dir.path().join("Documents"))
         });
+    }
+
+    fn ctrl() -> Mods {
+        Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        }
+    }
+
+    /// The tabs' labels in the strip, and which is selected.
+    fn tab_labels(rt: &Runtime<Ui>) -> Vec<(String, bool)> {
+        let active = rt.state.tabs.workspace().active_index();
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.role == "tab" && !e.exiting)
+            .enumerate()
+            .map(|(row, e)| (e.label.clone().unwrap_or_default(), row == active))
+            .collect()
+    }
+
+    /// Where `key` is once the strip's motion has settled.
+    fn centre(rt: &mut Runtime<Ui>, key: &str) -> (f32, f32) {
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.find(key).unwrap_or_else(|| panic!("no {key}"))
+    }
+
+    #[test]
+    fn a_new_tab_opens_where_the_pane_is_and_keeps_its_own_history() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Command('t'), ctrl());
+        until(&mut rt, |s| {
+            s.tabs.workspace().len() == 2 && s.pane().location().is_some()
+        });
+        let first = rt.state.tabs.workspace().tab(0).unwrap().key();
+        assert_ne!(rt.state.tabs.active_at().tab, first, "the new tab shows");
+        // Going into Documents in the new tab leaves the first tab where it was.
+        key(&mut rt, Key::Down, Mods::default());
+        key(&mut rt, Key::Enter, Mods::default());
+        until(&mut rt, |s| s.title == "Documents");
+        let folder = dir
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(
+            tab_labels(&rt),
+            vec![(folder.clone(), false), ("Documents".to_owned(), true)]
+        );
+        // Alt+1 goes back to the first tab, on its own folder.
+        let alt = Mods {
+            alt: true,
+            ..Mods::default()
+        };
+        key(&mut rt, Key::Text("1".into()), alt);
+        until(&mut rt, |s| s.title == folder);
+        assert_eq!(rt.state.pane().location(), Some(dir.path().to_owned()));
+        // Ctrl+Tab goes on to the next.
+        key(&mut rt, Key::Tab, ctrl());
+        until(&mut rt, |s| s.title == "Documents");
+    }
+
+    #[test]
+    fn a_closed_tab_comes_back_with_ctrl_shift_t_and_the_last_one_stays() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Command('t'), ctrl());
+        until(&mut rt, |s| {
+            s.tabs.workspace().len() == 2 && s.pane().location().is_some()
+        });
+        key(&mut rt, Key::Down, Mods::default());
+        key(&mut rt, Key::Enter, Mods::default());
+        until(&mut rt, |s| s.title == "Documents");
+        key(&mut rt, Key::Command('w'), ctrl());
+        assert_eq!(rt.state.tabs.workspace().len(), 1);
+        until(&mut rt, |s| {
+            s.pane().location() == Some(dir.path().to_owned())
+        });
+        let shift = Mods {
+            shift: true,
+            ..ctrl()
+        };
+        key(&mut rt, Key::Command('t'), shift);
+        until(&mut rt, |s| {
+            s.pane().location() == Some(dir.path().join("Documents"))
+        });
+        assert_eq!(rt.state.tabs.workspace().len(), 2);
+        // Closing every tab leaves the last for the window to close.
+        key(&mut rt, Key::Command('w'), ctrl());
+        key(&mut rt, Key::Command('w'), ctrl());
+        assert_eq!(rt.state.tabs.workspace().len(), 1);
+    }
+
+    #[test]
+    fn a_tab_is_chosen_by_a_click_and_closed_by_its_button_or_a_middle_click() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Command('t'), ctrl());
+        key(&mut rt, Key::Command('t'), ctrl());
+        until(&mut rt, |s| s.tabs.workspace().len() == 3);
+        rt.frame(1.0 / 60.0);
+        let keys: Vec<u32> = rt.state.tabs.workspace().tabs().map(|t| t.key()).collect();
+        let (x, y) = centre(&mut rt, &format!("tabs/{}", keys[0]));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.tabs.workspace().active_index(), 0);
+        // Ctrl+Tab and Ctrl+Shift+Tab go right and left.
+        key(&mut rt, Key::Tab, ctrl());
+        assert_eq!(rt.state.tabs.workspace().active_index(), 1);
+        key(
+            &mut rt,
+            Key::Tab,
+            Mods {
+                shift: true,
+                ..ctrl()
+            },
+        );
+        assert_eq!(rt.state.tabs.workspace().active_index(), 0);
+        // The active tab's close button.
+        let (x, y) = centre(&mut rt, &format!("tabs/{}/close", keys[0]));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+        let left: Vec<u32> = rt.state.tabs.workspace().tabs().map(|t| t.key()).collect();
+        assert_eq!(left, keys[1..].to_vec());
+        let (x, y) = centre(&mut rt, &format!("tabs/{}", keys[2]));
+        rt.pointer_move(x, y);
+        rt.button_down(x, y, rune::PointerButton::Middle);
+        rt.button_up(x, y, rune::PointerButton::Middle);
+        rt.frame(1.0 / 60.0);
+        let left: Vec<u32> = rt.state.tabs.workspace().tabs().map(|t| t.key()).collect();
+        assert_eq!(left, vec![keys[1]]);
+    }
+
+    #[test]
+    fn f3_splits_the_view_each_side_browses_alone_and_f3_joins_keeping_the_active_side() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Function(3), Mods::default());
+        until(&mut rt, |s| s.pane().location().is_some());
+        let tab = rt.state.tabs.active_at().tab;
+        assert_eq!(
+            rt.state.tabs.active_at().side,
+            1,
+            "the new view has the keyboard"
+        );
+        // The right view goes into Pictures; the left stays.
+        key(&mut rt, Key::Text("p".into()), Mods::default());
+        key(&mut rt, Key::Enter, Mods::default());
+        let left = tabs::At { tab, side: 0 };
+        let right = tabs::At { tab, side: 1 };
+        until(&mut rt, |s| {
+            s.tabs.at(right).location() == Some(dir.path().join("Pictures"))
+        });
+        assert_eq!(
+            rt.state.tabs.at(left).location(),
+            Some(dir.path().to_owned())
+        );
+        // Each view says where it is; a press on the left one's gives it the keyboard.
+        rt.frame(1.0 / 60.0);
+        let header = rt.state.tabs.at(left).part("header");
+        let (x, y) = centre(&mut rt, &header);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.tabs.active_at(), left);
+        // F3 again keeps the left view, where it is.
+        key(&mut rt, Key::Function(3), Mods::default());
+        assert!(!rt.state.tabs.workspace().active().is_split());
+        assert_eq!(rt.state.pane().location(), Some(dir.path().to_owned()));
+        // Split again, go into Documents on the right, join: the right stays.
+        key(&mut rt, Key::Function(3), Mods::default());
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Text("d".into()), Mods::default());
+        key(&mut rt, Key::Enter, Mods::default());
+        until(&mut rt, |s| {
+            s.pane().location() == Some(dir.path().join("Documents"))
+        });
+        key(&mut rt, Key::Function(3), Mods::default());
+        assert!(!rt.state.tabs.workspace().active().is_split());
+        assert_eq!(
+            rt.state.pane().location(),
+            Some(dir.path().join("Documents"))
+        );
+    }
+
+    #[test]
+    fn dragging_a_tab_sideways_moves_it() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Command('t'), ctrl());
+        key(&mut rt, Key::Command('t'), ctrl());
+        until(&mut rt, |s| s.tabs.workspace().len() == 3);
+        rt.frame(1.0 / 60.0);
+        let keys: Vec<u32> = rt.state.tabs.workspace().tabs().map(|t| t.key()).collect();
+        let (x, y) = centre(&mut rt, &format!("tabs/{}", keys[0]));
+        rt.pointer_down(x, y);
+        // Two tabs' widths right, then back by one: one place right.
+        let path = (1..=20)
+            .chain((10..=19).rev())
+            .map(|step| step as f32 * 16.0);
+        for dx in path {
+            rt.pointer_move(x + dx, y);
+            rt.frame(1.0 / 60.0);
+        }
+        rt.pointer_up(x + 160.0, y);
+        rt.frame(1.0 / 60.0);
+        let order: Vec<u32> = rt.state.tabs.workspace().tabs().map(|t| t.key()).collect();
+        assert_eq!(order, vec![keys[1], keys[0], keys[2]]);
     }
 }

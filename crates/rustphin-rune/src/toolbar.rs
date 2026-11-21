@@ -36,7 +36,7 @@ pub fn edit_location(s: &mut Ui) {
         return;
     }
     let text = s
-        .pane
+        .pane()
         .location()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -52,16 +52,16 @@ fn submit(s: &mut Ui) {
     let Some(edit) = s.location.editing.take() else {
         return;
     };
-    let base = s.pane.location().unwrap_or_default();
+    let base = s.pane().location().unwrap_or_default();
     let home = rustphin_platform::xdg::home();
     match interpret_typed(&edit.text, &base, home.as_deref()) {
         Typed::Nothing => {}
-        Typed::Folder(path) => s.pane.open(path),
+        Typed::Folder(path) => s.pane_mut().open(path),
         Typed::Trash => {
             if let Some(trash) =
                 rustphin_platform::xdg::data_home().map(|home| home.join("Trash/files"))
             {
-                s.pane.open(trash);
+                s.pane_mut().open(trash);
             }
         }
         Typed::Remote(_) => s.say(
@@ -120,19 +120,19 @@ pub fn view(s: &Ui, width: f32) -> El {
 fn button(t: &Theme, item: &Item) -> Option<El> {
     let act: fn(&mut Ui, &mut Tx) = match item {
         Item::Back => |s, _| {
-            s.pane.back();
+            s.pane_mut().back();
         },
         Item::Forward => |s, _| {
-            s.pane.forward();
+            s.pane_mut().forward();
         },
         Item::Up => |s, _| {
-            s.pane.up();
+            s.pane_mut().up();
         },
         Item::Reload => |s, _| {
-            s.pane.reload();
+            s.pane_mut().reload();
         },
-        Item::Hidden => |s, _| s.pane.toggle_hidden(),
-        Item::View => |s, _| s.pane.next_mode(),
+        Item::Hidden => |s, _| s.pane_mut().toggle_hidden(),
+        Item::View => |s, _| s.pane_mut().next_mode(),
         // The other items come with their slices (W-173e, W-173f).
         _ => return None,
     };
@@ -193,7 +193,7 @@ fn location(s: &Ui, width: f32) -> El {
         );
     }
     let shell = shell.border(1.0, t.border_strong).gap(space::XS);
-    let Some(folder) = s.pane.location() else {
+    let Some(folder) = s.pane().location() else {
         return shell;
     };
     // The trash's own icon comes with the trash store (W-173f).
@@ -222,7 +222,7 @@ fn location(s: &Ui, width: f32) -> El {
                 .role("link")
                 .label(label.clone())
                 .hover(t.hover)
-                .on_press(move |s: &mut Ui| s.pane.open(path.clone()))
+                .on_press(move |s: &mut Ui| s.pane_mut().open(path.clone()))
                 .child(text(label).font(t.data()).color(if current {
                     t.text
                 } else {

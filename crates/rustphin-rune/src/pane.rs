@@ -23,10 +23,7 @@ use rustphin_view::{
     thumbs::{Thumbs, has_thumbnail},
 };
 
-use crate::{app::Ui, icons, theme::Theme};
-
-/// The list's scroll viewport, for scroll requests and its width.
-pub const LIST: &str = "pane/list";
+use crate::{app::Ui, icons, tabs::At, theme::Theme};
 
 /// Each entry id's row key, as text, indexed by id. Made on the model's
 /// thread, so the UI thread lends RUNE a key per row without allocating one:
@@ -54,6 +51,12 @@ type StatusKey = (u64, usize, bool, u64);
 
 /// A pane: the model it asks, the snapshot it shows, and what is selected.
 pub struct Pane {
+    /// The list's scroll viewport's key, for scroll requests and its
+    /// width; unique in the window, so each tab's and side's list keeps its
+    /// own scroll.
+    list: String,
+    /// Keys its other elements apart from other panes'.
+    serial: u32,
     model: Option<DirectoryModel>,
     incoming: Option<flume::Receiver<(Arc<Snapshot>, Keys)>>,
     snapshot: Option<Arc<Snapshot>>,
@@ -106,9 +109,29 @@ pub struct Pane {
     error: Option<String>,
 }
 
-impl Default for Pane {
-    fn default() -> Self {
+impl Pane {
+    /// A pane drawn with the settings' view, hidden-entry opacity and
+    /// thumbnails; `serial` keys its elements apart from other panes'.
+    pub fn new(serial: u32) -> Self {
+        let (hidden_opacity, previews, view) = crate::prefs::with(|store| {
+            let settings = store.settings();
+            (
+                settings.hidden_opacity() as f32 / 100.0,
+                settings.previews(),
+                store.default_view(),
+            )
+        });
+        let mut pane = Self::bare(serial);
+        pane.hidden_opacity = hidden_opacity;
+        pane.take_view(view);
+        *pane.thumbs.get_mut() = Thumbs::new(previews.limit_bytes(), previews.shown);
+        pane
+    }
+
+    fn bare(serial: u32) -> Self {
         Self {
+            list: format!("pane/{serial}/list"),
+            serial,
             model: None,
             incoming: None,
             snapshot: None,
@@ -141,9 +164,28 @@ impl Default for Pane {
             error: None,
         }
     }
-}
 
-impl Pane {
+    /// The list's scroll viewport's key.
+    pub fn list_key(&self) -> &str {
+        &self.list
+    }
+
+    /// The key of its element `part`.
+    pub(crate) fn part(&self, part: &str) -> String {
+        format!("pane/{}/{part}", self.serial)
+    }
+
+    /// Whether [`Pane::start`] ran.
+    pub fn started(&self) -> bool {
+        self.wake.is_some()
+    }
+
+    /// What the pane's tab is called: its folder's name, once it shows.
+    pub fn title(&self) -> Option<String> {
+        self.location()
+            .map(|folder| rustphin_view::workspace::folder_label(&folder))
+    }
+
     /// Starts the pane's model and opens `folder`. `wake` is called from the
     /// model's thread whenever a snapshot is ready.
     pub fn start(&mut self, folder: PathBuf, wake: rune::Waker) {
@@ -550,7 +592,7 @@ impl Pane {
         if self.mode == ViewMode::Compact {
             self.reveal_column(row, tx);
         } else if let Some(key) = self.line_key(row) {
-            tx.scroll_into_view_in(LIST, key.to_owned());
+            tx.scroll_into_view_in(self.list.clone(), key.to_owned());
         }
     }
 
@@ -591,9 +633,9 @@ impl Pane {
         let visible = self.compact_visible.get().max(1);
         let first = self.compact_first;
         if column < first {
-            tx.scroll_to_x(LIST, column as f32 * pitch);
+            tx.scroll_to_x(self.list.clone(), column as f32 * pitch);
         } else if column + 1 > first + visible {
-            tx.scroll_to_x(LIST, (column + 1 - visible) as f32 * pitch);
+            tx.scroll_to_x(self.list.clone(), (column + 1 - visible) as f32 * pitch);
         }
     }
 
@@ -663,7 +705,7 @@ impl Pane {
         }
     }
 
-    fn headings(&self, t: &Theme, columns: Columns) -> El {
+    fn headings(&self, t: &Theme, columns: Columns, at: At) -> El {
         let heading = |label: &'static str, key: SortKey, width: Option<f32>| {
             let sorted = self.options.sort == key;
             let arrow = match (sorted, self.options.descending) {
@@ -672,7 +714,7 @@ impl Pane {
                 (true, true) => Some(&icons::ARROW_DOWN),
             };
             let mut cell = row()
-                .key(format!("pane/sort-{label}"))
+                .key(self.part(&format!("sort-{label}")))
                 .h_full()
                 .px(space::SM)
                 .gap(space::XS)
@@ -681,7 +723,10 @@ impl Pane {
                 .label(label)
                 .focusable(true)
                 .hover(t.hover)
-                .on_press(move |s: &mut Ui| s.pane.sort_by(key))
+                .on_press(move |s: &mut Ui| {
+                    s.tabs.focus(at);
+                    s.tabs.at_mut(at).sort_by(key);
+                })
                 .child(text(label).font(t.body()).color(if sorted {
                     t.text
                 } else {
@@ -696,7 +741,7 @@ impl Pane {
             }
         };
         let mut line = row()
-            .key("pane/headings")
+            .key(self.part("headings"))
             .w_full()
             .h(size::ROW)
             .px(space::XS)
@@ -719,20 +764,74 @@ impl Pane {
     }
 }
 
+/// The pane `at`: in a split, its location over it, the one with the
+/// keyboard marked; then its list; then its status line, as in the Qt pane.
+pub fn view(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
+    let t = &s.theme;
+    let pane = s.tabs.at(at);
+    let split = s.tabs.workspace().active().is_split();
+    let current = s.tabs.active_at() == at;
+    let mut frame = col().w_full().h_full().min_w(0.0).min_h(0.0);
+    if split {
+        let location = pane
+            .location()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let mut header = col()
+            .key(pane.part("header"))
+            .w_full()
+            .h(size::PATH_BAR)
+            .fill(if current { t.chrome_raised } else { t.chrome })
+            .role("heading")
+            .label(location.clone())
+            .on_press(move |s: &mut Ui| s.tabs.focus(at))
+            .child(
+                row().w_full().grow(1.0).px(space::MD).center_y().child(
+                    text(location)
+                        .font(t.data())
+                        .color(if current { t.text } else { t.text_muted })
+                        .truncate_middle(),
+                ),
+            );
+        if current {
+            header = header.child(el().w_full().h(size::SELECTION_BAR).fill(t.accent));
+        }
+        frame = frame.child(header);
+    }
+    frame.child(list(s, cx, at)).child(
+        row()
+            .key(pane.part("status"))
+            .w_full()
+            .h(size::STATUS)
+            .px(space::MD)
+            .center_y()
+            .fill(t.chrome)
+            .role("status")
+            .child(
+                text(pane.status())
+                    .font(t.small_data())
+                    .color(t.text_muted)
+                    .truncate(),
+            ),
+    )
+}
+
 /// The column headings and the list, built only where it shows.
-pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
-    let pane = &s.pane;
+fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
+    let pane = s.tabs.at(at);
     let t = &s.theme;
     if pane.mode == ViewMode::Compact {
-        let [width, height] = cx.layout_size(LIST).unwrap_or([f32::MAX, f32::MAX]);
+        let [width, height] = cx
+            .layout_size(pane.list_key())
+            .unwrap_or([f32::MAX, f32::MAX]);
         return col()
             .w_full()
             .grow(1.0)
             .min_h(0.0)
             .fill(t.content)
-            .child(with_band(s, compact(s, width, height)));
+            .child(with_band(s, at, compact(s, at, width, height)));
     }
-    let width = cx.layout_size(LIST).map_or(f32::MAX, |[w, _]| w);
+    let width = cx.layout_size(pane.list_key()).map_or(f32::MAX, |[w, _]| w);
     let columns = Columns::for_width(width);
     pane.columns.set(columns);
     let layout = pane.layout();
@@ -749,21 +848,26 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         _ => entry_row,
     };
     let rows = col()
-        .key("pane/rows")
+        .key(pane.part("rows"))
         .w_full()
         .px(space::XS)
         .growth(GrowthSpec::default())
         .role("list")
         .label("Folder contents")
-        .virtual_rows(lines, layout.row_height, line_key, build)
+        .virtual_rows(
+            lines,
+            layout.row_height,
+            move |s: &Ui, line| line_key(s, at, line),
+            move |s: &Ui, i| build(s, at, i),
+        )
         .virtual_rows_version((generation, pane.zoom, lanes, pane.mode == ViewMode::Icons));
     let mut shown = col().w_full().grow(1.0).min_h(0.0).fill(t.content);
     if pane.mode == ViewMode::Details {
-        shown = shown.child(pane.headings(t, columns));
+        shown = shown.child(pane.headings(t, columns, at));
     }
     let scrolled = pane.scrolled.clone();
     let list = col()
-        .key(LIST)
+        .key(pane.list_key())
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -772,15 +876,15 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         })
         .on_scroll_offset(move |at| scrolled.set(at.offset))
         .child(rows);
-    shown.child(with_band(s, list))
+    shown.child(with_band(s, at, list))
 }
 
 /// The compact view: entries down each column, the columns side by side,
 /// scrolling sideways. RUNE virtualises vertical lists only, so only the
 /// columns in view (and one either side) are built, between spacers as
 /// wide as the columns left out.
-fn compact(s: &Ui, width: f32, height: f32) -> El {
-    let pane = &s.pane;
+fn compact(s: &Ui, at: At, width: f32, height: f32) -> El {
+    let pane = s.tabs.at(at);
     let layout = pane.layout();
     let pitch = layout.cell_width.unwrap_or(1.0);
     let lanes = layout.rows((height - 2.0 * space::XS).max(0.0));
@@ -795,18 +899,18 @@ fn compact(s: &Ui, width: f32, height: f32) -> El {
     let scrolled = pane.scrolled.clone();
     let wake = pane.wake.clone();
     let strip = row()
-        .key("pane/columns")
+        .key(pane.part("columns"))
         .h_full()
         .w(columns as f32 * pitch)
         .py(space::XS)
         .child(el().w(first as f32 * pitch))
         .children((first..last).map(|column| {
             col().key(format!("c{column}")).w(pitch).children(
-                (column * lanes..((column + 1) * lanes).min(count)).map(|i| compact_cell(s, i)),
+                (column * lanes..((column + 1) * lanes).min(count)).map(|i| compact_cell(s, at, i)),
             )
         }));
     col()
-        .key(LIST)
+        .key(pane.list_key())
         .w_full()
         .h_full()
         .grow(1.0)
@@ -829,14 +933,18 @@ fn compact(s: &Ui, width: f32, height: f32) -> El {
 
 /// The list's scroll viewport with what its empty space does: a press clears
 /// the selection, a drag draws a rubber band, drawn over the list.
-fn with_band(s: &Ui, viewport: El) -> El {
+fn with_band(s: &Ui, at: At, viewport: El) -> El {
     let t = &s.theme;
-    let pane = &s.pane;
+    let pane = s.tabs.at(at);
     let viewport = viewport
-        .on_press(|s: &mut Ui| s.pane.press_empty())
-        .on_drag(|s: &mut Ui, drag, tx: &mut Tx| {
+        .on_press(move |s: &mut Ui| {
+            s.tabs.focus(at);
+            s.tabs.at_mut(at).press_empty();
+        })
+        .on_drag(move |s: &mut Ui, drag, tx: &mut Tx| {
             let mods = tx.mods();
-            s.pane.band_drag(drag, mods);
+            s.tabs.focus(at);
+            s.tabs.at_mut(at).band_drag(drag, mods);
         });
     let mut area = col().w_full().grow(1.0).min_h(0.0).child(viewport);
     if let Some(band) = pane.band {
@@ -846,7 +954,7 @@ fn with_band(s: &Ui, viewport: El) -> El {
             _ => (space::XS, 0.0),
         };
         area = area.child(
-            el().key("pane/band")
+            el().key(pane.part("band"))
                 .absolute(band.left - sx + pad_x, band.top - sy + pad_y)
                 .size(band.right - band.left, band.bottom - band.top)
                 .fill(t.accent.alpha(0.15))
@@ -858,9 +966,9 @@ fn with_band(s: &Ui, viewport: El) -> El {
 }
 
 /// Entry `i` in the compact view: its small icon beside its name.
-fn compact_cell(s: &Ui, i: usize) -> El {
+fn compact_cell(s: &Ui, at: At, i: usize) -> El {
     let t = &s.theme;
-    let pane = &s.pane;
+    let pane = s.tabs.at(at);
     let Some(snapshot) = pane.snapshot.as_ref() else {
         return el();
     };
@@ -888,7 +996,7 @@ fn compact_cell(s: &Ui, i: usize) -> El {
         .role("listitem")
         .label(name.clone())
         .focus_selected(selected)
-        .child(entry_glyph(s, i, layout.icon, selected))
+        .child(entry_glyph(s, at, i, layout.icon, selected))
         .child(
             text(name)
                 .font(rune::TextStyle::new(layout.name_text * t.text_scale, 400.0))
@@ -897,7 +1005,7 @@ fn compact_cell(s: &Ui, i: usize) -> El {
                 .grow(1.0)
                 .shrink(),
         );
-    let entry = entry_handlers(entry, id);
+    let entry = entry_handlers(entry, at, id);
     if opacity < 1.0 {
         entry.dim(opacity)
     } else {
@@ -906,8 +1014,8 @@ fn compact_cell(s: &Ui, i: usize) -> El {
 }
 
 /// The key of line `line` of the list: its first entry's id.
-fn line_key(s: &Ui, line: usize) -> Cow<'_, str> {
-    let pane = &s.pane;
+fn line_key(s: &Ui, at: At, line: usize) -> Cow<'_, str> {
+    let pane = s.tabs.at(at);
     let first = line * pane.lanes.get().max(1);
     let key = pane
         .snapshot
@@ -918,33 +1026,38 @@ fn line_key(s: &Ui, line: usize) -> Cow<'_, str> {
 
 /// What every entry, in any view, does with the pointer: select on a press,
 /// drag the selection out, open on a double press.
-fn entry_handlers(entry: El, id: u32) -> El {
+fn entry_handlers(entry: El, at: At, id: u32) -> El {
     entry
-        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.pane.press(id, tx.mods()))
+        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
+            s.tabs.focus(at);
+            s.tabs.at_mut(at).press(id, tx.mods());
+        })
         .on_drag(move |s: &mut Ui, drag, _| {
             // The first move past the threshold hands the drag to the desktop.
             if drag.phase == rune::Phase::Move && drag.data == 0.0 {
                 drag.data = 1.0;
-                let paths = dragged_paths(&s.pane, id);
+                let paths = dragged_paths(s.tabs.at(at), id);
                 s.desktop.drag_out(&paths);
             }
         })
         .on_double_press(move |s: &mut Ui| {
-            s.pane.press(id, rune::Mods::default());
-            s.pane.open_focused();
+            s.tabs.focus(at);
+            let pane = s.tabs.at_mut(at);
+            pane.press(id, rune::Mods::default());
+            pane.open_focused();
         })
 }
 
 /// An entry's theme icon at `side` points, or the interface's own.
-fn entry_glyph(s: &Ui, i: usize, side: f32, selected: bool) -> El {
+fn entry_glyph(s: &Ui, at: At, i: usize, side: f32, selected: bool) -> El {
     let t = &s.theme;
-    let Some(snapshot) = s.pane.snapshot.as_ref() else {
+    let Some(snapshot) = s.tabs.at(at).snapshot.as_ref() else {
         return el();
     };
     let folder = snapshot.is_container(i);
     // A link looks like what it points to, as in Dolphin.
     let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
-    if let Some(picture) = thumbnail(s, i, typed, side) {
+    if let Some(picture) = thumbnail(s, at, i, typed, side) {
         return el()
             .size(side, side)
             .pixels_fit(picture.pixels(), rune::SurfaceFit::Fit);
@@ -965,8 +1078,8 @@ fn entry_glyph(s: &Ui, i: usize, side: f32, selected: bool) -> El {
 
 /// Entry `i`'s thumbnail at `side` points, when it may have one and it is
 /// made; asking makes it (`Thumbs::get`).
-fn thumbnail(s: &Ui, i: usize, typed: &[u8], side: f32) -> Option<rune::Image> {
-    let pane = &s.pane;
+fn thumbnail(s: &Ui, at: At, i: usize, typed: &[u8], side: f32) -> Option<rune::Image> {
+    let pane = s.tabs.at(at);
     let snapshot = pane.snapshot.as_ref()?;
     let place = PreviewPlace {
         container: snapshot.is_container(i),
@@ -984,8 +1097,8 @@ fn thumbnail(s: &Ui, i: usize, typed: &[u8], side: f32) -> Option<rune::Image> {
 }
 
 /// Line `line` of the icons view: its entries side by side.
-fn icon_line(s: &Ui, line: usize) -> El {
-    let pane = &s.pane;
+fn icon_line(s: &Ui, at: At, line: usize) -> El {
+    let pane = s.tabs.at(at);
     let Some(snapshot) = pane.snapshot.as_ref() else {
         return el();
     };
@@ -996,13 +1109,13 @@ fn icon_line(s: &Ui, line: usize) -> El {
     row()
         .w_full()
         .h(layout.row_height)
-        .children((start..end).map(|i| icon_cell(s, i)))
+        .children((start..end).map(|i| icon_cell(s, at, i)))
 }
 
 /// Entry `i` in the icons view: its large icon over its name.
-fn icon_cell(s: &Ui, i: usize) -> El {
+fn icon_cell(s: &Ui, at: At, i: usize) -> El {
     let t = &s.theme;
-    let pane = &s.pane;
+    let pane = s.tabs.at(at);
     let Some(snapshot) = pane.snapshot.as_ref() else {
         return el();
     };
@@ -1034,7 +1147,7 @@ fn icon_cell(s: &Ui, i: usize) -> El {
         .role("listitem")
         .label(name.clone())
         .focus_selected(selected)
-        .child(entry_glyph(s, i, layout.icon, selected))
+        .child(entry_glyph(s, at, i, layout.icon, selected))
         .child(
             text(name)
                 .font(rune::TextStyle::new(layout.name_text * t.text_scale, 400.0))
@@ -1043,7 +1156,7 @@ fn icon_cell(s: &Ui, i: usize) -> El {
                 .max_lines(2)
                 .w(cell - 2.0 * space::SM),
         );
-    let entry = entry_handlers(entry, id);
+    let entry = entry_handlers(entry, at, id);
     if opacity < 1.0 {
         entry.dim(opacity)
     } else {
@@ -1065,9 +1178,9 @@ fn dragged_paths(pane: &Pane, id: u32) -> Vec<PathBuf> {
         .collect()
 }
 
-fn entry_row(s: &Ui, i: usize) -> El {
+fn entry_row(s: &Ui, at: At, i: usize) -> El {
     let t = &s.theme;
-    let pane = &s.pane;
+    let pane = s.tabs.at(at);
     let Some(snapshot) = pane.snapshot.as_ref() else {
         return el();
     };
@@ -1086,7 +1199,7 @@ fn entry_row(s: &Ui, i: usize) -> El {
     let metadata = snapshot.metadata(i);
     let columns = pane.columns.get();
     let layout = pane.layout();
-    let glyph = entry_glyph(s, i, layout.icon, selected);
+    let glyph = entry_glyph(s, at, i, layout.icon, selected);
     let opacity = entry_opacity(snapshot.is_hidden(i), false, selected, pane.hidden_opacity);
     let mut line = row()
         .w_full()
@@ -1158,7 +1271,7 @@ fn entry_row(s: &Ui, i: usize) -> El {
                 ),
         );
     }
-    let line = entry_handlers(line, id);
+    let line = entry_handlers(line, at, id);
     if opacity < 1.0 {
         line.dim(opacity)
     } else {

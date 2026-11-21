@@ -1,0 +1,199 @@
+//! The tab strip and a tab's page on RUNE, as the Qt window's
+//! `TabStrip.qml` and `TabPage.qml` draw them (W-114e, W-173e): each tab
+//! with its folder's icon and name and a close button (always on the active
+//! tab, on hover on the others, never on tabs too narrow for it), "+" for a
+//! new tab; tabs keep their width while they fit, shrink evenly to the
+//! narrowest, then the strip scrolls. A press activates a tab, a middle
+//! click closes it, a drag sideways moves it. The page shows the active
+//! tab's pane, or its two panes side by side.
+
+use rune::{Cx, El, Phase, Tx, col, el, icon, row, text};
+use rustphin_view::{
+    metrics::{size, space},
+    workspace::{WorkspaceTab, tab_width},
+};
+
+use crate::{app::Ui, icons, tabs::At};
+
+/// The strip's key, to read its width.
+const STRIP: &str = "tabs";
+
+/// The tab strip.
+pub fn strip(s: &Ui, cx: &mut Cx<Ui>) -> El {
+    let t = &s.theme;
+    let workspace = s.tabs.workspace();
+    let available = cx.layout_size(STRIP).map_or(f32::MAX, |[w, _]| w);
+    let width = tab_width(available, workspace.len());
+    let active = workspace.active_index();
+    let tabs = row()
+        .key("tabs/row")
+        .h_full()
+        .shrink()
+        .min_w(0.0)
+        .scroll_x()
+        .children(
+            workspace
+                .tabs()
+                .enumerate()
+                .map(|(row_at, tab)| tab_el(s, tab, row_at == active, width)),
+        );
+    let add = el()
+        .key("tabs/new")
+        .size(size::TAB_ADD, size::TAB_ADD)
+        .center()
+        .role("button")
+        .label("New tab")
+        .help("New tab (Ctrl+T)")
+        .hover(t.hover)
+        .on_press(|s: &mut Ui| new_tab(s))
+        .child(icon(&icons::PLUS, size::ICON).color(t.text_muted));
+    col()
+        .key(STRIP)
+        .w_full()
+        .h(size::TABS)
+        .fill(t.chrome)
+        .role("tablist")
+        .label("Tabs")
+        .child(row().w_full().grow(1.0).child(tabs).child(add))
+        .child(el().w_full().h(size::HAIRLINE).fill(t.border))
+}
+
+/// Opens a tab where the active pane is, and shows it (Ctrl+T, "+").
+pub fn new_tab(s: &mut Ui) {
+    let folder = s
+        .pane()
+        .location()
+        .or_else(rustphin_platform::xdg::home)
+        .unwrap_or_else(|| "/".into());
+    s.tabs.open(folder, true);
+}
+
+/// Closes the tab at `row`; the window's last tab closes the window.
+pub fn close_tab(s: &mut Ui, row: usize, tx: &mut Tx) {
+    if s.tabs.close(row) == rustphin_view::workspace::Closing::LastTab {
+        tx.close_window();
+    }
+}
+
+/// One tab of the strip.
+fn tab_el(s: &Ui, tab: &WorkspaceTab, current: bool, width: f32) -> El {
+    let t = &s.theme;
+    let key = tab.key();
+    let title = tab.active().title().to_owned();
+    let ink = if current { t.text } else { t.text_muted };
+    let mut inside = row()
+        .w_full()
+        .grow(1.0)
+        .pl(space::MD)
+        .pr(space::SM)
+        .gap(space::XS)
+        .center_y()
+        .child(icon(&icons::FOLDER, size::ICON).color(ink))
+        .child(
+            text(title.clone())
+                .font(t.body())
+                .color(ink)
+                .truncate()
+                .grow(1.0)
+                .shrink(),
+        );
+    if width >= size::TAB_CLOSE_SHOWN {
+        let close = el()
+            .key(format!("tabs/{key}/close"))
+            .size(size::TAB_CLOSE, size::TAB_CLOSE)
+            .center()
+            .radius(size::RADIUS)
+            .role("button")
+            .label("Close tab")
+            .help("Close tab (Ctrl+W)")
+            .hover(t.hover)
+            .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
+                if let Some(row) = s.tabs.workspace().row_of(key) {
+                    close_tab(s, row, tx);
+                }
+            })
+            .child(icon(&icons::X, size::ICON_SMALL).color(ink));
+        inside = inside.child(if current {
+            close
+        } else {
+            close.group_opacity(0.0, 1.0)
+        });
+    }
+    let mut body = col()
+        .key(format!("tabs/{key}"))
+        .w(width)
+        .h_full()
+        .fill(if current {
+            t.content
+        } else {
+            rune::Color::TRANSPARENT
+        })
+        .hover(t.hover)
+        .hover_group()
+        .role("tab")
+        .label(title)
+        .focus_selected(current)
+        .on_press(move |s: &mut Ui| {
+            if let Some(row) = s.tabs.workspace().row_of(key) {
+                s.tabs.activate(row);
+            }
+        })
+        .on_middle_press(move |s: &mut Ui, tx: &mut Tx| {
+            if let Some(row) = s.tabs.workspace().row_of(key) {
+                close_tab(s, row, tx);
+            }
+        })
+        // Dragging a tab sideways moves it, a tab's width at a time.
+        .on_drag(move |s: &mut Ui, drag, _| {
+            let Some(from) = s.tabs.workspace().row_of(key) else {
+                return;
+            };
+            match drag.phase {
+                Phase::Down => drag.data = from as f32,
+                Phase::Move => {
+                    let last = s.tabs.workspace().len() - 1;
+                    let steps = (drag.dx / width).round() as isize;
+                    let to = (drag.data as isize + steps).clamp(0, last as isize) as usize;
+                    if s.tabs.workspace().can_move(from, to) {
+                        s.tabs.move_tab(from, to);
+                    }
+                }
+                Phase::Up => {}
+            }
+        });
+    if current {
+        body = body.child(el().w_full().h(size::SELECTION_BAR).fill(t.accent));
+    }
+    // Keyed, so a tab being dragged keeps its element as it moves.
+    row()
+        .key(format!("tabs/{key}/slot"))
+        .h_full()
+        .child(body.child(inside))
+        .child(el().w(size::HAIRLINE).h_full().fill(t.border))
+}
+
+/// The active tab's page: its pane, or its two side by side.
+pub fn page(s: &Ui, cx: &mut Cx<Ui>) -> El {
+    let t = &s.theme;
+    let tab = s.tabs.workspace().active();
+    let key = tab.key();
+    let mut page = row()
+        .key(format!("page/{key}"))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0);
+    for side in 0..tab.panes().len() {
+        if side > 0 {
+            page = page.child(el().w(size::HAIRLINE).h_full().fill(t.border));
+        }
+        page = page.child(
+            col()
+                .grow(1.0)
+                .w_frac(0.0)
+                .min_w(0.0)
+                .h_full()
+                .child(crate::pane::view(s, cx, At { tab: key, side })),
+        );
+    }
+    page
+}

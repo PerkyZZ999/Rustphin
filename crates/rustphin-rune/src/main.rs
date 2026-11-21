@@ -17,6 +17,8 @@ mod places;
 mod post;
 mod prefs;
 mod service;
+mod tabs;
+mod tabs_view;
 mod theme;
 mod toolbar;
 mod types;

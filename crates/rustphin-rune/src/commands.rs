@@ -27,7 +27,7 @@ pub fn run(s: &mut Ui, action: Action, tx: &mut Tx) -> bool {
 
 fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
     use PaneCommand as P;
-    let pane = &mut s.pane;
+    let pane = s.pane_mut();
     match command {
         P::Back => {
             pane.back();
@@ -71,6 +71,26 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
     match command {
         W::EditLocation => crate::toolbar::edit_location(s),
         W::Quit => tx.quit(),
+        W::NewTab => crate::tabs_view::new_tab(s),
+        W::CloseTab => {
+            let row = s.tabs.workspace().active_index();
+            crate::tabs_view::close_tab(s, row, tx);
+        }
+        W::ReopenClosedTab => {
+            s.tabs.reopen();
+        }
+        W::NextTab => s.tabs.cycle(1),
+        W::PreviousTab => s.tabs.cycle(-1),
+        W::MoveTabLeft => s.tabs.shift(-1),
+        W::MoveTabRight => s.tabs.shift(1),
+        W::ActivateTab(number) => {
+            s.tabs.activate_number(usize::from(number));
+        }
+        W::ToggleSplit => s.tabs.toggle_split(),
+        W::FocusOtherView => s.tabs.focus_other(),
+        // Tab: the other view; the places panel's turn comes with its
+        // keyboard.
+        W::OtherPane if s.tabs.workspace().active().is_split() => s.tabs.focus_other(),
         _ => return false,
     }
     true
