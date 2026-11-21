@@ -59,6 +59,8 @@ pub struct Ui {
     pub asking: crate::ops_view::Asking,
     /// The transfer or the problems dialog, while one is open.
     pub ops_dialog: Option<crate::ops_view::Dialog>,
+    /// The Properties windows opened from this one, closed with it.
+    pub properties: Vec<rune::AppHandle<crate::properties::Props>>,
 }
 
 impl Ui {
@@ -123,6 +125,7 @@ impl Ui {
             inbox: crate::post::Inbox::new(None),
             asking: crate::ops_view::Asking::default(),
             ops_dialog: None,
+            properties: Vec::new(),
         };
         ui.follow_desktop();
         ui
@@ -207,6 +210,9 @@ pub fn setup(s: &mut Ui, waker: Waker) {
 
 /// The window is closing: the service counts it.
 pub fn closing(s: &mut Ui, _: &mut Tx) {
+    for properties in s.properties.drain(..) {
+        properties.close();
+    }
     if let Some(service) = &s.service {
         service.update(|service: &mut Service, tx| service.closed(tx));
     }
@@ -1513,18 +1519,18 @@ mod tests {
         let (_dir, mut rt) = window();
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         open_palette(&mut rt);
-        type_text(&mut rt, "files properties");
+        type_text(&mut rt, "workspace settings");
         until(&mut rt, |s| {
             s.palette
                 .as_ref()
-                .is_some_and(|p| p.chosen_label() == Some("Files: Properties"))
+                .is_some_and(|p| p.chosen_label() == Some("Workspace: Settings\u{2026}"))
         });
         rt.key(KeyEvent {
             key: Key::Enter,
             mods: Mods::default(),
         });
         rt.frame(1.0 / 60.0);
-        assert!(matches!(&rt.state.notice(), Some((words, false)) if words.contains("Properties")));
+        assert!(matches!(&rt.state.notice(), Some((words, false)) if words.contains("Settings")));
     }
 
     #[test]
@@ -1729,7 +1735,7 @@ mod tests {
 
     #[test]
     fn the_arrows_move_through_the_menu_and_a_press_runs_a_row() {
-        let (_dir, mut rt) = window();
+        let (dir, mut rt) = window();
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         let at = entry_at(&mut rt, "Documents");
         right_click(&mut rt, at);
@@ -1766,7 +1772,12 @@ mod tests {
         rt.pointer_up(x + 30.0, y + h / 2.0);
         rt.frame(1.0 / 60.0);
         assert!(rt.state.menu.is_none());
-        assert!(matches!(&rt.state.notice(), Some((words, false)) if words.contains("Properties")));
+        assert_eq!(
+            rt.state.launched,
+            vec![crate::launch::Launch::Properties(
+                dir.path().join("Documents")
+            )]
+        );
     }
 
     /// The heading said in place of the active pane's list, if any.
@@ -2280,6 +2291,90 @@ mod tests {
             crate::ops_view::follow_dialog(s);
         });
         assert_eq!(rt.state.ops_dialog, None);
+    }
+
+    #[test]
+    fn properties_opens_a_window_for_the_selected_entry_only() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let run = |rt: &mut Runtime<Ui>| {
+            rt.update(|s, tx| {
+                crate::commands::run(
+                    s,
+                    rustphin_view::commands::Action::Pane(
+                        rustphin_view::commands::PaneCommand::Properties,
+                    ),
+                    tx,
+                );
+            });
+        };
+        run(&mut rt);
+        assert!(
+            rt.state.launched.is_empty(),
+            "nothing selected, nothing opens"
+        );
+        select_named(&mut rt, "notes.txt");
+        run(&mut rt);
+        assert_eq!(
+            rt.state.launched,
+            vec![crate::launch::Launch::Properties(
+                dir.path().join("notes.txt")
+            )]
+        );
+    }
+
+    #[test]
+    fn show_in_its_folder_opens_the_folder_with_the_entry_selected() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Documents")));
+        until(&mut rt, |s| s.title == "Documents");
+        rt.update(|s, _| {
+            crate::properties::reveal_in(s, dir.path().to_owned(), b"notes.txt".to_vec());
+        });
+        until(&mut rt, |s| {
+            s.pane().selected_paths() == vec![dir.path().join("notes.txt")]
+        });
+        // In the folder shown: selected at once.
+        rt.update(|s, _| {
+            crate::properties::reveal_in(s, dir.path().to_owned(), b"Pictures".to_vec());
+        });
+        assert_eq!(
+            rt.state.pane().selected_paths(),
+            vec![dir.path().join("Pictures")]
+        );
+    }
+
+    #[test]
+    fn the_selection_copies_and_moves_to_the_other_view() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        // Not split: it says how.
+        run_window(&mut rt, WindowCommand::CopyToOtherView);
+        assert!(
+            rt.state
+                .notice()
+                .is_some_and(|(words, _)| words.contains("Split"))
+        );
+        rt.update(|s, _| s.tabs.toggle_split());
+        rt.update(|s, _| {
+            s.tabs.focus_other();
+            s.pane_mut().open(dir.path().join("Documents"));
+        });
+        until(&mut rt, |s| s.title == "Documents");
+        rt.update(|s, _| s.tabs.focus_other());
+        until(&mut rt, |s| {
+            s.pane().location().as_deref() == Some(dir.path())
+        });
+        select_named(&mut rt, "notes.txt");
+        run_window(&mut rt, WindowCommand::CopyToOtherView);
+        until(&mut rt, |_| dir.path().join("Documents/notes.txt").exists());
+        assert!(dir.path().join("notes.txt").exists(), "a copy");
+        select_named(&mut rt, "Pictures");
+        run_window(&mut rt, WindowCommand::MoveToOtherView);
+        until(&mut rt, |_| dir.path().join("Documents/Pictures").is_dir());
+        assert!(!dir.path().join("Pictures").exists(), "a move");
     }
 
     #[test]

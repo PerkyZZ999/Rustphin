@@ -24,6 +24,7 @@ mod pane_ops;
 mod places;
 mod post;
 mod prefs;
+mod properties;
 mod remote;
 mod ring;
 mod service;

@@ -4,9 +4,25 @@
 //! both. Optionally the choice becomes the type's default, as KDE's
 //! "Remember application association for all files of type" does.
 
+use rustphin_platform::apps::Application;
 use serde::Serialize;
 
 use crate::menu::AppChoice;
+
+/// Moves the application `id` to the front of `apps` (a type's
+/// applications), adding `installed` when the type did not list it: the
+/// default the user chose during this run (W-169), before the desktop files
+/// are read again.
+pub fn put_first(apps: &mut Vec<Application>, installed: Option<&Application>, id: &str) {
+    let app = match apps.iter().position(|app| app.id == id) {
+        Some(at) => apps.remove(at),
+        None => match installed {
+            Some(app) => app.clone(),
+            None => return,
+        },
+    };
+    apps.insert(0, app);
+}
 
 /// The chooser's state for one file.
 #[derive(Debug, Clone)]
@@ -210,6 +226,27 @@ impl AppChooser {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    fn installed(id: &str) -> Application {
+        Application {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            icon: None,
+        }
+    }
+
+    /// W-169: an application made the default in the chooser leads Open
+    /// with at once, listed for the type or not.
+    #[test]
+    fn a_default_chosen_now_leads_the_list() {
+        let mut apps = vec![installed("a"), installed("b")];
+        put_first(&mut apps, Some(&installed("b")), "b");
+        assert_eq!(apps, [installed("b"), installed("a")]);
+        put_first(&mut apps, Some(&installed("c")), "c");
+        assert_eq!(apps, [installed("c"), installed("b"), installed("a")]);
+        put_first(&mut apps, None, "gone");
+        assert_eq!(apps.len(), 3, "an uninstalled default is left out");
+    }
 
     fn app(id: &str, name: &str) -> AppChoice {
         AppChoice {

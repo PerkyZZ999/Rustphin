@@ -5,23 +5,31 @@
 
 use crate::app::Ui;
 
-/// A change to the window, made on the UI thread.
-pub type Job = Box<dyn FnOnce(&mut Ui) + Send>;
+/// A change to a window's state `S`, made on the UI thread.
+pub type Job<S = Ui> = Box<dyn FnOnce(&mut S) + Send>;
 
 /// The window's end of the queue.
-pub struct Inbox {
-    jobs: flume::Receiver<Job>,
-    poster: Poster,
+pub struct Inbox<S = Ui> {
+    jobs: flume::Receiver<Job<S>>,
+    poster: Poster<S>,
 }
 
 /// What a worker holds to post to the window: cheap to clone, `Send`.
-#[derive(Clone)]
-pub struct Poster {
-    jobs: flume::Sender<Job>,
+pub struct Poster<S = Ui> {
+    jobs: flume::Sender<Job<S>>,
     wake: Option<rune::Waker>,
 }
 
-impl Inbox {
+impl<S> Clone for Poster<S> {
+    fn clone(&self) -> Self {
+        Self {
+            jobs: self.jobs.clone(),
+            wake: self.wake.clone(),
+        }
+    }
+}
+
+impl<S: 'static> Inbox<S> {
     /// A queue whose posts wake the window through `wake` (none in tests,
     /// which run `poll` themselves).
     pub fn new(wake: Option<rune::Waker>) -> Self {
@@ -33,20 +41,20 @@ impl Inbox {
     }
 
     /// Something workers post with.
-    pub fn poster(&self) -> Poster {
+    pub fn poster(&self) -> Poster<S> {
         self.poster.clone()
     }
 
     /// Takes the jobs posted so far, to run on `ui`; true when there were.
-    pub fn take(&self) -> Vec<Job> {
+    pub fn take(&self) -> Vec<Job<S>> {
         self.jobs.try_iter().collect()
     }
 }
 
-impl Poster {
+impl<S: 'static> Poster<S> {
     /// Runs `job` on the window in its next `poll`; false once the window
     /// has gone.
-    pub fn post(&self, job: impl FnOnce(&mut Ui) + Send + 'static) -> bool {
+    pub fn post(&self, job: impl FnOnce(&mut S) + Send + 'static) -> bool {
         let sent = self.jobs.send(Box::new(job)).is_ok();
         if sent && let Some(wake) = &self.wake {
             wake();
@@ -60,7 +68,7 @@ impl Poster {
         &self,
         name: &str,
         work: impl FnOnce() -> T + Send + 'static,
-        then: impl FnOnce(&mut Ui, T) + Send + 'static,
+        then: impl FnOnce(&mut S, T) + Send + 'static,
     ) {
         let poster = self.clone();
         let spawned = std::thread::Builder::new()

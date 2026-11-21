@@ -1,6 +1,7 @@
-//! The desktop's file types and icon theme on RUNE (W-173d), read once in the
-//! background and shared by every window, as the Qt app's `types.rs` does:
-//! which type a name has and which theme icon draws it. Icons are loaded
+//! The desktop's file types, icon theme and applications on RUNE (W-173d,
+//! W-173f), read once in the background and shared by every window, as the
+//! Qt app's `types.rs` does: which type a name has, which theme icon draws
+//! it, which applications open it. Icons are loaded
 //! through RUNE's `ImageCache` and kept alive here, since the cache only shares
 //! handles someone holds.
 
@@ -12,18 +13,31 @@ use std::{
 };
 
 use rune::{Image, ImageCache, Waker};
-use rustphin_platform::{icons::IconTheme, mime::MimeDb, xdg};
+use rustphin_platform::{
+    apps::{Application, Associations},
+    icons::IconTheme,
+    mime::MimeDb,
+    xdg,
+};
 
 /// The icon theme when the desktop names none.
 const DEFAULT_THEME: &str = "breeze-dark";
 
-/// File types and the icon theme.
+/// Size of an application's icon in menus.
+const APP_ICON_SIZE: u32 = rustphin_view::metrics::size::ICON as u32;
+
+/// File types, the icon theme and the applications.
 pub struct Types {
     /// File types by name.
     pub mimes: MimeDb,
     theme: IconTheme,
     /// Type descriptions already looked up, by type.
     descriptions: std::sync::Mutex<HashMap<String, Arc<str>>>,
+    apps: Associations,
+    app_icons: HashMap<String, PathBuf>,
+    /// Defaults the user set during this run (W-169), type to desktop id:
+    /// the desktop files are not read again for them.
+    chosen_defaults: std::sync::Mutex<HashMap<String, String>>,
 }
 
 static TYPES: OnceLock<Arc<Types>> = OnceLock::new();
@@ -47,10 +61,22 @@ pub fn load(wake: Waker) {
             let theme = xdg::config_home()
                 .and_then(|config| rustphin_platform::icons::system_theme_name(&config))
                 .unwrap_or_else(|| DEFAULT_THEME.to_owned());
+            let theme = IconTheme::load(&theme, &data_dirs);
+            let apps = Associations::load(&xdg::config_dirs(), &data_dirs);
+            let app_icons = apps
+                .all()
+                .filter_map(|app| {
+                    let icon = theme.find_app_icon(app.icon.as_deref()?, APP_ICON_SIZE)?;
+                    Some((app.id.clone(), icon))
+                })
+                .collect();
             let types = Types {
                 mimes: MimeDb::load(&data_dirs),
-                theme: IconTheme::load(&theme, &data_dirs),
+                theme,
                 descriptions: std::sync::Mutex::default(),
+                apps,
+                app_icons,
+                chosen_defaults: std::sync::Mutex::default(),
             };
             let _ = TYPES.set(Arc::new(types));
             wake();
@@ -61,6 +87,25 @@ pub fn load(wake: Waker) {
 }
 
 impl Types {
+    /// The applications registered for `mime`, the default first.
+    pub fn applications(&self, mime: &str) -> Vec<Application> {
+        let mut apps = self.apps.for_type(mime);
+        let chosen = self
+            .chosen_defaults
+            .lock()
+            .ok()
+            .and_then(|chosen| chosen.get(mime).cloned());
+        if let Some(chosen) = chosen {
+            rustphin_view::app_chooser::put_first(&mut apps, self.apps.get(&chosen), &chosen);
+        }
+        apps
+    }
+
+    /// An application's icon file.
+    pub fn app_icon(&self, id: &str) -> Option<&Path> {
+        self.app_icons.get(id).map(PathBuf::as_path)
+    }
+
     /// The type of an entry named `name`.
     pub fn mime(&self, name: &[u8], is_folder: bool) -> &str {
         self.mimes.mime_type(name, is_folder)

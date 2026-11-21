@@ -66,7 +66,7 @@ impl Types {
             .ok()
             .and_then(|chosen| chosen.get(mime).cloned());
         if let Some(chosen) = chosen {
-            put_first(&mut apps, self.apps.get(&chosen), &chosen);
+            rustphin_view::app_chooser::put_first(&mut apps, self.apps.get(&chosen), &chosen);
         }
         apps
     }
@@ -88,19 +88,6 @@ impl Types {
     pub fn app_icon(&self, id: &str) -> Option<Arc<Path>> {
         self.app_icons.get(id).cloned()
     }
-}
-
-/// Moves the application `id` to the front of `apps`, adding `installed`
-/// when the type did not list it.
-fn put_first(apps: &mut Vec<Application>, installed: Option<&Application>, id: &str) {
-    let app = match apps.iter().position(|app| app.id == id) {
-        Some(at) => apps.remove(at),
-        None => match installed {
-            Some(app) => app.clone(),
-            None => return,
-        },
-    };
-    apps.insert(0, app);
 }
 
 static TYPES: OnceLock<Arc<Types>> = OnceLock::new();
@@ -140,30 +127,4 @@ pub fn when_ready(ready: impl FnOnce(Arc<Types>) + 'static) {
 /// The database if it is loaded already.
 pub fn when_ready_now() -> Option<Arc<Types>> {
     TYPES.get().cloned()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn app(id: &str) -> Application {
-        Application {
-            id: id.to_owned(),
-            name: id.to_owned(),
-            icon: None,
-        }
-    }
-
-    /// W-169: an application made the default in the chooser leads Open
-    /// with at once, listed for the type or not.
-    #[test]
-    fn a_default_chosen_now_leads_the_list() {
-        let mut apps = vec![app("a"), app("b")];
-        put_first(&mut apps, Some(&app("b")), "b");
-        assert_eq!(apps, [app("b"), app("a")]);
-        put_first(&mut apps, Some(&app("c")), "c");
-        assert_eq!(apps, [app("c"), app("b"), app("a")]);
-        put_first(&mut apps, None, "gone");
-        assert_eq!(apps.len(), 3, "an uninstalled default is left out");
-    }
 }

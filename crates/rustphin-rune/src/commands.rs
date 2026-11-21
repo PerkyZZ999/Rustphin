@@ -91,12 +91,12 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
         P::Cut => pane_ops::pick_up(s, true),
         P::Paste => pane_ops::paste(s),
         P::CopyLocation => pane_ops::copy_location(s),
+        P::Properties => pane_ops::properties(s),
         P::RecoverRenames => {
             if let Some(directory) = s.pane().location() {
                 hub::start(rustphin_core::ops::Request::RecoverRenameBatch { directory });
             }
         }
-        _ => return false,
     }
     true
 }
@@ -108,6 +108,8 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
         W::Undo => hub::undo(),
         W::StopOperations => hub::cancel(None),
         W::ShowOperations => crate::ops_view::show_operations(s),
+        W::CopyToOtherView => pane_ops::to_other_view(s, false),
+        W::MoveToOtherView => pane_ops::to_other_view(s, true),
         W::ShowProblems => crate::ops_view::show_problems(s),
         W::DismissNotice => hub::dismiss_notice(),
         W::TrashActions => {

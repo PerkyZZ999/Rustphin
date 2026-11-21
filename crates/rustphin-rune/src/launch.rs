@@ -22,6 +22,8 @@ pub enum Launch {
         /// In a new tab.
         new_tab: bool,
     },
+    /// The Properties of an entry, in a window of its own.
+    Properties(PathBuf),
 }
 
 /// Starts `what`, or notes it in a test window; says why when it cannot.
@@ -32,6 +34,7 @@ pub fn launch(s: &mut Ui, what: Launch) {
     }
     match what {
         Launch::Remote { address, new_tab } => crate::remote::open(s, address, new_tab),
+        Launch::Properties(path) => crate::properties::open_window(s, path),
         Launch::Terminal(folder) => {
             let command =
                 crate::prefs::with(|store| store.settings().terminal().map(str::to_owned));

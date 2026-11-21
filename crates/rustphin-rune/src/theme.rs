@@ -44,6 +44,8 @@ pub struct Theme {
     pub content: Color,
     /// Floating surfaces: menus, the palette, dialogs (solid, D-017).
     pub raised: Color,
+    /// A section's panel on a page (Properties, Settings).
+    pub panel: Color,
     /// Dims the window under a modal surface.
     pub scrim: Color,
     /// A floating surface's royal-blue outline.
@@ -121,6 +123,7 @@ impl Theme {
             chrome_raised: color(c.chrome_raised),
             content: color(c.content),
             raised: color(c.raised),
+            panel: color(c.panel),
             scrim: color(c.scrim),
             border_accent: color(c.border_accent),
             glow: color(c.glow),
@@ -152,6 +155,11 @@ impl Theme {
     /// Interface text (`body-md`).
     pub fn body(&self) -> TextStyle {
         TextStyle::new(text::BODY * self.text_scale, 400.0)
+    }
+
+    /// Interface text made heavier: a section's heading, the current tab.
+    pub fn strong(&self) -> TextStyle {
+        TextStyle::new(text::BODY * self.text_scale, 600.0)
     }
 
     /// Secondary words: notes under a list, captions (`body-sm`).

@@ -9,21 +9,21 @@ use rustphin_view::{
     questions::Style,
 };
 
-use crate::{app::Ui, theme::Theme};
+use crate::theme::Theme;
 
 /// The halo just outside a floating surface (D-038).
 pub const HALO: f32 = 2.0;
 
 /// A button with words, and an icon before them when `glyph` is given:
 /// outlined, or filled for the primary or a destructive action.
-pub fn button(
+pub fn button<S: 'static>(
     t: &Theme,
     key: impl Into<String>,
     label: &str,
     glyph: Option<&'static rune::Icon>,
     style: Style,
     enabled: bool,
-    act: impl Fn(&mut Ui, &mut Tx) + 'static,
+    act: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     let (fill, lit, ink, border) = match style {
         Style::Plain => (Color::TRANSPARENT, t.hover, t.text, 1.0),
@@ -62,17 +62,17 @@ pub fn button(
     button
         .focusable(true)
         .hover(lit)
-        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| act(s, tx))
+        .on_press_tx(move |s: &mut S, tx: &mut Tx| act(s, tx))
 }
 
 /// A square button showing only `glyph`, with a tooltip.
-pub fn icon_button(
+pub fn icon_button<S: 'static>(
     t: &Theme,
     key: impl Into<String>,
     glyph: &'static rune::Icon,
     label: &str,
     tip: &str,
-    act: impl Fn(&mut Ui, &mut Tx) + 'static,
+    act: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     el().key(key.into())
         .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
@@ -83,7 +83,7 @@ pub fn icon_button(
         .help(tip.to_owned())
         .focusable(true)
         .hover(t.hover)
-        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| act(s, tx))
+        .on_press_tx(move |s: &mut S, tx: &mut Tx| act(s, tx))
         .child(icon(glyph, size::ICON).color(t.text))
 }
 

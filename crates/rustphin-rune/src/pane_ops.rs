@@ -196,6 +196,29 @@ pub fn paste(s: &mut Ui) {
     }
 }
 
+/// Copy (or move) the selection to the other view: into the folder the
+/// other side of a split view shows, or why not.
+pub fn to_other_view(s: &mut Ui, moving: bool) {
+    let (selected, _) = listed_selection(s);
+    let how = if moving {
+        rustphin_view::workspace::Transfer::Move
+    } else {
+        rustphin_view::workspace::Transfer::Copy
+    };
+    match s.tabs.workspace().transfer(how, selected) {
+        Ok(request) => hub::start(request),
+        Err(reason) => hub::say(reason.to_owned(), false),
+    }
+}
+
+/// Properties: the first selected entry's, in a window of its own.
+pub fn properties(s: &mut Ui) {
+    let (paths, _) = listed_selection(s);
+    if let Some(path) = paths.into_iter().next() {
+        crate::properties::open(s, path);
+    }
+}
+
 /// Copy location: the first selected entry's path (or remote address) as
 /// text on the clipboard.
 pub fn copy_location(s: &mut Ui) {

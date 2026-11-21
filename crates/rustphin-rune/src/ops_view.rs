@@ -153,7 +153,7 @@ pub fn notice_bar(s: &Ui) -> Option<El> {
                     &icons::CIRCLE_STOP,
                     "Stop",
                     "Stop this operation",
-                    |_, _| hub::cancel(None),
+                    |_: &mut Ui, _| hub::cancel(None),
                 )),
         );
     }
@@ -210,7 +210,7 @@ pub fn notice_bar(s: &Ui) -> Option<El> {
                 Some(&icons::UNDO_2),
                 Style::Plain,
                 true,
-                |_, _| hub::undo(),
+                |_: &mut Ui, _| hub::undo(),
             ));
         }
         bar = bar.child(line.child(widgets::icon_button(
@@ -219,7 +219,7 @@ pub fn notice_bar(s: &Ui) -> Option<El> {
             &icons::X,
             "Dismiss",
             "Dismiss this message",
-            |_, _| hub::dismiss_notice(),
+            |_: &mut Ui, _| hub::dismiss_notice(),
         )));
     }
     Some(bar)
@@ -481,7 +481,7 @@ pub fn dialog(s: &Ui, window: [f32; 2]) -> Option<El> {
             None,
             Style::Plain,
             true,
-            |s, _| s.ops_dialog = None,
+            |s: &mut Ui, _| s.ops_dialog = None,
         )));
     let card = widgets::surface(t, key, content)
         .w(width + 2.0 * widgets::HALO)
@@ -597,7 +597,7 @@ fn transfers(s: &Ui, width: f32, height: f32) -> El {
                         &icons::CIRCLE_STOP,
                         &format!("Stop: {}", card.label),
                         "Stop this operation",
-                        move |_, _| {
+                        move |_: &mut Ui, _| {
                             if let Ok(number) = stop_id.parse() {
                                 hub::cancel(Some(rustphin_core::ops::OpId::from_u64(number)));
                             }
