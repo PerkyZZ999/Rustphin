@@ -160,6 +160,8 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Command('=' | '+') => s.pane.zoom_by(1),
         Key::Command('-') => s.pane.zoom_by(-1),
         Key::Command('0') => s.pane.zoom_by(0),
+        Key::Command('1') => s.pane.set_mode(rustphin_view::layout::ViewMode::Icons),
+        Key::Command('3') => s.pane.set_mode(rustphin_view::layout::ViewMode::Details),
         Key::Command('q') => tx.quit(),
         _ => return s.pane.key(ev, tx),
     }
@@ -259,7 +261,7 @@ mod tests {
     fn row_names(rt: &Runtime<Ui>) -> Vec<String> {
         rt.elements()
             .into_iter()
-            .filter(|e| e.role == "listitem")
+            .filter(|e| e.role == "listitem" && !e.exiting)
             .filter_map(|e| e.label)
             .collect()
     }
@@ -535,5 +537,53 @@ mod tests {
         key(&mut rt, Key::Command('-'), ctrl);
         rt.frame(1.0 / 60.0);
         assert!(row_height(&rt) < normal);
+    }
+
+    #[test]
+    fn ctrl_1_lays_the_entries_out_side_by_side_and_ctrl_3_brings_the_details_back() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        let ctrl = Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        };
+        key(&mut rt, Key::Command('1'), ctrl);
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.find("pane/sort-Name").is_none(),
+            "the icons view has no headings"
+        );
+        let tops: Vec<f32> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.role == "listitem" && !e.exiting)
+            .map(|e| e.rect[1])
+            .collect();
+        assert_eq!(tops.len(), 3);
+        assert!(
+            tops.iter().all(|y| (y - tops[0]).abs() < 0.5),
+            "one line: {tops:?}"
+        );
+        key(&mut rt, Key::Command('3'), ctrl);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("pane/sort-Name").is_some());
+    }
+
+    #[test]
+    fn in_the_icons_view_right_moves_to_the_neighbour() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane.status().starts_with("3 items"));
+        let ctrl = Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        };
+        key(&mut rt, Key::Command('1'), ctrl);
+        rt.frame(1.0 / 60.0);
+        key(&mut rt, Key::Right, Mods::default());
+        key(&mut rt, Key::Right, Mods::default());
+        assert_eq!(names_selected(&rt), ["Pictures"]);
     }
 }

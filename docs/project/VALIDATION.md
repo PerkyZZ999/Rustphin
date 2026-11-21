@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173d (step 4) The icons view on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `pane.rs`: `ViewMode::Icons` as a grid of lines (`Layout::columns` of the list's width), each line a virtual row keyed by its first entry's id; cells of the zoom level's large icon over the name (two lines, centred); keys through `Grid::step` (`rustphin_view::layout`) in every mode; shared `entry_handlers` and `entry_glyph` for details and icons; `app.rs` Ctrl+1 and Ctrl+3.
+- **Tests:** `rust-tc doctor` PASS, 1,133 tests; new: Ctrl+1 lays the entries out on one line with no headings and Ctrl+3 brings the headings back; Right moves to the neighbour in the icons view. Test helpers now leave out elements still fading out (RUNE keeps an exiting element drawn until its exit settles).
+- **On screen (headless `--rune --script` then `--snap`, isolated HOME):** Ctrl+1 then Right twice: eight entries in two lines with the theme's 96-pixel icons, "Pictures" selected with its fill and accent outline, "1 item selected · 8 items (6 B), 1 hidden"; RUNE animated the switch (50 animating frames).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173d (step 3) Theme icons and zoom on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

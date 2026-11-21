@@ -13,7 +13,7 @@ use rustphin_core::{
 };
 use rustphin_view::{
     format,
-    layout::{DEFAULT_ZOOM, Layout, ViewMode, ZOOM_LEVELS},
+    layout::{DEFAULT_ZOOM, Grid, Layout, Step, ViewMode, ZOOM_LEVELS},
     metrics::{size, space},
     pane::{Columns, StatusFacts, TypeAhead, entry_opacity, status_parts, total_size},
 };
@@ -22,9 +22,6 @@ use crate::{app::Ui, icons, theme::Theme};
 
 /// The list's scroll viewport, for scroll requests and its width.
 pub const LIST: &str = "pane/list";
-
-/// How many rows Page Up and Page Down move.
-const PAGE_ROWS: usize = 20;
 
 /// Each entry id's row key, as text, indexed by id. Made on the model's
 /// thread, so the UI thread lends RUNE a key per row without allocating one:
@@ -71,6 +68,10 @@ pub struct Pane {
     asked: Cell<Option<(Instant, u64)>>,
     /// The zoom level, `0..ZOOM_LEVELS`.
     zoom: usize,
+    /// Details or icons (compact: W-173d's next step).
+    mode: ViewMode,
+    /// Entries to a line of the grid, as the last view measured them.
+    lanes: Cell<usize>,
     /// Hidden entries' opacity (Settings, Appearance).
     pub hidden_opacity: f32,
     /// Why the model could not start, said in the status line.
@@ -95,6 +96,8 @@ impl Default for Pane {
             status: std::cell::RefCell::new(None),
             asked: Cell::new(None),
             zoom: DEFAULT_ZOOM,
+            mode: ViewMode::Details,
+            lanes: Cell::new(1),
             hidden_opacity: rustphin_view::colors::HIDDEN_OPACITY,
             error: None,
         }
@@ -224,7 +227,17 @@ impl Pane {
 
     /// The sizes the entries are drawn at, for the zoom level.
     pub fn layout(&self) -> Layout {
-        ViewMode::Details.layout(self.zoom)
+        self.mode.layout(self.zoom)
+    }
+
+    /// Shows the entries as `mode` (Ctrl+1, Ctrl+3).
+    pub fn set_mode(&mut self, mode: ViewMode) {
+        self.mode = mode;
+    }
+
+    /// The arrangement of the entries now.
+    fn grid(&self, len: usize) -> Grid {
+        Grid::new(self.layout(), self.mode.flow(), self.lanes.get(), len)
     }
 
     /// Zooms in (positive), out (negative), or back to the default (zero).
@@ -310,30 +323,33 @@ impl Pane {
         let Some(snapshot) = self.snapshot.clone() else {
             return false;
         };
-        let last = snapshot.len().saturating_sub(1);
         let focus = self.selection.focus_row(&snapshot);
-        let moving = matches!(
-            ev.key,
-            Key::Up | Key::Down | Key::Home | Key::End | Key::PageUp | Key::PageDown
-        );
-        let target = match &ev.key {
-            Key::Down => Some(focus.map_or(0, |r| (r + 1).min(last))),
-            Key::Up => Some(focus.map_or(0, |r| r.saturating_sub(1))),
-            Key::Home => Some(0),
-            Key::End => Some(last),
-            Key::PageDown => Some(focus.map_or(0, |r| (r + PAGE_ROWS).min(last))),
-            Key::PageUp => Some(focus.map_or(0, |r| r.saturating_sub(PAGE_ROWS))),
-            Key::Escape => {
+        let step = match &ev.key {
+            Key::Up => Some(Step::Up),
+            Key::Down => Some(Step::Down),
+            Key::Left if !ev.mods.alt => Some(Step::Left),
+            Key::Right if !ev.mods.alt => Some(Step::Right),
+            Key::Home => Some(Step::First),
+            Key::End => Some(Step::Last),
+            Key::PageUp => Some(Step::PageUp),
+            Key::PageDown => Some(Step::PageDown),
+            _ => None,
+        };
+        let moving = step.is_some();
+        let target = match (&ev.key, step) {
+            (_, Some(step)) => self.grid(snapshot.len()).step(focus, step),
+            (Key::Escape, _) => {
                 self.selection.clear();
                 return true;
             }
-            Key::Command('a') => {
+            (Key::Command('a'), _) => {
                 self.selection.select_all(&snapshot);
                 return true;
             }
-            Key::Text(typed) if !ev.mods.cmd && !ev.mods.alt && !typed.trim().is_empty() => self
-                .type_ahead
-                .find(typed, Instant::now(), &snapshot, focus),
+            (Key::Text(typed), _) if !ev.mods.cmd && !ev.mods.alt && !typed.trim().is_empty() => {
+                self.type_ahead
+                    .find(typed, Instant::now(), &snapshot, focus)
+            }
             _ => return false,
         };
         let Some(row) = target.filter(|_| !snapshot.is_empty()) else {
@@ -344,8 +360,19 @@ impl Pane {
         } else {
             self.selection.select_only(&snapshot, row);
         }
-        tx.scroll_into_view(snapshot.entry_id(row).to_string());
+        if let Some(key) = self.line_key(row) {
+            tx.scroll_into_view(key.to_owned());
+        }
         true
+    }
+
+    /// The key of the line of the list holding entry `row`: its first entry's.
+    fn line_key(&self, row: usize) -> Option<&str> {
+        let snapshot = self.snapshot.as_ref()?;
+        let first = row - row % self.lanes.get().max(1);
+        self.keys
+            .get(snapshot.entry_id(first) as usize)
+            .map(|key| &**key)
     }
 
     /// The paths of the selected entries.
@@ -410,8 +437,19 @@ impl Pane {
         let width = cx.layout_size(LIST).map_or(f32::MAX, |[w, _]| w);
         let columns = Columns::for_width(width);
         self.columns.set(columns);
+        let layout = self.layout();
+        let lanes = match self.mode {
+            ViewMode::Icons => layout.columns((width - 2.0 * space::XS).max(0.0)),
+            _ => 1,
+        };
+        self.lanes.set(lanes);
         let count = self.snapshot.as_ref().map_or(0, |s| s.len());
+        let lines = count.div_ceil(lanes);
         let generation = self.snapshot.as_ref().map_or(0, |s| s.generation());
+        let build = match self.mode {
+            ViewMode::Icons => icon_line,
+            _ => entry_row,
+        };
         let rows = col()
             .key("pane/rows")
             .w_full()
@@ -419,25 +457,23 @@ impl Pane {
             .growth(GrowthSpec::default())
             .role("list")
             .label("Folder contents")
-            .virtual_rows(count, self.layout().row_height, row_key, entry_row)
-            .virtual_rows_version((generation, self.zoom));
-        col()
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .fill(t.content)
-            .child(self.headings(t, columns))
-            .child(
-                col()
-                    .key(LIST)
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(rows),
-            )
+            .virtual_rows(lines, layout.row_height, line_key, build)
+            .virtual_rows_version((generation, self.zoom, lanes, self.mode == ViewMode::Icons));
+        let mut pane = col().w_full().grow(1.0).min_h(0.0).fill(t.content);
+        if self.mode == ViewMode::Details {
+            pane = pane.child(self.headings(t, columns));
+        }
+        pane.child(
+            col()
+                .key(LIST)
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(rows),
+        )
     }
 
     fn headings(&self, t: &Theme, columns: Columns) -> El {
@@ -493,13 +529,125 @@ impl Pane {
     }
 }
 
-fn row_key(s: &Ui, i: usize) -> Cow<'_, str> {
+/// The key of line `line` of the list: its first entry's id.
+fn line_key(s: &Ui, line: usize) -> Cow<'_, str> {
     let pane = &s.pane;
+    let first = line * pane.lanes.get().max(1);
     let key = pane
         .snapshot
         .as_ref()
-        .and_then(|snapshot| pane.keys.get(snapshot.entry_id(i) as usize));
+        .and_then(|snapshot| pane.keys.get(snapshot.entry_id(first) as usize));
     Cow::Borrowed(key.map_or("", |key| &**key))
+}
+
+/// What every entry, in any view, does with the pointer: select on a press,
+/// drag the selection out, open on a double press.
+fn entry_handlers(entry: El, id: u32) -> El {
+    entry
+        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.pane.press(id, tx.mods()))
+        .on_drag(move |s: &mut Ui, drag, _| {
+            // The first move past the threshold hands the drag to the desktop.
+            if drag.phase == rune::Phase::Move && drag.data == 0.0 {
+                drag.data = 1.0;
+                let paths = dragged_paths(&s.pane, id);
+                s.desktop.drag_out(&paths);
+            }
+        })
+        .on_double_press(move |s: &mut Ui| {
+            s.pane.press(id, rune::Mods::default());
+            s.pane.open_focused();
+        })
+}
+
+/// An entry's theme icon at `side` points, or the interface's own.
+fn entry_glyph(s: &Ui, i: usize, side: f32, selected: bool) -> El {
+    let t = &s.theme;
+    let Some(snapshot) = s.pane.snapshot.as_ref() else {
+        return el();
+    };
+    let folder = snapshot.is_container(i);
+    // A link looks like what it points to, as in Dolphin.
+    let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
+    match s
+        .icons
+        .as_ref()
+        .and_then(|icons| icons.entry(typed, folder, side, s.scale.get()))
+    {
+        Some(image) => el().size(side, side).pixels(image.pixels()),
+        None => icon(if folder { &icons::FOLDER } else { &icons::FILE }, side).color(if selected {
+            t.on_selection
+        } else {
+            t.text_muted
+        }),
+    }
+}
+
+/// Line `line` of the icons view: its entries side by side.
+fn icon_line(s: &Ui, line: usize) -> El {
+    let pane = &s.pane;
+    let Some(snapshot) = pane.snapshot.as_ref() else {
+        return el();
+    };
+    let lanes = pane.lanes.get().max(1);
+    let start = line * lanes;
+    let end = (start + lanes).min(snapshot.len());
+    let layout = pane.layout();
+    row()
+        .w_full()
+        .h(layout.row_height)
+        .children((start..end).map(|i| icon_cell(s, i)))
+}
+
+/// Entry `i` in the icons view: its large icon over its name.
+fn icon_cell(s: &Ui, i: usize) -> El {
+    let t = &s.theme;
+    let pane = &s.pane;
+    let Some(snapshot) = pane.snapshot.as_ref() else {
+        return el();
+    };
+    let layout = pane.layout();
+    let cell = layout.cell_width.unwrap_or(layout.row_height);
+    let id = snapshot.entry_id(i);
+    let name = String::from_utf8_lossy(snapshot.name(i)).into_owned();
+    let selected = pane.selection.contains(snapshot, i);
+    let focused = pane.selection.focus_row(snapshot) == Some(i);
+    let fill = match (selected, focused) {
+        (true, _) => t.selection,
+        (false, true) => t.current,
+        (false, false) => Color::TRANSPARENT,
+    };
+    let opacity = entry_opacity(snapshot.is_hidden(i), false, selected, pane.hidden_opacity);
+    let entry = col()
+        .key(format!("e{id}"))
+        .w(cell - space::SM)
+        .h(layout.row_height - space::SM)
+        .mx(space::XS)
+        .my(space::XS)
+        .py(space::SM)
+        .gap(space::XS)
+        .items_center()
+        .radius(size::RADIUS)
+        .fill(fill)
+        .border(if selected { 1.0 } else { 0.0 }, t.accent)
+        .hover(t.hover)
+        .role("listitem")
+        .label(name.clone())
+        .focus_selected(selected)
+        .child(entry_glyph(s, i, layout.icon, selected))
+        .child(
+            text(name)
+                .font(rune::TextStyle::new(layout.name_text * t.text_scale, 400.0))
+                .color(if selected { t.on_selection } else { t.text })
+                .align(rune::Align::Center)
+                .max_lines(2)
+                .w(cell - 2.0 * space::SM),
+        );
+    let entry = entry_handlers(entry, id);
+    if opacity < 1.0 {
+        entry.dim(opacity)
+    } else {
+        entry
+    }
 }
 
 /// The paths a drag from the entry `id` carries: the selection, or the entry
@@ -537,24 +685,7 @@ fn entry_row(s: &Ui, i: usize) -> El {
     let metadata = snapshot.metadata(i);
     let columns = pane.columns.get();
     let layout = pane.layout();
-    // A link looks like what it points to, as in Dolphin.
-    let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
-    let glyph = match s
-        .icons
-        .as_ref()
-        .and_then(|icons| icons.entry(typed, folder, layout.icon, s.scale.get()))
-    {
-        Some(image) => el().size(layout.icon, layout.icon).pixels(image.pixels()),
-        None => icon(
-            if folder { &icons::FOLDER } else { &icons::FILE },
-            layout.icon,
-        )
-        .color(if selected {
-            t.on_selection
-        } else {
-            t.text_muted
-        }),
-    };
+    let glyph = entry_glyph(s, i, layout.icon, selected);
     let opacity = entry_opacity(snapshot.is_hidden(i), false, selected, pane.hidden_opacity);
     let mut line = row()
         .w_full()
@@ -568,19 +699,6 @@ fn entry_row(s: &Ui, i: usize) -> El {
         .role("listitem")
         .label(name.clone())
         .focus_selected(selected)
-        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.pane.press(id, tx.mods()))
-        .on_drag(move |s: &mut Ui, drag, _| {
-            // The first move past the threshold hands the drag to the desktop.
-            if drag.phase == rune::Phase::Move && drag.data == 0.0 {
-                drag.data = 1.0;
-                let paths = dragged_paths(&s.pane, id);
-                s.desktop.drag_out(&paths);
-            }
-        })
-        .on_double_press(move |s: &mut Ui| {
-            s.pane.press(id, rune::Mods::default());
-            s.pane.open_focused();
-        })
         // A selected entry's 2 px royal-blue edge (DESIGN.md).
         .child(
             el().key("edge")
@@ -618,6 +736,7 @@ fn entry_row(s: &Ui, i: usize) -> El {
                 .child(text(words).font(data).color(t.text_muted).truncate()),
         );
     }
+    let line = entry_handlers(line, id);
     if opacity < 1.0 {
         line.dim(opacity)
     } else {
