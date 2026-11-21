@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-21 — W-173d (step 5) The compact view on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `pane.rs`: `compact` lays the entries down columns of `Layout::rows(height)` entries, each column the mode's 248-pixel pitch at the default zoom, in a `scroll_x` viewport; only the columns in view and one either side are built, between spacers as wide as those left out; `on_scroll_offset` records the left column in a shared cell and wakes the window, and `poll` takes it (`take_scroll`); keys move through `Grid::step` with `Flow::Down` and scroll sideways to the focused column (`reveal_column`). `pane::view` is now a function of the window's state, so every view's cells reach the theme and icons.
+- **Tests:** `rust-tc doctor` PASS, 1,135 tests; new: compact fills columns downwards and builds fewer than 200 of 400 entries in a 700 × 400 window; End reaches the last entry and its column is built after the scroll. Proved by breaking: building every column, never taking the scroll, and not scrolling to the focused column each failed a test.
+- **On screen (headless `--rune --script` then `--snap`):** 60 files in columns of 8, four columns in view, the first selected after Down.
+- **Not verified:** R-101 in compact on 500,000 entries (about 36,000 columns; W-173h).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173d (step 4) The icons view on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

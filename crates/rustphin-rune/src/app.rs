@@ -111,7 +111,7 @@ pub fn closing(s: &mut Ui, _: &mut Tx) {
 
 /// Takes what arrived from the core and the desktop since the last frame.
 pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = s.pane.take_snapshots();
+    let mut changed = s.pane.take_snapshots() | s.pane.take_scroll();
     s.measure.poll(clock, s.pane.loaded_rows(), tx);
     if s.desktop.take_events() {
         s.follow_desktop();
@@ -161,6 +161,7 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Command('-') => s.pane.zoom_by(-1),
         Key::Command('0') => s.pane.zoom_by(0),
         Key::Command('1') => s.pane.set_mode(rustphin_view::layout::ViewMode::Icons),
+        Key::Command('2') => s.pane.set_mode(rustphin_view::layout::ViewMode::Compact),
         Key::Command('3') => s.pane.set_mode(rustphin_view::layout::ViewMode::Details),
         Key::Command('q') => tx.quit(),
         _ => return s.pane.key(ev, tx),
@@ -202,7 +203,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                     .color(t.text_muted),
             )
     });
-    window = window.child(s.pane.view(t, cx));
+    window = window.child(crate::pane::view(s, cx));
     if let Some(note) = blur_note {
         window = window.child(note);
     }
@@ -585,5 +586,86 @@ mod tests {
         key(&mut rt, Key::Right, Mods::default());
         key(&mut rt, Key::Right, Mods::default());
         assert_eq!(names_selected(&rt), ["Pictures"]);
+    }
+
+    /// A headless window on a folder of `n` files, `size` points large.
+    fn big_window(n: usize, size: (f32, f32)) -> (tempfile::TempDir, Runtime<Ui>) {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..n {
+            fs::write(dir.path().join(format!("file{i:04}.txt")), "x").unwrap();
+        }
+        let ui = Ui::with_store(dir.path().to_owned(), Store::new(Loaded::default()));
+        let mut rt = Runtime::new(
+            ui,
+            view,
+            size,
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        rt.update(|s, _| setup(s, std::sync::Arc::new(|| {})));
+        (dir, rt)
+    }
+
+    fn shown(rt: &Runtime<Ui>) -> Vec<(String, [f32; 4])> {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.role == "listitem" && !e.exiting)
+            .filter_map(|e| Some((e.label?, e.rect)))
+            .collect()
+    }
+
+    #[test]
+    fn compact_fills_columns_downwards_and_builds_only_those_in_view() {
+        let (_dir, mut rt) = big_window(400, (700.0, 400.0));
+        until(&mut rt, |s| s.pane.status().starts_with("400 items"));
+        let ctrl = Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        };
+        key(&mut rt, Key::Command('2'), ctrl);
+        for _ in 0..3 {
+            rt.frame(1.0 / 60.0);
+        }
+        let cells = shown(&rt);
+        let first = cells.iter().find(|(n, _)| n == "file0000.txt").unwrap().1;
+        let second = cells.iter().find(|(n, _)| n == "file0001.txt").unwrap().1;
+        assert!(
+            (first[0] - second[0]).abs() < 0.5 && second[1] > first[1],
+            "down the column"
+        );
+        assert!(
+            cells.len() < 200,
+            "only the columns in view are built: {}",
+            cells.len()
+        );
+        assert!(!cells.iter().any(|(n, _)| n == "file0399.txt"));
+    }
+
+    #[test]
+    fn scrolling_compact_sideways_builds_the_columns_reached() {
+        let (_dir, mut rt) = big_window(400, (700.0, 400.0));
+        until(&mut rt, |s| s.pane.status().starts_with("400 items"));
+        let ctrl = Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        };
+        key(&mut rt, Key::Command('2'), ctrl);
+        rt.frame(1.0 / 60.0);
+        key(&mut rt, Key::End, Mods::default());
+        for _ in 0..10 {
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(names_selected(&rt), ["file0399.txt"]);
+        assert!(
+            shown(&rt).iter().any(|(n, _)| n == "file0399.txt"),
+            "the last column is built"
+        );
     }
 }

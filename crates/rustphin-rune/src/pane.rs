@@ -4,7 +4,7 @@
 //! live updates). Selection is the core's (`Selection`, by entry id); the
 //! wording and decisions are `rustphin_view::pane`'s, as in the Qt pane.
 
-use std::{borrow::Cow, cell::Cell, path::PathBuf, sync::Arc, time::Instant};
+use std::{borrow::Cow, cell::Cell, path::PathBuf, rc::Rc, sync::Arc, time::Instant};
 
 use jiff::tz::TimeZone;
 use rune::{Color, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text};
@@ -70,8 +70,18 @@ pub struct Pane {
     zoom: usize,
     /// Details or icons (compact: W-173d's next step).
     mode: ViewMode,
-    /// Entries to a line of the grid, as the last view measured them.
+    /// Entries to a line of the grid (a column in compact), as the last view
+    /// measured them.
     lanes: Cell<usize>,
+    /// Compact: the column at the left edge, as the scroll last left it (the
+    /// scroll handler writes it and wakes the window), and the one the view
+    /// was built from.
+    compact_seen: Rc<Cell<usize>>,
+    compact_first: usize,
+    /// Compact: whole columns the viewport shows.
+    compact_visible: Cell<usize>,
+    /// Wakes the window from the scroll handler.
+    wake: Option<rune::Waker>,
     /// Hidden entries' opacity (Settings, Appearance).
     pub hidden_opacity: f32,
     /// Why the model could not start, said in the status line.
@@ -98,6 +108,10 @@ impl Default for Pane {
             zoom: DEFAULT_ZOOM,
             mode: ViewMode::Details,
             lanes: Cell::new(1),
+            compact_seen: Rc::default(),
+            compact_first: 0,
+            compact_visible: Cell::new(1),
+            wake: None,
             hidden_opacity: rustphin_view::colors::HIDDEN_OPACITY,
             error: None,
         }
@@ -108,6 +122,7 @@ impl Pane {
     /// Starts the pane's model and opens `folder`. `wake` is called from the
     /// model's thread whenever a snapshot is ready.
     pub fn start(&mut self, folder: PathBuf, wake: rune::Waker) {
+        self.wake = Some(wake.clone());
         match DirectoryModel::new(Arc::new(RealFs)) {
             Ok((mut model, events)) => {
                 let (sender, incoming) = flume::unbounded();
@@ -136,6 +151,15 @@ impl Pane {
             }
             Err(error) => self.error = Some(format!("The folder cannot be listed: {error}")),
         }
+    }
+
+    /// Takes the compact column the scroll reached; true when the columns
+    /// built must change.
+    pub fn take_scroll(&mut self) -> bool {
+        let seen = self.compact_seen.get();
+        let changed = self.mode == ViewMode::Compact && seen != self.compact_first;
+        self.compact_first = seen;
+        changed
     }
 
     /// Takes the newest snapshot; true when the view must change.
@@ -360,10 +384,26 @@ impl Pane {
         } else {
             self.selection.select_only(&snapshot, row);
         }
-        if let Some(key) = self.line_key(row) {
+        if self.mode == ViewMode::Compact {
+            self.reveal_column(row, tx);
+        } else if let Some(key) = self.line_key(row) {
             tx.scroll_into_view(key.to_owned());
         }
         true
+    }
+
+    /// Compact: scrolls sideways so entry `row`'s column shows.
+    fn reveal_column(&self, row: usize, tx: &mut Tx) {
+        let layout = self.layout();
+        let pitch = layout.cell_width.unwrap_or(1.0);
+        let column = row / self.lanes.get().max(1);
+        let visible = self.compact_visible.get().max(1);
+        let first = self.compact_first;
+        if column < first {
+            tx.scroll_to_x(LIST, column as f32 * pitch);
+        } else if column + 1 > first + visible {
+            tx.scroll_to_x(LIST, (column + 1 - visible) as f32 * pitch);
+        }
     }
 
     /// The key of the line of the list holding entry `row`: its first entry's.
@@ -432,50 +472,6 @@ impl Pane {
         }
     }
 
-    /// The column headings and the list, built only where it shows.
-    pub fn view(&self, t: &Theme, cx: &mut Cx<Ui>) -> El {
-        let width = cx.layout_size(LIST).map_or(f32::MAX, |[w, _]| w);
-        let columns = Columns::for_width(width);
-        self.columns.set(columns);
-        let layout = self.layout();
-        let lanes = match self.mode {
-            ViewMode::Icons => layout.columns((width - 2.0 * space::XS).max(0.0)),
-            _ => 1,
-        };
-        self.lanes.set(lanes);
-        let count = self.snapshot.as_ref().map_or(0, |s| s.len());
-        let lines = count.div_ceil(lanes);
-        let generation = self.snapshot.as_ref().map_or(0, |s| s.generation());
-        let build = match self.mode {
-            ViewMode::Icons => icon_line,
-            _ => entry_row,
-        };
-        let rows = col()
-            .key("pane/rows")
-            .w_full()
-            .px(space::XS)
-            .growth(GrowthSpec::default())
-            .role("list")
-            .label("Folder contents")
-            .virtual_rows(lines, layout.row_height, line_key, build)
-            .virtual_rows_version((generation, self.zoom, lanes, self.mode == ViewMode::Icons));
-        let mut pane = col().w_full().grow(1.0).min_h(0.0).fill(t.content);
-        if self.mode == ViewMode::Details {
-            pane = pane.child(self.headings(t, columns));
-        }
-        pane.child(
-            col()
-                .key(LIST)
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(rows),
-        )
-    }
-
     fn headings(&self, t: &Theme, columns: Columns) -> El {
         let heading = |label: &'static str, key: SortKey, width: Option<f32>| {
             let sorted = self.options.sort == key;
@@ -526,6 +522,159 @@ impl Pane {
             ));
         }
         line
+    }
+}
+
+/// The column headings and the list, built only where it shows.
+pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
+    let pane = &s.pane;
+    let t = &s.theme;
+    if pane.mode == ViewMode::Compact {
+        let [width, height] = cx.layout_size(LIST).unwrap_or([f32::MAX, f32::MAX]);
+        return col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .fill(t.content)
+            .child(compact(s, width, height));
+    }
+    let width = cx.layout_size(LIST).map_or(f32::MAX, |[w, _]| w);
+    let columns = Columns::for_width(width);
+    pane.columns.set(columns);
+    let layout = pane.layout();
+    let lanes = match pane.mode {
+        ViewMode::Icons => layout.columns((width - 2.0 * space::XS).max(0.0)),
+        _ => 1,
+    };
+    pane.lanes.set(lanes);
+    let count = pane.snapshot.as_ref().map_or(0, |s| s.len());
+    let lines = count.div_ceil(lanes);
+    let generation = pane.snapshot.as_ref().map_or(0, |s| s.generation());
+    let build = match pane.mode {
+        ViewMode::Icons => icon_line,
+        _ => entry_row,
+    };
+    let rows = col()
+        .key("pane/rows")
+        .w_full()
+        .px(space::XS)
+        .growth(GrowthSpec::default())
+        .role("list")
+        .label("Folder contents")
+        .virtual_rows(lines, layout.row_height, line_key, build)
+        .virtual_rows_version((generation, pane.zoom, lanes, pane.mode == ViewMode::Icons));
+    let mut shown = col().w_full().grow(1.0).min_h(0.0).fill(t.content);
+    if pane.mode == ViewMode::Details {
+        shown = shown.child(pane.headings(t, columns));
+    }
+    shown.child(
+        col()
+            .key(LIST)
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(rows),
+    )
+}
+
+/// The compact view: entries down each column, the columns side by side,
+/// scrolling sideways. RUNE virtualises vertical lists only, so only the
+/// columns in view (and one either side) are built, between spacers as
+/// wide as the columns left out.
+fn compact(s: &Ui, width: f32, height: f32) -> El {
+    let pane = &s.pane;
+    let layout = pane.layout();
+    let pitch = layout.cell_width.unwrap_or(1.0);
+    let lanes = layout.rows((height - 2.0 * space::XS).max(0.0));
+    pane.lanes.set(lanes);
+    let count = pane.snapshot.as_ref().map_or(0, |s| s.len());
+    let columns = count.div_ceil(lanes);
+    let visible = ((width / pitch).floor() as usize).max(1);
+    pane.compact_visible.set(visible);
+    let first = pane.compact_first.saturating_sub(1).min(columns);
+    let last = (pane.compact_first + visible + 1).min(columns);
+    let seen = pane.compact_seen.clone();
+    let wake = pane.wake.clone();
+    let strip = row()
+        .key("pane/columns")
+        .h_full()
+        .w(columns as f32 * pitch)
+        .py(space::XS)
+        .child(el().w(first as f32 * pitch))
+        .children((first..last).map(|column| {
+            col().key(format!("c{column}")).w(pitch).children(
+                (column * lanes..((column + 1) * lanes).min(count)).map(|i| compact_cell(s, i)),
+            )
+        }));
+    col()
+        .key(LIST)
+        .w_full()
+        .h_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .role("list")
+        .label("Folder contents")
+        .scroll_x()
+        .on_scroll_offset(move |at| {
+            let column = (at.offset[0].max(0.0) / pitch) as usize;
+            if seen.get() != column {
+                seen.set(column);
+                if let Some(wake) = &wake {
+                    wake();
+                }
+            }
+        })
+        .child(strip)
+}
+
+/// Entry `i` in the compact view: its small icon beside its name.
+fn compact_cell(s: &Ui, i: usize) -> El {
+    let t = &s.theme;
+    let pane = &s.pane;
+    let Some(snapshot) = pane.snapshot.as_ref() else {
+        return el();
+    };
+    let layout = pane.layout();
+    let id = snapshot.entry_id(i);
+    let name = String::from_utf8_lossy(snapshot.name(i)).into_owned();
+    let selected = pane.selection.contains(snapshot, i);
+    let focused = pane.selection.focus_row(snapshot) == Some(i);
+    let fill = match (selected, focused) {
+        (true, _) => t.selection,
+        (false, true) => t.current,
+        (false, false) => Color::TRANSPARENT,
+    };
+    let opacity = entry_opacity(snapshot.is_hidden(i), false, selected, pane.hidden_opacity);
+    let entry = row()
+        .key(format!("e{id}"))
+        .w(layout.cell_width.unwrap_or(1.0) - space::SM)
+        .h(layout.row_height)
+        .px(space::SM)
+        .gap(space::SM)
+        .center_y()
+        .radius(size::RADIUS)
+        .fill(fill)
+        .hover(t.hover)
+        .role("listitem")
+        .label(name.clone())
+        .focus_selected(selected)
+        .child(entry_glyph(s, i, layout.icon, selected))
+        .child(
+            text(name)
+                .font(rune::TextStyle::new(layout.name_text * t.text_scale, 400.0))
+                .color(if selected { t.on_selection } else { t.text })
+                .truncate_middle()
+                .grow(1.0)
+                .shrink(),
+        );
+    let entry = entry_handlers(entry, id);
+    if opacity < 1.0 {
+        entry.dim(opacity)
+    } else {
+        entry
     }
 }
 
