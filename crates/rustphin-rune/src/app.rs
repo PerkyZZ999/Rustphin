@@ -3314,6 +3314,33 @@ mod tests {
     }
 
     #[test]
+    fn a_submenu_near_the_window_s_bottom_stays_inside_it() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        rt.update(|s, _| {
+            let at = s.tabs.active_at();
+            crate::menu::open(s, at, 100.0, 200.0, true);
+            if let Some(menu) = s.menu.as_mut() {
+                menu.open_submenu("Compress");
+            }
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [_, y, _, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("menu/sub"))
+            .unwrap()
+            .rect;
+        assert!(
+            y + h <= 600.0,
+            "the submenu ends at {} in a window 600 high",
+            y + h
+        );
+    }
+
+    #[test]
     fn duplicate_and_a_new_folder_named_in_place() {
         let (dir, mut rt) = window();
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));

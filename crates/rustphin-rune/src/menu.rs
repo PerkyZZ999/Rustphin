@@ -44,6 +44,18 @@ pub struct Menu {
 }
 
 impl Menu {
+    /// Opens the submenu of the row named `label`, as the pointer would.
+    #[cfg(test)]
+    pub fn open_submenu(&mut self, label: &str) {
+        if let Some(cursor) = self.rows.iter().position(|row| row.label == label) {
+            self.state = Some(MenuState {
+                cursor,
+                submenu: true,
+                sub_cursor: 0,
+            });
+        }
+    }
+
     /// Whether the row named `label` is offered and can be chosen.
     #[cfg(test)]
     pub fn enabled(&self, label: &str) -> Option<bool> {
@@ -391,10 +403,16 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     if let Some(state) = state.filter(|state| state.submenu)
         && let Some(DrawnKind::Submenu(items)) = menu.rows.get(state.cursor).map(|row| &row.kind)
     {
+        // Level with its row, moved up as far as it must to stay in the
+        // window.
+        let sub_height =
+            (items.iter().map(row_height).sum::<f32>() + CHROME).min(size::MENU_VISIBLE);
         let row_top = menu.rows[..state.cursor]
             .iter()
             .map(row_height)
-            .sum::<f32>();
+            .sum::<f32>()
+            .min(window[1] - sub_height - top)
+            .max(-top);
         let beside = if left + 2.0 * size::MENU <= window[0] {
             size::MENU
         } else {
