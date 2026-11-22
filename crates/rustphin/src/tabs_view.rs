@@ -121,6 +121,7 @@ fn tab_el(s: &Ui, tab: &WorkspaceTab, current: bool, width: f32) -> El {
     }
     let mut body = col()
         .key(format!("tabs/{key}"))
+        .transition(crate::motion::grow())
         .w(width)
         .h_full()
         .fill(if current {
@@ -188,6 +189,14 @@ pub fn page(s: &Ui, cx: &mut Cx<Ui>) -> El {
         }
         page = page.child(
             col()
+                .key(format!("page/{key}/side/{side}"))
+                // The second view of a split slides in from the trailing
+                // edge (W-174e).
+                .transition(if side > 0 {
+                    crate::motion::slide_in()
+                } else {
+                    rune::Transition::none()
+                })
                 .grow(1.0)
                 .w_frac(0.0)
                 .min_w(0.0)

@@ -365,6 +365,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         .role("dialog")
         .label(shown.title)
         .description("Type to search, choose an application, then Open; Escape cancels.")
+        .transition(crate::motion::dialog())
         .modal(false, |s: &mut Ui| s.chooser = None)
         .on_key(|s: &mut Ui, ev: &KeyEvent, _: &mut Tx| match ev.key {
             Key::Enter => {
@@ -376,6 +377,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     Some(
         col()
             .key("chooser/scrim")
+            .transition(crate::motion::scrim())
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()

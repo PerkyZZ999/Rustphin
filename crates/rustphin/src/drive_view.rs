@@ -219,6 +219,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         .role("dialog")
         .label(format!("Properties: {}", sheet.title))
         .description(description)
+        .transition(crate::motion::dialog())
         .modal(true, |s: &mut Ui| s.drive = None)
         .focusable(true)
         .autofocus()
@@ -233,6 +234,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     Some(
         col()
             .key("drive/scrim")
+            .transition(crate::motion::scrim())
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()

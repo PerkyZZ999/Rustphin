@@ -11,6 +11,15 @@ written; blur during transitions allowed; RUNE's effects allowed and used
 wherever they fit (DESIGN.md amended); the directional slide kept; *Follow KDE*
 and the speed slider; after the switch.
 
+**Built 2026-11-21 (W-174a–h):** the tokens and the Animations setting; hover,
+press, selection, the gliding current row and places edge; the folder push
+both ways with the first rows staggered; breadcrumbs and the location field;
+thumbnails; view switches; the filter bar; tabs and split view; menus, the
+palette, dialogs and scrims; the activity line, a finished operation's check,
+transfer cards; Settings and Properties pages; empty states; the checksum
+verdict; the sort arrow. Not built, and why, in DESIGN.md's "Implementation
+status". The review strip is in VALIDATION.md (W-174h).
+
 ## The idea: motion that explains
 
 Rustphin is "a precise instrument: geometric, legible and calm" (DESIGN.md).

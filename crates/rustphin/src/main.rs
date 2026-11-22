@@ -19,6 +19,7 @@ mod keys;
 mod launch;
 mod measure;
 mod menu;
+mod motion;
 mod op_dialogs;
 mod ops_view;
 mod palette;

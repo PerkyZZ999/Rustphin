@@ -151,6 +151,9 @@ pub struct Pane {
     /// A band just ended: RUNE runs the press of the same release after the
     /// drag's end, which must not clear what the band selected.
     band_ended: bool,
+    /// The folder the list last showed, and whether reaching it went deeper:
+    /// which way the next folder's list slides in (W-174c).
+    shown: std::cell::RefCell<Option<(PathBuf, bool)>>,
     /// Pictures' thumbnails, asked for by the cells as they are built.
     pub thumbs: std::cell::RefCell<Thumbs>,
     finished_thumbs: Option<flume::Receiver<Thumbnail>>,
@@ -221,6 +224,7 @@ impl Pane {
             band: None,
             band_kept: Selection::default(),
             band_ended: false,
+            shown: std::cell::RefCell::default(),
             thumbs: std::cell::RefCell::default(),
             finished_thumbs: None,
             hidden_opacity: rustphin_view::colors::HIDDEN_OPACITY,
@@ -575,6 +579,21 @@ impl Pane {
             .snapshot()
             .filter(|s| !s.is_loading())
             .map(|s| s.len())
+    }
+
+    /// Whether the list of `folder` comes from deeper than the one shown
+    /// before it (into a folder, not back, up or across): the side it
+    /// slides in from (W-174c). The same folder keeps its direction.
+    fn deeper(&self, folder: &std::path::Path) -> bool {
+        let mut shown = self.shown.borrow_mut();
+        match shown.as_ref() {
+            Some((path, deeper)) if path == folder => *deeper,
+            before => {
+                let deeper = before.is_none_or(|(path, _)| folder.starts_with(path));
+                *shown = Some((folder.to_owned(), deeper));
+                deeper
+            }
+        }
     }
 
     /// Opens `folder` in the pane.
@@ -1171,11 +1190,12 @@ impl Pane {
     fn headings(&self, t: &Theme, columns: Columns, at: At) -> El {
         let heading = |label: &'static str, key: SortKey, width: Option<f32>| {
             let sorted = self.options.sort == key;
-            let arrow = match (sorted, self.options.descending) {
-                (false, _) => None,
-                (true, false) => Some(&icons::ARROW_UP),
-                (true, true) => Some(&icons::ARROW_DOWN),
-            };
+            // One arrow that turns when the order does (W-174d).
+            let arrow = sorted.then_some(if self.options.descending {
+                std::f32::consts::PI
+            } else {
+                0.0
+            });
             let mut cell = row()
                 .key(self.part(&format!("sort-{label}")))
                 .h_full()
@@ -1195,8 +1215,12 @@ impl Pane {
                 } else {
                     t.text_muted
                 }));
-            if let Some(arrow) = arrow {
-                cell = cell.child(icon(arrow, size::ICON_SMALL).color(t.text_muted));
+            if let Some(turn) = arrow {
+                cell = cell.child(
+                    el().key(self.part(&format!("sort-{label}/arrow")))
+                        .rotate(turn)
+                        .child(icon(&icons::ARROW_UP, size::ICON_SMALL).color(t.text_muted)),
+                );
             }
             match width {
                 Some(w) => cell.w(w),
@@ -1385,6 +1409,7 @@ fn filter_bar(s: &Ui, at: At, field: &TextEdit) -> El {
         );
     row()
         .key(pane.part("filter-bar"))
+        .transition(crate::motion::lower())
         .w_full()
         .h(size::FILTER_BAR)
         .pl(space::MD)
@@ -1519,6 +1544,8 @@ fn in_place(s: &Ui, at: At) -> Option<El> {
         .max_w(size::STATE_TEXT_MAX)
         .gap(space::MD)
         .items_center()
+        // Empty, loading and error states come in calmly (W-174g).
+        .transition(crate::motion::page())
         .child(icon(glyph, size::ICON_LARGE).color(ink))
         .child(
             text(heading)
@@ -1698,8 +1725,13 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
         ViewMode::Icons => icon_line,
         _ => entry_row,
     };
+    // One list per folder, so a folder change slides the old one out and
+    // the new one in, its first lines staggered (W-174c).
+    let folder = pane.state.snapshot().map(|s| s.path().to_owned());
+    let deeper = folder.as_deref().is_some_and(|folder| pane.deeper(folder));
     let rows = col()
-        .key(pane.part("rows"))
+        .key(pane.part(&format!("list-{:x}/rows", folder_key(folder.as_deref()))))
+        .transition(crate::motion::push(deeper))
         .w_full()
         .px(space::XS)
         .growth(GrowthSpec::default())
@@ -1709,7 +1741,14 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
             lines,
             layout.row_height,
             move |s: &Ui, line| line_key(s, at, line),
-            move |s: &Ui, i| build(s, at, i),
+            move |s: &Ui, i| {
+                let line = build(s, at, i).transition(crate::motion::grow());
+                if i < rustphin_view::motion::STAGGER_MAX {
+                    line.enter_delay(crate::motion::stagger(i))
+                } else {
+                    line
+                }
+            },
         )
         .virtual_rows_version((generation, pane.zoom, lanes, pane.mode == ViewMode::Icons));
     let mut shown = col().w_full().grow(1.0).min_h(0.0).fill(t.content);
@@ -1728,6 +1767,14 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
         .on_scroll_offset(move |at| scrolled.set(at.offset))
         .child(rows);
     shown.child(with_band(s, at, list))
+}
+
+/// A short, stable name for the list of `folder`.
+fn folder_key(folder: Option<&std::path::Path>) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    folder.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// The compact view: entries down each column, the columns side by side,
@@ -1931,7 +1978,11 @@ fn entry_glyph(s: &Ui, at: At, i: usize, side: f32, selected: bool) -> El {
     // A link looks like what it points to, as in Dolphin.
     let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
     if let Some(picture) = thumbnail(s, at, i, typed, side) {
+        // The picture takes the type icon's place with a cross-fade and a
+        // small scale (W-174d).
         return el()
+            .key("thumbnail")
+            .transition(crate::motion::thumbnail())
             .size(side, side)
             .pixels_fit(picture.pixels(), rune::SurfaceFit::Fit);
     }
@@ -2069,14 +2120,26 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
     let selected = pane.state.selection().contains(snapshot, i);
     let focused = pane.state.selection().focus_row(snapshot) == Some(i);
     let ink = if selected { t.on_selection } else { t.text };
-    let fill = match (selected, focused) {
-        (true, _) => t.selection,
-        (false, true) => t.current,
-        (false, false) => Color::TRANSPARENT,
+    let fill = if selected {
+        t.selection
+    } else {
+        Color::TRANSPARENT
     };
     let metadata = snapshot.metadata(i);
     let columns = pane.columns.get();
     let layout = pane.layout();
+    // The keyboard's current row: one fill that glides from row to row
+    // (W-174b), under the row's content.
+    let current = (focused && !selected).then(|| {
+        el().absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .radius(size::RADIUS)
+            .fill(t.current)
+            .matched(pane.part("current"))
+            .motion(crate::motion::snap())
+            .inert()
+    });
     let glyph = entry_glyph(s, at, i, layout.icon, selected);
     let cut = crate::hub::is_cut(&snapshot.entry_path(i));
     let opacity = entry_opacity(snapshot.is_hidden(i), cut, selected, pane.hidden_opacity);
@@ -2092,16 +2155,14 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
         .role("listitem")
         .label(name.clone())
         .focus_selected(selected)
-        // A selected entry's 2 px royal-blue edge (DESIGN.md).
+        .children(current)
+        // A selected entry's 2 px royal-blue edge (DESIGN.md), growing from
+        // the row's middle (W-174b).
         .child(
             el().key("edge")
                 .w(size::SELECTION_BAR)
-                .h_full()
-                .fill(if selected {
-                    t.accent
-                } else {
-                    Color::TRANSPARENT
-                }),
+                .h(if selected { layout.row_height } else { 0.0 })
+                .fill(t.accent),
         )
         .child(glyph)
         .child(name_or_field(s, at, i, || {

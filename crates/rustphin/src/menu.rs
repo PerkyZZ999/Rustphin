@@ -450,6 +450,7 @@ fn surface(s: &Ui, key: &str, rows: impl IntoIterator<Item = El>) -> El {
         })
         .children(rows);
     el().key(key.to_owned())
+        .transition(crate::motion::menu())
         .w_full()
         .px(HALO)
         .py(HALO)

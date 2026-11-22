@@ -303,6 +303,8 @@ fn location(s: &Ui, width: f32) -> El {
         return shell.border(2.0, t.accent).child(
             text_input(edit, t.body())
                 .key(FIELD)
+                // The crumbs' box stays; its words cross-fade (W-174c).
+                .transition(crate::motion::grow())
                 .single_line()
                 .grow(1.0)
                 .color(t.text)
@@ -354,6 +356,9 @@ fn location(s: &Ui, width: f32) -> El {
         let current = at == last;
         crumbs = crumbs.child(
             el().key(format!("toolbar/crumb-{at}"))
+                // Crumbs that stay slide to their places; new ones come
+                // in at the end, dropped ones fade (W-174c).
+                .transition(crate::motion::grow())
                 .px(space::XS)
                 .h(size::PATH_BAR - 2.0 * space::XS)
                 .center()
@@ -369,8 +374,11 @@ fn location(s: &Ui, width: f32) -> El {
                 })),
         );
         if !current {
-            crumbs =
-                crumbs.child(icon(&icons::CHEVRON_RIGHT, size::ICON_SMALL).color(t.text_muted));
+            crumbs = crumbs.child(
+                el().key(format!("toolbar/chevron-{at}"))
+                    .transition(crate::motion::grow())
+                    .child(icon(&icons::CHEVRON_RIGHT, size::ICON_SMALL).color(t.text_muted)),
+            );
         }
     }
     shell

@@ -449,13 +449,21 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             }
         }
     }
+    let mut moved = false;
     for pane in s.tabs.all_mut() {
+        let before = pane.location();
         changed |= pane.take_snapshots() | pane.take_scroll() | pane.take_thumbnails();
+        moved |= pane.location() != before;
         if let Some(folder) = pane.take_visit()
             && s.history
         {
             crate::history::visit(&folder);
         }
+    }
+    // A pane reached another folder: its lists trade places in motion,
+    // though the entries came from the model, not from an input (W-174c).
+    if moved {
+        tx.animated();
     }
     s.tabs.report();
     if let Some(keeper) = &mut s.session {
@@ -592,9 +600,16 @@ fn is_field(key: &str) -> bool {
 
 /// The window.
 pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
+    crate::motion::follow_setting(cx);
     s.scale.set(cx.env().scale);
     let t = &s.theme;
-    let mut window = col().key("window").w_full().h_full().fill(t.window);
+    let mut window = col()
+        .key("window")
+        .w_full()
+        .h_full()
+        .fill(t.window)
+        .motion(crate::motion::snap())
+        .hover_motion_within(crate::motion::instant(), crate::motion::hover_out());
     if s.own_title_bar() {
         window = window.child(chrome::title_bar(t, &s.window_title()));
     }
@@ -1013,6 +1028,112 @@ mod tests {
         until(&mut rt, |s| !names_selected_in(s).is_empty());
         assert_eq!(rt.state.tabs.workspace().tabs().count(), 2);
         assert_eq!(names_selected_in(&rt.state), ["report.txt"]);
+    }
+
+    /// The rows of the folder the pane shows now, not those leaving.
+    fn arriving_rows(rt: &Runtime<Ui>) -> Option<rune::ElementInfo> {
+        rt.elements().into_iter().find(|e| {
+            !e.exiting
+                && e.key
+                    .as_deref()
+                    .is_some_and(|key| key.contains("/list-") && key.ends_with("/rows"))
+                && e.path.contains("pane/")
+        })
+    }
+
+    #[test]
+    fn a_folder_s_list_slides_in_from_the_side_its_depth_says() {
+        let (dir, mut rt) = window();
+        fs::write(dir.path().join("Documents/report.txt"), "r").unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let documents = dir.path().join("Documents");
+        rt.update(move |s, _| s.pane_mut().open(documents));
+        until(&mut rt, |s| s.title == "Documents");
+        let rows = arriving_rows(&rt).unwrap();
+        assert!(
+            rows.rect[0] > rows.target[0],
+            "deeper: from the trailing side"
+        );
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        let rows = arriving_rows(&rt).unwrap();
+        assert_eq!(rows.rect, rows.target, "it lands where layout puts it");
+        rt.update(|s, _| {
+            s.pane_mut().back();
+        });
+        until(&mut rt, |s| s.title != "Documents");
+        let rows = arriving_rows(&rt).unwrap();
+        assert!(rows.rect[0] < rows.target[0], "back: from the leading side");
+    }
+
+    #[test]
+    fn with_animations_off_a_folder_s_list_lands_at_once() {
+        let (dir, mut rt) = window();
+        fs::write(dir.path().join("Documents/report.txt"), "r").unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|_, _| {
+            crate::prefs::with(|store| {
+                store.update(|settings| {
+                    settings.set_animations(rustphin_view::motion::Animations::Off, 100);
+                });
+            });
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let documents = dir.path().join("Documents");
+        rt.update(move |s, _| s.pane_mut().open(documents));
+        until(&mut rt, |s| s.title == "Documents");
+        rt.frame(1.0 / 60.0);
+        let rows = arriving_rows(&rt).unwrap();
+        assert_eq!(rows.rect, rows.target, "no travel");
+        assert_eq!(rows.opacity, 1.0, "no fade either");
+    }
+
+    #[test]
+    fn the_keyboard_s_current_row_glides_to_the_next() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let ctrl = Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        };
+        // Ctrl+click twice: the row keeps the keyboard, unselected. A click
+        // is an input; `animated` stands in for it here.
+        let focus_on = |rt: &mut Runtime<Ui>, name: &str| {
+            let id = rt.state.pane().id_of(name).unwrap();
+            rt.update(move |s, tx| {
+                tx.animated();
+                s.pane_mut().press(id, ctrl);
+                s.pane_mut().press(id, ctrl);
+            });
+            rt.frame(1.0 / 60.0);
+        };
+        let current = |rt: &Runtime<Ui>| {
+            let fill = rt.state.theme.current;
+            rt.elements()
+                .into_iter()
+                .find(|e| e.fill == fill && !e.exiting && e.path.contains("pane/"))
+                .map(|e| e.rect[1])
+        };
+        focus_on(&mut rt, "Documents");
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        let first = current(&rt).unwrap();
+        focus_on(&mut rt, "notes.txt");
+        let between = current(&rt).unwrap();
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        let second = current(&rt).unwrap();
+        assert!(
+            first < between && between < second,
+            "{first} {between} {second}"
+        );
     }
 
     #[test]

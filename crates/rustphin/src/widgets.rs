@@ -62,6 +62,7 @@ pub fn button<S: 'static>(
     button
         .focusable(true)
         .hover(lit)
+        .press_scale(0.97)
         .on_press_tx(move |s: &mut S, tx: &mut Tx| act(s, tx))
 }
 
@@ -83,6 +84,7 @@ pub fn icon_button<S: 'static>(
         .help(tip.to_owned())
         .focusable(true)
         .hover(t.hover)
+        .press_scale(0.97)
         .on_press_tx(move |s: &mut S, tx: &mut Tx| act(s, tx))
         .child(icon(glyph, size::ICON).color(t.text))
 }

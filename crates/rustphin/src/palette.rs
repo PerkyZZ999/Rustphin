@@ -255,6 +255,7 @@ pub fn view(s: &Ui, window_width: f32) -> Option<El> {
     }
     // The halo just outside the surface (FloatingSurface.qml, D-038).
     let halo = el()
+        .transition(crate::motion::drop_in())
         .w(width + 4.0)
         .px(2.0)
         .py(2.0)
@@ -264,6 +265,7 @@ pub fn view(s: &Ui, window_width: f32) -> Option<El> {
     Some(
         col()
             .key("palette/scrim")
+            .transition(crate::motion::scrim())
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()

@@ -474,6 +474,7 @@ pub fn on_key(s: &mut Props, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// The window.
 pub fn view(s: &Props, cx: &mut rune::Cx<Props>) -> El {
+    crate::motion::follow_setting(cx);
     let t = &s.theme;
     s.scale.set(cx.env().scale);
     let shown = s.view();
@@ -487,7 +488,9 @@ pub fn view(s: &Props, cx: &mut rune::Cx<Props>) -> El {
         .px(if s.own_title_bar { size::HAIRLINE } else { 0.0 })
         .py(if s.own_title_bar { size::HAIRLINE } else { 0.0 })
         .role("dialog")
-        .label(format!("{} \u{2014} Properties", s.title));
+        .label(format!("{} \u{2014} Properties", s.title))
+        .motion(crate::motion::snap())
+        .hover_motion_within(crate::motion::instant(), crate::motion::hover_out());
     if s.own_title_bar {
         window = window.child(title_row(s));
     }
@@ -496,7 +499,9 @@ pub fn view(s: &Props, cx: &mut rune::Cx<Props>) -> El {
     }
     window = window.child(divider(t));
     let mut page = col()
-        .key("properties/page")
+        // Each tab its own page, so a tab change cross-fades (W-174g).
+        .key(format!("properties/page/{}", s.tab))
+        .transition(crate::motion::page())
         .w_full()
         .px(space::LG)
         .py(space::LG)
@@ -1004,6 +1009,7 @@ fn choice_list(t: &Theme, choosing: Choosing, view: &View, at: [f32; 3]) -> El {
         .absolute(x - widgets::HALO, y)
         .w(w + 2.0 * widgets::HALO)
         .role("listbox")
+        .transition(crate::motion::menu())
         .modal(true, |s: &mut Props| s.choosing = None)
 }
 
@@ -1278,15 +1284,24 @@ fn checksums_page(s: &Props, view: &View, page: El) -> El {
                 .role("alert")
                 .label(verdict.words.clone())
                 .child(
-                    icon(
-                        if verdict.matches {
-                            &icons::CIRCLE_CHECK
+                    // A match's mark pops in (W-174g).
+                    el().key(format!("properties/verdict/{}", verdict.matches))
+                        .transition(if verdict.matches {
+                            crate::motion::confirm()
                         } else {
-                            &icons::TRIANGLE_ALERT
-                        },
-                        size::ICON,
-                    )
-                    .color(ink),
+                            rune::Transition::opacity()
+                        })
+                        .child(
+                            icon(
+                                if verdict.matches {
+                                    &icons::CIRCLE_CHECK
+                                } else {
+                                    &icons::TRIANGLE_ALERT
+                                },
+                                size::ICON,
+                            )
+                            .color(ink),
+                        ),
                 )
                 .child(words(t, &verdict.words).color(ink).grow(1.0).shrink()),
         );

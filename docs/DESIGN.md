@@ -93,6 +93,14 @@ typography:
     fontWeight: 400
 rounded:
   sm: 2px
+motion:
+  instant: "100ms"
+  snap: "200ms"
+  settle: "300ms"
+  reflow: "400ms"
+  confirm: "250ms bounce 0.15"
+  stagger: "12ms, at most 8 items"
+  exit: "0.75 of the entry"
 spacing:
   xs: 4px
   sm: 8px
@@ -1077,6 +1085,30 @@ dialogs, view switches); nothing rests blurred inside the window (D-043). In opa
 token becomes its solid counterpart and levels are told apart by their
 borders and tones alone.
 
+## Motion
+
+Nothing on screen jumps: every change of place, size, colour or presence
+moves, so the eye can follow it (MOTION_PLAN.md, D-043). The front matter's
+`motion` tokens are `rustphin_view::motion`; `crates/rustphin/src/motion.rs`
+turns them into RUNE springs and transitions. All springs are critically
+damped except `confirm`, for success marks only; everything leaves at 0.75 of
+its entrance's time.
+
+| Token | Used for |
+|---|---|
+| `instant` (0.10 s) | hover fills (leaving at 0.15 s), press tints, focus rings |
+| `snap` (0.20 s) | toggles, selection and its edge, the keyboard's current row, the current place's edge; the default for every colour and layout change |
+| `settle` (0.30 s) | menus, dialogs, the palette, the activity line, the filter bar, tabs, the places panel's rows, Settings and Properties pages, thumbnails |
+| `reflow` (0.40 s) | a folder's list replacing another (8 pt toward the side its depth says), view switches, the second view of a split |
+| `confirm` (0.25 s, bounce 0.15) | a finished operation's check |
+| `stagger` | the first 8 rows of a folder, transfer cards |
+
+Settings › Appearance › Motion offers *Follow KDE* (KDE's animation speed,
+none when KDE turns them off; the default), *Full* with a speed slider (0.5×
+to 2×), *Reduced* (travel lands at once, presence fades in 0.15 s) and *Off*
+(every change lands at once). Rows a virtual list builds while scrolling never
+play an entrance.
+
 ## Shapes
 
 One radius: `rounded.sm`, 2 pixels (`size::RADIUS`), on rows, cells, buttons,
@@ -1568,6 +1600,15 @@ without its node modules) with its search, page headings, section panels, switch
 segments, sliders, chips and look tiles; the mockup's 6–8 px corners, larger
 type and drop shadow were not taken, by the maintainer's choice, so the
 dialog keeps this document's 2 px corners, type scale and flat depth.
+
+Motion (W-174, MOTION_PLAN.md) is built as "Motion" above says, with these
+parts of the plan not built yet: rows travelling to new places on a sort,
+rename or live change (RUNE lays a virtual list's rows out at once, so they
+land), the rename field's shake, zoom keeping the row under the pointer,
+rolling digits for counts and sizes, the loading pulse, a drag chip and
+spring-loaded folders (drags leave through the desktop's own drag), places
+lifting while reordered, drive bars filling, the look tiles' gliding outline,
+and the motion benchmark on 500,000 entries.
 
 Where the build differs from this document today:
 

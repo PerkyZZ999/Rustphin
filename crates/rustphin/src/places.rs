@@ -519,6 +519,8 @@ pub fn view(s: &Ui) -> El {
     let side = &s.places;
     let mut list = col()
         .key("places/rows")
+        // Groups unfold and rows make room on `settle` (W-174e).
+        .motion(crate::motion::settle())
         .w_full()
         .py(space::XS)
         .role("list")
@@ -672,16 +674,23 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
         })
         .on_press(move |s: &mut Ui| press(s, at, false))
         .on_middle_press(move |s: &mut Ui, _| press(s, at, true))
-        // The current place's 2 px royal-blue edge (DESIGN.md).
-        .child(
-            el().w(size::SELECTION_BAR)
+        // The current place's 2 px royal-blue edge (DESIGN.md), gliding to
+        // the next current place (W-174e).
+        .child({
+            let edge = el()
+                .w(size::SELECTION_BAR)
                 .h(size::ICON)
                 .fill(if view.current {
                     t.accent
                 } else {
                     Color::TRANSPARENT
-                }),
-        )
+                });
+            if view.current {
+                edge.matched("places/current").motion(crate::motion::snap())
+            } else {
+                edge
+            }
+        })
         .child(icon(glyph, size::PLACE_ICON).color(if view.current {
             t.on_selection
         } else {

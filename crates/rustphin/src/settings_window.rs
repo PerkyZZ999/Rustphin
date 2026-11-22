@@ -354,6 +354,7 @@ pub const NAV: &str = "settings/pages";
 
 /// The window.
 pub fn view(s: &SettingsUi, cx: &mut rune::Cx<SettingsUi>) -> El {
+    crate::motion::follow_setting(cx);
     let t = &s.theme;
     let narrow = cx
         .layout_size("settings")
@@ -370,6 +371,8 @@ pub fn view(s: &SettingsUi, cx: &mut rune::Cx<SettingsUi>) -> El {
         .py(if s.own_title_bar { size::HAIRLINE } else { 0.0 })
         .role("dialog")
         .label("Settings")
+        .motion(crate::motion::snap())
+        .hover_motion_within(crate::motion::instant(), crate::motion::hover_out())
         .child(title_row(s, narrow))
         .child(divider(t));
     let pages = navigation(s, narrow);
@@ -686,6 +689,7 @@ fn page_view(s: &SettingsUi, groups: &[Group]) -> El {
         .child(
             col()
                 .key(format!("settings/body/{}", s.page.title()))
+                .transition(crate::motion::page())
                 .w_full()
                 .grow(1.0)
                 .shrink()
@@ -1291,6 +1295,7 @@ fn choice_list(
         .absolute(x - widgets::HALO, y)
         .w(w + 2.0 * widgets::HALO)
         .role("listbox")
+        .transition(crate::motion::menu())
         .modal(true, |s: &mut SettingsUi| s.choosing = None)
 }
 

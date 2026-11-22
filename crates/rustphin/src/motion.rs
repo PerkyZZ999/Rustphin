@@ -1,0 +1,167 @@
+//! DESIGN.md's motion tokens (`rustphin_view::motion`, W-174) as RUNE
+//! springs and transitions, and the Animations setting applied to a
+//! window's commits. Every motion in the interface comes from here.
+
+use rune::{Cx, Edge, Spring, SpringPair, Transition};
+use rustphin_view::motion as tokens;
+
+/// How much faster the clock runs when animations are off: every spring
+/// lands within the frame it starts in.
+const OFF_SPEED: f32 = 1000.0;
+
+/// A design token as a RUNE spring.
+pub fn spring(token: tokens::Spring) -> Spring {
+    Spring::new(token.duration, token.bounce)
+}
+
+/// Hover fills, press tints, focus rings.
+pub fn instant() -> Spring {
+    spring(tokens::INSTANT)
+}
+
+/// A hover fill leaving: a little slower than it came.
+pub fn hover_out() -> Spring {
+    Spring::new(tokens::INSTANT.duration * 1.5, 0.0)
+}
+
+/// Toggles, chevrons, selection, small moves.
+pub fn snap() -> Spring {
+    spring(tokens::SNAP)
+}
+
+/// Menus, dialogs, panels, rows moving.
+pub fn settle() -> Spring {
+    spring(tokens::SETTLE)
+}
+
+/// Navigation, view switches, shared-element flights.
+pub fn reflow() -> Spring {
+    spring(tokens::REFLOW)
+}
+
+/// A token's entrance with its quicker exit.
+pub fn pair(token: tokens::Spring) -> SpringPair {
+    SpringPair::new(spring(token), spring(tokens::exit(token)))
+}
+
+/// Applies Settings › Appearance › Animations (with KDE's speed under
+/// *Follow KDE*) to this commit of a window.
+pub fn follow_setting<S>(cx: &mut Cx<S>) {
+    let motion = crate::prefs::with(|store| store.motion());
+    if motion.reduced {
+        cx.reduced_motion(true);
+    }
+    cx.time_scale(if motion.off { OFF_SPEED } else { motion.speed });
+}
+
+/// A menu or submenu: scales from 0.96 at its corner and fades.
+pub fn menu() -> Transition {
+    Transition::scale(0.96).springs(pair(tokens::SETTLE))
+}
+
+/// A dialog or a question over the window: scales from 0.97 and fades.
+pub fn dialog() -> Transition {
+    Transition::scale(0.97).springs(pair(tokens::SETTLE))
+}
+
+/// The scrim under a dialog or the palette: fades.
+pub fn scrim() -> Transition {
+    Transition::opacity().springs(pair(tokens::SETTLE))
+}
+
+/// The command palette: drops 8 points and fades.
+pub fn drop_in() -> Transition {
+    Transition::offset(0.0, -tokens::PUSH)
+        .combined(Transition::opacity())
+        .springs(pair(tokens::SETTLE))
+}
+
+/// A bar that comes up from the bottom edge (the activity line).
+pub fn rise() -> Transition {
+    Transition::move_edge(Edge::Bottom)
+        .combined(Transition::opacity())
+        .springs(pair(tokens::SETTLE))
+}
+
+/// A bar that comes down from under the toolbar (the filter bar, banners).
+pub fn lower() -> Transition {
+    Transition::offset(0.0, -tokens::PUSH)
+        .combined(Transition::opacity())
+        .hold_layout()
+        .springs(pair(tokens::SETTLE))
+}
+
+/// The second view of a split: in from the trailing edge, as far as it is
+/// wide, and back out.
+pub fn slide_in() -> Transition {
+    Transition::move_edge(Edge::Trailing)
+        .combined(Transition::opacity())
+        .springs(pair(tokens::REFLOW))
+}
+
+/// Something that takes room among its neighbours (a tab, a row, a card):
+/// fades as its slot opens and closes.
+pub fn grow() -> Transition {
+    Transition::opacity()
+        .hold_layout()
+        .springs(pair(tokens::SETTLE))
+}
+
+/// A folder's list replacing another: the old one slides 8 points toward
+/// the leading edge and fades, the new one comes from the trailing side;
+/// going back mirrors it, so the direction tells depth.
+pub fn push(deeper: bool) -> Transition {
+    let way = if deeper { 1.0 } else { -1.0 };
+    let slide = |x: f32| Transition::offset(x, 0.0).combined(Transition::opacity());
+    Transition::asymmetric(slide(way * tokens::PUSH), slide(-way * tokens::PUSH))
+        .springs(pair(tokens::REFLOW))
+}
+
+/// A page or tab of Settings or Properties: content cross-fades with a
+/// short slide.
+pub fn page() -> Transition {
+    Transition::asymmetric(
+        Transition::offset(0.0, tokens::PUSH).combined(Transition::opacity()),
+        Transition::opacity(),
+    )
+    .springs(pair(tokens::SETTLE))
+}
+
+/// A success mark (a finished operation, a matching checksum): pops in.
+pub fn confirm() -> Transition {
+    Transition::scale(0.9).springs(SpringPair::new(
+        spring(tokens::CONFIRM),
+        spring(tokens::exit(tokens::CONFIRM)),
+    ))
+}
+
+/// A thumbnail replacing its type icon: scales from 0.96 and fades.
+pub fn thumbnail() -> Transition {
+    Transition::scale(0.96).springs(pair(tokens::SETTLE))
+}
+
+/// The delay before item `index` of a staggered group enters.
+pub fn stagger(index: usize) -> f32 {
+    tokens::stagger_delay(index)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exits_are_quicker_than_entrances() {
+        let springs = pair(tokens::SETTLE);
+        assert!(springs.exit.duration < springs.enter.duration);
+        assert_eq!(springs.exit.bounce, 0.0);
+    }
+
+    #[test]
+    fn going_back_mirrors_going_deeper() {
+        let (deeper, back) = (push(true), push(false));
+        assert_eq!(deeper.insertion.offset.x, tokens::PUSH);
+        assert_eq!(deeper.removal.offset.x, -tokens::PUSH);
+        assert_eq!(back.insertion.offset.x, -tokens::PUSH);
+        assert_eq!(back.removal.offset.x, tokens::PUSH);
+    }
+}

@@ -331,6 +331,7 @@ fn frame(s: &Ui, frame: Frame<'_>, body: El) -> El {
         .role("dialog")
         .label(title.to_owned())
         .description(description.to_owned())
+        .transition(crate::motion::dialog())
         .modal(false, |s: &mut Ui| cancel(s))
         .on_key(|s: &mut Ui, ev: &KeyEvent, _: &mut Tx| match ev.key {
             Key::Enter => {
@@ -341,6 +342,7 @@ fn frame(s: &Ui, frame: Frame<'_>, body: El) -> El {
         });
     col()
         .key(format!("{key}/scrim"))
+        .transition(crate::motion::scrim())
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()

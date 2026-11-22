@@ -101,7 +101,7 @@ pub fn notice_bar(s: &Ui) -> Option<El> {
     if progress.is_none() && notice.is_none() {
         return None;
     }
-    let mut bar = col().key("ops").w_full();
+    let mut bar = col().key("ops").transition(crate::motion::rise()).w_full();
     if let Some(line) = progress {
         let label = if running > 1 {
             format!("{} (and {} more)", line.label, running - 1)
@@ -182,7 +182,17 @@ pub fn notice_bar(s: &Ui) -> Option<El> {
             .border(if notice.is_error { 1.0 } else { 0.0 }, t.danger_border)
             .role("alert")
             .label(notice.text.clone())
-            .child(icon(glyph, size::ICON).color(ink))
+            .transition(crate::motion::page())
+            .child(
+                // A finished operation's check pops in (W-174g).
+                el().key(format!("ops/mark/{}", notice.icon()))
+                    .transition(if notice.icon() == "circle-check" {
+                        crate::motion::confirm()
+                    } else {
+                        rune::Transition::opacity()
+                    })
+                    .child(icon(glyph, size::ICON).color(ink)),
+            )
             .child(
                 text(notice.text.clone())
                     .font(t.body())
@@ -429,6 +439,7 @@ pub fn question(s: &Ui) -> Option<El> {
         .role("dialog")
         .label(shown.title.clone())
         .description(shown.description.clone())
+        .transition(crate::motion::dialog())
         .modal(false, |_: &mut Ui| {})
         .focusable(true)
         .autofocus()
@@ -436,6 +447,7 @@ pub fn question(s: &Ui) -> Option<El> {
     Some(
         col()
             .key("question/scrim")
+            .transition(crate::motion::scrim())
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
@@ -487,12 +499,14 @@ pub fn dialog(s: &Ui, window: [f32; 2]) -> Option<El> {
         .w(width + 2.0 * widgets::HALO)
         .role("dialog")
         .label(title)
+        .transition(crate::motion::dialog())
         .modal(true, |s: &mut Ui| s.ops_dialog = None)
         .focusable(true)
         .autofocus();
     Some(
         col()
             .key(format!("{key}/scrim"))
+            .transition(crate::motion::scrim())
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
@@ -525,7 +539,7 @@ fn transfers(s: &Ui, width: f32, height: f32) -> El {
     let graph_width = (width - 2.0 * space::LG - 2.0 * space::MD - 2.0).max(1.0);
     let shown: Vec<&str> = cards.iter().map(|card| card.id.as_str()).collect();
     let room = (height - size::DIALOG_TITLE - size::BUTTON - 6.0 * space::LG).max(size::LINE);
-    let list = cards.iter().map(|card| {
+    let list = cards.iter().enumerate().map(|(index, card)| {
         let id = card.id.clone();
         let glyph = icons::by_name(&card.icon).unwrap_or(&icons::LOADER);
         let pace = if card.pace.is_empty() {
@@ -569,6 +583,9 @@ fn transfers(s: &Ui, width: f32, height: f32) -> El {
         let stop_id = id.clone();
         col()
             .key(format!("{TRANSFERS}/{id}"))
+            // Cards stagger in; a finished one folds away (W-174g).
+            .transition(crate::motion::grow())
+            .enter_delay(crate::motion::stagger(index))
             .w_full()
             .px(space::MD)
             .py(space::MD)
