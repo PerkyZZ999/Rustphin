@@ -120,6 +120,9 @@ pub struct Pane {
     /// summing 500,000 sizes on every commit would cost the UI thread more
     /// than a frame (R-101).
     status: std::cell::RefCell<Option<(StatusKey, String)>>,
+    /// The folder's total size, per listing snapshot: summing 500,000
+    /// entries on every selection change would break R-101's 16 ms.
+    shown_size: std::cell::RefCell<Option<(std::sync::Weak<Snapshot>, Option<u64>)>>,
     /// When the listing on its way was asked for, and its generation.
     asked: Cell<Option<(Instant, u64)>>,
     /// The zoom level, `0..ZOOM_LEVELS`.
@@ -210,6 +213,7 @@ impl Pane {
             zone: TimeZone::system(),
             columns: Cell::new(Columns::for_width(f32::MAX)),
             status: std::cell::RefCell::new(None),
+            shown_size: std::cell::RefCell::new(None),
             asked: Cell::new(None),
             zoom: DEFAULT_ZOOM,
             mode: ViewMode::Details,
@@ -1166,7 +1170,22 @@ impl Pane {
         words
     }
 
-    fn status_words(&self, snapshot: &Snapshot) -> String {
+    /// The listed entries' total size, summed once per snapshot (a new one
+    /// arrives whenever sizes do).
+    fn shown_size(&self, snapshot: &Arc<Snapshot>) -> Option<u64> {
+        // A Weak keeps the old snapshot's allocation from being reused, so
+        // a new snapshot never passes for the one summed.
+        if let Some((of, size)) = &*self.shown_size.borrow()
+            && std::sync::Weak::ptr_eq(of, &Arc::downgrade(snapshot))
+        {
+            return *size;
+        }
+        let size = total_size(snapshot, 0..snapshot.len());
+        *self.shown_size.borrow_mut() = Some((Arc::downgrade(snapshot), size));
+        size
+    }
+
+    fn status_words(&self, snapshot: &Arc<Snapshot>) -> String {
         let selected = self.state.selection().rows(snapshot);
         let parts = status_parts(&StatusFacts {
             shown: snapshot.len(),
@@ -1174,7 +1193,7 @@ impl Pane {
             total: snapshot.total(),
             selected: selected.len(),
             loading: snapshot.is_loading(),
-            shown_size: total_size(snapshot, 0..snapshot.len()),
+            shown_size: self.shown_size(snapshot),
             selected_size: total_size(snapshot, selected.iter().copied()),
             ..StatusFacts::default()
         });
