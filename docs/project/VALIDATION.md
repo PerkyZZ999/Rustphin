@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-22 — The trial build replaced with the details columns, at the maintainer's request
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Installed:** `~/.local/bin/rustphin`, the release build of `d66cad0` (checksum equal to the build's); the build it replaces (`c8cd6a0`) kept as `rustphin.pre-w187-backup` (checksum equal to the old one). The running Rustphin was idle (no CPU, no writes, no file open for writing but GPU buffers) and was ended with `rustphin --quit`. `25b7d28` was in place for a few minutes first and was never launched on the desktop: its smoke test found W-190.
+- **Seen:** the installed binary in an isolated KWin session with its own home and a settings file as older builds write it: no notice; Name, Type, Size, Modified, aligned; a sort saved and kept over a restart, still without a notice.
+- **Not verified:** a launch on the maintainer's desktop. A running Dolphin still owned `org.freedesktop.FileManager1`; nothing about it was changed.
+- **Waiver:** none
+- **Follow-up:** the trial continues on this build.
+
 ### 2026-11-22 — W-190 An older settings file is understood whole
 - **Phase:** 6 Implement
 - **Result:** pass
