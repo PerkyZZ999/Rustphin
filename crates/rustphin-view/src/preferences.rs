@@ -46,6 +46,8 @@ pub struct Loaded {
     pub window_path: Option<PathBuf>,
     /// Why the window size file is kept as it is, if so.
     pub window_issue: Option<FileIssue>,
+    /// Settings in the file this build did not take as written.
+    pub not_understood: Vec<String>,
 }
 
 impl Loaded {
@@ -56,6 +58,10 @@ impl Loaded {
             .as_deref()
             .map_or(Ok(None), rustphin_platform::config::read);
         let saved = matches!(read, Ok(Some(_)));
+        let not_understood = match &read {
+            Ok(Some(text)) => Settings::not_understood(text),
+            _ => Vec::new(),
+        };
         let (settings, issue) = Settings::read(read);
         if let Some(issue) = &issue {
             tracing::warn!(%issue, "the settings file is kept for this run");
@@ -99,6 +105,7 @@ impl Loaded {
             window_size,
             window_path,
             window_issue,
+            not_understood,
         }
     }
 }
@@ -125,6 +132,7 @@ pub struct Store {
     folder_views: FolderViews,
     folder_writer: Option<Writer>,
     folder_issue: Option<FileIssue>,
+    not_understood: Vec<String>,
     view_epoch: u64,
     window_size: WindowSize,
     window_writer: Option<Writer>,
@@ -149,6 +157,7 @@ impl Store {
                 .filter(|_| loaded.folder_issue.is_none())
                 .map(Writer::new),
             folder_issue: loaded.folder_issue,
+            not_understood: loaded.not_understood,
             // Kept as the others are: not over a file this run could not
             // read whole (W-160).
             window_writer: loaded
@@ -229,14 +238,21 @@ impl Store {
             return Vec::new();
         }
         self.told = true;
-        [
+        let mut notices: Vec<String> = [
             (&self.issue, SavedFile::Settings),
             (&self.folder_issue, SavedFile::FolderViews),
             (&self.window_issue, SavedFile::WindowSize),
         ]
         .into_iter()
         .filter_map(|(issue, file)| issue.as_ref().map(|issue| issue.notice(file)))
-        .collect()
+        .collect();
+        if !self.not_understood.is_empty() {
+            notices.push(format!(
+                "Some settings in settings.toml were not understood and use their defaults: {}. They are replaced the next time a setting changes.",
+                self.not_understood.join(", ")
+            ));
+        }
+        notices
     }
 
     /// Where the folders' views are saved; `None` when they are not.
@@ -520,6 +536,32 @@ mod tests {
             Some(dir.path().join("settings.toml").as_path())
         );
         assert!(store.take_notices().is_empty());
+    }
+
+    /// A value this build does not know stands at its default and the user
+    /// is told which, once; the file is still saved to (it is only lenient).
+    #[test]
+    fn settings_not_understood_are_named() {
+        let dir = tempfile::tempdir().unwrap();
+        // Every setting as this build writes them: all understood.
+        let whole = Settings::default()
+            .to_toml()
+            .replace("version = 0", "version = 3");
+        assert!(whole.contains("version = 3"), "{whole}");
+        assert!(Settings::not_understood(&whole).is_empty());
+        let text = whole.replace("animations = \"follow-kde\"", "animations = \"wild\"");
+        assert!(text.contains("\"wild\""), "{text}");
+        let mut loaded = loaded_at(dir.path(), &text);
+        loaded.not_understood = Settings::not_understood(&text);
+        let mut store = Store::new(loaded);
+        let notices = store.take_notices();
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert!(
+            notices[0].contains(": appearance.animations."),
+            "{notices:?}"
+        );
+        assert!(store.path().is_some(), "still saved to");
+        assert!(store.take_notices().is_empty(), "told once");
     }
 
     #[test]

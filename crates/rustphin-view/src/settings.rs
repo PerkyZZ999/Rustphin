@@ -366,6 +366,28 @@ pub enum Click {
     Single,
 }
 
+/// Adds to `lost` the path of each value in `written` that `kept` does not
+/// hold the same.
+fn differences(at: &str, written: &toml::Table, kept: &toml::Table, lost: &mut Vec<String>) {
+    for (key, value) in written {
+        let path = if at.is_empty() {
+            key.clone()
+        } else {
+            format!("{at}.{key}")
+        };
+        match (value, kept.get(key)) {
+            (toml::Value::Table(inner), Some(toml::Value::Table(kept))) => {
+                differences(&path, inner, kept, lost);
+            }
+            (toml::Value::Table(inner), None) => {
+                differences(&path, inner, &toml::Table::new(), lost)
+            }
+            (value, Some(kept)) if value == kept => {}
+            _ => lost.push(path),
+        }
+    }
+}
+
 /// Like [`lenient`] for a choice that is on unless the file says otherwise.
 fn lenient_true<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
     let value = toml::Value::deserialize(deserializer)?;
@@ -879,6 +901,29 @@ impl Settings {
             decoded.value.map(Self::upgraded).unwrap_or_default(),
             decoded.issue,
         )
+    }
+
+    /// The settings in `text` (the saved file, in this build's format)
+    /// that were not taken as written: a value this build does not know,
+    /// which stands at its default, or one clamped into range. Named by
+    /// their path, as `appearance.animations`; they are replaced by what
+    /// is used the next time the settings are saved.
+    pub fn not_understood(text: &str) -> Vec<String> {
+        let Ok(written) = toml::from_str::<toml::Table>(text) else {
+            return Vec::new();
+        };
+        let (settings, issue) = Self::read(Ok(Some(text.to_owned())));
+        if issue.is_some()
+            || written.get("version").and_then(toml::Value::as_integer) != Some(i64::from(VERSION))
+        {
+            return Vec::new();
+        }
+        let Ok(kept) = toml::from_str::<toml::Table>(&settings.to_toml()) else {
+            return Vec::new();
+        };
+        let mut lost = Vec::new();
+        differences("", &written, &kept, &mut lost);
+        lost
     }
 
     /// The settings as TOML text.
