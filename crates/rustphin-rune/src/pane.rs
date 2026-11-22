@@ -650,6 +650,11 @@ impl Pane {
         self.save_view();
     }
 
+    /// The number that keys this pane's elements apart from other panes'.
+    pub fn serial(&self) -> u32 {
+        self.serial
+    }
+
     /// The view shown: details, icons or compact.
     #[cfg(test)]
     pub fn mode(&self) -> ViewMode {

@@ -25,8 +25,19 @@ pub struct Desktop {
     pub blur_offered: bool,
     /// Where a drag of files is over the window, in window points.
     pub drag_over: Option<(f64, f64)>,
-    /// The files dropped last (shown until W-173g copies them).
-    pub dropped: Vec<PathBuf>,
+    /// Files dropped on the window, waiting for the window to take them.
+    pub dropped: Option<Dropped>,
+}
+
+/// Files dropped on the window.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dropped {
+    /// Where, in window points.
+    pub at: (f32, f32),
+    /// The files.
+    pub paths: Vec<PathBuf>,
+    /// What the drop should do; `None` asks.
+    pub action: Option<rustphin_platform::wayland::dnd::DropAction>,
 }
 
 /// Services found for a new window, handed to its state.
@@ -88,9 +99,18 @@ impl Desktop {
                         self.drag_over = Some((x, y));
                     }
                     DndEvent::Left => self.drag_over = None,
-                    DndEvent::Dropped { paths, .. } => {
+                    DndEvent::Dropped {
+                        x,
+                        y,
+                        paths,
+                        action,
+                    } => {
                         self.drag_over = None;
-                        self.dropped = paths;
+                        self.dropped = Some(Dropped {
+                            at: (x as f32, y as f32),
+                            paths,
+                            action,
+                        });
                     }
                     DndEvent::DragFinished { .. } | DndEvent::DragCancelled => {}
                 }

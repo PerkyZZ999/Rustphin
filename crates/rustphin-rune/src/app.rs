@@ -320,6 +320,13 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed |= operations;
     changed |= crate::ops_view::follow_dialog(s);
     changed |= adopt_settings(s);
+    // Files dropped on the window go where they landed.
+    if let Some(dropped) = s.desktop.dropped.take() {
+        let (x, y) = dropped.at;
+        tx.element_at::<Ui>(x, y, move |s, picked, _| {
+            crate::pane_ops::drop_at(s, picked.as_ref().map(rune::Picked::path), dropped);
+        });
+    }
     // Administrator mode began or ended: the panes list through its helper.
     let admin = s.admin();
     if admin != s.admin_shown {
@@ -496,13 +503,12 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if s.own_title_bar() {
         window = window.child(chrome::title_bar(t, &s.title));
     }
-    // Each pane has its status line; the window's says what a drag from
-    // another application is doing, until W-173g drops into the panes.
-    let said = match (&s.desktop.drag_over, s.desktop.dropped.is_empty()) {
-        (Some(_), _) => Some("Drop to copy or move here".to_owned()),
-        (None, false) => Some(format!("Dropped {} item(s)", s.desktop.dropped.len())),
-        (None, true) => None,
-    };
+    // Each pane has its status line; the window's says a drag of files is
+    // over it.
+    let said = s
+        .desktop
+        .drag_over
+        .map(|_| "Drop to copy or move here".to_owned());
     let notice_line = said.map(|said| {
         row()
             .key("notice")
@@ -2906,6 +2912,53 @@ mod tests {
                 .any(|n| n.ends_with(".txt") && n != "notes.txt")
         });
         until(&mut rt, |s| s.pane().rename.is_some());
+    }
+
+    #[test]
+    fn files_dropped_go_into_the_folder_they_land_on() {
+        use rustphin_platform::wayland::dnd::DropAction;
+        let (dir, mut rt) = window();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("a.txt"), "a").unwrap();
+        fs::write(outside.path().join("b.txt"), "b").unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let drop_at = |rt: &mut Runtime<Ui>, at: (f32, f32), name: &str, action| {
+            let paths = vec![outside.path().join(name)];
+            rt.update(move |s, _| {
+                s.desktop.dropped = Some(crate::desktop::Dropped { at, paths, action });
+            });
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            rt.frame(1.0 / 60.0);
+        };
+        // On a folder's row: into it.
+        let [x, y, w, h] = rect_of(&rt, "Documents");
+        drop_at(
+            &mut rt,
+            (x + w / 4.0, y + h / 2.0),
+            "a.txt",
+            Some(DropAction::Copy),
+        );
+        until(&mut rt, |_| dir.path().join("Documents/a.txt").exists());
+        assert!(outside.path().join("a.txt").exists(), "copied, not moved");
+        // On the list's empty space, moved: into the folder shown.
+        let [lx, ly, lw, lh] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(rt.state.pane().list_key()))
+            .unwrap()
+            .rect;
+        drop_at(
+            &mut rt,
+            (lx + lw / 2.0, ly + lh - 10.0),
+            "b.txt",
+            Some(DropAction::Move),
+        );
+        until(&mut rt, |_| dir.path().join("b.txt").exists());
+        assert!(!outside.path().join("b.txt").exists(), "moved");
     }
 
     #[test]

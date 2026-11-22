@@ -212,6 +212,56 @@ pub fn to_other_view(s: &mut Ui, moving: bool) {
     }
 }
 
+/// Files dropped on the window at the element `picked` (its path in the
+/// element tree): on a place, folders become places; on a folder of a pane,
+/// they go into it; elsewhere in a pane, into the folder it shows.
+pub fn drop_at(s: &mut Ui, picked: Option<&str>, dropped: crate::desktop::Dropped) {
+    let Some(path) = picked else { return };
+    let parts: Vec<&str> = path.split('/').collect();
+    let after = |name: &str| {
+        parts
+            .iter()
+            .position(|part| *part == name)
+            .and_then(|at| parts.get(at + 1))
+            .and_then(|next| next.parse::<usize>().ok())
+    };
+    if let Some(at) = after("places") {
+        let folders = dropped
+            .paths
+            .into_iter()
+            .filter(|path| path.is_dir())
+            .collect();
+        let effects = s.places.panel.drop_folders(folders, Some(at));
+        crate::places::apply(s, effects);
+        return;
+    }
+    let Some(serial) = after("pane") else { return };
+    let admin = s.admin();
+    let Some(pane) = s
+        .tabs
+        .all_mut()
+        .find(|pane| pane.serial() as usize == serial)
+    else {
+        return;
+    };
+    if pane.trash_dir().is_some() {
+        return;
+    }
+    let Some(snapshot) = pane.snapshot().cloned() else {
+        return;
+    };
+    // shortcut: a row's key is its entry id in the details view only; in the
+    // icons and compact views a drop goes into the folder shown.
+    let into = after("rows")
+        .and_then(|id| (0..snapshot.len()).find(|&row| snapshot.entry_id(row) as usize == id))
+        .filter(|&row| snapshot.is_container(row))
+        .map_or_else(
+            || snapshot.path().to_owned(),
+            |row| snapshot.entry_path(row),
+        );
+    hub::drop_files(dropped.paths, into, dropped.action, admin);
+}
+
 /// The New menu's templates, from the user's and the system's folders:
 /// read once in the background; KDE's built-in ones until then.
 pub fn new_files() -> Vec<rustphin_platform::templates::NewFile> {

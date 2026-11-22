@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173g (step 1) Files dropped on a RUNE window go where they land
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune`: a drop reported by `rustphin_platform::wayland::dnd` is kept with its point and action (`desktop::Dropped`); the window's next poll asks RUNE which element is there (`Tx::element_at`) and `pane_ops::drop_at` sends it: onto a place, the folders become places (`PlacesPanel::drop_folders`); onto a folder's row, into that folder; elsewhere in a pane, into the folder shown (not into the trash); copy, move or the question when the compositor named no action, through the hub's `drop_files` (back, as the Qt hub's, with `droppable` leaving out drops onto themselves). Drags between the window's own panes go out and come back the same way. The "Dropped n items" placeholder is gone.
+- **Tests:** `rust-tc doctor` PASS, 1,235 tests; new: files dropped go into the folder they land on (copied onto a folder's row, moved onto the list's empty space). Proved by breaking three parts (the folder under the drop, the action, taking the drop); each failed.
+- **Limits:** `shortcut:` a row's key is its entry id in the details view only; in the icons and compact views a drop goes into the folder shown, not the folder cell under it. Drops onto places and the question without an action are not covered by a test. A real drag from Dolphin and a non-KDE application waits for kwin-mcp at parity (W-173h).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173f (step 11) The toolbar's New menu on RUNE; W-173f done
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass
