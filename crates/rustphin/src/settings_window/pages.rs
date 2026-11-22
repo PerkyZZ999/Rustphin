@@ -651,7 +651,7 @@ pub fn shortcuts(s: &SettingsUi) -> El {
                     .px(space::LG)
                     .gap(space::XS)
                     .center_y()
-                    .role("text")
+                    .role("group")
                     .label(format!("{}: {}", shortcut.name, shortcut.keys.join(" or ")))
                     .child(text(shortcut.name).font(t.body()).color(t.text).grow(1.0));
                 for (part, keys) in shortcut.keys.iter().enumerate() {
@@ -751,7 +751,7 @@ pub fn about(s: &SettingsUi) -> El {
                                 .child(text("Rustphin").font(t.heading()).color(t.text))
                                 .child(
                                     key_cap(t, version)
-                                        .role("text")
+                                        .role("group")
                                         .label(format!("Version {version}")),
                                 ),
                         )
@@ -802,14 +802,19 @@ pub fn about(s: &SettingsUi) -> El {
                     .gap(space::LG)
                     .center_y()
                     .child(
-                        text(settings_file.clone())
-                            .font(t.data())
-                            .color(t.text)
-                            .truncate_middle()
+                        // Around the words: a text's own label is never
+                        // heard (W-186).
+                        col()
                             .grow(1.0)
                             .shrink()
-                            .role("text")
-                            .label(format!("Settings file: {settings_file}")),
+                            .role("group")
+                            .label(format!("Settings file: {settings_file}"))
+                            .child(
+                                text(settings_file.clone())
+                                    .font(t.data())
+                                    .color(t.text)
+                                    .truncate_middle(),
+                            ),
                     )
                     .child(widgets::button(
                         t,

@@ -1,5 +1,18 @@
 # Validation evidence
 
+### 2026-11-22 — W-186 Six labels that a screen reader did not hear
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Cause:** over AT-SPI a text's name is what it shows, so a label on a `role("text")` is lost. Six uses, not five: a drive's legend and facts, Settings' badge, shortcuts, version and the settings file's path.
+- **Fix:** labelled groups. The path, an element that is words, stayed a text as a group too (seen over AT-SPI after the first fix): its label is on a container around it now.
+- **Tests:** one new over every Settings page and the drive test extended; both failed before, the first again for the path.
+- **Read over AT-SPI** (release, isolated KWin, own home): "Version 0.1.0", the shortcuts ("Home folder: Alt+Home"), "Settings file: …" as named panels.
+- **Found on the way:** under a load of 37 to 46 a details test took a folder's running total ("0 B…") for its final one and failed; its wait now passes over running totals. Six runs of the crate's tests under a load of 45 to 59 then passed.
+- **Gate:** `rust-tc doctor` PASS.
+- **Not verified:** over AT-SPI a drive's Properties and the badge (the same role and test; real drives are not clicked), any screen reader (D-023).
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-22 — W-194 The trial's CPU and memory since folder sizes
 - **Phase:** 6 Implement
 - **Result:** pass

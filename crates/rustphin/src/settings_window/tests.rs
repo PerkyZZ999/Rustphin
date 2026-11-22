@@ -104,6 +104,29 @@ fn the_pages_are_listed_and_a_switch_changes_its_setting_at_once() {
     );
 }
 
+/// W-186: over AT-SPI a text's name is what it shows, so a label given to
+/// one is never heard; a labelled group says its label.
+#[test]
+fn nothing_labelled_in_settings_is_a_text_which_would_lose_its_label() {
+    let (mut rt, _) = window();
+    let mut lost = Vec::new();
+    for page in Page::ALL {
+        rt.update(move |s, _| s.page = page);
+        frame(&mut rt);
+        lost.extend(
+            rt.elements()
+                .into_iter()
+                // An element that is words stays a text whatever role it is
+                // given (seen over AT-SPI), so the label goes around it.
+                .filter(|e| {
+                    !e.exiting && (e.role == "text" || (e.role == "group" && e.text.is_some()))
+                })
+                .filter_map(|e| Some((page, e.label?))),
+        );
+    }
+    assert_eq!(lost, []);
+}
+
 #[test]
 fn the_search_shows_the_pages_it_finds_and_says_when_none() {
     let (mut rt, _) = window();

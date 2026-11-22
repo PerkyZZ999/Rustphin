@@ -3684,6 +3684,14 @@ mod tests {
         for legend in ["Used", "Free", "Total"] {
             assert!(words.contains(&legend.to_owned()), "{legend}");
         }
+        // W-186: a text loses its label over AT-SPI.
+        let lost: Vec<String> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| !e.exiting && e.role == "text")
+            .filter_map(|e| e.label)
+            .collect();
+        assert_eq!(lost, Vec::<String>::new());
         press_key(&mut rt, Key::Escape);
         assert!(rt.state.drive.is_none(), "Escape closes it");
         // Not mounted: no ring, the note says why.
@@ -4995,9 +5003,10 @@ mod tests {
     /// Runs the window until words starting `wanted` are shown.
     fn until_said(rt: &mut Runtime<Ui>, wanted: &str) {
         let start = Instant::now();
+        // A count still running ("0 B…", on a loaded machine) is not yet it.
         while !words_shown(rt)
             .iter()
-            .any(|words| words.starts_with(wanted))
+            .any(|words| words.starts_with(wanted) && !words.ends_with('\u{2026}'))
         {
             assert!(
                 start.elapsed() < Duration::from_secs(20),

@@ -1055,7 +1055,7 @@ fn control_view(s: &SettingsUi, setting: &Row) -> Option<El> {
         Control::Badge { label: words } => row()
             .gap(space::XS)
             .center_y()
-            .role("text")
+            .role("group")
             .label(format!("{}: {words}", setting.label))
             .child(icon(&icons::CIRCLE_CHECK, size::ICON).color(t.success))
             .child(text(*words).font(t.strong()).color(t.success)),

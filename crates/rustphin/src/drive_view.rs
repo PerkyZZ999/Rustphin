@@ -95,7 +95,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
             row()
                 .w_full()
                 .gap(space::SM)
-                .role("text")
+                .role("group")
                 .label(format!("{label}: {value}"))
                 .child(
                     el().mt(2.0)
@@ -134,7 +134,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
             row()
                 .w_full()
                 .gap(space::SM)
-                .role("text")
+                .role("group")
                 .label(format!("{label}: {value}"))
                 .child(
                     el().w(size::PROPERTIES_LABEL)
