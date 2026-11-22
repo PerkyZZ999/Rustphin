@@ -1854,6 +1854,42 @@ fn permissions_change_and_come_back_and_a_failure_changes_nothing() {
     assert_eq!(mode_of(&path), 0o644);
 }
 
+/// A link's permissions and group are not changed through it: the change
+/// would land on its target and an undo would set the target to the link's
+/// own 0o777.
+#[test]
+fn a_link_s_permissions_and_group_are_refused() {
+    let d = dirs();
+    let target = d.src.join("target");
+    file(&target, "hi");
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
+    let link = d.src.join("link");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    for request in [
+        Request::SetMode {
+            path: link.clone(),
+            mode: 0o600,
+        },
+        Request::SetGroup {
+            path: link.clone(),
+            group: 0,
+        },
+    ] {
+        let refused = run(
+            &RealFs,
+            &NoTrash,
+            &NoForeignReader,
+            &request,
+            &mut Script::default(),
+        );
+        assert!(
+            matches!(refused, Err(OpError::IsALink(_))),
+            "{request:?}: {refused:?}"
+        );
+    }
+    assert_eq!(mode_of(&target), 0o644, "the target is untouched");
+}
+
 /// W-170: a file's group changes to another of the user's groups, comes
 /// back on undo, and a failed change leaves it as it was. Skipped where the
 /// user belongs to only one group (nothing to change to).

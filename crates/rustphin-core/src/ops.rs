@@ -234,6 +234,10 @@ pub enum OpError {
     /// The destination is not a directory.
     #[error("\"{}\" is not a folder", .0.display())]
     NotADirectory(PathBuf),
+    /// A symbolic link's permissions or group were to change: the change
+    /// would reach what it points to, and its undo could not put that back.
+    #[error("\"{}\" is a link; change what it points to instead", .0.display())]
+    IsALink(PathBuf),
     /// Rustphin cannot open or make this kind of archive itself.
     #[error("\"{}\" is not an archive Rustphin can open", .0.display())]
     NotAnArchive(PathBuf),
@@ -858,6 +862,9 @@ impl Engine<'_> {
     fn set_mode(&mut self, path: &Path, mode: u32) -> Result<(), OpError> {
         let mode = mode & 0o7777;
         let before = self.fs.info(path).map_err(io_error(path))?;
+        if before.kind == EntryKind::Symlink {
+            return Err(OpError::IsALink(path.to_owned()));
+        }
         if before.mode == mode {
             return Ok(());
         }
@@ -873,6 +880,9 @@ impl Engine<'_> {
 
     /// Gives `path` to group `group`. The group it already has changes nothing.
     fn set_group(&mut self, path: &Path, group: u32) -> Result<(), OpError> {
+        if self.fs.info(path).map_err(io_error(path))?.kind == EntryKind::Symlink {
+            return Err(OpError::IsALink(path.to_owned()));
+        }
         let previous = self.fs.group(path).map_err(io_error(path))?;
         if previous == group {
             return Ok(());
