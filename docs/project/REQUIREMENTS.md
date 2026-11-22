@@ -260,13 +260,13 @@ Conventions:
 ### R-025 — Folder sizes (v0.2.0, D-046)
 - **Priority:** should.
 - **Acceptance:**
-  - [ ] With a warm cache every child's size of a 500,000-file tree shows
+  - [x] With a warm cache every child's size of a 500,000-file tree shows
     within 250 ms on the maintainer's machine, a folder under 10,000 files
     within 50 ms.
-  - [ ] Totals equal `du -s --apparent-size` less the folders' own sizes, on
+  - [x] Totals equal `du -s --apparent-size` less the folders' own sizes, on
     fixtures with hard links, links, unreadable folders and deep trees.
-  - [ ] Leaving a folder stops its counting within 50 ms.
-  - [ ] While counting, scrolling keeps R-101 (at most 5% dropped frames) and
+  - [x] Leaving a folder stops its counting within 50 ms.
+  - [x] While counting, scrolling keeps R-101 (at most 5% dropped frames) and
     R-102's memory limits hold.
 - **Validation:** walk tests on fixture trees, model tests over a fake walker,
   headless window tests, isolated-session scenarios (UI_SCENARIOS.md,
@@ -287,7 +287,7 @@ Conventions:
 - **Priority:** should
 - **Acceptance:**
   - [x] Resident memory with one 500,000-entry directory open stays under 400 MB; closing the tab returns to within 50 MB of the starting figure.
-- **Validation:** bench; W-073b (2026-10-22, GPUI interface), final default release in isolated KWin: 130332 KiB small baseline, 162124 KiB large/details tab, 150112 KiB after closing that tab (19.3 MiB above baseline). Qt interface (W-114d): own memory 124–156 MB with 500,000 entries and their details; closing the tab (W-150, 2026-11-15, release build): 247,976 KiB with a small folder, 302,640 KiB with the 500,000-entry tab in details, 290,948 KiB after closing it (42.9 MiB above the start; RssAnon 79,548 → 134,084 → 122,392 KiB). RUNE with W-188 (2026-11-22, release build, details with nine facts an entry): 113,348 KiB with a small folder, 251,156 KiB with the 500,000-entry tab (peak 274,432), 162,852 KiB after closing it (48.3 MiB above the start). Reloading such a folder grew memory by about 25 MB each time until W-115 capped the allocator's arenas (2026-11-15).
+- **Validation:** bench; W-073b (2026-10-22, GPUI interface), final default release in isolated KWin: 130332 KiB small baseline, 162124 KiB large/details tab, 150112 KiB after closing that tab (19.3 MiB above baseline). Qt interface (W-114d): own memory 124–156 MB with 500,000 entries and their details; closing the tab (W-150, 2026-11-15, release build): 247,976 KiB with a small folder, 302,640 KiB with the 500,000-entry tab in details, 290,948 KiB after closing it (42.9 MiB above the start; RssAnon 79,548 → 134,084 → 122,392 KiB). RUNE with W-188 (2026-11-22, release build, details with nine facts an entry): 113,348 KiB with a small folder, 251,156 KiB with the 500,000-entry tab (peak 274,432), 162,852 KiB after closing it (48.3 MiB above the start). With folders' sizes (W-189d, the same day), a closed tab's free memory handed back: 110,228 → 250,376 KiB (peak 257,228) → 119,688 (9.2 MiB above the start). Reloading such a folder grew memory by about 25 MB each time until W-115 capped the allocator's arenas (2026-11-15).
 
 ### R-103 — Data safety
 - **Priority:** must

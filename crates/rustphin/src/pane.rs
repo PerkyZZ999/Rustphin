@@ -84,6 +84,13 @@ enum Incoming {
 /// whether it is still loading, and the selection's revision.
 type StatusKey = (u64, usize, bool, u64, bool);
 
+/// A pane that listed this many entries gives their memory back to the
+/// system once it is gone (R-102).
+const LARGE_LISTING: usize = 50_000;
+
+/// How long the window has to drop what it showed of a pane that is gone.
+const LET_GO: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// How long the status line says a reload happened (W-168).
 const RELOADED_FOR: std::time::Duration = std::time::Duration::from_millis(2500);
 
@@ -384,6 +391,14 @@ impl Pane {
                                 break;
                             }
                             wake();
+                        }
+                        if keys.len() >= LARGE_LISTING {
+                            drop((keys, sender));
+                            // Until the model's last thread has let go of it,
+                            // and then the window of its rows.
+                            events.iter().for_each(drop);
+                            std::thread::sleep(LET_GO);
+                            rustphin_platform::memory::release_free();
                         }
                     });
                 if let Err(error) = spawned {

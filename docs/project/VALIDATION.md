@@ -1,5 +1,17 @@
 # Validation evidence
 
+### 2026-11-22 — W-189d Folder sizes on screen; R-025 met
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Seen** (release, isolated KWin, own home, FS1–FS4): every fixture total equal to `du -s --apparent-size` (3,600,000, 0, 50,000 with a hard link once, 1,500 with "+" and its tooltip, 12), a link to a folder the dash; hidden folders counted when shown; the sort by size both ways; every total at once on going back; Properties the same 3,600,000 bytes; Off in Settings, reached with Tab, and the open window following.
+- **W-191 on screen (AD1, the stand-in helper):** the tab open when the mode began was listed through the helper (`listDir` in its log) and kept the dash; its total returned on leaving.
+- **Speed:** `/usr` (651,000 files): running totals with an ellipsis in the frame 120 ms after Enter, every total in the one at 250 ms, the same bytes as du; no commit over 16 ms. A folder of 295 files 10.6 ms (W-189a). Leaving stops within 50 ms (tested, W-189b).
+- **Scroll benchmark:** 20,000 folders recounting as often as they may: 6–9 of 1,200 intervals dropped (at most 0.75%), PASS. With another process also counting `/usr` without pause: 44–58 (at most 4.83%), PASS but near the 5%; 18–24 under that load with sizes off.
+- **Found measuring, R-102:** closing a 500,000-entry tab left 53.8 and 58.9 MiB with counting (48.4 without): glibc keeps freed small blocks. The pane's thread now calls `memory::release_free` once a large listing's tab is gone: 110,228 KiB at the start, 250,376 open, 257,228 peak, 119,688 after closing (+9.2 MiB). Its test fails without the call.
+- **Not verified:** a cold cache, ext4, network and FUSE mounts (only the list of their filesystems, `/proc` tested), the trash on screen, the blurred theme, a physical display, Miri on the two new `unsafe` calls (its nightly is older than the minimum).
+- **Waiver:** none
+- **Follow-up:** install.
+
 ### 2026-11-22 — W-189c Folder sizes in the Size column
 - **Phase:** 6 Implement
 - **Result:** pass, headlessly

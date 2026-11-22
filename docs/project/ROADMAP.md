@@ -289,7 +289,7 @@ W-181; R-023 has one criterion open on W-185).
 
 **Asked during the trial (2026-11-22):** details columns chosen in Settings
 (R-024, built as W-188), and folder sizes in the Size column, researched in
-FOLDER_SIZES_PLAN.md (W-189, R-025) and approved as D-046.
+FOLDER_SIZES_PLAN.md (W-189, R-025), approved as D-046 and built the same day.
 
 **Later (v0.3.0 and after, as suggested on 2026-11-15, not yet planned):** search
 by name then by content through Baloo and the information panel (v0.3.0; tags,

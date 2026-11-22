@@ -13,6 +13,10 @@
 //! blocks then stay in the arenas once its tab closes: 150 MB of them with
 //! 500,000 entries and their details (W-188, R-102). A fixed size keeps
 //! them going back to the system.
+//!
+//! Its small blocks (names, keys) never go back by themselves: about 50 MB
+//! of free ones with 500,000 entries, R-102's whole allowance. So
+//! [`release_free`] is called once such a tab is closed (W-189d).
 
 /// The arenas the allocator may use.
 pub const ARENAS: i32 = 2;
@@ -50,6 +54,18 @@ pub fn return_large_blocks() -> bool {
     #[cfg(not(target_env = "gnu"))]
     {
         true
+    }
+}
+
+/// Gives the allocator's free pages back to the system. Takes milliseconds
+/// and holds the allocator meanwhile, so call it off the UI thread and
+/// only after much was freed. It does nothing outside glibc.
+pub fn release_free() {
+    #[cfg(target_env = "gnu")]
+    {
+        // SAFETY: `malloc_trim` takes a padding, touches only memory the
+        // allocator holds free, and may be called from any thread.
+        let _ = unsafe { libc::malloc_trim(0) };
     }
 }
 
@@ -122,5 +138,19 @@ mod tests {
         let before = own_pages();
         let block = std::hint::black_box(vec![1_u8; 1024 * 1024]);
         assert!(own_pages() >= before + block.len());
+    }
+
+    #[test]
+    fn free_small_blocks_go_back_to_the_system_when_released() {
+        let own = || crate::process::own_memory().unwrap();
+        let small = || vec![1_u8; 1000].into_boxed_slice();
+        let many: Vec<Box<[u8]>> = (0..100_000).map(|_| small()).collect();
+        // Holds the heap's end, as whatever is allocated later does.
+        let held = std::hint::black_box(small());
+        drop(std::hint::black_box(many));
+        let before = own();
+        release_free();
+        assert!(own() + 50_000_000 < before, "{before} to {}", own());
+        drop(held);
     }
 }

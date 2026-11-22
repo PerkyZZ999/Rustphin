@@ -102,13 +102,13 @@ machine (16 threads, NVMe).
 
 ## Requirement R-025
 
-- [ ] With a warm cache every child's size of a 500,000-file tree shows
+- [x] With a warm cache every child's size of a 500,000-file tree shows
   within 250 ms on the maintainer's machine, a folder under 10,000 files
   within 50 ms.
-- [ ] Totals equal `du -s --apparent-size` less the folders' own sizes, on
+- [x] Totals equal `du -s --apparent-size` less the folders' own sizes, on
   fixtures with hard links, links, unreadable folders and deep trees.
-- [ ] Leaving a folder stops its counting within 50 ms.
-- [ ] While counting, scrolling keeps R-101 (at most 5% dropped frames) and
+- [x] Leaving a folder stops its counting within 50 ms.
+- [x] While counting, scrolling keeps R-101 (at most 5% dropped frames) and
   R-102's memory limits hold.
 
 ## Order of work
