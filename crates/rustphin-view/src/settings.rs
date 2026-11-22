@@ -850,10 +850,24 @@ impl Settings {
     /// Reads settings from TOML text, falling back to the defaults for the
     /// whole file if it cannot be parsed.
     pub fn parse(text: &str) -> Self {
-        toml::from_str(text).unwrap_or_else(|error| {
-            tracing::warn!(%error, "ignoring unreadable settings");
-            Self::default()
-        })
+        toml::from_str::<Self>(text)
+            .map(Self::upgraded)
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "ignoring unreadable settings");
+                Self::default()
+            })
+    }
+
+    /// Brings values saved by an older format to today's meaning once, as
+    /// the file is read, so a later change of anything else cannot strand
+    /// them: a version 1 zoom (five levels) becomes the seven-level one with
+    /// the same icon size.
+    fn upgraded(mut self) -> Self {
+        if self.version < 2 {
+            self.view.zoom = ZOOM_FROM_VERSION_1[self.view.zoom.min(ZOOM_FROM_VERSION_1.len() - 1)];
+            self.version = 2;
+        }
+        self
     }
 
     /// Reads the saved file, `None` when there is none, as far as it can
@@ -861,7 +875,10 @@ impl Settings {
     /// issue says why the file must be kept as it is (W-140).
     pub fn read(saved: std::io::Result<Option<String>>) -> (Self, Option<FileIssue>) {
         let decoded = saved_file::decode(saved, VERSION);
-        (decoded.value.unwrap_or_default(), decoded.issue)
+        (
+            decoded.value.map(Self::upgraded).unwrap_or_default(),
+            decoded.issue,
+        )
     }
 
     /// The settings as TOML text.
@@ -889,11 +906,7 @@ impl Settings {
     /// The remembered zoom level, kept within the valid levels. A file
     /// from before the seven levels keeps its icon size.
     pub fn zoom(&self) -> usize {
-        if self.version < 2 {
-            ZOOM_FROM_VERSION_1[self.view.zoom.min(ZOOM_FROM_VERSION_1.len() - 1)]
-        } else {
-            self.view.zoom.min(layout::ZOOM_LEVELS - 1)
-        }
+        self.view.zoom.min(layout::ZOOM_LEVELS - 1)
     }
 
     /// The remembered ordering and filtering, with `details` set for the mode.
@@ -1066,6 +1079,16 @@ mod tests {
         assert_eq!(old, [16., 20., 24., 32., 48.]);
         // Today's files are taken as they are.
         assert_eq!(icon("version = 2\n[view]\nzoom = 3\n"), 28.);
+    }
+
+    /// A version 1 file whose user then changes something else: the zoom
+    /// keeps its icon size after the file is written as today's version.
+    #[test]
+    fn an_old_zoom_survives_a_change_of_anything_else() {
+        let (mut settings, _) = Settings::read(Ok(Some("version = 1\n[view]\nzoom = 3\n".into())));
+        settings.set_animations(crate::motion::Animations::Full, 100);
+        let (again, _) = Settings::read(Ok(Some(settings.to_toml())));
+        assert_eq!(ViewMode::Details.layout(again.zoom()).icon, 32.);
     }
 
     #[test]
