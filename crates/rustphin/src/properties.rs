@@ -102,6 +102,9 @@ pub struct Props {
     /// KDE's helper, when the window that opened it acts as administrator:
     /// the entry is read and changed with its rights.
     pub admin: Option<Arc<rustphin_platform::admin::AdminHelper>>,
+    /// The window that opened it, when that window acted as administrator:
+    /// Apply runs as root only while it still does.
+    pub admin_window: Option<u64>,
     inbox: Inbox<Props>,
     icons: Option<crate::types::Icons>,
     scale: std::cell::Cell<f32>,
@@ -139,6 +142,7 @@ impl Props {
             reveal,
             change_app: Arc::new(|_| {}),
             admin: None,
+            admin_window: None,
             inbox: Inbox::new(None),
             icons: None,
             scale: std::cell::Cell::new(1.0),
@@ -320,11 +324,18 @@ impl Props {
         self.run(started);
     }
 
+    /// Whether Apply runs as root: only while the window that opened this
+    /// one still acts as administrator.
+    fn runs_as_administrator(&self) -> bool {
+        self.admin_window.is_some_and(crate::admin::active)
+    }
+
     /// Apply: the changes go to the operation engine (D-011).
     pub fn apply(&mut self) {
         let requests = self.change(EntryProperties::apply).unwrap_or_default();
+        let admin = self.runs_as_administrator();
         for request in requests {
-            crate::hub::start(request, self.admin.is_some());
+            crate::hub::start(request, admin);
         }
     }
 
@@ -372,6 +383,7 @@ pub fn open_window(s: &mut Ui, path: PathBuf) {
     });
     let mut props = Props::new(path.clone(), reveal);
     props.admin = crate::admin::helper(s.admin_window());
+    props.admin_window = props.admin.is_some().then(|| s.admin_window());
     let poster = s.poster();
     props.change_app = Arc::new(move |path| {
         poster.post(move |ui| crate::chooser::open(ui, path, true));
@@ -1398,6 +1410,24 @@ fn footer(s: &Props, view: Option<&View>) -> El {
                     |s: &mut Props, _| s.apply(),
                 )),
         )
+}
+
+#[cfg(test)]
+mod admin_tests {
+    use super::*;
+
+    /// Properties opened in an administrator window, which then stops
+    /// acting as administrator: Apply runs with the user's own rights.
+    #[test]
+    fn apply_runs_as_root_only_while_the_opening_window_acts_as_administrator() {
+        let mut props = Props::new(PathBuf::from("/srv/x"), Arc::new(|_, _| {}));
+        assert!(!props.runs_as_administrator());
+        props.admin_window = Some(7);
+        crate::admin::grant(7, Arc::new(rustphin_core::RealFs), None);
+        assert!(props.runs_as_administrator());
+        crate::admin::leave(7);
+        assert!(!props.runs_as_administrator());
+    }
 }
 
 #[cfg(test)]
