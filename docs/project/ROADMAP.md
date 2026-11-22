@@ -246,8 +246,8 @@ on a sound base:
 - remote folders against a real sftp or smb server;
 - fuzzing run again once a nightly at or above the minimum Rust version is
   installed;
-- undo of the reversible parts of an operation that also replaced or deleted
-  something (`UndoError::Replaced`);
+- ~~undo of the reversible parts of an operation that also replaced or deleted
+  something~~ (done 2026-11-22: undo reverts the rest and names what stays);
 - a click on empty space takes the focus off the focused item, in the places
   panel and in every view (W-167);
 - the first problems from the daily-driver trial (the maintainer, 2026-11-19):

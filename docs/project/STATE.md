@@ -28,7 +28,6 @@
 - Task: thumbnails: scrolling a large picture folder not observed (sharing the cache with Dolphin both ways and JPEG, GIF and WebP pictures seen, W-151).
 - Task: Properties' folder measurement cancelled on screen not seen (a warm cache measures too fast to cancel by hand; unit-tested); another volume's trash never exercised (real volumes are not test data).
 - Task: data safety beyond the tests: physical power loss, partial source-tree deletion after a cross-filesystem move, and restart cleanup remain unproved (W-070, W-072).
-- Product: an operation that replaced or deleted something cannot be undone at all, even its reversible parts (`UndoError::Replaced`).
 - Product: Ctrl+F3 is bound but KWin takes it by default, as for Dolphin; redo is not offered (KEYBOARD.md).
 - Manual (the maintainer): blur look of the current build and contrast over a white window (R-105); a real USB drive mounted, unmounted, safely removed and kept busy (R-013); focus from a real activation token, from the panel and from Chrome's "Show in folder" (R-020, W-120); "Also start it when you log in" after a real login; KDE's portal folder dialog for Extract to…; administrator mode with the real helper (W-098e).
 - Open items carried forward from Discovery are listed in DISCOVERY.md.

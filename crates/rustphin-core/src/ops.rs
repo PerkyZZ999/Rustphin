@@ -1645,7 +1645,7 @@ mod undo_tests;
 mod worker;
 
 pub use archive::Layout;
-pub use undo::{History, Record, UndoError, UndoFailure, undo};
+pub use undo::{History, Record, UndoError, UndoFailure, kept, undo, undoable};
 pub use worker::{Finished, OpEvent, OpId, Operations, PROGRESS_INTERVAL};
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

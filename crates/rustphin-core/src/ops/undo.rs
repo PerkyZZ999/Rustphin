@@ -49,11 +49,41 @@ pub struct UndoFailure {
     pub remaining: Vec<Change>,
 }
 
-/// Reverts `changes`, newest first.
+/// The entries an undo of `changes` leaves as they are: what was replaced
+/// or deleted for good, a move that stopped half-way, and what was moved
+/// onto a replaced entry's name (moving it back would leave nothing there).
+pub fn kept(changes: &[Change]) -> Vec<PathBuf> {
+    changes
+        .iter()
+        .filter_map(|change| match change {
+            Change::Replaced { path } | Change::Deleted { path } => Some(path.clone()),
+            Change::PartlyMoved { from, .. } => Some(from.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether an undo of `changes` would revert anything.
+pub fn undoable(changes: &[Change]) -> bool {
+    let kept = kept(changes);
+    changes.iter().any(|change| !is_kept(change, &kept))
+}
+
+/// Whether undo leaves `change` in effect, `kept` being [`kept`]'s paths.
+fn is_kept(change: &Change, kept: &[PathBuf]) -> bool {
+    match change {
+        Change::Moved { to, .. } => kept.contains(to),
+        _ => !change.is_reversible(),
+    }
+}
+
+/// Reverts `changes`, newest first, except what cannot be reverted
+/// ([`kept`]), which stays as it is.
 ///
 /// Every change is checked before the first one is reverted: if an affected
 /// entry was modified, removed or its old place taken, nothing is touched and
 /// the error says which. Copies are undone by trashing them, never by deleting.
+/// When nothing at all can be reverted, the error says why.
 pub fn undo(
     fs: &dyn Fs,
     trash: &dyn Trash,
@@ -64,8 +94,20 @@ pub fn undo(
         error,
         remaining: changes.to_vec(),
     };
+    let kept = kept(changes);
+    let reverted = |change: &&Change| !is_kept(change, &kept);
+    // Nothing to revert: the first irreversible change says why.
+    if let Some(error) = changes
+        .iter()
+        .all(|change| !reverted(&change))
+        .then(|| changes.iter().find_map(irreversible))
+        .flatten()
+    {
+        return Err(unchanged(error));
+    }
     changes
         .iter()
+        .filter(reverted)
         .try_for_each(|change| check(fs, change))
         .map_err(unchanged)?;
 
@@ -82,6 +124,9 @@ pub fn undo(
         left_out: Default::default(),
     };
     for (index, change) in changes.iter().enumerate().rev() {
+        if !reverted(&change) {
+            continue;
+        }
         if let Err(error) = revert(&mut engine, change) {
             return Err(UndoFailure {
                 error,
@@ -143,6 +188,16 @@ fn expect_free(fs: &dyn Fs, path: &Path) -> Result<(), UndoError> {
     }
 }
 
+/// Why `change` can never be reverted, when it cannot.
+fn irreversible(change: &Change) -> Option<UndoError> {
+    match change {
+        Change::Replaced { path } => Some(UndoError::Replaced(path.clone())),
+        Change::Deleted { path } => Some(UndoError::Deleted(path.clone())),
+        Change::PartlyMoved { from, .. } => Some(UndoError::PartlyMoved(from.clone())),
+        _ => None,
+    }
+}
+
 fn check(fs: &dyn Fs, change: &Change) -> Result<(), UndoError> {
     match change {
         Change::Created { path, info } | Change::Copied { to: path, info } => {
@@ -182,9 +237,9 @@ fn check(fs: &dyn Fs, change: &Change) -> Result<(), UndoError> {
             }
             Err(error) => Err(io_error(original)(error)),
         },
-        Change::Replaced { path } => Err(UndoError::Replaced(path.clone())),
-        Change::Deleted { path } => Err(UndoError::Deleted(path.clone())),
-        Change::PartlyMoved { from, .. } => Err(UndoError::PartlyMoved(from.clone())),
+        Change::Replaced { .. } | Change::Deleted { .. } | Change::PartlyMoved { .. } => {
+            Err(irreversible(change).unwrap_or(UndoError::PartlyMoved(PathBuf::new())))
+        }
     }
 }
 
@@ -256,9 +311,9 @@ fn revert(engine: &mut Engine<'_>, change: &Change) -> Result<(), UndoError> {
             .trash(original)
             .map(drop)
             .map_err(io_error(original)),
-        Change::Replaced { path } => Err(UndoError::Replaced(path.clone())),
-        Change::Deleted { path } => Err(UndoError::Deleted(path.clone())),
-        Change::PartlyMoved { from, .. } => Err(UndoError::PartlyMoved(from.clone())),
+        Change::Replaced { .. } | Change::Deleted { .. } | Change::PartlyMoved { .. } => {
+            Err(irreversible(change).unwrap_or(UndoError::PartlyMoved(PathBuf::new())))
+        }
     }
 }
 
@@ -281,11 +336,11 @@ impl History {
     /// Operations remembered; older ones are forgotten.
     pub const LIMIT: usize = 100;
 
-    /// Remembers an operation. One that changed nothing is not remembered,
-    /// and neither is one that did something irreversible: it could never be
-    /// undone and would only stand in the way of undoing what came before.
+    /// Remembers an operation. One with nothing an undo could revert is
+    /// not remembered: it would only stand in the way of undoing what came
+    /// before.
     pub fn push(&mut self, request: Request, changes: Vec<Change>) {
-        if changes.is_empty() || !changes.iter().all(Change::is_reversible) {
+        if !undoable(&changes) {
             return;
         }
         if self.records.len() == Self::LIMIT {

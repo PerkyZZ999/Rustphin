@@ -96,8 +96,12 @@ pub enum Finished {
     Done(Outcome),
     /// It was refused before anything changed. The message is for the user.
     Refused(String),
-    /// The previous operation was reverted.
-    Undone,
+    /// The previous operation was reverted, but for these entries, which
+    /// could not be ([`super::kept`]).
+    Undone {
+        /// What stays as the operation left it.
+        kept: Vec<std::path::PathBuf>,
+    },
     /// The undo was refused or stopped; the message says why.
     UndoFailed(String),
 }
@@ -330,7 +334,9 @@ fn revert(shared: &Shared, id: OpId, controller: &mut ChannelController) -> Fini
         undo: true,
     });
     match history.undo_last(&*shared.fs, &*shared.trash, controller) {
-        Some(Ok(_)) => Finished::Undone,
+        Some(Ok(record)) => Finished::Undone {
+            kept: super::kept(&record.changes),
+        },
         Some(Err(error)) => Finished::UndoFailed(error.to_string()),
         None => Finished::UndoFailed("there is nothing to undo".to_owned()),
     }
@@ -667,7 +673,7 @@ mod tests {
                 panic!("expected the start of an undo");
             };
             assert!(format!("{request:?}").starts_with(expected), "{request:?}");
-            assert!(matches!(finished(&events, id), Finished::Undone));
+            assert!(matches!(finished(&events, id), Finished::Undone { .. }));
         }
 
         assert_eq!((tree(&d.src), tree(&d.dst)), before);

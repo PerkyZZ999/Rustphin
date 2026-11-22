@@ -312,21 +312,62 @@ fn a_refused_undo_touches_none_of_the_operations_entries() {
     // The places of the older entry of each pair are taken.
     file(d.src.join("a"), "newcomer");
     file(d.src.join("c"), "newcomer");
+    // The copy of "d" is edited since.
+    file(d.dst.join("d"), "edited since");
     let before = (tree(&d.src), tree(&d.dst));
 
     let occupied: fn(&UndoError) -> bool = |error| matches!(error, UndoError::Occupied(_));
-    let replaced: fn(&UndoError) -> bool = |error| matches!(error, UndoError::Replaced(_));
-    for (changes, expected) in [
-        (&moved, occupied),
-        (&copied, replaced),
-        (&trashed, occupied),
-    ] {
+    let changed: fn(&UndoError) -> bool = |error| matches!(error, UndoError::Changed(_));
+    for (changes, expected) in [(&moved, occupied), (&copied, changed), (&trashed, occupied)] {
         let failure = undo(&RealFs, &trash, changes, &mut Script::default()).unwrap_err();
         assert!(expected(&failure.error), "{:?}", failure.error);
         assert_eq!(&failure.remaining, changes);
     }
 
     assert_eq!((tree(&d.src), tree(&d.dst)), before);
+}
+
+/// An operation that replaced a file is undone but for that file: the
+/// copies beside it go to the trash, a move beside it goes back, and what
+/// took the replaced file's name stays (its old content is gone).
+#[test]
+fn undo_reverts_all_but_what_replaced_a_file() {
+    let d = dirs();
+    for name in ["a", "b", "c"] {
+        file(d.src.join(name), name);
+    }
+    file(d.dst.join("a"), "old a");
+    file(d.dst.join("c"), "old c");
+    let trash = FolderTrash::new(&d.src.parent().unwrap().join("dst"));
+    let overwrite = || Script::conflicts(&[(ConflictChoice::Overwrite, true)]);
+    let copied = changes_of(
+        copy(&[d.src.join("a"), d.src.join("b")], &d.dst),
+        &mut overwrite(),
+    );
+    assert!(undoable(&copied));
+    undo(&RealFs, &trash, &copied, &mut Script::default()).unwrap();
+    assert_eq!(read(d.dst.join("a")), "a", "the replacement stays");
+    assert!(
+        !d.dst.join("b").exists(),
+        "the plain copy went to the trash"
+    );
+    assert_eq!(kept(&copied), [d.dst.join("a")]);
+
+    file(d.src.join("b"), "b");
+    let moved = changes_of(
+        move_(&[d.src.join("b"), d.src.join("c")], &d.dst),
+        &mut overwrite(),
+    );
+    undo(&RealFs, &trash, &moved, &mut Script::default()).unwrap();
+    assert_eq!(read(d.src.join("b")), "b", "the plain move went back");
+    assert_eq!(read(d.dst.join("c")), "c", "what replaced a file stays");
+    assert!(!d.src.join("c").exists());
+
+    // Nothing but a replacement: nothing to undo, and the error says why.
+    let only = changes_of(copy(&[d.src.join("b")], &d.dst), &mut Script::default());
+    let replaced = changes_of(copy(&[d.src.join("b")], &d.dst), &mut overwrite());
+    assert!(undoable(&only) && !undoable(&replaced));
+    assert!(matches!(refused(&replaced).error, UndoError::Replaced(_)));
 }
 
 #[test]

@@ -243,8 +243,18 @@ pub fn result_notice(done: &str, undo: bool, result: &Finished) -> Option<Notice
             offers_undo: false,
             success: false,
         }),
-        Finished::Undone => Some(Notice {
-            text: format!("Undid: {done}."),
+        Finished::Undone { kept } => Some(Notice {
+            text: match kept.as_slice() {
+                [] => format!("Undid: {done}."),
+                [one] => format!(
+                    "Undid: {done}, except {}, which was replaced or deleted for good.",
+                    folder_name(one)
+                ),
+                many => format!(
+                    "Undid: {done}, except {} items that were replaced or deleted for good.",
+                    many.len()
+                ),
+            },
             is_error: false,
             offers_undo: false,
             success: true,
@@ -308,11 +318,7 @@ pub fn outcome_notice(done: &str, outcome: &Outcome) -> Option<Notice> {
             text: format!("{}.", upper_first(done)),
             is_error: false,
             // Only what the history keeps: see `History::push`.
-            offers_undo: !outcome.changes.is_empty()
-                && outcome
-                    .changes
-                    .iter()
-                    .all(rustphin_core::ops::Change::is_reversible),
+            offers_undo: rustphin_core::ops::undoable(&outcome.changes),
             success: true,
         });
     }
@@ -611,13 +617,33 @@ mod tests {
             })
         );
         assert_eq!(
-            result_notice("moved 3 items to “x”", true, &Finished::Undone),
+            result_notice(
+                "moved 3 items to “x”",
+                true,
+                &Finished::Undone { kept: vec![] }
+            ),
             Some(Notice {
                 text: "Undid: moved 3 items to “x”.".into(),
                 is_error: false,
                 offers_undo: false,
                 success: true,
             })
+        );
+        // What could not be undone is named.
+        let kept = |paths: &[&str]| Finished::Undone {
+            kept: paths.iter().map(std::path::PathBuf::from).collect(),
+        };
+        assert_eq!(
+            result_notice("copied 2 items to “x”", true, &kept(&["/x/a"]))
+                .unwrap()
+                .text,
+            "Undid: copied 2 items to “x”, except “a”, which was replaced or deleted for good."
+        );
+        assert_eq!(
+            result_notice("copied 3 items to “x”", true, &kept(&["/x/a", "/x/b"]))
+                .unwrap()
+                .text,
+            "Undid: copied 3 items to “x”, except 2 items that were replaced or deleted for good."
         );
     }
 
