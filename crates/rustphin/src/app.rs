@@ -440,11 +440,20 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         }
     }
     // What an operation made in a pane's folder is selected once it shows.
+    let seen = s.created_serial;
     let (serial, made) = crate::hub::with(|hub| {
         let (serial, made) = hub.board.created();
-        (serial, made.to_vec())
+        // Copied only when it is news: polls run every frame.
+        (
+            serial,
+            if serial == seen {
+                Vec::new()
+            } else {
+                made.to_vec()
+            },
+        )
     });
-    if serial != s.created_serial {
+    if serial != seen {
         s.created_serial = serial;
         for pane in s.tabs.all_mut() {
             let Some(folder) = pane.location() else {
