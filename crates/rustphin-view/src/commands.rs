@@ -686,6 +686,36 @@ pub const COMMANDS: &[Command] = &[
         keys: &[],
     },
     Command {
+        id: "sort-created",
+        label: "View: Sort by creation date (toggle direction)",
+        action: Action::Pane(PaneCommand::SortBy(SortKey::Created)),
+        keys: &[],
+    },
+    Command {
+        id: "sort-accessed",
+        label: "View: Sort by access date (toggle direction)",
+        action: Action::Pane(PaneCommand::SortBy(SortKey::Accessed)),
+        keys: &[],
+    },
+    Command {
+        id: "sort-permissions",
+        label: "View: Sort by permissions (toggle direction)",
+        action: Action::Pane(PaneCommand::SortBy(SortKey::Permissions)),
+        keys: &[],
+    },
+    Command {
+        id: "sort-owner",
+        label: "View: Sort by owner (toggle direction)",
+        action: Action::Pane(PaneCommand::SortBy(SortKey::Owner)),
+        keys: &[],
+    },
+    Command {
+        id: "sort-group",
+        label: "View: Sort by group (toggle direction)",
+        action: Action::Pane(PaneCommand::SortBy(SortKey::Group)),
+        keys: &[],
+    },
+    Command {
         id: "new-folder",
         label: "Files: New folder",
         action: Action::Pane(PaneCommand::NewFolder),

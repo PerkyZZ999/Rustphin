@@ -282,16 +282,16 @@ components:
     textColor: "{colors.text}"
   column-size:
     width: 96px
-  column-modified:
+  column-date:
     width: 168px
   column-type:
     width: 160px
-  details-type-column-min:
-    width: 680px
-  details-modified-column-min:
-    width: 600px
-  details-size-column-min:
-    width: 360px
+  column-permissions:
+    width: 112px
+  column-account:
+    width: 120px
+  details-name-min:
+    width: 200px
   entry-row:
     textColor: "{colors.text}"
     typography: "{typography.body-lg}"
@@ -906,12 +906,16 @@ Everything sits on a 4-pixel grid; use only the `spacing` tokens.
   compact style and 48 px in the rings style (`DRIVE_RING_ROW`), with 16 px
   icons. The
   panel scrolls on its own.
-- **Details view:** 28 px heading row (Name, Type, Size, Modified); columns
-  name (fills), type (160 px), size (96 px, right-aligned), modified (168 px),
-  each data column with 8 px on both sides. Rows follow the zoom table (32 px
-  with 24 px icons by default). Below 680 px of pane width the type column
-  goes, below 600 px the modified column, below 360 px the size column;
-  Settings, Views can also turn each column off.
+- **Details view:** 28 px heading row. The name fills and is always first;
+  beside it the columns chosen in Settings, Views, in their order (default
+  Type, Size, Modified): type (160 px), size (96 px, right-aligned),
+  modified, created and accessed (168 px), permissions (112 px, as
+  `rwxr-xr-x`), owner and group (120 px, names, else numbers), each with
+  8 px on both sides. A fact the filesystem does not keep is left empty.
+  Owner and Group sort by their numbers. Rows follow the zoom table (32 px
+  with 24 px icons by default). The name keeps 200 px: where the columns
+  would leave it less they go from the right, so with the default's three
+  Modified leaves below 624 px of pane, Size below 456 and Type below 360.
 - **Zoom:** seven levels (`layout.rs`) with 16, 20, 24, 28, 32, 40 and 48 px
   icons in the details and compact views; rows are the icon plus 8 px, at
   least 24 px (24, 28, 32, 36, 40, 48, 56). The default is the 24 px level.
@@ -1036,7 +1040,9 @@ Everything sits on a 4-pixel grid; use only the `spacing` tokens.
   - **Views:** "Default view" (View; Size, a stepper showing the icon size;
     Each folder, to remember a view per folder); "Order" (Sort by, Direction A
     to Z or Z to A, Folders first, Show hidden files); "Details view" (the
-    Type, Size and Modified columns; Dates; Sizes: Binary or Decimal);
+    columns, a list with those on first in their order, each row with Move
+    up and Move down 28 px icon buttons (only on those) and a switch, rows
+    sliding to their new place (`reflow`); Dates; Sizes: Binary or Decimal);
     "Previews" (Show pictures' thumbnails; Largest picture previewed).
   - **Toolbar:** "Preview", the toolbar drawn small as it will look (28 px
     buttons, the location field as a box); picking a button picks it in the

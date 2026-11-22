@@ -53,7 +53,7 @@ opens a tab or a window as Settings, General says.
       - Re-read banner (a folder that failed to re-read keeps its listing)
       - Trash banner (while a trash is shown) → *Trash actions menu*
       - Path bar (split view only)
-      - Column headings (details view only): Name, Type, Size, Modified
+      - Column headings (details view only): Name, then the columns chosen in Settings (default Type, Size, Modified)
       - Entry list in one of three views: Icons, Compact, Details
       - States in place of the list: Loading…, This folder is empty, This
         folder has only hidden items, Nothing matches "…", a folder that

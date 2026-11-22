@@ -62,16 +62,16 @@ pub mod size {
     pub const SELECTION_BAR: f32 = 2.;
     /// Width of the size column.
     pub const COLUMN_SIZE: f32 = 96.;
-    /// Minimum pane width that leaves room for the size column beside names.
-    pub const WIDTH_FOR_SIZE: f32 = 360.;
-    /// Width of the modified column.
-    pub const COLUMN_MODIFIED: f32 = 168.;
+    /// The room names keep before a detail column leaves.
+    pub const COLUMN_NAME_MIN: f32 = 200.;
+    /// Width of a date column: modified, created, accessed.
+    pub const COLUMN_DATE: f32 = 168.;
+    /// Width of the permissions column.
+    pub const COLUMN_PERMISSIONS: f32 = 112.;
+    /// Width of the owner and group columns.
+    pub const COLUMN_ACCOUNT: f32 = 120.;
     /// Width of the type column.
     pub const COLUMN_TYPE: f32 = 160.;
-    /// Narrowest pane that still shows the modified column.
-    pub const WIDTH_FOR_MODIFIED: f32 = 600.;
-    /// Narrowest pane that still shows the type column.
-    pub const WIDTH_FOR_TYPE: f32 = 680.;
     /// Icons in empty and error states.
     pub const ICON_LARGE: f32 = 32.;
     /// Height of a drive card's row in the places panel: the card and the

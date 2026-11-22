@@ -26,10 +26,62 @@ pub struct RawEntry {
 /// Details of an entry that cost a separate system call to learn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Metadata {
+    /// When it was made, in seconds since the Unix epoch, or
+    /// [`UNKNOWN_TIME`] where the filesystem does not record it.
+    pub created: i64,
+    /// Last access, in seconds since the Unix epoch, or [`UNKNOWN_TIME`].
+    pub accessed: i64,
+    /// Permission bits, or [`UNKNOWN_ID`].
+    pub mode: u32,
+    /// The owner's number, or [`UNKNOWN_ID`].
+    pub uid: u32,
+    /// The group's number, or [`UNKNOWN_ID`].
+    pub gid: u32,
     /// Size in bytes. For a symbolic link, the size of what it points to.
     pub size: u64,
     /// Last modification, in seconds since the Unix epoch.
     pub modified: i64,
+}
+
+/// A time that is not known. Not an `Option`: there are three for each of
+/// 500,000 entries (R-101).
+pub const UNKNOWN_TIME: i64 = i64::MIN;
+/// An account number or a mode that is not known; `(uid_t)-1` is no account.
+pub const UNKNOWN_ID: u32 = u32::MAX;
+
+impl Default for Metadata {
+    /// Nothing known.
+    fn default() -> Self {
+        Self {
+            created: UNKNOWN_TIME,
+            accessed: UNKNOWN_TIME,
+            mode: UNKNOWN_ID,
+            uid: UNKNOWN_ID,
+            gid: UNKNOWN_ID,
+            size: 0,
+            modified: 0,
+        }
+    }
+}
+
+impl Metadata {
+    /// What `read` says of an entry of `size` bytes.
+    fn of(read: &fs::Metadata, size: u64) -> Self {
+        Self {
+            created: read
+                .created()
+                .ok()
+                .and_then(|made| made.duration_since(std::time::UNIX_EPOCH).ok())
+                .and_then(|since| i64::try_from(since.as_secs()).ok())
+                .unwrap_or(UNKNOWN_TIME),
+            accessed: read.atime(),
+            mode: crate::permission_bits(read.mode()),
+            uid: read.uid(),
+            gid: read.gid(),
+            size,
+            modified: read.mtime(),
+        }
+    }
 }
 
 /// What an entry is right now, without following symbolic links. Two readings
@@ -278,22 +330,17 @@ impl Fs for RealFs {
 
     fn metadata(&self, path: &Path) -> io::Result<Metadata> {
         if let Ok(metadata) = fs::metadata(path) {
-            return Ok(Metadata {
-                size: metadata.len(),
-                modified: metadata.mtime(),
-            });
+            return Ok(Metadata::of(&metadata, metadata.len()));
         }
         // A link whose target is missing has no size of its own to show;
         // Dolphin shows 0 B rather than the length of the link text.
         let link = fs::symlink_metadata(path)?;
-        Ok(Metadata {
-            size: if link.file_type().is_symlink() {
-                0
-            } else {
-                link.len()
-            },
-            modified: link.mtime(),
-        })
+        let size = if link.file_type().is_symlink() {
+            0
+        } else {
+            link.len()
+        };
+        Ok(Metadata::of(&link, size))
     }
 
     fn watch(&self, path: &Path, on_change: Box<dyn Fn() + Send + Sync>) -> io::Result<WatchGuard> {
@@ -637,6 +684,33 @@ mod tests {
         assert_eq!(RealFs.metadata(&dir.path().join("link")).unwrap().size, 12);
         assert_eq!(RealFs.metadata(&dir.path().join("broken")).unwrap().size, 0);
         assert!(RealFs.metadata(&dir.path().join("absent")).is_err());
+    }
+
+    #[test]
+    fn details_tell_the_permissions_owner_and_times_of_an_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("file");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_permissions(std::fs::Permissions::from_mode(0o751))
+            .unwrap();
+        let at = |seconds| std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+        file.set_times(
+            std::fs::FileTimes::new()
+                .set_modified(at(1_600_000_000))
+                .set_accessed(at(1_700_000_000)),
+        )
+        .unwrap();
+        let expected = std::fs::metadata(&path).unwrap();
+        let read = RealFs.metadata(&path).unwrap();
+        assert_eq!(read.mode, 0o751, "without the file's type");
+        assert_eq!((read.uid, read.gid), (expected.uid(), expected.gid()));
+        assert_eq!(read.modified, 1_600_000_000);
+        assert_eq!(read.accessed, 1_700_000_000);
+        match expected.created() {
+            // Made now, not when it was last modified.
+            Ok(_) => assert!(read.created > 1_700_000_000, "{}", read.created),
+            Err(_) => assert_eq!(read.created, UNKNOWN_TIME),
+        }
     }
 
     fn kind_of(result: io::Result<Vec<u8>>) -> io::ErrorKind {

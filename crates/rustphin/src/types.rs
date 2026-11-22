@@ -17,6 +17,7 @@ use rustphin_platform::{
     apps::{Application, Associations},
     icons::IconTheme,
     mime::MimeDb,
+    properties::Accounts,
     xdg,
 };
 
@@ -30,6 +31,8 @@ const APP_ICON_SIZE: u32 = rustphin_view::metrics::size::ICON as u32;
 pub struct Types {
     /// File types by name.
     pub mimes: MimeDb,
+    /// Users' and groups' names, for the Owner and Group columns.
+    pub accounts: Accounts,
     theme: IconTheme,
     /// Type descriptions already looked up, by type.
     descriptions: std::sync::Mutex<HashMap<String, Arc<str>>>,
@@ -72,6 +75,7 @@ pub fn load(wake: Waker) {
                 .collect();
             let types = Types {
                 mimes: MimeDb::load(&data_dirs),
+                accounts: Accounts::load(),
                 theme,
                 descriptions: std::sync::Mutex::default(),
                 apps,

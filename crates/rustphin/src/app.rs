@@ -1490,6 +1490,78 @@ mod tests {
     }
 
     #[test]
+    fn columns_added_and_moved_in_settings_show_so_in_the_open_window() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.set_viewport((1600.0, 700.0), 1.0);
+        let mut facts = rustphin_view::settings_form::Facts::default();
+        for (key, value) in [
+            ("column-permissions", "true"),
+            ("column-owner", "true"),
+            ("column-left", "owner"),
+            ("column-type", "false"),
+        ] {
+            crate::settings::set(key, value, &mut facts, None);
+        }
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            shown_headings(&rt),
+            ["Name", "Size", "Modified", "Owner", "Permissions"]
+        );
+        until(&mut rt, |s| s.pane().status().contains("3 items"));
+        until_said(&mut rt, "rw");
+    }
+
+    #[test]
+    fn each_cell_lines_up_with_its_heading_whatever_the_columns() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.set_viewport((1600.0, 700.0), 1.0);
+        let mut facts = rustphin_view::settings_form::Facts::default();
+        for (key, value) in [
+            ("column-type", "false"),
+            ("column-permissions", "true"),
+            ("column-left", "permissions"),
+            ("column-left", "permissions"),
+        ] {
+            crate::settings::set(key, value, &mut facts, None);
+        }
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+        until_said(&mut rt, "rw");
+        // The list has slid in (W-174c).
+        for _ in 0..120 {
+            rt.frame(1.0 / 60.0);
+        }
+        let found = rt.elements();
+        let rect = |wanted: &dyn Fn(&str) -> bool| {
+            found
+                .iter()
+                .find(|e| !e.exiting && e.text.as_deref().is_some_and(wanted))
+                .unwrap()
+                .rect
+        };
+        let close = |a: f32, b: f32, what: &str| assert!((a - b).abs() < 1.0, "{what}: {a} {b}");
+        close(
+            rect(&|t| t.starts_with("rw"))[0],
+            rect(&|t| t == "Permissions")[0],
+            "Permissions",
+        );
+        let (dash, size) = (rect(&|t| t == "\u{2014}"), rect(&|t| t == "Size"));
+        close(dash[0] + dash[2], size[0] + size[2], "Size's right edge");
+        close(
+            rect(&|t| t.starts_with("20") && t.contains(':'))[0],
+            rect(&|t| t == "Modified")[0],
+            "Modified",
+        );
+    }
+
+    #[test]
     fn a_narrow_pane_keeps_the_names_and_drops_the_columns() {
         let (_dir, mut rt) = window();
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));

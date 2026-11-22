@@ -827,7 +827,10 @@ fn setting_row(s: &SettingsUi, setting: &Row, first: bool) -> El {
     }
     let stacked = matches!(
         setting.control,
-        Control::Looks { .. } | Control::Chips { .. } | Control::Text { .. }
+        Control::Looks { .. }
+            | Control::Chips { .. }
+            | Control::Columns { .. }
+            | Control::Text { .. }
     );
     let control = control_view(s, setting);
     let body = if stacked {
@@ -864,6 +867,7 @@ fn control_view(s: &SettingsUi, setting: &Row) -> Option<El> {
     let key = setting.key;
     let label = setting.label.clone();
     Some(match &setting.control {
+        Control::Columns { listed } => column_list(t, listed),
         Control::Toggle { on, enabled } => switch(t, key, &label, &setting.hint, *on, *enabled),
         Control::Choice { value, options } => {
             let shown = options
@@ -1060,6 +1064,74 @@ fn control_view(s: &SettingsUi, setting: &Row) -> Option<El> {
 }
 
 /// On or off: the track filled while on, the knob at its end.
+/// The details view's columns (W-188): those on in their order, each with
+/// two arrows, then the others; every one with its switch.
+fn column_list(t: &Theme, listed: &[(rustphin_view::columns::Column, bool)]) -> El {
+    let on_count = listed.iter().filter(|(_, on)| *on).count();
+    let lines = listed.iter().enumerate().map(|(at, &(column, on))| {
+        let title = column.title();
+        let arrow = |key: &'static str, glyph, words: String, enabled: bool| {
+            let name = format!("settings/{key}/{}", column.id());
+            let button = widgets::icon_button(
+                t,
+                name,
+                glyph,
+                &words,
+                &words,
+                move |s: &mut SettingsUi, _| {
+                    if enabled {
+                        s.set(key, column.id());
+                    }
+                },
+            );
+            if enabled {
+                button
+            } else {
+                button.disabled(true).dim(0.5)
+            }
+        };
+        let mut line = row()
+            .key(format!("settings/column/{}", column.id()))
+            .w_full()
+            .h(size::SETTING_LINE - size::HAIRLINE)
+            .gap(space::XS)
+            .center_y()
+            .motion(crate::motion::reflow())
+            .role("listitem")
+            .label(title)
+            .child(
+                text(title)
+                    .font(t.body())
+                    .color(if on { t.text } else { t.text_muted })
+                    .grow(1.0),
+            );
+        if on {
+            line = line
+                .child(arrow(
+                    "column-left",
+                    &icons::ARROW_UP,
+                    format!("Move {title} up (further left)"),
+                    at > 0,
+                ))
+                .child(arrow(
+                    "column-right",
+                    &icons::ARROW_DOWN,
+                    format!("Move {title} down (further right)"),
+                    at + 1 < on_count,
+                ));
+        }
+        line.child(
+            el().pl(space::SM)
+                .child(switch(t, column.setting(), title, "", on, true)),
+        )
+    });
+    col()
+        .w_full()
+        .role("list")
+        .label("Columns")
+        .children(lines.collect::<Vec<_>>())
+}
+
 fn switch(t: &Theme, key: &'static str, label: &str, hint: &str, on: bool, enabled: bool) -> El {
     switch_with(
         t,

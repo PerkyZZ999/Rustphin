@@ -7,6 +7,7 @@
 pub mod app_chooser;
 pub mod archives;
 pub mod colors;
+pub mod columns;
 pub mod commands;
 pub mod dialogs;
 pub mod drive_properties;

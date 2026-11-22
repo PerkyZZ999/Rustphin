@@ -1,7 +1,6 @@
 //! What one browsing pane says and decides, free of any toolkit (W-114b3,
-//! W-114d): why a folder could not be shown, the status line, which detail
-//! columns fit, type-ahead, typed locations, the location's crumbs, fading
-//! of hidden and cut entries.
+//! W-114d): why a folder could not be shown, the status line, type-ahead,
+//! typed locations, the location's crumbs, fading of hidden and cut entries.
 
 use std::{
     ffi::OsStr,
@@ -15,7 +14,6 @@ use rustphin_platform::remote::RemoteAddress;
 use crate::{
     format::{self, count, plural},
     metrics::size,
-    settings::DetailColumns,
 };
 
 /// A failed attempt to open a location.
@@ -244,37 +242,6 @@ impl StatusZones {
         Self {
             free_space: width >= size::STATUS_FREE_SPACE_MIN,
             totals: !selected || width >= size::STATUS_SELECTION_ONLY_BELOW,
-        }
-    }
-}
-
-/// Which optional detail columns show.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Columns {
-    /// Size.
-    pub size: bool,
-    /// Date modified.
-    pub modified: bool,
-    /// Type.
-    pub kind: bool,
-}
-
-impl Columns {
-    /// Only the columns chosen in Settings, of those that fit.
-    pub fn within(self, chosen: DetailColumns) -> Self {
-        Self {
-            size: self.size && chosen.size,
-            modified: self.modified && chosen.modified,
-            kind: self.kind && chosen.kind,
-        }
-    }
-
-    /// Narrow panes drop type, modified and then size to preserve names.
-    pub fn for_width(width: f32) -> Self {
-        Self {
-            size: width >= size::WIDTH_FOR_SIZE,
-            modified: width >= size::WIDTH_FOR_MODIFIED,
-            kind: width >= size::WIDTH_FOR_TYPE,
         }
     }
 }
@@ -805,20 +772,6 @@ mod tests {
         for typed in ["trash", "/trash", "./trash:", "sftp:/"] {
             assert!(!names_trash(typed), "{typed}");
         }
-    }
-
-    #[test]
-    fn columns_leave_as_the_pane_narrows_and_only_chosen_ones_show() {
-        assert!(!Columns::for_width(size::WIDTH_FOR_SIZE - 1.).size);
-        let medium = Columns::for_width(size::WIDTH_FOR_TYPE - 1.);
-        assert!(medium.modified && !medium.kind);
-        let chosen = DetailColumns {
-            size: true,
-            modified: false,
-            kind: true,
-        };
-        let wide = Columns::for_width(1200.).within(chosen);
-        assert!(wide.size && !wide.modified && wide.kind);
     }
 
     #[test]

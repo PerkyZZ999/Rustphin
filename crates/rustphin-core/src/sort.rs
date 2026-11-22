@@ -18,12 +18,22 @@ pub enum SortKey {
     Modified,
     /// File extension, compared without regard to case; entries without one first.
     Type,
+    /// When it was made.
+    Created,
+    /// Last access.
+    Accessed,
+    /// The permission bits, by their value.
+    Permissions,
+    /// The owner, by its number: the core has no account names.
+    Owner,
+    /// The group, by its number.
+    Group,
 }
 
 impl SortKey {
     /// Whether ordering by this key needs each entry's [`crate::Metadata`].
     pub fn needs_details(self) -> bool {
-        matches!(self, Self::Size | Self::Modified)
+        !matches!(self, Self::Name | Self::Type)
     }
 }
 
@@ -101,6 +111,15 @@ pub(crate) fn build_order(
         SortKey::Modified => detail(a)
             .map(|d| d.modified)
             .cmp(&detail(b).map(|d| d.modified)),
+        SortKey::Created => detail(a)
+            .map(|d| d.created)
+            .cmp(&detail(b).map(|d| d.created)),
+        SortKey::Accessed => detail(a)
+            .map(|d| d.accessed)
+            .cmp(&detail(b).map(|d| d.accessed)),
+        SortKey::Permissions => detail(a).map(|d| d.mode).cmp(&detail(b).map(|d| d.mode)),
+        SortKey::Owner => detail(a).map(|d| d.uid).cmp(&detail(b).map(|d| d.uid)),
+        SortKey::Group => detail(a).map(|d| d.gid).cmp(&detail(b).map(|d| d.gid)),
     };
 
     let mut order: Vec<u32> = (0..store.len() as u32)
@@ -176,7 +195,11 @@ mod tests {
             ("gamma.TXT", EntryKind::File, 20, 200),
         ] {
             chunk.push(name.as_bytes(), kind, kind == EntryKind::Directory);
-            details.push(Some(Metadata { size, modified }));
+            details.push(Some(Metadata {
+                size,
+                modified,
+                ..Metadata::default()
+            }));
         }
         let mut store = EntryStore::default();
         store.push_chunk(chunk);
@@ -295,11 +318,11 @@ mod tests {
             None,
             Some(Metadata {
                 size: 30,
-                modified: 0,
+                ..Metadata::default()
             }),
             Some(Metadata {
                 size: 20,
-                modified: 0,
+                ..Metadata::default()
             }),
         ]);
         let options = ViewOptions {
@@ -310,5 +333,45 @@ mod tests {
             names(&store, Some(&details), options),
             ["alpha", "zeta.txt", "gamma.TXT", "Beta.md"]
         );
+    }
+
+    #[test]
+    fn each_added_key_orders_by_its_own_fact() {
+        let mut chunk = crate::Chunk::default();
+        let mut details = Vec::new();
+        // Each key's smallest is a different file.
+        for (name, created, accessed, mode, uid, gid) in [
+            ("a", 1, 2, 0o644, 1000, 12),
+            ("b", 2, 1, 0o755, 998, 11),
+            ("c", 3, 3, 0o600, 999, 13),
+            ("d", 4, 4, 0o700, 0, 14),
+        ] {
+            chunk.push(name.as_bytes(), EntryKind::File, false);
+            details.push(Some(Metadata {
+                created,
+                accessed,
+                mode,
+                uid,
+                gid,
+                ..Metadata::default()
+            }));
+        }
+        let mut store = EntryStore::default();
+        store.push_chunk(chunk);
+        let details = Details::new(details);
+        for (sort, expected) in [
+            (SortKey::Created, ["a", "b", "c", "d"]),
+            (SortKey::Accessed, ["b", "a", "c", "d"]),
+            (SortKey::Permissions, ["c", "a", "d", "b"]),
+            (SortKey::Owner, ["d", "b", "c", "a"]),
+            (SortKey::Group, ["b", "a", "c", "d"]),
+        ] {
+            assert!(sort.needs_details(), "{sort:?}");
+            let options = ViewOptions {
+                sort,
+                ..ViewOptions::default()
+            };
+            assert_eq!(names(&store, Some(&details), options), expected, "{sort:?}");
+        }
     }
 }

@@ -463,3 +463,53 @@ fn the_context_menu_page_switches_an_action_off_and_resets() {
     click(&mut rt, "settings/reset");
     assert!(hidden().is_empty());
 }
+
+#[test]
+fn the_views_page_adds_moves_and_takes_off_a_column() {
+    let (mut rt, _closed) = window();
+    rt.set_viewport((800.0, 2400.0), 1.0);
+    rt.update(|s, _| s.choose(Page::Views));
+    let shown = || crate::prefs::with(|store| store.settings().columns().to_ids());
+    click(&mut rt, "settings/switch/column-owner");
+    assert_eq!(shown(), ["type", "size", "modified", "owner"]);
+    click(&mut rt, "settings/column-left/owner");
+    click(&mut rt, "settings/column-right/type");
+    assert_eq!(shown(), ["size", "type", "owner", "modified"]);
+    click(&mut rt, "settings/switch/column-size");
+    assert_eq!(shown(), ["type", "owner", "modified"]);
+    click(&mut rt, "settings/reset");
+    assert_eq!(shown(), ["type", "size", "modified"]);
+}
+
+#[test]
+fn a_column_is_switched_and_moved_without_a_pointer() {
+    let (mut rt, _closed) = window();
+    rt.set_viewport((800.0, 2400.0), 1.0);
+    rt.update(|s, _| s.choose(Page::Views));
+    frame(&mut rt);
+    let press = |rt: &mut Runtime<SettingsUi>, target: &str, key: Key| {
+        let target = target.to_owned();
+        rt.update(move |_, tx| tx.focus(&target, true));
+        frame(rt);
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        frame(rt);
+    };
+    let shown = || crate::prefs::with(|store| store.settings().columns().to_ids());
+    press(
+        &mut rt,
+        "settings/switch/column-owner",
+        Key::Text(" ".into()),
+    );
+    assert_eq!(shown(), ["type", "size", "modified", "owner"]);
+    press(&mut rt, "settings/column-left/owner", Key::Text(" ".into()));
+    assert_eq!(shown(), ["type", "size", "owner", "modified"]);
+    press(
+        &mut rt,
+        "settings/switch/column-owner",
+        Key::Text(" ".into()),
+    );
+    assert_eq!(shown(), ["type", "size", "modified"]);
+}

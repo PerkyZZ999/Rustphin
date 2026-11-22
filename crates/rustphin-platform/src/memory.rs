@@ -7,6 +7,12 @@
 //! about 175 MB after 20 reloads on 16 cores, although nothing was still in
 //! use. With two arenas the same reloads stay at about 42 MB, and listing
 //! and sorting are as fast (VALIDATION.md, W-115).
+//!
+//! glibc also raises, by itself, the size from which a block gets pages of
+//! its own (up to 32 MB) as soon as one such block is freed. A listing's
+//! blocks then stay in the arenas once its tab closes: 150 MB of them with
+//! 500,000 entries and their details (W-188, R-102). A fixed size keeps
+//! them going back to the system.
 
 /// The arenas the allocator may use.
 pub const ARENAS: i32 = 2;
@@ -20,6 +26,26 @@ pub fn limit_arenas() -> bool {
         // SAFETY: `mallopt` takes two integers and only changes the
         // allocator's tuning; M_ARENA_MAX is a parameter glibc documents.
         unsafe { libc::mallopt(libc::M_ARENA_MAX, ARENAS) == 1 }
+    }
+    #[cfg(not(target_env = "gnu"))]
+    {
+        true
+    }
+}
+
+/// The size from which a block has pages of its own.
+pub const OWN_PAGES_FROM: i32 = 128 * 1024;
+
+/// Fixes [`OWN_PAGES_FROM`], so that freeing a large listing gives its
+/// memory back. Call it first in `main`; it does nothing outside glibc.
+/// `false` when the allocator refused.
+pub fn return_large_blocks() -> bool {
+    #[cfg(target_env = "gnu")]
+    {
+        // SAFETY: `mallopt` takes two integers and only changes the
+        // allocator's tuning; M_MMAP_THRESHOLD is a parameter glibc
+        // documents, and setting it turns its automatic raising off.
+        unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, OWN_PAGES_FROM) == 1 }
     }
     #[cfg(not(target_env = "gnu"))]
     {
@@ -82,5 +108,19 @@ mod tests {
             assert_eq!(worker.join().unwrap(), 256);
         }
         assert!(arenas() <= ARENAS as usize, "{} arenas", arenas());
+    }
+
+    #[test]
+    fn a_large_block_keeps_its_own_pages_after_a_larger_one_was_freed() {
+        assert!(return_large_blocks());
+        // Left to itself glibc would now keep blocks up to 4 MB in the arena.
+        drop(std::hint::black_box(vec![1_u8; 4 * 1024 * 1024]));
+        let own_pages = || {
+            // SAFETY: mallinfo2 takes nothing and returns counters by value.
+            unsafe { libc::mallinfo2() }.hblkhd
+        };
+        let before = own_pages();
+        let block = std::hint::black_box(vec![1_u8; 1024 * 1024]);
+        assert!(own_pages() >= before + block.len());
     }
 }

@@ -118,6 +118,8 @@ fn measure_resorts(dir: &Path) -> Result<Resorts, Box<dyn Error>> {
         ("size", SortKey::Size, false),
         ("modified", SortKey::Modified, false),
         ("type", SortKey::Type, false),
+        ("accessed", SortKey::Accessed, false),
+        ("owner", SortKey::Owner, false),
         ("name, descending", SortKey::Name, true),
     ] {
         let options = ViewOptions {

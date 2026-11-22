@@ -1,5 +1,19 @@
 # Validation evidence
 
+### 2026-11-22 — W-188 Details columns chosen in Settings
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** unit tests of order, fit, saving, the switches saved before the list, sorting by each added key, what the real filesystem and the administrator helper tell; window tests of both windows, by pointer and by keyboard (Space). 15 hand mutations: 14 fail a test, the survivor is equivalent (`filter` for `take_while`: once the room is gone every later column fails too).
+- **Seen** (isolated KWin, own home, DC1–DC3): the four default columns in a window of the default size; a column switched on, moved and switched off, the open window following; Owner leaving from the right when it did not fit and back when maximised; sorting both ways by Permissions and by Owner; the same columns after a restart.
+- **Found on screen:** cells stood 8–24 px left of their headings (since the RUNE list): a failing test, then fixed and seen aligned.
+- **Found measuring, R-102:** closing a 500,000-entry tab left 77 MB on the build of `c8cd6a0` and 160 MB with the larger details (peak 388 MB, the limit being 400). Snapshots now share the batches of details instead of copying them all, and `memory::return_large_blocks` fixes glibc's mmap threshold at 128 KiB: 113,348 KiB at the start, 251,156 open, peak 274,432, 162,852 after closing (+48.3 MiB, the limit 50).
+- **Scroll benchmark:** 500,000 entries, all eight columns, 1600 px wide: 18–20 of 1,200 intervals dropped (at most 1.67%) in three runs, PASS.
+- **Gate:** `rust-tc validate` PASS, 1,350 tests. 500,000 entries: first entries 50.1 ms (the committed code measured 48.6 ms the same minute, so the machine, not the change), sorted 202.4 ms, slowest re-sort 131.5–140.8 ms (68.5 on the committed code: more to read for each entry; limit 500).
+- **Miri:** `rust-tc miri` did not run: its nightly is older than the 1.100 minimum (STATE.md's fuzz task has the same cause).
+- **Not verified:** administrator mode's columns on screen; a filesystem without creation times on screen; the motion benchmark after the allocator change.
+- **Waiver:** none
+- **Follow-up:** R-102's closing margin is 1.7 MiB: the next fact added to an entry needs a more compact store.
+
 ### 2026-11-22 — W-187 The details columns' order and their switches
 - **Phase:** 6 Implement
 - **Result:** pass, headlessly

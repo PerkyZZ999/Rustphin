@@ -23,7 +23,7 @@ use crate::{
 
 /// Entries whose details are read at a time, and the count after which the
 /// first partial result is published; later ones follow at doubling counts.
-const DETAILS_BATCH: usize = 4096;
+const DETAILS_BATCH: usize = crate::details::BATCH;
 /// How long to wait after a change notification before re-reading the
 /// directory, so that a burst of changes causes one re-read.
 const REFRESH_DELAY: Duration = Duration::from_millis(100);
@@ -438,7 +438,7 @@ impl Shared {
             self.publish_rows(request, listing, true, interim_rows.clone());
         }
 
-        let mut entries: Vec<Option<Metadata>> = vec![None; store.len()];
+        let mut details = Details::reading(&reading_order);
         let mut publish_at = DETAILS_BATCH;
         for (batch_number, batch) in reading_order.chunks(DETAILS_BATCH).enumerate() {
             let read = self.pool.install(|| {
@@ -449,24 +449,22 @@ impl Shared {
                             return None;
                         }
                         let path = request.path.join(OsStr::from_bytes(store.name(index)));
-                        Some((index, self.fs.metadata(&path).ok()))
+                        Some(self.fs.metadata(&path).ok())
                     })
-                    .collect::<Option<Vec<_>>>()
+                    .collect::<Option<Vec<Option<Metadata>>>>()
             });
             let Some(read) = read else {
                 return false;
             };
-            for (index, metadata) in read {
-                entries[index as usize] = metadata;
-            }
+            details.push(read);
             let done = (batch_number + 1) * DETAILS_BATCH;
             if done >= publish_at && done < reading_order.len() && !request.quiet {
-                listing.details = Some(Arc::new(Details::new(entries.clone())));
+                listing.details = Some(Arc::new(details.clone()));
                 self.publish_rows(request, listing, true, interim_rows.clone());
                 publish_at *= 2;
             }
         }
-        listing.details = Some(Arc::new(Details::new(entries)));
+        listing.details = Some(Arc::new(details));
         true
     }
 
@@ -1200,6 +1198,7 @@ mod tests {
             Ok(Metadata {
                 size: n * 7919 % self.entries as u64,
                 modified: -(n as i64),
+                ..Metadata::default()
             })
         }
 
@@ -1303,7 +1302,8 @@ mod tests {
             detailed.metadata(3),
             Some(Metadata {
                 size: 3 * 7919 % 10,
-                modified: -3
+                modified: -3,
+                ..Metadata::default()
             })
         );
         // An entry whose details cannot be read is still listed, without them.
@@ -1908,7 +1908,7 @@ mod tests {
         fn metadata(&self, _: &Path) -> io::Result<Metadata> {
             Ok(Metadata {
                 size: 1,
-                modified: 0,
+                ..Metadata::default()
             })
         }
 

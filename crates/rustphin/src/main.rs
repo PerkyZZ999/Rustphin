@@ -80,6 +80,8 @@ fn main() -> ExitCode {
     // Before any thread starts: freed listings otherwise stay spread over
     // many arenas (W-115).
     let arenas_limited = rustphin_platform::memory::limit_arenas();
+    // And stay held after their tab closes (W-188, R-102).
+    let blocks_returned = rustphin_platform::memory::return_large_blocks();
     // Logs go to stderr; RUSTPHIN_LOG sets the level (AGENTS.md). By default
     // the icon themes' harmless SVG quirks (usvg) stay quiet.
     tracing_subscriber::fmt()
@@ -91,6 +93,9 @@ fn main() -> ExitCode {
         .init();
     if !arenas_limited {
         tracing::warn!("the allocator kept its default arenas");
+    }
+    if !blocks_returned {
+        tracing::warn!("the allocator keeps freed large blocks");
     }
     let (ours, rune_args) = split_args(std::env::args_os().collect());
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));

@@ -787,6 +787,14 @@ Test archives are made in the isolated home (`zip`, `tar`, `7z`, `gzip`; an AES 
 | AR9 | Select two archives; Extract › Extract each into its own folder; Keep both for each clash | Two operations run side by side, each with its own question; both folders appear |
 | AR10 | In the trash, and acting as administrator | No Extract or Compress entries in the context menu. Run from the palette, they say "Archives cannot be extracted or made in the trash. Restore the files first." and "Archives cannot be extracted or made as administrator." (W-140) |
 
+## Details columns (R-024, W-187, W-188)
+
+| ID | Steps | Expect |
+|---|---|---|
+| DC1 | Open a folder with files in a window of the default size; narrow the window | Name, Type, Size, Modified, the cells under their headings; columns leave from the right and the name stays readable |
+| DC2 | Settings, Views: switch Owner and Permissions on, move Owner up, switch Type off; quit; start again | Each change shows at once in the open window; after the restart the same columns in the same order |
+| DC3 | Click the Permissions and Owner headings twice each | The list sorts by that fact and then the other way, with the arrow on that heading |
+
 ## Service menus (S15, R-022, W-180)
 
 Fixture, in the isolated home: executable service menus in

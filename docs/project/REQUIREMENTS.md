@@ -243,6 +243,20 @@ Conventions:
   folder of pictures, an isolated-session scenario (UI_SCENARIOS.md, new
   QP1–QP4).
 
+### R-024 — Details columns (v0.2.0, the maintainer's request of 2026-11-22)
+- **Priority:** should.
+- **Acceptance:**
+  - [x] By default the details view reads Name, Type, Size, Modified, all
+    four in a window of the default size.
+  - [x] Settings, Views adds, removes and reorders columns; every open window
+    follows at once and the choice survives a restart.
+  - [x] Created, Accessed, Permissions, Owner and Group can be added; each
+    sorts from its heading and from the palette.
+  - [x] R-101's re-sort and memory targets hold with the added details.
+- **Validation:** unit tests of order, fit and saving; headless window tests
+  of both windows; an isolated-session scenario (UI_SCENARIOS.md, DC1–DC3);
+  `rust-tc bench-listing`.
+
 ## MVP — non-functional
 
 ### R-101 — Responsiveness at scale
@@ -258,7 +272,7 @@ Conventions:
 - **Priority:** should
 - **Acceptance:**
   - [x] Resident memory with one 500,000-entry directory open stays under 400 MB; closing the tab returns to within 50 MB of the starting figure.
-- **Validation:** bench; W-073b (2026-10-22, GPUI interface), final default release in isolated KWin: 130332 KiB small baseline, 162124 KiB large/details tab, 150112 KiB after closing that tab (19.3 MiB above baseline). Qt interface (W-114d): own memory 124–156 MB with 500,000 entries and their details; closing the tab (W-150, 2026-11-15, release build): 247,976 KiB with a small folder, 302,640 KiB with the 500,000-entry tab in details, 290,948 KiB after closing it (42.9 MiB above the start; RssAnon 79,548 → 134,084 → 122,392 KiB). Reloading such a folder grew memory by about 25 MB each time until W-115 capped the allocator's arenas (2026-11-15).
+- **Validation:** bench; W-073b (2026-10-22, GPUI interface), final default release in isolated KWin: 130332 KiB small baseline, 162124 KiB large/details tab, 150112 KiB after closing that tab (19.3 MiB above baseline). Qt interface (W-114d): own memory 124–156 MB with 500,000 entries and their details; closing the tab (W-150, 2026-11-15, release build): 247,976 KiB with a small folder, 302,640 KiB with the 500,000-entry tab in details, 290,948 KiB after closing it (42.9 MiB above the start; RssAnon 79,548 → 134,084 → 122,392 KiB). RUNE with W-188 (2026-11-22, release build, details with nine facts an entry): 113,348 KiB with a small folder, 251,156 KiB with the 500,000-entry tab (peak 274,432), 162,852 KiB after closing it (48.3 MiB above the start). Reloading such a folder grew memory by about 25 MB each time until W-115 capped the allocator's arenas (2026-11-15).
 
 ### R-103 — Data safety
 - **Priority:** must

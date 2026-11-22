@@ -16,16 +16,15 @@ use rustphin_core::{
 };
 use rustphin_platform::thumbnails::{ThumbSize, Thumbnail};
 use rustphin_view::{
+    columns::{Column, Columns},
     folder_views::FolderView,
-    format,
     layout::{DEFAULT_ZOOM, Grid, Layout, Rect, Step, ViewMode, ZOOM_LEVELS},
     metrics::{size, space},
     pane::{
-        Columns, Failure, PreviewPlace, StatusFacts, TypeAhead, Way, empty_state, entry_opacity,
+        Failure, PreviewPlace, StatusFacts, TypeAhead, Way, empty_state, entry_opacity,
         status_parts, total_size,
     },
     pane_state::PaneState,
-    settings::DetailColumns,
     thumbs::{Thumbs, has_thumbnail},
 };
 
@@ -119,9 +118,9 @@ pub struct Pane {
     zone: TimeZone,
     /// The detail columns that fit, as the last view measured them; the rows
     /// built after it read them.
-    columns: Cell<Columns>,
+    columns: std::cell::RefCell<Columns>,
     /// The detail columns chosen in Settings, Views.
-    chosen: DetailColumns,
+    chosen: Columns,
     /// The status line for (generation, rows, loading, selection revision):
     /// summing 500,000 sizes on every commit would cost the UI thread more
     /// than a frame (R-101).
@@ -195,7 +194,7 @@ impl Pane {
         let (chosen, hidden_opacity, previews, view, epoch) = crate::prefs::with(|store| {
             let settings = store.settings();
             (
-                settings.detail_columns(),
+                settings.columns(),
                 settings.hidden_opacity() as f32 / 100.0,
                 settings.previews(),
                 store.default_view(),
@@ -233,12 +232,8 @@ impl Pane {
                 ..ViewOptions::default()
             },
             zone: TimeZone::system(),
-            columns: Cell::new(Columns::for_width(f32::MAX)),
-            chosen: DetailColumns {
-                size: true,
-                modified: true,
-                kind: true,
-            },
+            columns: std::cell::RefCell::default(),
+            chosen: Columns::default(),
             status: std::cell::RefCell::new(None),
             shown_size: std::cell::RefCell::new(None),
             asked: Cell::new(None),
@@ -793,7 +788,7 @@ impl Pane {
             (
                 store.view_epoch(),
                 (!own).then(|| store.default_view()),
-                store.settings().detail_columns(),
+                store.settings().columns(),
                 store.settings().hidden_opacity() as f32 / 100.0,
                 store.settings().previews(),
             )
@@ -1331,7 +1326,7 @@ impl Pane {
         }
     }
 
-    fn headings(&self, t: &Theme, columns: Columns, at: At) -> El {
+    fn headings(&self, t: &Theme, columns: &Columns, at: At) -> El {
         let heading = |label: &'static str, key: SortKey, width: Option<f32>| {
             let sorted = self.options.sort == key;
             // One arrow that turns when the order does (W-174d).
@@ -1366,6 +1361,10 @@ impl Pane {
                         .child(icon(&icons::ARROW_UP, size::ICON_SMALL).color(t.text_muted)),
                 );
             }
+            // Over its figures, which read from the right.
+            if key == SortKey::Size {
+                cell = cell.justify_end();
+            }
             match width {
                 Some(w) => cell.w(w),
                 None => cell.grow(1.0),
@@ -1375,21 +1374,13 @@ impl Pane {
             .key(self.part("headings"))
             .w_full()
             .h(size::ROW)
-            .px(space::XS)
+            .pl(space::XS)
+            // The list's edge and then a row's own.
+            .pr(space::XS + space::SM)
             .fill(t.chrome)
             .child(heading("Name", SortKey::Name, None));
-        if columns.kind {
-            line = line.child(heading("Type", SortKey::Type, Some(size::COLUMN_TYPE)));
-        }
-        if columns.size {
-            line = line.child(heading("Size", SortKey::Size, Some(size::COLUMN_SIZE)));
-        }
-        if columns.modified {
-            line = line.child(heading(
-                "Modified",
-                SortKey::Modified,
-                Some(size::COLUMN_MODIFIED),
-            ));
+        for &column in columns.shown() {
+            line = line.child(heading(column.title(), column.sort(), Some(column.width())));
         }
         line
     }
@@ -1871,7 +1862,7 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     if let Some(state) = in_place(s, at) {
         let mut shown = col().w_full().grow(1.0).min_h(0.0).fill(t.content);
         if pane.mode == ViewMode::Details {
-            shown = shown.child(pane.headings(t, pane.columns.get(), at));
+            shown = shown.child(pane.headings(t, &pane.columns.borrow(), at));
         }
         return shown.child(
             col()
@@ -1904,8 +1895,8 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     if let Some(rect) = cx.layout(pane.list_key()) {
         pane.list_rect.set(rect);
     }
-    let columns = Columns::for_width(width).within(pane.chosen);
-    pane.columns.set(columns);
+    let columns = pane.chosen.fitting(width);
+    pane.columns.replace(columns.clone());
     let layout = pane.layout();
     let lanes = match pane.mode {
         ViewMode::Icons => layout.columns((width - 2.0 * space::XS).max(0.0)),
@@ -1947,7 +1938,7 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
         .virtual_rows_version((generation, pane.zoom, lanes, pane.mode == ViewMode::Icons));
     let mut shown = col().w_full().grow(1.0).min_h(0.0).fill(t.content);
     if pane.mode == ViewMode::Details {
-        shown = shown.child(pane.headings(t, columns, at));
+        shown = shown.child(pane.headings(t, &columns, at));
     }
     let scrolled = pane.scrolled.clone();
     let list = col()
@@ -2391,8 +2382,7 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
     } else {
         Color::TRANSPARENT
     };
-    let metadata = snapshot.metadata(i);
-    let columns = pane.columns.get();
+    let columns = pane.columns.borrow();
     let layout = pane.layout();
     // The keyboard's current row: one fill that glides from row to row
     // (W-174b), under the row's content.
@@ -2458,48 +2448,72 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
                 .shrink()
         }));
     let data = rune::TextStyle::new(layout.data_text * t.text_scale, 400.0).mono();
-    if columns.kind {
-        let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
-        let words = crate::types::get()
-            .map(|types| types.description(types.mime(typed, folder)).to_string())
-            .unwrap_or_default();
-        line = line.child(
-            el().w(size::COLUMN_TYPE)
-                .px(space::SM)
-                // Words, not figures: the body face at the data size.
-                .child(
-                    text(words)
-                        .font(rune::TextStyle::new(layout.data_text * t.text_scale, 400.0))
-                        .color(t.text_muted)
-                        .truncate(),
-                ),
-        );
+    // Edge to edge as the headings are, so without the row's gap between.
+    let mut cells = row().center_y();
+    for &column in columns.shown() {
+        cells = cells.child(column_cell(
+            t,
+            pane,
+            snapshot,
+            i,
+            column,
+            layout.data_text,
+            data,
+        ));
     }
-    if columns.size {
-        let words = format::size_column(folder, metadata.map(|m| m.size));
-        line = line.child(
-            row()
-                .w(size::COLUMN_SIZE)
-                .pr(space::SM)
-                .justify_end()
-                .child(text(words).font(data).color(t.text_muted)),
-        );
-    }
-    if columns.modified {
-        let words = metadata
-            .map(|m| format::timestamp(m.modified, &pane.zone))
-            .unwrap_or_default();
-        line = line.child(
-            el().w(size::COLUMN_MODIFIED)
-                .px(space::SM)
-                .child(text(words).font(data).color(t.text_muted).truncate()),
-        );
+    if !columns.shown().is_empty() {
+        line = line.child(cells);
     }
     let line = entry_handlers(line, at, id);
     if opacity < 1.0 {
         line.dim(opacity)
     } else {
         line
+    }
+}
+
+/// One entry's cell in `column`.
+fn column_cell(
+    t: &Theme,
+    pane: &Pane,
+    snapshot: &Snapshot,
+    i: usize,
+    column: Column,
+    data_size: f32,
+    data: rune::TextStyle,
+) -> El {
+    let folder = snapshot.is_container(i);
+    let metadata = snapshot.metadata(i);
+    let types = crate::types::get();
+    let words = match column {
+        Column::Type => {
+            let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
+            types.map(|types| types.description(types.mime(typed, folder)).to_string())
+        }
+        Column::Owner => types
+            .zip(metadata)
+            .map(|(types, found)| types.accounts.user(found.uid)),
+        Column::Group => types
+            .zip(metadata)
+            .map(|(types, found)| types.accounts.group(found.gid)),
+        _ => Some(column.words(folder, metadata, &pane.zone)),
+    }
+    .unwrap_or_default();
+    // Words take the body face at the data size; figures the data face.
+    let font = if column == Column::Type {
+        rune::TextStyle::new(data_size * t.text_scale, 400.0)
+    } else {
+        data
+    };
+    let shown = text(words).font(font).color(t.text_muted);
+    if column == Column::Size {
+        row()
+            .w(column.width())
+            .pr(space::SM)
+            .justify_end()
+            .child(shown)
+    } else {
+        el().w(column.width()).px(space::SM).child(shown.truncate())
     }
 }
 

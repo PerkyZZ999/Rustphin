@@ -9,6 +9,7 @@ use rustphin_core::{SortKey, ViewOptions};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    columns::{Column, Columns},
     format::{Dates, Units},
     layout::{self, ViewMode},
     saved_file::{self, FileIssue},
@@ -449,11 +450,17 @@ where
     Ok(T::deserialize(value).unwrap_or_default())
 }
 
+/// Whether a value that is true by default can stay out of the file.
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 struct View {
     mode: Mode,
     zoom: usize,
+    #[serde(deserialize_with = "lenient")]
     sort: Sort,
     descending: bool,
     show_hidden: bool,
@@ -461,12 +468,17 @@ struct View {
     /// Each folder keeps the view it was last shown in (W-106c2).
     #[serde(deserialize_with = "lenient")]
     per_folder: bool,
-    /// The details view's optional columns.
-    #[serde(deserialize_with = "lenient_true")]
+    /// The details view's columns that are on, in their order (W-188); none
+    /// saved is the default's. An empty list is the name alone.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    columns: Option<Vec<String>>,
+    /// The switches of before W-188, read while no list is saved and left
+    /// out once one is.
+    #[serde(skip_serializing_if = "is_true", deserialize_with = "lenient_true")]
     column_size: bool,
-    #[serde(deserialize_with = "lenient_true")]
+    #[serde(skip_serializing_if = "is_true", deserialize_with = "lenient_true")]
     column_modified: bool,
-    #[serde(deserialize_with = "lenient_true")]
+    #[serde(skip_serializing_if = "is_true", deserialize_with = "lenient_true")]
     column_type: bool,
     #[serde(deserialize_with = "lenient")]
     dates: Dates,
@@ -482,17 +494,6 @@ struct View {
 
 /// The largest picture previewed by default, in megabytes.
 pub const THUMBNAIL_LIMIT_MB: u32 = 50;
-
-/// The details columns that can be hidden.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DetailColumns {
-    /// Size.
-    pub size: bool,
-    /// Modified.
-    pub modified: bool,
-    /// Type.
-    pub kind: bool,
-}
 
 /// Picture previews: whether they are shown and up to which file size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -527,6 +528,11 @@ enum Sort {
     Size,
     Modified,
     Type,
+    Created,
+    Accessed,
+    Permissions,
+    Owner,
+    Group,
 }
 
 impl Default for View {
@@ -540,6 +546,7 @@ impl Default for View {
             show_hidden: options.show_hidden,
             folders_first: options.folders_first,
             per_folder: false,
+            columns: None,
             column_size: true,
             column_modified: true,
             column_type: true,
@@ -574,6 +581,11 @@ impl Settings {
                     SortKey::Size => Sort::Size,
                     SortKey::Modified => Sort::Modified,
                     SortKey::Type => Sort::Type,
+                    SortKey::Created => Sort::Created,
+                    SortKey::Accessed => Sort::Accessed,
+                    SortKey::Permissions => Sort::Permissions,
+                    SortKey::Owner => Sort::Owner,
+                    SortKey::Group => Sort::Group,
                 },
                 descending: options.descending,
                 show_hidden: options.show_hidden,
@@ -589,6 +601,7 @@ impl Settings {
         let current = Self::new(mode, zoom, options).view;
         self.view = View {
             per_folder: self.view.per_folder,
+            columns: self.view.columns.clone(),
             column_size: self.view.column_size,
             column_modified: self.view.column_modified,
             column_type: self.view.column_type,
@@ -612,20 +625,28 @@ impl Settings {
         self.version = VERSION;
     }
 
-    /// The details columns chosen.
-    pub fn detail_columns(&self) -> DetailColumns {
-        DetailColumns {
-            size: self.view.column_size,
-            modified: self.view.column_modified,
-            kind: self.view.column_type,
+    /// The details columns that are on, in their order.
+    pub fn columns(&self) -> Columns {
+        if let Some(saved) = &self.view.columns {
+            return Columns::from_ids(saved);
         }
+        let mut columns = Columns::default();
+        for (column, on) in [
+            (Column::Type, self.view.column_type),
+            (Column::Size, self.view.column_size),
+            (Column::Modified, self.view.column_modified),
+        ] {
+            columns.set(column, on);
+        }
+        columns
     }
 
-    /// Chooses the details columns.
-    pub fn set_detail_columns(&mut self, columns: DetailColumns) {
-        self.view.column_size = columns.size;
-        self.view.column_modified = columns.modified;
-        self.view.column_type = columns.kind;
+    /// Chooses the details columns; the default's are saved as nothing.
+    pub fn set_columns(&mut self, columns: &Columns) {
+        self.view.columns = (*columns != Columns::default()).then(|| columns.to_ids());
+        self.view.column_size = true;
+        self.view.column_modified = true;
+        self.view.column_type = true;
         self.version = VERSION;
     }
 
@@ -998,6 +1019,11 @@ impl Settings {
                 Sort::Size => SortKey::Size,
                 Sort::Modified => SortKey::Modified,
                 Sort::Type => SortKey::Type,
+                Sort::Created => SortKey::Created,
+                Sort::Accessed => SortKey::Accessed,
+                Sort::Permissions => SortKey::Permissions,
+                Sort::Owner => SortKey::Owner,
+                Sort::Group => SortKey::Group,
             },
             descending: self.view.descending,
             details: self.mode() == ViewMode::Details,
@@ -1246,11 +1272,8 @@ mod tests {
     fn the_views_page_choices_survive_and_a_pane_does_not_undo_them() {
         let mut settings = sample();
         settings.set_per_folder(true);
-        settings.set_detail_columns(DetailColumns {
-            size: true,
-            modified: false,
-            kind: false,
-        });
+        let chosen = Columns::from_ids(&["owner".to_owned(), "size".to_owned()]);
+        settings.set_columns(&chosen);
         settings.set_formats(Dates::Relative, Units::Decimal);
         settings.set_previews(Previews {
             shown: false,
@@ -1261,7 +1284,7 @@ mod tests {
         let loaded = Settings::parse(&settings.to_toml());
         assert_eq!(loaded, settings);
         assert!(loaded.per_folder());
-        assert!(!loaded.detail_columns().modified && loaded.detail_columns().size);
+        assert_eq!(loaded.columns(), chosen);
         assert_eq!(loaded.formats(), (Dates::Relative, Units::Decimal));
         assert_eq!(loaded.previews().limit_mb, 10);
         assert_eq!(loaded.mode(), ViewMode::Compact);
@@ -1271,23 +1294,58 @@ mod tests {
     fn missing_or_strange_view_choices_take_their_defaults() {
         let old = Settings::parse("version = 2\n[view]\nmode = \"icons\"\n");
         assert!(!old.per_folder());
-        assert_eq!(
-            old.detail_columns(),
-            DetailColumns {
-                size: true,
-                modified: true,
-                kind: true
-            }
-        );
+        assert_eq!(old.columns(), Columns::default());
         assert!(old.previews().shown);
         assert_eq!(old.previews().limit_mb, THUMBNAIL_LIMIT_MB);
         let odd = Settings::parse(
             "version = 3\n[view]\nmode = \"icons\"\ncolumn_size = \"no\"\nthumbnail_limit_mb = -4\ndates = \"lunar\"\n",
         );
-        assert!(odd.detail_columns().size);
+        assert_eq!(odd.columns(), Columns::default());
         assert_eq!(odd.previews().limit_mb, THUMBNAIL_LIMIT_MB);
         assert_eq!(odd.formats().0, Dates::Iso);
         assert_eq!(odd.mode(), ViewMode::Icons);
+    }
+
+    #[test]
+    fn the_switches_saved_before_the_list_keep_their_choice() {
+        let mut old = Settings::parse("version = 3\n[view]\ncolumn_modified = false\n");
+        assert_eq!(old.columns().to_ids(), ["type", "size"]);
+        // Saving anything else does not lose it.
+        old.set_per_folder(true);
+        let mut saved = Settings::parse(&old.to_toml());
+        assert_eq!(saved.columns().to_ids(), ["type", "size"]);
+        // A choice replaces them, the default and the name alone included.
+        saved.set_columns(&Columns::default());
+        assert!(!saved.to_toml().contains("column"), "{}", saved.to_toml());
+        assert_eq!(
+            Settings::parse(&saved.to_toml()).columns(),
+            Columns::default()
+        );
+        saved.set_columns(&Columns::from_ids(&[]));
+        assert!(
+            Settings::parse(&saved.to_toml())
+                .columns()
+                .shown()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_sort_by_an_added_column_is_saved_and_a_strange_one_costs_nothing_else() {
+        for column in Column::ALL {
+            let options = ViewOptions {
+                sort: column.sort(),
+                ..ViewOptions::default()
+            };
+            let settings = Settings::new(ViewMode::Details, 3, options);
+            assert_eq!(
+                Settings::parse(&settings.to_toml()).options().sort,
+                column.sort()
+            );
+        }
+        let odd = Settings::parse("version = 3\n[view]\nmode = \"icons\"\nsort = \"colour\"\n");
+        assert_eq!(odd.mode(), ViewMode::Icons);
+        assert_eq!(odd.options().sort, SortKey::Name);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //! Reading never fails: an unreadable file or entry is skipped. The list
 //! is bounded; the folders set longest ago leave first.
 
-use rustphin_core::{SortKey, ViewOptions};
+use rustphin_core::ViewOptions;
 use serde::{Deserialize, Serialize};
 
 use crate::layout::{self, ViewMode};
@@ -150,13 +150,7 @@ impl Saved {
             }
             .to_owned(),
             zoom: view.zoom,
-            sort: match view.options.sort {
-                SortKey::Name => "name",
-                SortKey::Size => "size",
-                SortKey::Modified => "modified",
-                SortKey::Type => "type",
-            }
-            .to_owned(),
+            sort: crate::columns::sort_id(view.options.sort).to_owned(),
             descending: view.options.descending,
             show_hidden: view.options.show_hidden,
             folders_first: view.options.folders_first,
@@ -170,13 +164,7 @@ impl Saved {
             "details" => ViewMode::Details,
             _ => return None,
         };
-        let sort = match self.sort.as_str() {
-            "name" => SortKey::Name,
-            "size" => SortKey::Size,
-            "modified" => SortKey::Modified,
-            "type" => SortKey::Type,
-            _ => return None,
-        };
+        let sort = crate::columns::sort_from_id(&self.sort)?;
         Some(FolderView {
             mode,
             zoom: self.zoom.min(layout::ZOOM_LEVELS - 1),
@@ -194,6 +182,8 @@ impl Saved {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    use rustphin_core::SortKey;
+
     use super::*;
 
     fn view(mode: ViewMode, zoom: usize) -> FolderView {

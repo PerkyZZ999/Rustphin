@@ -263,14 +263,63 @@ fn account_file(path: &str) -> String {
 /// like) show as numbers.
 fn account_name(file: &str, id: u32) -> String {
     file.lines()
-        .filter_map(|line| {
-            let mut fields = line.split(':');
-            let name = fields.next().filter(|name| !name.is_empty())?;
-            let number = fields.nth(1)?.parse::<u32>().ok()?;
-            (number == id).then_some(name)
-        })
-        .next()
+        .filter_map(account)
+        .find_map(|(number, name)| (number == id).then_some(name))
         .map_or_else(|| id.to_string(), str::to_owned)
+}
+
+/// Every account's name, read once for a list that shows many owners.
+/// Like [`read`]'s, accounts kept outside the two files show as numbers.
+#[derive(Debug, Default)]
+pub struct Accounts {
+    users: std::collections::HashMap<u32, String>,
+    groups: std::collections::HashMap<u32, String>,
+}
+
+impl Accounts {
+    /// Reads `/etc/passwd` and `/etc/group`.
+    pub fn load() -> Self {
+        Self::parse(&account_file("/etc/passwd"), &account_file("/etc/group"))
+    }
+
+    fn parse(users: &str, groups: &str) -> Self {
+        let names = |file: &str| {
+            let mut names = std::collections::HashMap::new();
+            for (id, name) in file.lines().filter_map(account) {
+                // The first name of a number wins, as in `account_name`.
+                names.entry(id).or_insert_with(|| name.to_owned());
+            }
+            names
+        };
+        Self {
+            users: names(users),
+            groups: names(groups),
+        }
+    }
+
+    /// The user's name, else the number; empty for one not known.
+    pub fn user(&self, id: u32) -> String {
+        Self::named(&self.users, id)
+    }
+
+    /// The group's name, else the number; empty for one not known.
+    pub fn group(&self, id: u32) -> String {
+        Self::named(&self.groups, id)
+    }
+
+    fn named(names: &std::collections::HashMap<u32, String>, id: u32) -> String {
+        if id == rustphin_core::UNKNOWN_ID {
+            return String::new();
+        }
+        names.get(&id).cloned().unwrap_or_else(|| id.to_string())
+    }
+}
+
+/// One line of an account file: its number and name.
+fn account(line: &str) -> Option<(u32, &str)> {
+    let mut fields = line.split(':');
+    let name = fields.next().filter(|name| !name.is_empty())?;
+    Some((fields.nth(1)?.parse().ok()?, name))
 }
 
 /// Sums the sizes of files under `path`. Does not follow symbolic links.
@@ -563,5 +612,18 @@ mod tests {
                 .bytes,
             5
         );
+    }
+
+    #[test]
+    fn a_list_s_account_names_are_the_files_and_else_the_number() {
+        let accounts = Accounts::parse(
+            "root:x:0:0::/root:/bin/sh\nfirst:x:7:7::/:/bin/false\nalias:x:7:7::/:\nbroken\n",
+            "wheel:x:10:root\n",
+        );
+        assert_eq!(accounts.user(0), "root");
+        assert_eq!(accounts.user(7), "first");
+        assert_eq!(accounts.user(4321), "4321");
+        assert_eq!(accounts.group(10), "wheel");
+        assert_eq!(accounts.group(rustphin_core::UNKNOWN_ID), "");
     }
 }

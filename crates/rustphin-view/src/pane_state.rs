@@ -404,6 +404,7 @@ mod tests {
             Ok(Metadata {
                 size: 1,
                 modified: 0,
+                ..Metadata::default()
             })
         }
 

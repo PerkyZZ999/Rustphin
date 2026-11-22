@@ -201,6 +201,20 @@ pub const COMMAND_ICONS: &[(&str, crate::icons::Icon)] = {
             I::CalendarClock,
         ),
         ("View: Sort by type (toggle direction)", I::FileType),
+        (
+            "View: Sort by creation date (toggle direction)",
+            I::CalendarClock,
+        ),
+        ("View: Sort by access date (toggle direction)", I::Eye),
+        ("View: Sort by permissions (toggle direction)", I::Lock),
+        (
+            "View: Sort by owner (toggle direction)",
+            I::ArrowDownWideNarrow,
+        ),
+        (
+            "View: Sort by group (toggle direction)",
+            I::ArrowDownWideNarrow,
+        ),
         ("Files: New folder", I::FolderPlus),
         ("Files: New file", I::FilePlus),
         ("Files: Rename selection", I::Pencil),

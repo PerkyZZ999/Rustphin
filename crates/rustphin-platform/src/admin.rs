@@ -881,7 +881,17 @@ impl rustphin_core::Fs for AdminFs {
 
     fn metadata(&self, path: &Path) -> std::io::Result<rustphin_core::Metadata> {
         let entry = self.entry(path)?;
+        let unknown = rustphin_core::Metadata::default();
         Ok(rustphin_core::Metadata {
+            created: entry
+                .created
+                .map_or(unknown.created, |(seconds, _)| seconds),
+            accessed: entry
+                .accessed
+                .map_or(unknown.accessed, |(seconds, _)| seconds),
+            mode: rustphin_core::permission_bits(entry.permissions),
+            uid: entry.owner.map_or(unknown.uid, |(uid, _)| uid),
+            gid: entry.owner.map_or(unknown.gid, |(_, gid)| gid),
             size: entry.size,
             modified: entry.modified.map_or(0, |(seconds, _)| seconds),
         })
@@ -1757,6 +1767,8 @@ mod tests {
         );
         let fstab = fs.metadata(Path::new("/etc/fstab")).unwrap();
         assert_eq!((fstab.size, fstab.modified), (1234, 1_730_000_000));
+        assert_eq!((fstab.mode, fstab.uid, fstab.gid), (0o644, 0, 0));
+        assert_eq!(fstab.created, rustphin_core::UNKNOWN_TIME);
         assert!(fs.is_dir(Path::new("/etc/systemd")));
         assert!(!fs.is_dir(Path::new("/etc/fstab")));
         assert_eq!(*setup.asked.lock().unwrap(), ["listDir file:///etc"]);

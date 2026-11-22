@@ -20,10 +20,13 @@ mod sort;
 
 pub use entry::{CHUNK_LEN, Chunk, EntryKind, EntryStore, display_name};
 pub use filter::NameFilter;
-pub use fs::{COPY_STEP, FileInfo, Fs, Metadata, NewFile, RawEntry, ReadSeek, RealFs, WatchGuard};
+pub use fs::{
+    COPY_STEP, FileInfo, Fs, Metadata, NewFile, RawEntry, ReadSeek, RealFs, UNKNOWN_ID,
+    UNKNOWN_TIME, WatchGuard,
+};
 pub use mode::{
-    combine_mode, execute_bit, has_bit, has_special, octal_mode, read_bit, symbolic_mode, with_bit,
-    write_bit,
+    combine_mode, execute_bit, has_bit, has_special, octal_mode, permission_bits, read_bit,
+    symbolic_mode, with_bit, write_bit,
 };
 pub use model::{DirectoryModel, LoadError, ModelEvent, Snapshot, ViewOptions};
 pub use recent::{RECENT_LOCATION_LIMIT, RecentKey, RecentLocations};

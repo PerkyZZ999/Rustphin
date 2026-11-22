@@ -8,12 +8,13 @@ use jiff::{Timestamp, tz::TimeZone};
 use rustphin_core::SortKey;
 
 use crate::{
+    columns::Column,
     format::{self, Dates, Units},
     layout::{ViewMode, ZOOM_LEVELS},
     metrics::{HIDDEN_OPACITY_MIN_PERCENT, size},
     settings::{
-        Click, Confirmations, DetailColumns, DriveStyle, Look, PlacesChoice, Previews, Programs,
-        Settings, ShownIn, Start, TextSize, TitleBar,
+        Click, Confirmations, DriveStyle, Look, PlacesChoice, Previews, Programs, Settings,
+        ShownIn, Start, TextSize, TitleBar,
     },
 };
 
@@ -128,8 +129,8 @@ impl Page {
             }
             Page::Views => {
                 "view icons compact details size zoom remember each folder sort order direction \
-                 folders first hidden files columns modified type dates sizes units thumbnails \
-                 previews pictures"
+                 folders first hidden files columns modified type created accessed permissions owner \
+                 group add remove reorder dates sizes units thumbnails previews pictures"
             }
             Page::Toolbar => "buttons actions items separator order words labels palette",
             Page::Places => {
@@ -269,6 +270,12 @@ pub enum Control {
         /// The current look.
         value: &'static str,
     },
+    /// The details view's columns: a switch for each, and for those on two
+    /// arrows that move it (W-188).
+    Columns {
+        /// Those on in their order, then the others.
+        listed: Vec<(Column, bool)>,
+    },
     /// Several settings on or off, as a row of chips.
     Chips {
         /// The chips.
@@ -401,15 +408,6 @@ fn mode_id(mode: ViewMode) -> &'static str {
         ViewMode::Icons => "icons",
         ViewMode::Compact => "compact",
         ViewMode::Details => "details",
-    }
-}
-
-fn sort_id(sort: SortKey) -> &'static str {
-    match sort {
-        SortKey::Size => "size",
-        SortKey::Modified => "modified",
-        SortKey::Type => "type",
-        _ => "name",
     }
 }
 
@@ -770,7 +768,7 @@ fn motion_group(settings: &Settings) -> Group {
 
 fn views(settings: &Settings) -> Vec<Group> {
     let (mode, zoom, options) = (settings.mode(), settings.zoom(), settings.options());
-    let columns = settings.detail_columns();
+    let columns = settings.columns();
     let (dates, units) = settings.formats();
     let previews = settings.previews();
     let now = Timestamp::now();
@@ -833,12 +831,17 @@ fn views(settings: &Settings) -> Vec<Group> {
                     "sort",
                     "Sort by",
                     choice(
-                        sort_id(options.sort),
+                        crate::columns::sort_id(options.sort),
                         &[
                             ("name", "Name"),
+                            ("type", "Type"),
                             ("size", "Size"),
                             ("modified", "Modified"),
-                            ("type", "Type"),
+                            ("created", "Created"),
+                            ("accessed", "Accessed"),
+                            ("permissions", "Permissions"),
+                            ("owner", "Owner"),
+                            ("group", "Group"),
                         ],
                     ),
                 ),
@@ -863,29 +866,13 @@ fn views(settings: &Settings) -> Vec<Group> {
         ),
         Group {
             title: "Details view",
-            note: "The name is always shown.",
+            note: "The name always comes first. A narrow pane leaves columns out from the right.",
             rows: vec![
                 row(
-                    "",
+                    "columns",
                     "Columns",
-                    Control::Chips {
-                        chips: vec![
-                            Chip {
-                                key: "column-type",
-                                words: "Type",
-                                on: columns.kind,
-                            },
-                            Chip {
-                                key: "column-size",
-                                words: "Size",
-                                on: columns.size,
-                            },
-                            Chip {
-                                key: "column-modified",
-                                words: "Modified",
-                                on: columns.modified,
-                            },
-                        ],
+                    Control::Columns {
+                        listed: columns.listed(),
                     },
                 ),
                 row(
@@ -1208,12 +1195,7 @@ pub fn apply(settings: &mut Settings, key: &str, value: &str, facts: &Facts) -> 
                         .min(ZOOM_LEVELS - 1);
                 }
                 "sort" => {
-                    options.sort = match value {
-                        "size" => SortKey::Size,
-                        "modified" => SortKey::Modified,
-                        "type" => SortKey::Type,
-                        _ => SortKey::Name,
-                    }
+                    options.sort = crate::columns::sort_from_id(value).unwrap_or(SortKey::Name);
                 }
                 "direction" => options.descending = value == "down",
                 "folders-first" => options.folders_first = on,
@@ -1223,14 +1205,19 @@ pub fn apply(settings: &mut Settings, key: &str, value: &str, facts: &Facts) -> 
             default_view = true;
         }
         "per-folder" => settings.set_per_folder(on),
-        "column-size" | "column-modified" | "column-type" => {
-            let mut columns: DetailColumns = settings.detail_columns();
-            match key {
-                "column-size" => columns.size = on,
-                "column-modified" => columns.modified = on,
-                _ => columns.kind = on,
+        "column-left" | "column-right" => {
+            if let Some(column) = Column::from_id(value) {
+                let mut columns = settings.columns();
+                columns.shift(column, if key == "column-left" { -1 } else { 1 });
+                settings.set_columns(&columns);
             }
-            settings.set_detail_columns(columns);
+        }
+        key if key.starts_with("column-") => {
+            if let Some(column) = key.strip_prefix("column-").and_then(Column::from_id) {
+                let mut columns = settings.columns();
+                columns.set(column, on);
+                settings.set_columns(&columns);
+            }
         }
         "dates" | "sizes" => {
             let (mut dates, mut units) = settings.formats();
@@ -1423,6 +1410,9 @@ mod tests {
             .flat_map(|group| &group.rows)
             .flat_map(|row| match &row.control {
                 Control::Chips { chips } => chips.iter().map(|chip| chip.key).collect(),
+                Control::Columns { listed } => {
+                    listed.iter().map(|(column, _)| column.setting()).collect()
+                }
                 _ => vec![row.key],
             })
             .collect()
@@ -1535,6 +1525,27 @@ mod tests {
         );
         assert_eq!(reset(&mut settings, Page::Appearance), Applied::Changed);
         assert_eq!(settings.animations(), crate::motion::Animations::FollowKde);
+    }
+
+    #[test]
+    fn columns_are_switched_and_moved_as_the_views_page_asks() {
+        let facts = Facts::default();
+        let mut settings = Settings::default();
+        let ids = |settings: &Settings| settings.columns().to_ids();
+        assert_eq!(
+            apply(&mut settings, "column-owner", "true", &facts),
+            Applied::Changed
+        );
+        assert_eq!(ids(&settings), ["type", "size", "modified", "owner"]);
+        apply(&mut settings, "column-left", "owner", &facts);
+        apply(&mut settings, "column-right", "type", &facts);
+        assert_eq!(ids(&settings), ["size", "type", "owner", "modified"]);
+        apply(&mut settings, "column-size", "false", &facts);
+        assert_eq!(ids(&settings), ["type", "owner", "modified"]);
+        apply(&mut settings, "sort", "owner", &facts);
+        assert_eq!(settings.options().sort, SortKey::Owner);
+        reset(&mut settings, Page::Views);
+        assert_eq!(ids(&settings), ["type", "size", "modified"]);
     }
 
     #[test]
