@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-175 Architecture pass
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** candidates from the improve-codebase-architecture skill (an exploring agent read the workspace; each removal verified unused by grep), applied one per commit, each after `rust-tc doctor` PASS: 756009a (view functions only their tests used; the window-shortcut rule now checked on the command table), c7a0fb0 (menus without JSON), 17e9ece (Serialize for the Qt JSON and `serde_json` removed), cdefcc1 (`widgets::dialog_card`, `on_scrim` replace five copies), e33644f (`widgets::section`, `divider`), 7061769 (`target`: pane and place keys built and read in one place, two tests), 53a1b6e (every view icon bundled; fails with an SVG moved aside), 753f5de (`operation_board::made_in`, tested with a non-UTF-8 name; fails with `starts_with`). After the pass: 537 tests in rustphin-view and 134 in rustphin, all passing.
+- **Left, with reasons:** WORK_ITEMS.md W-175.
+- **Waiver:** none
+- **Follow-up:** W-176.
+
 ### 2026-11-21 — W-174a–h Full motion
 - **Phase:** 6 Implement
 - **Result:** pass, with parts of the plan not built (listed below)
