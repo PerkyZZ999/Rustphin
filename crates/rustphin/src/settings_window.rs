@@ -256,6 +256,7 @@ pub fn open_window(s: &mut crate::app::Ui, page: Option<Page>) {
         if let Some(page) = page {
             open.update(move |settings: &mut SettingsUi, _| settings.choose(page));
         }
+        open.open();
         return;
     }
     let poster = s.poster();
@@ -271,9 +272,15 @@ pub fn open_window(s: &mut crate::app::Ui, page: Option<Page>) {
     if let Some(page) = page {
         settings.page = page;
     }
-    let (spec, handle) = window("settings".to_owned(), settings);
+    let (spec, handle) = window(key_for(s.window_key), settings);
     rune::open_window(spec);
     s.settings = Some(handle);
+}
+
+/// RUNE opens no second window of a key, so each window's Settings has its
+/// own (W-203).
+pub(crate) fn key_for(window: u64) -> String {
+    format!("settings-{window}")
 }
 
 /// The window's own app, and its handle.

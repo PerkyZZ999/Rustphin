@@ -3334,6 +3334,22 @@ mod tests {
         until(&mut rt, |_| !dir.path().join("notes.txt").exists());
     }
 
+    /// W-203: RUNE drops a window whose key is open, and a second window's
+    /// Settings then never opened.
+    #[test]
+    fn each_window_has_its_own_settings_and_properties_windows() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let path = |bytes: &'static [u8]| std::path::Path::new(std::ffi::OsStr::from_bytes(bytes));
+        let (one, other) = (path(b"/a/\xff"), path(b"/a/\xfe"));
+        assert_ne!(
+            crate::settings_window::key_for(1),
+            crate::settings_window::key_for(2)
+        );
+        let key = crate::properties::key_for;
+        assert_ne!(key(1, one), key(2, one), "two windows");
+        assert_ne!(key(1, one), key(1, other), "two names that read the same");
+    }
+
     /// Tab until the control named `label` has the keyboard.
     fn tab_to(rt: &mut Runtime<Ui>, label: &str) {
         for _ in 0..24 {

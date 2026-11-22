@@ -42,15 +42,15 @@ REQUIREMENTS.md says per criterion what was and was not repeated on Qt.
 |---|---|---|
 | R-004 · every action has a keyboard path; Dolphin defaults | One command table, tested against KEYBOARD.md (W-123); keys replayed on Qt (W-114h, W-123) | The transfer dialog keyboard only (W-076u covered the rest) |
 | R-107 · keyboard-complete with visible focus everywhere | Keyboard-only pass of the window and six surfaces, Shift+Tab included (W-076t, K20, K21) | The transfer dialog keyboard only (W-076u covered the rest) |
-| R-019 · Settings reachable by keyboard | Pages and opening keys seen on Qt | Tab through each page's controls |
-| R-019 · every change applies in every window | Applies at once, survives restarts, damaged files kept (W-140) | A second window seen following a change |
+| R-019 · Settings reachable by keyboard | On RUNE: opening key, page list and General's controls by Tab, each ringed (W-202, W-203) | Tab through the other pages' controls |
+| R-019 · every change applies in every window | Applies at once, survives restarts, damaged files kept (W-140); a second window seen following Look on RUNE (W-203) | Look is the one change seen across windows |
 
 ## Code and acceptance disagree
 
 | Requirement · criterion | What the code does | Needed |
 |---|---|---|
 | R-101 · no UI-thread task over 16 ms; R-023 · no read blocks the UI thread | RUNE loads system fonts on the UI thread at the first symbol in a file name or previewed text: 266–308 ms, once per process (W-181c) | W-185: the maintainer chooses after the trial (FONT_LOADING_PLAN.md) |
-| R-019 · each page's settings do what SETTINGS_PLAN.md describes | Appearance › Look and Title bar are saved but the Qt interface ignores them (only `RUSTPHIN_OPAQUE` turns the glass off; the window is always frameless) | Wire them into the Qt interface, or a decision to drop them (W-117) |
+| R-019 · each page's settings do what SETTINGS_PLAN.md describes | Look and Title bar, which the Qt interface ignored, work on RUNE (W-203) | A pass over the other settings on RUNE |
 | R-109 · a missing optional service degrades with a visible notice | Blur seen on RUNE, both ways and without an input (W-200, AP6); UDisks2 and data-control were seen on the Qt interface | Those two replayed on RUNE |
 
 ## Needs the maintainer: real desktop or hardware

@@ -410,9 +410,15 @@ pub fn open_window(s: &mut Ui, path: PathBuf) {
     });
     let app = app(props);
     let handle = app.handle();
-    let spec = rune::WindowSpec::from_app(format!("properties-{}", path.display()), app);
+    let spec = rune::WindowSpec::from_app(key_for(s.window_key, &path), app);
     rune::open_window(spec);
     s.properties.push(handle);
+}
+
+/// RUNE opens no second window of a key: one for each window and path, the
+/// path as bytes tell it apart, not as it reads (W-203).
+pub(crate) fn key_for(window: u64, path: &std::path::Path) -> String {
+    format!("properties-{window}-{path:?}")
 }
 
 /// Show in its folder: the active pane opens `folder` with `name` selected.

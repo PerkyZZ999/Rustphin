@@ -1,5 +1,17 @@
 # Validation evidence
 
+### 2026-11-22 — W-203 Settings from a second window; R-019's open checks
+- **Phase:** 6 Implement, 7 Validate
+- **Result:** pass
+- **Found:** with Settings open from one window, Ctrl+Shift+, in a second did nothing, and went on doing nothing after the first closed (RUNE drops a window of a key already open; the dead handle was kept). Properties of one path likewise.
+- **Fix and test:** keys by owning window, the path by its bytes; one test.
+- **Seen** (release, isolated KWin, blur off): Settings opens from the second window while the first's is open; Look Opaque takes the blur line from both windows at once; Title bar KDE's gives the next window KWin's title bar; Tab went through the title bar, the page list and General's controls in order to Reset.
+- **Installed before this fix:** the build of `0044fe7` (W-194, W-186, W-200 to W-202), sha256 `1c0922f2a4f67def`, at the maintainer's standing request; the idle process was quit and the build before kept as a backup.
+- **Gate:** `rust-tc doctor` PASS.
+- **Not verified:** Tab through the pages other than General.
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-22 — W-202 Enter presses the focused button; focus rings as designed
 - **Phase:** 6 Implement
 - **Result:** pass; a data-loss defect fixed
