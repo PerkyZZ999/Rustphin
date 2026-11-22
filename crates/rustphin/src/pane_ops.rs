@@ -221,13 +221,22 @@ pub fn drop_at(s: &mut Ui, picked: Option<&str>, dropped: crate::desktop::Droppe
     use crate::target::{Target, target};
     let (serial, entry) = match picked.map_or(Target::Elsewhere, target) {
         Target::Place(at) => {
-            let folders = dropped
-                .paths
-                .into_iter()
-                .filter(|path| path.is_dir())
-                .collect();
-            let effects = s.places.panel.drop_folders(folders, Some(at));
-            crate::places::apply(s, effects);
+            // Which are folders is asked off the UI thread: a path on a
+            // network mount can take long to answer.
+            let paths = dropped.paths;
+            s.poster().spawn(
+                "rustphin-drop",
+                move || {
+                    paths
+                        .into_iter()
+                        .filter(|path| path.is_dir())
+                        .collect::<Vec<_>>()
+                },
+                move |ui, folders| {
+                    let effects = ui.places.panel.drop_folders(folders, Some(at));
+                    crate::places::apply(ui, effects);
+                },
+            );
             return;
         }
         Target::Pane { serial, entry } => (serial, entry),

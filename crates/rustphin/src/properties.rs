@@ -114,6 +114,14 @@ pub struct Props {
     titled: bool,
 }
 
+/// What the worker read besides the entry's facts.
+struct Gathered {
+    target_is_folder: bool,
+    picture: Option<properties::Picture>,
+    thumbnail: Option<PathBuf>,
+    groups: Vec<properties::Group>,
+}
+
 impl Props {
     /// The Properties of `path`; `reveal` shows it in its folder.
     pub fn new(path: PathBuf, reveal: Reveal) -> Self {
@@ -152,7 +160,8 @@ impl Props {
         }
     }
 
-    /// Starts reading the entry: in `setup` for a window, at once in tests.
+    /// Starts reading the entry: in `setup` for a window, at once in tests;
+    /// everything that touches the disk is read on the worker.
     pub fn start(&mut self) {
         let path = self.path.clone();
         let helper = self.admin.clone();
@@ -173,11 +182,28 @@ impl Props {
                     && std::fs::metadata(&path).is_ok_and(|target| target.is_dir());
                 let file = facts.as_ref().is_ok_and(|facts| facts.kind == Kind::File);
                 let picture = file.then(|| properties::picture(&path)).flatten();
-                (facts, target_is_folder, picture, properties::user_groups())
+                // The cached thumbnail, read here too: never on the UI thread.
+                let thumbnail = file
+                    .then(|| {
+                        rustphin_platform::thumbnails::ThumbnailCache::for_user().and_then(
+                            |cache| {
+                                cache.get(
+                                    &path,
+                                    rustphin_platform::thumbnails::ThumbSize::for_edge(96),
+                                )
+                            },
+                        )
+                    })
+                    .flatten();
+                let read = Gathered {
+                    target_is_folder,
+                    picture,
+                    thumbnail,
+                    groups: properties::user_groups(),
+                };
+                (facts, read)
             },
-            |props, (facts, target_is_folder, picture, groups)| {
-                props.read(facts, target_is_folder, picture, groups);
-            },
+            |props, (facts, read)| props.read(facts, read),
         );
     }
 
@@ -185,13 +211,13 @@ impl Props {
         self.inbox.poster()
     }
 
-    fn read(
-        &mut self,
-        facts: std::io::Result<properties::Facts>,
-        target_is_folder: bool,
-        picture: Option<properties::Picture>,
-        groups: Vec<properties::Group>,
-    ) {
+    fn read(&mut self, facts: std::io::Result<properties::Facts>, read: Gathered) {
+        let Gathered {
+            target_is_folder,
+            picture,
+            thumbnail,
+            groups,
+        } = read;
         let facts = match facts {
             Ok(facts) => facts,
             Err(error) => {
@@ -218,16 +244,7 @@ impl Props {
         } else {
             &icons::FILE
         };
-        let thumbnail = image
-            .then(|| {
-                rustphin_platform::thumbnails::ThumbnailCache::for_user().and_then(|cache| {
-                    cache.get(
-                        &self.path,
-                        rustphin_platform::thumbnails::ThumbSize::for_edge(96),
-                    )
-                })
-            })
-            .flatten();
+        let thumbnail = thumbnail.filter(|_| image);
         let kind = type_label(&facts, &description);
         let entry = EntryProperties::new(
             self.path.clone(),
