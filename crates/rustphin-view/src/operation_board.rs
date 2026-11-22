@@ -655,9 +655,36 @@ fn emptying(paths: Vec<PathBuf>) -> Launch {
     }
 }
 
+/// The names of what an operation made (`made`) that sit directly in
+/// `folder`: what a view of that folder selects once they show.
+pub fn made_in(made: &[PathBuf], folder: &Path) -> Vec<Vec<u8>> {
+    made.iter()
+        .filter(|path| path.parent() == Some(folder))
+        .filter_map(|path| path.file_name())
+        .map(|name| name.as_encoded_bytes().to_vec())
+        .collect()
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    #[test]
+    fn a_view_selects_only_what_was_made_directly_in_its_folder() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let odd = std::ffi::OsStr::from_bytes(b"caf\xe9.zip");
+        let made = vec![
+            PathBuf::from("/srv/out.zip"),
+            PathBuf::from("/srv").join(odd),
+            PathBuf::from("/srv/deeper/inner.txt"),
+            PathBuf::from("/elsewhere/out.zip"),
+        ];
+        assert_eq!(
+            super::made_in(&made, Path::new("/srv")),
+            [b"out.zip".to_vec(), b"caf\xe9.zip".to_vec()]
+        );
+        assert!(super::made_in(&made, Path::new("/nowhere")).is_empty());
+    }
+
     use rustphin_core::{
         EntryKind, FileInfo,
         ops::{Conflict, Outcome, Skipped},

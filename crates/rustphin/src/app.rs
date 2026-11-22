@@ -436,14 +436,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             let Some(folder) = pane.location() else {
                 continue;
             };
-            let names: Vec<Vec<u8>> = made
-                .iter()
-                .filter(|path| path.parent() == Some(folder.as_path()))
-                .filter_map(|path| {
-                    path.file_name()
-                        .map(|name| name.as_encoded_bytes().to_vec())
-                })
-                .collect();
+            let names = rustphin_view::operation_board::made_in(&made, &folder);
             if !names.is_empty() {
                 pane.state_mut().select_all_when_seen(names);
             }
