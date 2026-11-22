@@ -15,7 +15,7 @@
 
 ## Current evidence
 - Latest passed gate: 5 Architecture (2026-10-12)
-- Latest validation entry: VALIDATION.md, 2026-11-21 — W-175 Architecture pass
+- Latest validation entry: VALIDATION.md, 2026-11-21 — W-176 Quality pass
 - Acceptance: ACCEPTANCE.md lists every open criterion and who can close it (re-mapped 2026-11-14 for the Qt interface; since W-173i its interface rows need a replay on RUNE).
 
 ## Open loops
@@ -37,7 +37,7 @@
 - None for the agent. The real-desktop and hardware checks above wait on the maintainer.
 
 ## Next action
-- The RUNE interface (D-042, RUNE_MIGRATION_PLAN.md) is done: W-173a–h built and checked it beside Qt on 2026-11-21, and W-173i switched the same day at the maintainer's request ("Switch now", without the days of use the plan suggested): `rustphin` is the RUNE crate, serving `org.rustphin.Rustphin` and `FileManager1`; Qt, cxx-qt, the QML, the C++ shell and `qml-format`/`qml-lint` are gone (the last Qt version is commit 30215e8). W-174 (full motion, D-043) done the same day, with the parts RUNE's virtual list does not allow listed in DESIGN.md. W-175 (architecture pass) done the same day. Next: W-176 (quality pass, with the RUNE replays still owed: UI_SCENARIOS.md "Replay status"). Open from the migration: R-101 in the icons and compact views and the ~17 ms commits during a growing 500,000-entry listing; the newest window stands for the last active one for later launches; the upstream RUNE findings (anomalyco/rune#171, #1149, #915, and the modifier timing of clicks). Nothing is pushed: the maintainer asks for pushes (D-037).
+- The RUNE interface (D-042, RUNE_MIGRATION_PLAN.md) is done: W-173a–h built and checked it beside Qt on 2026-11-21, and W-173i switched the same day at the maintainer's request ("Switch now", without the days of use the plan suggested): `rustphin` is the RUNE crate, serving `org.rustphin.Rustphin` and `FileManager1`; Qt, cxx-qt, the QML, the C++ shell and `qml-format`/`qml-lint` are gone (the last Qt version is commit 30215e8). W-174 (full motion, D-043) done the same day, with the parts RUNE's virtual list does not allow listed in DESIGN.md. W-175 (architecture pass) done the same day. W-176 (quality pass) done the same day, its open items in WORK_ITEMS.md. Next: the maintainer uses Rustphin daily for two weeks (installed as the default file manager on 2026-11-21) and reports issues in batches; the RUNE replays still owed (UI_SCENARIOS.md "Replay status") are checked along the way. Open from the migration: R-101 in the icons and compact views and the ~17 ms commits during a growing 500,000-entry listing; the newest window stands for the last active one for later launches; the upstream RUNE findings (anomalyco/rune#171, #1149, #915, and the modifier timing of clicks). Nothing is pushed: the maintainer asks for pushes (D-037).
 - v0.2.0, Slice S13 (ROADMAP.md, WORK_ITEMS.md): the rest of S13: the maintainer's real-desktop checks and the two-week trial (W-165 to W-172 done 2026-11-19) (W-168–W-170 are the maintainer's first daily-driver findings, 2026-11-19: Reload's feedback, Open With missing, Properties in tabs).
 - Then v0.2.0 "Daily driver": S13 fixes and hardening (the trial and the real-desktop checks move here), S14 the PKGBUILD, S15 service menus, S16 quick preview.
 - For the maintainer on the real desktop: after installing a build, run `rustphin --quit` once so the new build answers launches; then the checks under "Manual" above.
