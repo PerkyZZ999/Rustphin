@@ -190,8 +190,33 @@ pub const READ_ONLY: &str = "This folder is read-only. Use Extract to… and cho
 /// What Extract and Compress say as administrator.
 pub const AS_ADMINISTRATOR: &str = "Archives cannot be extracted or made as administrator.";
 
+/// What an action that would change a read-only folder says instead.
+pub const READ_ONLY_FOLDER: &str =
+    "This folder is read-only, so nothing in it can be made, changed or removed.";
+
+/// Whether `action` makes, changes or removes something in the folder shown
+/// itself (Compress to… and Extract to… choose another folder).
+fn changes_folder(action: SelectionAction) -> bool {
+    match action {
+        SelectionAction::MoveToTrash
+        | SelectionAction::DeletePermanently
+        | SelectionAction::Duplicate
+        | SelectionAction::NewFolder
+        | SelectionAction::NewFile
+        | SelectionAction::BatchRename => true,
+        SelectionAction::Compress(how) => how != CompressHow::Choose,
+        SelectionAction::Extract(_) => false,
+    }
+}
+
 /// What `action` does with the facts.
 pub fn plan<L: Listing + ?Sized>(action: SelectionAction, facts: &Facts<'_, L>) -> Plan {
+    // A folder the user cannot write to (checked with the user's rights; an
+    // administrator window may) refuses at once, rather than starting an
+    // operation that can only fail. Extract says its own way out.
+    if facts.read_only && !facts.as_administrator && changes_folder(action) {
+        return Plan::Say(READ_ONLY_FOLDER.to_owned());
+    }
     match action {
         SelectionAction::MoveToTrash | SelectionAction::DeletePermanently => remove(action, facts),
         SelectionAction::Duplicate => duplicate(facts),
@@ -637,6 +662,36 @@ mod tests {
         assert!(matches!(
             plan(SelectionAction::Extract(ExtractHow::To), &read_only()),
             Plan::Open(Dialog::ExtractTo(_))
+        ));
+    }
+
+    #[test]
+    fn a_read_only_folder_refuses_what_would_change_it_unless_as_administrator() {
+        let listing: &[&[u8]] = &[b"a.txt"];
+        let read_only = |as_administrator| Facts {
+            read_only: true,
+            as_administrator,
+            ..facts(vec![file("a.txt")], listing)
+        };
+        for action in [
+            SelectionAction::MoveToTrash,
+            SelectionAction::Duplicate,
+            SelectionAction::NewFolder,
+            SelectionAction::Compress(CompressHow::Zip),
+        ] {
+            match plan(action, &read_only(false)) {
+                Plan::Say(words) => assert_eq!(words, READ_ONLY_FOLDER, "{action:?}"),
+                other => panic!("expected a refusal of {action:?}, got {other:?}"),
+            }
+            assert!(
+                !matches!(plan(action, &read_only(true)), Plan::Say(ref words) if words == READ_ONLY_FOLDER),
+                "an administrator may write there: {action:?}"
+            );
+        }
+        // Compress to… chooses another folder.
+        assert!(!matches!(
+            plan(SelectionAction::Compress(CompressHow::Choose), &read_only(false)),
+            Plan::Say(ref words) if words == READ_ONLY_FOLDER
         ));
     }
 
