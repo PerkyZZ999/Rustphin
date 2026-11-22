@@ -483,6 +483,12 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     let mut moved = false;
     for pane in s.tabs.all_mut() {
         let before = pane.location();
+        // A refused rename's field was kicked last frame: it springs back
+        // now, in motion, which is the shake (W-174d).
+        if std::mem::take(&mut pane.shake) {
+            tx.animated();
+            changed = true;
+        }
         changed |= pane.take_snapshots() | pane.take_scroll() | pane.take_thumbnails();
         moved |= pane.location() != before;
         if let Some(folder) = pane.take_visit()
@@ -2635,6 +2641,60 @@ mod tests {
         until(&mut rt, |rt_state| {
             rt_state.pane().selected_paths() == vec![dir.path().join("plans.txt")]
         });
+    }
+
+    /// A name that cannot be used: the field stays, says why and shakes;
+    /// a good name then renames (W-174d).
+    #[test]
+    fn a_refused_name_keeps_the_field_says_why_and_shakes() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Function(2), Mods::default());
+        rt.frame(1.0 / 60.0);
+        until_typing(&mut rt, "/rename");
+        rt.update(|s, _| s.pane_mut().rename.as_mut().unwrap().replace_text("a/b"));
+        // The field's own opening has settled.
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        press_key(&mut rt, Key::Enter);
+        assert!(rt.state.pane().rename.is_some(), "the field stays open");
+        assert_eq!(
+            rt.state.pane().rename_problem.as_deref(),
+            Some("A name cannot contain \u{201c}/\u{201d}.")
+        );
+        // The kick, then the spring back: away from its place, then home.
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+        rt.frame(1.0 / 60.0);
+        // Drawn away from where layout puts it while it shakes; home after.
+        let off_place = |rt: &Runtime<Ui>| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(rt.state.pane().part("rename/box").as_str()))
+                .map(|e| (e.rect[0] - e.target[0]).abs())
+                .unwrap()
+        };
+        let shaking = off_place(&rt);
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        let still = off_place(&rt);
+        assert!(shaking > 2.0 && still < 0.1, "{shaking} {still}");
+        assert!(dir.path().join("notes.txt").exists(), "nothing renamed");
+        rt.update(|s, _| {
+            s.pane_mut()
+                .rename
+                .as_mut()
+                .unwrap()
+                .replace_text("plans.txt")
+        });
+        rt.frame(1.0 / 60.0);
+        press_key(&mut rt, Key::Enter);
+        until(&mut rt, |_| dir.path().join("plans.txt").exists());
+        assert!(rt.state.pane().rename_problem.is_none());
     }
 
     #[test]

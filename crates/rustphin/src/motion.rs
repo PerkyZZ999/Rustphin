@@ -148,6 +148,11 @@ pub fn roll() -> Transition {
     Transition::asymmetric(shift(tokens::PUSH), shift(-tokens::PUSH)).springs(pair(tokens::SNAP))
 }
 
+/// The spring a refused field comes back on: bouncy, so it shakes.
+pub fn shake() -> Spring {
+    Spring::new(0.35, 0.8)
+}
+
 /// A calm pulse for something still loading after 0.4 s; never a spinner.
 pub fn loading_pulse() -> rune::LoopSpec {
     rune::LoopSpec::opacity(1.2, 0.4, 0.55, 1.0)

@@ -423,10 +423,52 @@ pub fn stem_len(name: &str, is_folder: bool) -> usize {
     }
 }
 
+/// What the rename field says beside it when the engine refuses the name
+/// typed: the reason alone, as a sentence ("A name cannot contain “/”.").
+pub fn name_problem(error: &rustphin_core::ops::OpError) -> String {
+    match error {
+        rustphin_core::ops::OpError::InvalidName { reason, .. } => {
+            let quoted = close_quotes(reason);
+            let mut words = quoted.chars();
+            match words.next() {
+                Some(first) => format!("{}{}.", first.to_uppercase(), words.as_str()),
+                None => String::new(),
+            }
+        }
+        other => other.to_string(),
+    }
+}
+
+/// Straight quotes as typographic ones, opening and closing in turn.
+fn close_quotes(text: &str) -> String {
+    let mut open = true;
+    text.chars()
+        .map(|character| match character {
+            '"' => {
+                let quote = if open { '\u{201c}' } else { '\u{201d}' };
+                open = !open;
+                quote
+            }
+            other => other,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use rustphin_core::ops::Skipped;
+
+    #[test]
+    fn a_refused_name_says_why_in_a_sentence() {
+        let refused = rustphin_core::ops::validate_name(std::ffi::OsStr::new("a/b")).unwrap_err();
+        assert_eq!(
+            super::name_problem(&refused),
+            "A name cannot contain \u{201c}/\u{201d}."
+        );
+        let reserved = rustphin_core::ops::validate_name(std::ffi::OsStr::new("..")).unwrap_err();
+        assert_eq!(super::name_problem(&reserved), "This name is reserved.");
+    }
 
     use super::*;
 

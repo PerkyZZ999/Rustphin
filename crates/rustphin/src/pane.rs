@@ -160,6 +160,12 @@ pub struct Pane {
     /// Reloads asked by the user: the toolbar's Reload icon turns once for
     /// each (W-168).
     pub(crate) reload_turns: u32,
+    /// Why the name typed in the rename field cannot be used, while it is
+    /// said beside the field (W-174d).
+    pub(crate) rename_problem: Option<String>,
+    /// The rename field was just refused: it is kicked aside this frame
+    /// and springs back, a shake (W-174d).
+    pub(crate) shake: bool,
     /// When a reload the user asked for was listed in full: the status line
     /// says so for a moment (W-168).
     reloaded_at: Option<Instant>,
@@ -238,6 +244,8 @@ impl Pane {
             band_kept: Selection::default(),
             band_ended: false,
             reload_turns: 0,
+            rename_problem: None,
+            shake: false,
             reloaded_at: None,
             shown: std::cell::RefCell::default(),
             thumbs: std::cell::RefCell::default(),
@@ -1695,7 +1703,20 @@ fn name_or_field(s: &Ui, at: At, i: usize, name: impl FnOnce() -> El) -> El {
     let Some(field) = pane.rename.as_ref().filter(|_| renaming) else {
         return name();
     };
-    row()
+    // A refused name: the field shakes once, edged in the danger colour,
+    // and says why beside it (W-174d).
+    let problem = pane.rename_problem.as_ref().map(|why| {
+        text(why.clone())
+            .key(pane.part("rename/problem"))
+            .font(t.small())
+            .color(t.danger)
+            .role("alert")
+            .transition(crate::motion::grow())
+            .truncate()
+            .shrink()
+    });
+    let field_row = row()
+        .key(pane.part("rename/box"))
         .grow(1.0)
         .shrink()
         .h(size::BUTTON - space::XS)
@@ -1703,7 +1724,21 @@ fn name_or_field(s: &Ui, at: At, i: usize, name: impl FnOnce() -> El) -> El {
         .center_y()
         .radius(size::RADIUS)
         .fill(t.content)
-        .border(2.0, t.accent)
+        .border(
+            2.0,
+            if problem.is_some() {
+                t.danger
+            } else {
+                t.accent
+            },
+        )
+        // Kicked at once, back on a bouncy spring: the shake.
+        .offset(if pane.shake { 4.0 } else { 0.0 }, 0.0)
+        .offset_motion(if pane.shake {
+            rune::Spring::NONE
+        } else {
+            crate::motion::shake()
+        })
         .child(
             text_input(field, t.body())
                 .key(pane.part("rename"))
@@ -1729,7 +1764,16 @@ fn name_or_field(s: &Ui, at: At, i: usize, name: impl FnOnce() -> El) -> El {
                     }
                     _ => false,
                 }),
-        )
+        );
+    // The same structure with or without the message, so only the shake
+    // moves the field.
+    row()
+        .grow(1.0)
+        .shrink()
+        .gap(space::SM)
+        .center_y()
+        .child(field_row)
+        .children(problem)
 }
 
 /// The column headings and the list, built only where it shows.

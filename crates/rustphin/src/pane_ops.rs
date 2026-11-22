@@ -133,6 +133,19 @@ pub fn rename_name(s: &mut Ui, at: At, name: Vec<u8>) {
 pub fn finish_rename(s: &mut Ui, at: At, apply: bool) {
     let admin = s.admin();
     let pane = s.tabs.at_mut(at);
+    // A name that cannot be used keeps the field open, says why and shakes
+    // it, rather than closing on an error (W-174d).
+    if apply && let Some(field) = &pane.rename {
+        let typed = field.text.as_str();
+        if !typed.is_empty()
+            && let Err(error) = rustphin_core::ops::validate_name(std::ffi::OsStr::new(typed))
+        {
+            pane.rename_problem = Some(rustphin_view::operations::name_problem(&error));
+            pane.shake = true;
+            return;
+        }
+    }
+    pane.rename_problem = None;
     let typed = pane
         .rename
         .take()
