@@ -5,7 +5,7 @@
 
 use rune::{Color, El, Key, KeyEvent, TextEdit, Tx, el, icon, row, text, text_input};
 use rustphin_view::{
-    commands::{Action, PaneCommand},
+    commands::{Action, PaneCommand, WindowCommand},
     metrics::{size, space},
     pane::{Typed, crumb_trail, crumbs_for_width, interpret_typed, not_an_address},
     toolbar_items::Item,
@@ -127,14 +127,8 @@ fn button(t: &Theme, item: &Item) -> Option<El> {
     // A button the user added for any command of the table.
     if let Item::Command(id) = item {
         let action = rustphin_view::commands::parse(id)?;
-        let label = item.name();
         return Some(tool(t, item, move |s: &mut Ui, tx: &mut Tx| {
-            if !run(s, action, tx) {
-                s.say(
-                    format!("\u{201c}{label}\u{201d} comes to this build with its slice (W-173f, W-173g)."),
-                    false,
-                );
-            }
+            run(s, action, tx);
         }));
     }
     let act: fn(&mut Ui, &mut Tx) = match item {
@@ -164,7 +158,10 @@ fn button(t: &Theme, item: &Item) -> Option<El> {
         Item::Terminal => |s, tx| {
             run(s, Action::Pane(PaneCommand::OpenTerminal), tx);
         },
-        Item::New | Item::Settings | Item::Admin => |s, _| {
+        Item::Settings => |s, tx| {
+            run(s, Action::Window(WindowCommand::OpenSettings), tx);
+        },
+        Item::New | Item::Admin => |s, _| {
             s.say(
                 "This comes to this build with the dialogs and operations (W-173f).".to_owned(),
                 false,

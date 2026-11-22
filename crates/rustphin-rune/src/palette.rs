@@ -150,16 +150,9 @@ pub fn confirm(s: &mut Ui, tx: &mut Tx) {
     close(s);
     match target {
         Target::Command(index) => {
-            if let Some(command) = COMMANDS.get(index)
-                && !crate::commands::run(s, command.action, tx)
-            {
-                s.say(
-                    format!(
-                        "\u{201c}{}\u{201d} comes to this build with its slice (W-173e, W-173f).",
-                        split_label(command.label).1
-                    ),
-                    false,
-                );
+            // A command that does not apply here does nothing, as in Qt.
+            if let Some(command) = COMMANDS.get(index) {
+                crate::commands::run(s, command.action, tx);
             }
         }
         Target::Tab(row) => s.tabs.activate(row),

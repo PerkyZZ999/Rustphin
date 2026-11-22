@@ -108,6 +108,7 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
         W::Undo => hub::undo(),
         W::StopOperations => hub::cancel(None),
         W::ShowOperations => crate::ops_view::show_operations(s),
+        W::OpenSettings => crate::launch::launch(s, crate::launch::Launch::Settings),
         W::CopyToOtherView => pane_ops::to_other_view(s, false),
         W::MoveToOtherView => pane_ops::to_other_view(s, true),
         W::ShowProblems => crate::ops_view::show_problems(s),

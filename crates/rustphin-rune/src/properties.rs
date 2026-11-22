@@ -387,7 +387,13 @@ pub fn window(
     path: PathBuf,
     reveal: Reveal,
 ) -> (rune::WindowSpec<Props>, AppHandle<Props>) {
-    let props = Props::new(path, reveal);
+    let app = app(Props::new(path, reveal));
+    let handle = app.handle();
+    (rune::WindowSpec::from_app(key, app), handle)
+}
+
+/// The window's app over `props`.
+fn app(props: Props) -> rune::App<Props> {
     let own_title_bar = props.own_title_bar;
     let spec = rune::AppSpec::<Props> {
         fonts: crate::theme::FONTS,
@@ -403,15 +409,21 @@ pub fn window(
             view,
         )
     };
-    let app = rune::App::new(spec)
+    rune::App::new(spec)
         .init(move || props)
         .window_options(rune::WindowOptions {
             borderless: own_title_bar,
             ..Default::default()
         })
-        .on_close(|props: &mut Props, _: &mut Tx| props.closing());
-    let handle = app.handle();
-    (rune::WindowSpec::from_app(key, app), handle)
+        .on_close(|props: &mut Props, _: &mut Tx| props.closing())
+}
+
+/// The Properties of `path` alone, for RUNE's own tools (`--snap`,
+/// `--tree`, `--script`).
+pub fn run_tools(path: PathBuf, rune_args: Vec<String>) {
+    app(Props::new(path, Arc::new(|_, _| {})))
+        .args(rune_args)
+        .run();
 }
 
 fn setup(s: &mut Props, waker: Waker) {
@@ -873,7 +885,8 @@ fn choice_button(
     let mut button = row()
         .key(choice_key(choosing))
         .h(size::SETTING_CONTROL)
-        .min_w(size::PROPERTIES_ROW_LABEL * 1.5)
+        // One width for every drop-down, as the Qt window's.
+        .w(size::SLIDER + space::LG * 3.0)
         .px(space::SM)
         .gap(space::SM)
         .center_y()
@@ -1081,6 +1094,7 @@ fn permissions_page(s: &Props, view: &View, page: El) -> El {
         vec![
             row()
                 .key("properties/advanced")
+                .w_full()
                 .h(size::SETTING_CONTROL)
                 .gap(space::SM)
                 .center_y()
@@ -1101,6 +1115,7 @@ fn permissions_page(s: &Props, view: &View, page: El) -> El {
                     .color(t.text_muted),
                 )
                 .child(text("Advanced").font(t.body()).color(t.text))
+                .child(el().grow(1.0))
                 .child(data(t, &access.words).color(t.text_muted)),
         ],
     ));

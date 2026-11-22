@@ -23,6 +23,8 @@ pub struct Service {
     windows: usize,
     next_key: u64,
     keep_running: bool,
+    /// Whether this process serves later launches.
+    serves: bool,
     /// Its own handle, given to each window so it can say it closed.
     handle: Option<AppHandle<Service>>,
 }
@@ -52,6 +54,12 @@ impl Service {
         }
     }
 
+    /// Settings changed: keep running after the last window as they say.
+    pub fn follow_keep_running(&mut self) {
+        let setting = crate::prefs::with(|store| store.settings().keep_running());
+        self.keep_running = keeps_running(self.serves, setting);
+    }
+
     /// A window closed: the process ends with the last one unless it keeps
     /// running.
     pub fn closed(&mut self, tx: &mut Tx) {
@@ -79,9 +87,19 @@ fn window(
 
 /// Runs one document window on `folder` alone, for RUNE's own tools
 /// (`--snap`, `--tree`, `--script`), which never open the service's windows.
+///
+/// `RUSTPHIN_RUNE_TOOLS_WINDOW=settings` gives them the Settings window
+/// instead, and `=properties` the Properties of `folder`: the windows a
+/// script cannot open from the main one.
 pub fn run_tools(folder: PathBuf, rune_args: Vec<String>) {
-    let (app, _) = document(folder, None);
-    app.args(rune_args).run();
+    match std::env::var("RUSTPHIN_RUNE_TOOLS_WINDOW").as_deref() {
+        Ok("settings") => crate::settings_window::run_tools(rune_args),
+        Ok("properties") => crate::properties::run_tools(folder, rune_args),
+        _ => {
+            let (app, _) = document(folder, None);
+            app.args(rune_args).run();
+        }
+    }
 }
 
 /// The app of a document window on `folder`, and its handle.
@@ -133,7 +151,8 @@ pub fn run(
         rustphin_view::preferences::Store::new(rustphin_view::preferences::Loaded::read())
             .settings()
             .keep_running();
-    let keep_running = keeps_running(instance.is_some(), settings_keep);
+    let serves = instance.is_some();
+    let keep_running = keeps_running(serves, settings_keep);
     let root = App::new(AppSpec::new("Rustphin", (1.0, 1.0), Service::default, view))
         .windowless()
         .args(rune_args);
@@ -141,6 +160,7 @@ pub fn run(
     let own = handle.clone();
     handle.update(move |s: &mut Service, _| {
         s.keep_running = keep_running;
+        s.serves = serves;
         s.handle = Some(own);
     });
     if let Some(folders) = first {

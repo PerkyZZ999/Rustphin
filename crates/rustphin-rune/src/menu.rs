@@ -194,7 +194,7 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
             if !done {
                 s.say(
                     format!(
-                        "\u{201c}{label}\u{201d} comes to this build with the operations (W-173f)."
+                        "\u{201c}{label}\u{201d} comes to this build with the desktop exchange (W-173g)."
                     ),
                     false,
                 );

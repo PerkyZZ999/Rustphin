@@ -63,6 +63,10 @@ pub struct Ui {
     pub dialogs: crate::op_dialogs::Dialogs,
     /// A drive's Properties, while they are open.
     pub drive: Option<rustphin_view::drive_properties::DriveSheet>,
+    /// Whether this window's Settings window is open.
+    pub settings_open: bool,
+    /// The settings' revision this window last took up.
+    settings_revision: u64,
     /// The Properties windows opened from this one, closed with it.
     pub properties: Vec<rune::AppHandle<crate::properties::Props>>,
 }
@@ -130,6 +134,8 @@ impl Ui {
             asking: crate::ops_view::Asking::default(),
             ops_dialog: None,
             properties: Vec::new(),
+            settings_revision: crate::prefs::revision(),
+            settings_open: false,
             drive: None,
             dialogs: crate::op_dialogs::Dialogs::default(),
         };
@@ -185,6 +191,11 @@ impl Ui {
         })
     }
 
+    /// The service that opened the window, if any.
+    pub fn service(&self) -> Option<rune::AppHandle<Service>> {
+        self.service.clone()
+    }
+
     /// Whether the window draws its own title bar (Settings, Title bar).
     pub fn own_title_bar(&self) -> bool {
         crate::prefs::with(|store| store.settings().title_bar()) == TitleBar::Rustphin
@@ -208,11 +219,28 @@ pub fn setup(s: &mut Ui, waker: Waker) {
     crate::places::start(s, &poster);
     s.icons = Some(crate::types::Icons::new(waker.clone()));
     crate::hub::register(waker.clone());
+    crate::prefs::watch(waker.clone());
     s.tabs.start(waker);
     if s.history {
         crate::history::start();
         recover_interrupted_renames(s);
     }
+}
+
+/// A change made in Settings: the window takes it up (its look and text
+/// size, the places panel, every pane); true when there was one.
+pub fn adopt_settings(s: &mut Ui) -> bool {
+    let revision = crate::prefs::revision();
+    if revision == s.settings_revision {
+        return false;
+    }
+    s.settings_revision = revision;
+    s.follow_desktop();
+    crate::places::adopt_settings(s);
+    for pane in s.tabs.all_mut() {
+        pane.adopt_settings();
+    }
+    true
 }
 
 /// Once per process, at its first window: a batch rename interrupted in a
@@ -264,6 +292,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     let (operations, next) = crate::hub::poll(std::time::Instant::now());
     changed |= operations;
     changed |= crate::ops_view::follow_dialog(s);
+    changed |= adopt_settings(s);
     if let Some(dialog) = s.dialogs.asked.take() {
         crate::op_dialogs::open(s, dialog, tx);
         changed = true;
@@ -1559,7 +1588,7 @@ mod tests {
     }
 
     #[test]
-    fn a_command_this_build_lacks_says_so_instead_of_doing_nothing() {
+    fn the_palette_runs_the_command_chosen() {
         let (_dir, mut rt) = window();
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         open_palette(&mut rt);
@@ -1574,7 +1603,7 @@ mod tests {
             mods: Mods::default(),
         });
         rt.frame(1.0 / 60.0);
-        assert!(matches!(&rt.state.notice(), Some((words, false)) if words.contains("Settings")));
+        assert_eq!(rt.state.launched, vec![crate::launch::Launch::Settings]);
     }
 
     #[test]
@@ -2587,6 +2616,34 @@ mod tests {
         let later = Instant::now() + Duration::from_secs(60);
         crate::hub::poll(later);
         assert!(rt.state.notice().is_some(), "a lasting notice stays");
+    }
+
+    #[test]
+    fn a_change_made_in_settings_reaches_the_open_window() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let scale = rt.state.theme.text_scale;
+        let mut facts = rustphin_view::settings_form::Facts::default();
+        crate::settings::set("view-mode", "icons", &mut facts, None);
+        crate::settings::set("text-size", "larger", &mut facts, None);
+        crate::settings::set("places-width", "300", &mut facts, None);
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+        assert_eq!(
+            rt.state.pane().mode(),
+            rustphin_view::layout::ViewMode::Icons
+        );
+        assert!(rt.state.theme.text_scale > scale, "the larger text shows");
+        assert_eq!(rt.state.places.width, 300.0);
+    }
+
+    #[test]
+    fn the_settings_button_opens_settings_once() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        run_window(&mut rt, WindowCommand::OpenSettings);
+        assert_eq!(rt.state.launched, vec![crate::launch::Launch::Settings]);
     }
 
     #[test]

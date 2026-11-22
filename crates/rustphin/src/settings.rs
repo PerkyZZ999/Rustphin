@@ -14,39 +14,16 @@ use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use rustphin_platform::{apps::Associations, kdeglobals, terminal, xdg};
 use rustphin_view::{
     location::Location,
-    settings_form::{self, Applied, Facts, Page},
+    settings_form::{self, Applied, Facts, Page, read_facts},
     toolbar_items::available,
 };
 
 use crate::{preferences, prefs};
 
-/// The desktop entry Rustphin installs.
-const DESKTOP_ID: &str = "rustphin.desktop";
-/// The type the desktop's file manager opens.
-const FOLDER_TYPE: &str = "inode/directory";
 /// Rustphin's licence, shown on the About page.
 const LICENCE: &str = include_str!("../../../LICENSE");
-
-/// What the desktop says about terminals, folders and clicks.
-fn read_facts() -> Facts {
-    let config_home = xdg::config_home();
-    let kde = kdeglobals::read(config_home.as_deref());
-    let apps = Associations::load(&xdg::config_dirs(), &xdg::data_dirs());
-    let default = apps.default_for(FOLDER_TYPE);
-    Facts {
-        kde_terminal: terminal::configured(config_home.as_deref()),
-        file_manager: default.map(|app| app.name.clone()),
-        is_default: default.is_some_and(|app| app.id == DESKTOP_ID),
-        installed: apps.get(DESKTOP_ID).is_some(),
-        kde_single_click: kde.is_some_and(|text| kdeglobals::single_click(&text)),
-        read: true,
-        memory: rustphin_platform::process::own_memory(),
-        ..Facts::default()
-    }
-}
 
 /// The Rust side of `SettingsModel`.
 #[derive(Default)]
@@ -154,10 +131,7 @@ impl qobject::SettingsModel {
             let change = |settings: &mut rustphin_view::settings::Settings| {
                 applied = settings_form::apply(settings, &key, &value, &facts);
             };
-            if matches!(
-                key.as_str(),
-                "view-mode" | "zoom" | "sort" | "direction" | "folders-first" | "hidden"
-            ) {
+            if settings_form::changes_default_view(&key) {
                 store.update_default_view(change);
             } else {
                 store.update(change);
@@ -190,33 +164,12 @@ impl qobject::SettingsModel {
     fn make_default(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().facts.make_default = Some(String::new());
         self.as_mut().refresh();
+        let shown = self.rust().facts.shown_folder.clone();
         let thread = self.qt_thread();
         std::thread::spawn(move || {
-            let result = xdg::config_home()
-                .ok_or_else(|| "There is no configuration folder.".to_owned())
-                .and_then(|home| {
-                    rustphin_platform::apps::set_default(&home, FOLDER_TYPE, DESKTOP_ID)
-                        .map_err(|error| format!("Could not save the choice: {error}."))
-                })
-                .map(|()| read_facts());
+            let facts = settings_form::make_default(shown);
             let _ = thread.queue(move |mut model| {
-                let shown = model.rust().facts.shown_folder.clone();
-                match result {
-                    Ok(facts) => {
-                        let failed = (!facts.is_default).then(|| {
-                            format!(
-                                "Saved, but {} still opens folders. Choose Rustphin in System Settings, Default Applications, File manager.",
-                                facts.file_manager.as_deref().unwrap_or("another application")
-                            )
-                        });
-                        model.as_mut().rust_mut().facts = Facts {
-                            shown_folder: shown,
-                            make_default: failed,
-                            ..facts
-                        };
-                    }
-                    Err(reason) => model.as_mut().rust_mut().facts.make_default = Some(reason),
-                }
+                model.as_mut().rust_mut().facts = facts;
                 model.refresh();
             });
         });

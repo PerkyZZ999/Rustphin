@@ -24,6 +24,8 @@ pub enum Launch {
     },
     /// The Properties of an entry, in a window of its own.
     Properties(PathBuf),
+    /// The Settings window, or the one open brought forward.
+    Settings,
 }
 
 /// Starts `what`, or notes it in a test window; says why when it cannot.
@@ -35,6 +37,7 @@ pub fn launch(s: &mut Ui, what: Launch) {
     match what {
         Launch::Remote { address, new_tab } => crate::remote::open(s, address, new_tab),
         Launch::Properties(path) => crate::properties::open_window(s, path),
+        Launch::Settings => crate::settings_window::open_window(s),
         Launch::Terminal(folder) => {
             let command =
                 crate::prefs::with(|store| store.settings().terminal().map(str::to_owned));

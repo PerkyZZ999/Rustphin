@@ -156,6 +156,8 @@ pub struct Pane {
     finished_thumbs: Option<flume::Receiver<Thumbnail>>,
     /// Hidden entries' opacity (Settings, Appearance).
     pub hidden_opacity: f32,
+    /// The default view's epoch this pane last took up.
+    view_epoch: u64,
     /// Why the model could not start, said in the status line.
     error: Option<String>,
 }
@@ -164,16 +166,18 @@ impl Pane {
     /// A pane drawn with the settings' view, hidden-entry opacity and
     /// thumbnails; `serial` keys its elements apart from other panes'.
     pub fn new(serial: u32) -> Self {
-        let (hidden_opacity, previews, view) = crate::prefs::with(|store| {
+        let (hidden_opacity, previews, view, epoch) = crate::prefs::with(|store| {
             let settings = store.settings();
             (
                 settings.hidden_opacity() as f32 / 100.0,
                 settings.previews(),
                 store.default_view(),
+                store.view_epoch(),
             )
         });
         let mut pane = Self::bare(serial);
         pane.hidden_opacity = hidden_opacity;
+        pane.view_epoch = epoch;
         pane.take_view(view);
         *pane.thumbs.get_mut() = Thumbs::new(previews.limit_bytes(), previews.shown);
         pane
@@ -220,6 +224,7 @@ impl Pane {
             thumbs: std::cell::RefCell::default(),
             finished_thumbs: None,
             hidden_opacity: rustphin_view::colors::HIDDEN_OPACITY,
+            view_epoch: 0,
             error: None,
         }
     }
@@ -624,6 +629,45 @@ impl Pane {
             _ => self.zoom.saturating_add_signed(step).min(ZOOM_LEVELS - 1),
         };
         self.save_view();
+    }
+
+    /// The view shown: details, icons or compact.
+    #[cfg(test)]
+    pub fn mode(&self) -> ViewMode {
+        self.mode
+    }
+
+    /// Takes up the settings as they are now, as the Qt pane's
+    /// `adopt_settings`: the default view when it changed and this folder
+    /// has no view of its own; hidden entries' opacity; thumbnails.
+    pub fn adopt_settings(&mut self) {
+        let location = self.location();
+        let (epoch, adopt, hidden_opacity, previews) = crate::prefs::with(|store| {
+            let own = store.settings().per_folder()
+                && location.as_ref().is_some_and(|folder| {
+                    store
+                        .folder_view(
+                            &rustphin_view::location::Location::Folder(folder.clone()).to_saved(),
+                        )
+                        .is_some()
+                });
+            (
+                store.view_epoch(),
+                (!own).then(|| store.default_view()),
+                store.settings().hidden_opacity() as f32 / 100.0,
+                store.settings().previews(),
+            )
+        });
+        if epoch != self.view_epoch {
+            self.view_epoch = epoch;
+            if let Some(view) = adopt {
+                self.take_view(view);
+            }
+        }
+        self.hidden_opacity = hidden_opacity;
+        let thumbs = self.thumbs.get_mut();
+        thumbs.set_limit(previews.limit_bytes());
+        thumbs.set_shown(previews.shown);
     }
 
     /// Shows a folder's view: its mode, zoom, order and hidden files.

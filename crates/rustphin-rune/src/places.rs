@@ -384,6 +384,17 @@ pub fn apply(ui: &mut Ui, effects: Vec<Effect>) {
     }
 }
 
+/// Takes up the settings as they are now, as the Qt panel's
+/// `adopt_settings`: its choices, the drive figures' units, its width.
+pub fn adopt_settings(ui: &mut Ui) {
+    let (choice, units) =
+        crate::prefs::with(|store| (store.settings().places(), store.settings().formats().1));
+    ui.places.width = choice.width as f32;
+    let mut effects = ui.places.panel.set_choice(choice);
+    effects.extend(ui.places.panel.set_units(units));
+    apply(ui, effects);
+}
+
 fn open(ui: &mut Ui, opening: Opening, new_tab: bool) {
     match opening {
         // A middle click opens it in a tab behind this one, as in Qt.

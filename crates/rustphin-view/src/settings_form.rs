@@ -1010,6 +1010,70 @@ fn confirmations(settings: &Settings) -> Vec<Group> {
     ]
 }
 
+/// The desktop entry Rustphin installs.
+pub const DESKTOP_ID: &str = "rustphin.desktop";
+/// The type the desktop's file manager opens.
+const FOLDER_TYPE: &str = "inode/directory";
+
+/// What the desktop says about terminals, folders and clicks, and
+/// Rustphin's own memory: General's facts (call off the UI thread).
+pub fn read_facts() -> Facts {
+    use rustphin_platform::{apps::Associations, kdeglobals, terminal, xdg};
+    let config_home = xdg::config_home();
+    let kde = kdeglobals::read(config_home.as_deref());
+    let apps = Associations::load(&xdg::config_dirs(), &xdg::data_dirs());
+    let default = apps.default_for(FOLDER_TYPE);
+    Facts {
+        kde_terminal: terminal::configured(config_home.as_deref()),
+        file_manager: default.map(|app| app.name.clone()),
+        is_default: default.is_some_and(|app| app.id == DESKTOP_ID),
+        installed: apps.get(DESKTOP_ID).is_some(),
+        kde_single_click: kde.is_some_and(|text| kdeglobals::single_click(&text)),
+        read: true,
+        memory: rustphin_platform::process::own_memory(),
+        ..Facts::default()
+    }
+}
+
+/// Make Rustphin the default file manager (call off the UI thread): the
+/// facts afterwards, with what to say when it did not take, for the window
+/// showing `shown_folder`.
+pub fn make_default(shown_folder: Option<String>) -> Facts {
+    let result = rustphin_platform::xdg::config_home()
+        .ok_or_else(|| "There is no configuration folder.".to_owned())
+        .and_then(|home| {
+            rustphin_platform::apps::set_default(&home, FOLDER_TYPE, DESKTOP_ID)
+                .map_err(|error| format!("Could not save the choice: {error}."))
+        })
+        .map(|()| read_facts());
+    match result {
+        Ok(facts) => Facts {
+            shown_folder,
+            make_default: (!facts.is_default).then(|| {
+                format!(
+                    "Saved, but {} still opens folders. Choose Rustphin in System Settings, Default Applications, File manager.",
+                    facts.file_manager.as_deref().unwrap_or("another application")
+                )
+            }),
+            ..facts
+        },
+        Err(reason) => Facts {
+            shown_folder,
+            make_default: Some(reason),
+            ..read_facts()
+        },
+    }
+}
+
+/// Whether a change of row `key` changes the default view, which open
+/// panes without a view of their own take up.
+pub fn changes_default_view(key: &str) -> bool {
+    matches!(
+        key,
+        "view-mode" | "zoom" | "sort" | "direction" | "folders-first" | "hidden"
+    )
+}
+
 /// What a change does besides the settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Applied {
