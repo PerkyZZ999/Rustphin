@@ -39,7 +39,13 @@ pub fn changed() {
 pub fn with<R>(look: impl FnOnce(&mut Store) -> R) -> R {
     STORE.with(|store| {
         let mut store = store.borrow_mut();
-        let store = store.get_or_insert_with(|| Store::new(Loaded::read()));
+        // A test that installs no store gets one that never reads or writes
+        // the real home's files.
+        #[cfg(test)]
+        let loaded = Loaded::default;
+        #[cfg(not(test))]
+        let loaded = Loaded::read;
+        let store = store.get_or_insert_with(|| Store::new(loaded()));
         look(store)
     })
 }
@@ -48,4 +54,23 @@ pub fn with<R>(look: impl FnOnce(&mut Store) -> R) -> R {
 #[cfg(test)]
 pub fn install(store: Store) {
     STORE.with(|slot| *slot.borrow_mut() = Some(store));
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    /// A test that installs no store must never save to the real home's
+    /// settings (test runs left temporary files beside them, 2026-11-22).
+    #[test]
+    fn without_an_installed_store_nothing_is_saved() {
+        std::thread::spawn(|| {
+            assert_eq!(
+                super::with(|store| store.path().map(ToOwned::to_owned)),
+                None
+            );
+        })
+        .join()
+        .unwrap();
+    }
 }
