@@ -7,6 +7,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use jiff::{Timestamp, tz::TimeZone};
+use rustphin_core::FolderCount;
 use serde::{Deserialize, Serialize};
 
 /// Units for sizes.
@@ -74,14 +75,44 @@ pub fn plural<'a>(value: usize, one: &'a str, many: &'a str) -> &'a str {
     if value == 1 { one } else { many }
 }
 
-/// The size column's words for an entry: a dash for a folder, whose own
-/// size says nothing useful, and nothing while a file's size is not known.
+/// The size column's words for an entry: a dash for a folder that is not
+/// counted (its own size says nothing useful; [`folder_size`] is a counted
+/// one's), and nothing while a file's size is not known.
 pub fn size_column(is_folder: bool, size: Option<u64>) -> String {
     match size {
         _ if is_folder => "\u{2014}".to_owned(),
         Some(bytes) => self::size(bytes),
         None => String::new(),
     }
+}
+
+/// The size column's words for a folder being counted: nothing while it
+/// waits, its total so far with an ellipsis, its total, with a "+" where
+/// some of it could not be read, and the dash where it cannot be counted.
+pub fn folder_size(count: Option<FolderCount>) -> String {
+    match count {
+        None => String::new(),
+        Some(FolderCount::Counting(total)) => format!("{}\u{2026}", size(total.bytes)),
+        Some(FolderCount::Counted(total)) if total.unreadable > 0 => {
+            format!("{}+", size(total.bytes))
+        }
+        Some(FolderCount::Counted(total)) => size(total.bytes),
+        Some(FolderCount::NotCounted) => "\u{2014}".to_owned(),
+    }
+}
+
+/// What a folder's size has to add, as its tooltip says it: why the "+".
+pub fn folder_size_note(total_count: Option<FolderCount>) -> Option<String> {
+    let Some(FolderCount::Counted(total)) = total_count else {
+        return None;
+    };
+    let unread = usize::try_from(total.unreadable).ok().filter(|&n| n > 0)?;
+    Some(format!(
+        "At least {}: {} {} inside could not be read.",
+        size(total.bytes),
+        count(unread),
+        plural(unread, "folder or file", "folders or files"),
+    ))
 }
 
 /// Formats a size in the chosen units with one decimal, as Dolphin does:
@@ -170,6 +201,32 @@ mod tests {
         assert_eq!(size_column(true, None), "\u{2014}");
         assert_eq!(size_column(false, None), "");
         assert_eq!(size_column(false, Some(12)), "12 B");
+    }
+
+    #[test]
+    fn a_counted_folder_says_how_sure_its_size_is() {
+        let total = |bytes, unreadable| rustphin_core::FolderTotal {
+            bytes,
+            items: 9,
+            unreadable,
+        };
+        let done = |bytes, unreadable| Some(FolderCount::Counted(total(bytes, unreadable)));
+        assert_eq!(folder_size(None), "");
+        let running = Some(FolderCount::Counting(total(1536, 0)));
+        assert_eq!(folder_size(running), "1.5 KiB\u{2026}");
+        assert_eq!(folder_size(done(0, 0)), "0 B");
+        assert_eq!(folder_size(done(12, 1)), "12 B+");
+        assert_eq!(folder_size(Some(FolderCount::NotCounted)), "\u{2014}");
+        assert_eq!(folder_size_note(running), None);
+        assert_eq!(folder_size_note(done(5, 0)), None);
+        assert_eq!(
+            folder_size_note(done(12, 1)).as_deref(),
+            Some("At least 12 B: 1 folder or file inside could not be read.")
+        );
+        assert_eq!(
+            folder_size_note(done(12, 2400)).as_deref(),
+            Some("At least 12 B: 2,400 folders or files inside could not be read.")
+        );
     }
 
     #[test]

@@ -11,12 +11,17 @@ use rune::{
     Color, Cx, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input,
 };
 use rustphin_core::{
-    DirectoryModel, LoadError, ModelEvent, NameFilter, Selection, Snapshot, SortKey, ViewOptions,
+    DirectoryModel, EntryKind, FolderSizer, FolderTotals, LoadError, ModelEvent, NameFilter,
+    Selection, Snapshot, SortKey, ViewOptions,
 };
-use rustphin_platform::thumbnails::{ThumbSize, Thumbnail};
+use rustphin_platform::{
+    thumbnails::{ThumbSize, Thumbnail},
+    tree_size::TreeWalker,
+};
 use rustphin_view::{
     columns::{Column, Columns},
     folder_views::FolderView,
+    format,
     layout::{DEFAULT_ZOOM, Grid, Layout, Rect, Step, ViewMode, ZOOM_LEVELS},
     metrics::{size, space},
     pane::{
@@ -65,6 +70,8 @@ enum Incoming {
     /// Something about the folder shown was found out (it is a trash):
     /// the view changes.
     Learnt,
+    /// More of the folders' totals.
+    Sizes(Arc<FolderTotals>),
     /// The selection carried over by name to a re-read listing.
     Carried {
         snapshot: Arc<Snapshot>,
@@ -120,6 +127,16 @@ pub struct Pane {
     columns: std::cell::RefCell<Columns>,
     /// The detail columns chosen in Settings, Views.
     chosen: Columns,
+    /// Settings has folders' sizes calculated.
+    folder_sizes: bool,
+    /// The model counts them now: wanted, and neither the trash nor an
+    /// administrator's listing (D-046).
+    sizing: bool,
+    /// The newest folders' totals, and the newest of the listing before.
+    totals: Option<Arc<FolderTotals>>,
+    totals_before: Option<Arc<FolderTotals>>,
+    /// The listing and rows last said to be in view.
+    told_in_view: (u64, usize, usize),
     /// The status line for (generation, rows, loading, selection revision):
     /// summing 500,000 sizes on every commit would cost the UI thread more
     /// than a frame (R-101).
@@ -190,18 +207,21 @@ impl Pane {
     /// A pane drawn with the settings' view, hidden-entry opacity and
     /// thumbnails; `serial` keys its elements apart from other panes'.
     pub fn new(serial: u32) -> Self {
-        let (chosen, hidden_opacity, previews, view, epoch) = crate::prefs::with(|store| {
-            let settings = store.settings();
-            (
-                settings.columns(),
-                settings.hidden_opacity() as f32 / 100.0,
-                settings.previews(),
-                store.default_view(),
-                store.view_epoch(),
-            )
-        });
+        let (chosen, folder_sizes, hidden_opacity, previews, view, epoch) =
+            crate::prefs::with(|store| {
+                let settings = store.settings();
+                (
+                    settings.columns(),
+                    settings.folder_sizes(),
+                    settings.hidden_opacity() as f32 / 100.0,
+                    settings.previews(),
+                    store.default_view(),
+                    store.view_epoch(),
+                )
+            });
         let mut pane = Self::bare(serial);
         pane.chosen = chosen;
+        pane.folder_sizes = folder_sizes;
         pane.hidden_opacity = hidden_opacity;
         pane.view_epoch = epoch;
         pane.take_view(view);
@@ -233,6 +253,11 @@ impl Pane {
             zone: TimeZone::system(),
             columns: std::cell::RefCell::default(),
             chosen: Columns::default(),
+            folder_sizes: true,
+            sizing: false,
+            totals: None,
+            totals_before: None,
+            told_in_view: (0, 0, 0),
             status: std::cell::RefCell::new(None),
             shown_size: std::cell::RefCell::new(None),
             asked: Cell::new(None),
@@ -341,8 +366,7 @@ impl Pane {
                                     keys = keys_for(&keys, &snapshot);
                                     Incoming::Listing(snapshot, keys.clone())
                                 }
-                                // Nothing asks this model to count yet (W-189c).
-                                ModelEvent::FolderSizes(_) => continue,
+                                ModelEvent::FolderSizes(totals) => Incoming::Sizes(totals),
                                 ModelEvent::Moved { generation, from } => {
                                     Incoming::Moved { generation, from }
                                 }
@@ -367,6 +391,9 @@ impl Pane {
                     return;
                 }
                 let _ = model.set_options(self.options);
+                // A new model counts once it is told to (follow_folder_sizes).
+                self.sizing = false;
+                self.forget_totals();
                 self.ask(Some(model.open(folder)));
                 self.model = Some(model);
                 self.incoming = Some(incoming);
@@ -387,6 +414,74 @@ impl Pane {
             any = true;
         }
         any
+    }
+
+    fn forget_totals(&mut self) {
+        self.totals = None;
+        self.totals_before = None;
+    }
+
+    /// Has the model count folders' sizes while they are wanted (D-046: the
+    /// Size column or a sort by size, never the trash or as administrator),
+    /// and says what is in view; true when what the rows show changed.
+    pub fn follow_folder_sizes(&mut self, admin: bool) -> bool {
+        let column = self.mode == ViewMode::Details && self.chosen.shown().contains(&Column::Size);
+        let wanted = self.folder_sizes
+            && !admin
+            && (column || self.options.sort == SortKey::Size)
+            && self.trash_dir().is_none();
+        let Some(model) = self.model.as_mut() else {
+            return false;
+        };
+        let turned = wanted != self.sizing;
+        if turned {
+            self.sizing = wanted;
+            let generation = model.set_folder_sizes(wanted.then(folder_sizer));
+            self.forget_totals();
+            self.ask(generation);
+        }
+        if self.sizing {
+            self.tell_in_view();
+        }
+        turned
+    }
+
+    /// Tells the model the rows in view, to count those first.
+    fn tell_in_view(&mut self) {
+        let (Some(model), Some(snapshot)) = (self.model.as_ref(), self.state.snapshot()) else {
+            return;
+        };
+        let height = self.layout().row_height.max(1.0);
+        let lanes = self.lanes.get().max(1);
+        let line = |y: f32| (y.max(0.0) / height) as usize;
+        let top = self.scrolled.get()[1];
+        let first = (line(top) * lanes).min(snapshot.len());
+        let last = ((line(top + self.list_rect.get()[3]) + 1) * lanes).min(snapshot.len());
+        let now = (snapshot.listing(), first, last);
+        if now != self.told_in_view {
+            let shown = (first..last).map(|row| snapshot.entry_id(row)).collect();
+            model.show_in_view(snapshot.listing(), shown);
+            self.told_in_view = now;
+        }
+    }
+
+    /// Counts the folders' sizes again: an operation ended, which may have
+    /// changed them deeper than the watch sees.
+    pub fn recount_folders(&self) {
+        if self.sizing
+            && let Some(model) = &self.model
+        {
+            model.recount_folders();
+        }
+    }
+
+    /// The count of the folder in `row`, as far as it is known.
+    fn folder_count(&self, snapshot: &Snapshot, row: usize) -> Option<rustphin_core::FolderCount> {
+        let newest = [&self.totals, &self.totals_before]
+            .into_iter()
+            .flatten()
+            .find(|totals| totals.listing() == snapshot.listing());
+        snapshot.folder_count(row, newest.map(|totals| &**totals))
     }
 
     /// Takes the compact column the scroll reached; true when the columns
@@ -448,6 +543,18 @@ impl Pane {
                     changed |= self.arrive(snapshot, Some((revision, selection)));
                 }
                 Incoming::Learnt => changed = true,
+                Incoming::Sizes(totals) => {
+                    // The listing shown keeps its own while the next arrives.
+                    if self
+                        .totals
+                        .as_ref()
+                        .is_some_and(|held| held.listing() != totals.listing())
+                    {
+                        self.totals_before = self.totals.take();
+                    }
+                    self.totals = Some(totals);
+                    changed = true;
+                }
                 Incoming::Moved { generation, from } => {
                     if self.state.moved(generation) {
                         self.state.set_failure(Some(Failure {
@@ -776,23 +883,26 @@ impl Pane {
     /// has no view of its own; hidden entries' opacity; thumbnails.
     pub fn adopt_settings(&mut self) {
         let location = self.location();
-        let (epoch, adopt, chosen, hidden_opacity, previews) = crate::prefs::with(|store| {
-            let own = store.settings().per_folder()
-                && location.as_ref().is_some_and(|folder| {
-                    store
-                        .folder_view(
-                            &rustphin_view::location::Location::Folder(folder.clone()).to_saved(),
-                        )
-                        .is_some()
-                });
-            (
-                store.view_epoch(),
-                (!own).then(|| store.default_view()),
-                store.settings().columns(),
-                store.settings().hidden_opacity() as f32 / 100.0,
-                store.settings().previews(),
-            )
-        });
+        let (epoch, adopt, chosen, folder_sizes, hidden_opacity, previews) =
+            crate::prefs::with(|store| {
+                let own = store.settings().per_folder()
+                    && location.as_ref().is_some_and(|folder| {
+                        store
+                            .folder_view(
+                                &rustphin_view::location::Location::Folder(folder.clone())
+                                    .to_saved(),
+                            )
+                            .is_some()
+                    });
+                (
+                    store.view_epoch(),
+                    (!own).then(|| store.default_view()),
+                    store.settings().columns(),
+                    store.settings().folder_sizes(),
+                    store.settings().hidden_opacity() as f32 / 100.0,
+                    store.settings().previews(),
+                )
+            });
         if epoch != self.view_epoch {
             self.view_epoch = epoch;
             if let Some(view) = adopt {
@@ -800,6 +910,7 @@ impl Pane {
             }
         }
         self.chosen = chosen;
+        self.folder_sizes = folder_sizes;
         self.hidden_opacity = hidden_opacity;
         let thumbs = self.thumbs.get_mut();
         thumbs.set_limit(previews.limit_bytes());
@@ -2485,7 +2596,12 @@ fn column_cell(
     let folder = snapshot.is_container(i);
     let metadata = snapshot.metadata(i);
     let types = crate::types::get();
+    // A folder being counted: a link to one is not.
+    let counted =
+        (column == Column::Size && pane.sizing && snapshot.kind(i) == EntryKind::Directory)
+            .then(|| pane.folder_count(snapshot, i));
     let words = match column {
+        Column::Size if counted.is_some() => counted.map(format::folder_size),
         Column::Type => {
             let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
             types.map(|types| types.description(types.mime(typed, folder)).to_string())
@@ -2507,14 +2623,25 @@ fn column_cell(
     };
     let shown = text(words).font(font).color(t.text_muted);
     if column == Column::Size {
-        row()
+        let cell = row()
             .w(column.width())
             .pr(space::SM)
             .justify_end()
-            .child(shown)
+            .child(shown);
+        match counted.and_then(format::folder_size_note) {
+            // Said as well as shown. Not "text": that loses its label (W-186).
+            Some(why) => cell.role("group").label(why.clone()).help(why),
+            None => cell,
+        }
     } else {
         el().w(column.width()).px(space::SM).child(shown.truncate())
     }
+}
+
+/// What counts folders for every pane of the process (D-046).
+fn folder_sizer() -> Arc<FolderSizer> {
+    static SIZER: std::sync::OnceLock<Arc<FolderSizer>> = std::sync::OnceLock::new();
+    Arc::clone(SIZER.get_or_init(|| Arc::new(FolderSizer::new(Arc::new(TreeWalker::for_column())))))
 }
 
 #[cfg(test)]

@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-22 — W-189c Folder sizes in the Size column
+- **Phase:** 6 Implement
+- **Result:** pass, headlessly
+- **Evidence:** window tests with the real walk on fixture folders (totals, the setting both ways, administrator mode, sorting by size, an operation's end counting again what changed deep inside, "+" with its reason in the accessible name), passed 25 repeats; view tests of the words and the saved setting, on unless switched off. 14 hand mutations: 13 fail a test; the survivor showed a needless change of the rows' key version that would have made each update walk every row, removed. The working tree was compared before and after the mutations.
+- **Not verified:** on screen, the trash, what is in view first as the window tells it, the frame budget (W-189d).
+- **Waiver:** none
+- **Follow-up:** W-189d.
+
 ### 2026-11-22 — W-191 Administrator mode lists the open tabs through the helper again
 - **Phase:** 6 Implement
 - **Result:** pass; the W-176 entries' claim for administrator windows was wrong

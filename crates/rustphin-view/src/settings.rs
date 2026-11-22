@@ -480,6 +480,9 @@ struct View {
     dates: Dates,
     #[serde(deserialize_with = "lenient")]
     sizes: Units,
+    /// Folders' sizes are counted for the Size column (D-046).
+    #[serde(deserialize_with = "lenient_true")]
+    folder_sizes: bool,
     /// Pictures show their thumbnails.
     #[serde(deserialize_with = "lenient_true")]
     thumbnails: bool,
@@ -548,6 +551,7 @@ impl Default for View {
             column_type: true,
             dates: Dates::default(),
             sizes: Units::default(),
+            folder_sizes: true,
             thumbnails: true,
             thumbnail_limit_mb: THUMBNAIL_LIMIT_MB,
         }
@@ -603,6 +607,7 @@ impl Settings {
             column_type: self.view.column_type,
             dates: self.view.dates,
             sizes: self.view.sizes,
+            folder_sizes: self.view.folder_sizes,
             thumbnails: self.view.thumbnails,
             thumbnail_limit_mb: self.view.thumbnail_limit_mb,
             ..current
@@ -644,6 +649,17 @@ impl Settings {
         self.view.column_size = on(Column::Size);
         self.view.column_modified = on(Column::Modified);
         self.view.column_type = on(Column::Type);
+        self.version = VERSION;
+    }
+
+    /// Whether folders' sizes are counted for the Size column.
+    pub fn folder_sizes(&self) -> bool {
+        self.view.folder_sizes
+    }
+
+    /// Chooses whether folders' sizes are counted.
+    pub fn set_folder_sizes(&mut self, on: bool) {
+        self.view.folder_sizes = on;
         self.version = VERSION;
     }
 
@@ -1272,6 +1288,7 @@ mod tests {
         let chosen = Columns::from_ids(&["owner".to_owned(), "size".to_owned()]);
         settings.set_columns(&chosen);
         settings.set_formats(Dates::Relative, Units::Decimal);
+        settings.set_folder_sizes(false);
         settings.set_previews(Previews {
             shown: false,
             limit_mb: 10,
@@ -1283,6 +1300,7 @@ mod tests {
         assert!(loaded.per_folder());
         assert_eq!(loaded.columns(), chosen);
         assert_eq!(loaded.formats(), (Dates::Relative, Units::Decimal));
+        assert!(!loaded.folder_sizes());
         assert_eq!(loaded.previews().limit_mb, 10);
         assert_eq!(loaded.mode(), ViewMode::Compact);
     }
@@ -1298,6 +1316,7 @@ mod tests {
             "version = 3\n[view]\nmode = \"icons\"\ncolumn_size = \"no\"\nthumbnail_limit_mb = -4\ndates = \"lunar\"\n",
         );
         assert_eq!(odd.columns(), Columns::default());
+        assert!(odd.folder_sizes(), "calculated unless switched off");
         assert_eq!(odd.previews().limit_mb, THUMBNAIL_LIMIT_MB);
         assert_eq!(odd.formats().0, Dates::Iso);
         assert_eq!(odd.mode(), ViewMode::Icons);

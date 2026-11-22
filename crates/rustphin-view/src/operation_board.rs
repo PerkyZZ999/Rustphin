@@ -161,6 +161,7 @@ pub struct OperationBoard {
     reveal: HashSet<OpId>,
     created: (u64, Vec<PathBuf>),
     admin_changes: u64,
+    changes: u64,
     clip: Option<FileClip>,
     cut_paths: HashSet<PathBuf>,
     cut_folders: HashSet<PathBuf>,
@@ -231,6 +232,7 @@ impl OperationBoard {
     }
 
     fn finish(&mut self, id: OpId, result: &Finished) -> Option<Expiry> {
+        self.changes += 1;
         if self.reveal.remove(&id)
             && let Finished::Done(outcome) = result
         {
@@ -320,6 +322,12 @@ impl OperationBoard {
             false,
         );
         self.notice_serial
+    }
+
+    /// How many operations ended: each may have changed what is inside a
+    /// folder shown, deeper than its watch sees.
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 
     /// Removes the message shown under `ticket`, unless a later one

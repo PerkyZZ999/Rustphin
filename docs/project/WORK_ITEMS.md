@@ -37,7 +37,7 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 - [ ] W-189 — Folder sizes in the Size column: FOLDER_SIZES_PLAN.md, R-025, approved as D-046 on 2026-11-22:
   - [x] W-189a — the walk, with Properties on it (2026-11-22).
   - [x] W-189b — totals in the model, remembered, and the sort by them (2026-11-22).
-  - [ ] W-189c — the column and the setting.
+  - [x] W-189c — the column and the setting (2026-11-22).
   - [ ] W-189d — scenarios FS1–FS4 and the measurements.
 - [ ] W-179 — S14 packaging: `packaging/arch/PKGBUILD` (`rustphin-git`) and `assets/org.rustphin.Rustphin.service` written 2026-11-22; built with makepkg from the local repository (VALIDATION.md). Open: installing the package and running it (the maintainer's step, with the AUR).
 - [x] W-180 — S15 service menus (SERVICE_MENUS_PLAN.md, R-022, approved as D-044, corrected as D-045):

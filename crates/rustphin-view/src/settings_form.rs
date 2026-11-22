@@ -130,7 +130,7 @@ impl Page {
             Page::Views => {
                 "view icons compact details size zoom remember each folder sort order direction \
                  folders first hidden files columns modified type created accessed permissions owner \
-                 group add remove reorder dates sizes units thumbnails previews pictures"
+                 group add remove reorder dates sizes units calculate thumbnails previews pictures"
             }
             Page::Toolbar => "buttons actions items separator order words labels palette",
             Page::Places => {
@@ -875,6 +875,21 @@ fn views(settings: &Settings) -> Vec<Group> {
                         listed: columns.listed(),
                     },
                 ),
+                hinted(
+                    row(
+                        "folder-sizes",
+                        "Folder sizes",
+                        segmented(
+                            if settings.folder_sizes() {
+                                "calculate"
+                            } else {
+                                "off"
+                            },
+                            &[("calculate", "Calculate", ""), ("off", "Off", "")],
+                        ),
+                    ),
+                    "Adds up what is inside each folder on this computer\u{2019}s disks, when the processor has time to spare. Network folders keep the dash.",
+                ),
                 row(
                     "dates",
                     "Dates",
@@ -1219,6 +1234,7 @@ pub fn apply(settings: &mut Settings, key: &str, value: &str, facts: &Facts) -> 
                 settings.set_columns(&columns);
             }
         }
+        "folder-sizes" => settings.set_folder_sizes(value == "calculate"),
         "dates" | "sizes" => {
             let (mut dates, mut units) = settings.formats();
             if key == "dates" {
@@ -1544,6 +1560,10 @@ mod tests {
         assert_eq!(ids(&settings), ["type", "owner", "modified"]);
         apply(&mut settings, "sort", "owner", &facts);
         assert_eq!(settings.options().sort, SortKey::Owner);
+        apply(&mut settings, "folder-sizes", "off", &facts);
+        assert!(!settings.folder_sizes());
+        apply(&mut settings, "folder-sizes", "calculate", &facts);
+        assert!(settings.folder_sizes());
         reset(&mut settings, Page::Views);
         assert_eq!(ids(&settings), ["type", "size", "modified"]);
     }

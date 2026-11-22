@@ -912,7 +912,14 @@ Everything sits on a 4-pixel grid; use only the `spacing` tokens.
   modified, created and accessed (168 px), permissions (112 px, as
   `rwxr-xr-x`), owner and group (120 px, names, else numbers), each with
   8 px on both sides. A fact the filesystem does not keep is left empty.
-  Owner and Group sort by their numbers. Rows follow the zoom table (32 px
+  Owner and Group sort by their numbers. A folder's size is what is inside
+  it (D-046): empty while it waits, its total so far with an ellipsis
+  ("1.2 GiB…") once it takes over 100 ms, never a spinner, then the total;
+  "+" after one that lacks what could not be read, whose tooltip and
+  accessible name say "At least 1.2 GiB: 3 folders or files inside could
+  not be read."; a dash where none is counted (Settings' Off, links,
+  network and FUSE folders, `/proc` and `/sys`, the trash, administrator
+  mode). Rows follow the zoom table (32 px
   with 24 px icons by default). The name keeps 200 px: where the columns
   would leave it less they go from the right, so with the default's three
   Modified leaves below 624 px of pane, Size below 456 and Type below 360.
@@ -1042,7 +1049,8 @@ Everything sits on a 4-pixel grid; use only the `spacing` tokens.
     to Z or Z to A, Folders first, Show hidden files); "Details view" (the
     columns, a list with those on first in their order, each row with Move
     up and Move down 28 px icon buttons (only on those) and a switch, rows
-    sliding to their new place (`reflow`); Dates; Sizes: Binary or Decimal);
+    sliding to their new place (`reflow`); Folder sizes, Calculate or Off,
+    segmented, its hint under it; Dates; Sizes: Binary or Decimal);
     "Previews" (Show pictures' thumbnails; Largest picture previewed).
   - **Toolbar:** "Preview", the toolbar drawn small as it will look (28 px
     buttons, the location field as a box); picking a button picks it in the

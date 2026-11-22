@@ -795,6 +795,19 @@ Test archives are made in the isolated home (`zip`, `tar`, `7z`, `gzip`; an AES 
 | DC2 | Settings, Views: switch Owner and Permissions on, move Owner up, switch Type off; quit; start again | Each change shows at once in the open window; after the restart the same columns in the same order |
 | DC3 | Click the Permissions and Owner headings twice each | The list sorts by that fact and then the other way, with the arrow on that heading |
 
+## Folder sizes (R-025, W-189)
+
+Fixture, in the isolated home: folders of known sizes, one with a closed
+folder inside (`chmod 000`), one empty, a link to a folder; for FS4 a folder
+of 500,000 files beside others.
+
+| ID | Steps | Expect |
+|---|---|---|
+| FS1 | Open the fixture; compare with `du -s --apparent-size`; open a folder's Properties | Each folder's total in the Size column, "+" on the one with the closed folder (its tooltip says why), the link a dash, Properties the same number |
+| FS2 | Click Size twice; go into a folder and back | Folders by their totals, then the other way; on the way back every total at once |
+| FS3 | Settings, Views, Folder sizes: Off, then Calculate; begin administrator mode (the fake helper, as AD1) | The dash at once, then the totals again; as administrator the dash, and the tab that was open lists through the helper (W-191) |
+| FS4 | Open the parent of 500,000 files and scroll while it counts | A running total with an ellipsis, no commit over 16 ms, the scroll benchmark within 5% |
+
 ## Service menus (S15, R-022, W-180)
 
 Fixture, in the isolated home: executable service menus in

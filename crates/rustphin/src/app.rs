@@ -46,6 +46,9 @@ pub struct Ui {
     /// Administrator operations finished, as the board counts them, last
     /// seen: KDE's helper cannot watch folders, so the panes re-read.
     admin_changes_seen: u64,
+    /// How many operations had ended when the folders' sizes were last
+    /// counted again for one.
+    changes_seen: u64,
     /// The serial of what operations created that the panes have selected.
     created_serial: u64,
     /// What a test window would have started (`launch`).
@@ -189,6 +192,7 @@ impl Ui {
             preview: None,
             previews: crate::preview::Reads::default(),
             admin_changes_seen: 0,
+            changes_seen: 0,
             created_serial: 0,
             history: false,
             inbox: crate::post::Inbox::new(None),
@@ -458,6 +462,8 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         s.tabs.set_filesystem(fs);
         changed = true;
     }
+    let changes = crate::hub::with(|hub| hub.board.changes());
+    let operation_ended = std::mem::replace(&mut s.changes_seen, changes) != changes;
     if let Some(dialog) = s.dialogs.asked.take() {
         crate::op_dialogs::open(s, dialog, tx);
         changed = true;
@@ -529,6 +535,10 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             changed = true;
         }
         changed |= pane.take_snapshots() | pane.take_scroll() | pane.take_thumbnails();
+        changed |= pane.follow_folder_sizes(admin);
+        if operation_ended {
+            pane.recount_folders();
+        }
         moved |= pane.location() != before;
         if let Some(folder) = pane.take_visit()
             && s.history
@@ -1452,10 +1462,11 @@ mod tests {
         let (_dir, mut rt) = window();
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         rt.set_viewport((960.0, 640.0), 1.0);
+        until_said(&mut rt, "0 B");
         rt.frame(1.0 / 60.0);
         rt.frame(1.0 / 60.0);
         assert_eq!(shown_headings(&rt), ["Name", "Type", "Size", "Modified"]);
-        // The rows keep to the headings: the folders' dash is under Size.
+        // The rows keep to the headings: the empty folders' size is under Size.
         let heading = rt
             .elements()
             .into_iter()
@@ -1465,7 +1476,7 @@ mod tests {
         let dash = rt
             .elements()
             .into_iter()
-            .find(|e| !e.exiting && e.text.as_deref() == Some("\u{2014}"))
+            .find(|e| !e.exiting && e.text.as_deref() == Some("0 B"))
             .unwrap()
             .rect;
         assert!(
@@ -1523,6 +1534,8 @@ mod tests {
         rt.set_viewport((1600.0, 700.0), 1.0);
         let mut facts = rustphin_view::settings_form::Facts::default();
         for (key, value) in [
+            // The folders' dash is the mark to line up.
+            ("folder-sizes", "off"),
             ("column-type", "false"),
             ("column-permissions", "true"),
             ("column-left", "permissions"),
@@ -1559,6 +1572,117 @@ mod tests {
             rect(&|t| t == "Modified")[0],
             "Modified",
         );
+    }
+
+    /// [`window`] with 1,500 bytes three folders down in Documents and 12
+    /// in Pictures, their sizes shown.
+    fn sized_window() -> (tempfile::TempDir, Runtime<Ui>) {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("Documents/a/.b")).unwrap();
+        fs::write(dir.path().join("Documents/a/.b/file"), [0; 1500]).unwrap();
+        fs::create_dir(dir.path().join("Pictures")).unwrap();
+        fs::write(dir.path().join("Pictures/small"), [0; 12]).unwrap();
+        fs::write(dir.path().join("notes.txt"), "x").unwrap();
+        let ui = Ui::with_store(dir.path().to_owned(), Store::new(Loaded::default()));
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = Runtime::new(ui, view, (960.0, 640.0), env);
+        rt.update(|s, _| setup(s, std::sync::Arc::new(|| {})));
+        until_said(&mut rt, "1.5 KiB");
+        until_said(&mut rt, "12 B");
+        (dir, rt)
+    }
+
+    fn until_dashed(rt: &mut Runtime<Ui>) {
+        until_said(rt, "\u{2014}");
+        assert!(!words_shown(rt).contains(&"1.5 KiB".to_owned()));
+    }
+
+    #[test]
+    fn folders_show_the_size_of_everything_inside_them() {
+        let (_dir, rt) = sized_window();
+        let words = words_shown(&rt);
+        assert!(!words.contains(&"\u{2014}".to_owned()), "{words:?}");
+    }
+
+    #[test]
+    fn folder_sizes_switched_off_in_settings_leave_the_dash_and_on_again_return() {
+        let (_dir, mut rt) = sized_window();
+        let mut facts = rustphin_view::settings_form::Facts::default();
+        crate::settings::set("folder-sizes", "off", &mut facts, None);
+        until_dashed(&mut rt);
+        crate::settings::set("folder-sizes", "calculate", &mut facts, None);
+        until_said(&mut rt, "1.5 KiB");
+    }
+
+    #[test]
+    fn administrator_mode_keeps_the_dash() {
+        let (_dir, mut rt) = sized_window();
+        rt.update(|s, _| {
+            crate::admin::grant(s.admin_window(), std::sync::Arc::new(Unwatched), None);
+        });
+        until_dashed(&mut rt);
+    }
+
+    #[test]
+    fn a_sort_by_size_puts_folders_by_what_is_inside() {
+        let (_dir, mut rt) = sized_window();
+        assert_eq!(row_names(&rt), ["Documents", "Pictures", "notes.txt"]);
+        rt.update(|s, _| s.pane_mut().sort_by(rustphin_core::SortKey::Size));
+        until(&mut rt, |s| {
+            s.pane()
+                .snapshot()
+                .is_some_and(|shown| shown.name(0) == b"Pictures")
+        });
+    }
+
+    #[test]
+    fn an_operation_s_end_counts_again_what_it_changed_deep_inside() {
+        let (dir, mut rt) = sized_window();
+        let from = tempfile::tempdir().unwrap();
+        fs::write(from.path().join("more"), [0; 2000]).unwrap();
+        rt.update(|_, _| {
+            // Below what the folder's watch sees.
+            let request = rustphin_core::ops::Request::Copy {
+                sources: vec![from.path().join("more")],
+                into: dir.path().join("Documents/a/.b"),
+            };
+            crate::hub::start(request, false);
+        });
+        until_said(&mut rt, "3.4 KiB");
+    }
+
+    #[test]
+    fn a_total_that_lacks_something_says_so_and_why() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (dir, mut rt) = sized_window();
+        if made_by_root(dir.path()) {
+            return; // Root reads closed folders.
+        }
+        let closed = dir.path().join("Documents/a/closed");
+        fs::create_dir(&closed).unwrap();
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+        rt.update(|s, _| s.pane().recount_folders());
+        until_said(&mut rt, "1.5 KiB+");
+        let said: Vec<String> = rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.label)
+            .filter(|label| label.contains("inside could not be read."))
+            .collect();
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            said,
+            ["At least 1.5 KiB: 1 folder or file inside could not be read."]
+        );
+    }
+
+    /// Whether what these tests make is root's.
+    fn made_by_root(made: &std::path::Path) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        fs::metadata(made).unwrap().uid() == 0
     }
 
     #[test]

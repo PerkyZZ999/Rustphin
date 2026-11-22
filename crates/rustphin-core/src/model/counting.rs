@@ -342,10 +342,14 @@ impl Shared {
             !staying,
             request.background,
         );
-        // Whatever was not sent is of the listing before; this one carries all.
         visit.unsent = false;
+        let totals = Arc::new(visit.totals.clone());
+        // Told as well, so the newest event is never older than a snapshot.
+        let _ = self
+            .events
+            .send(ModelEvent::FolderSizes(Arc::clone(&totals)));
         Counted {
-            totals: Some(Arc::new(visit.totals.clone())),
+            totals: Some(totals),
             settled: visit.settled.clone(),
         }
     }
