@@ -60,8 +60,9 @@ const CHUNK: usize = 256;
 /// Folders whose totals are remembered (D-046).
 const REMEMBERED: usize = 100_000;
 /// A folder that keeps changing is counted again no more often than this,
-/// nor than ten times as long as counting it takes.
-const REST: Duration = Duration::from_secs(5);
+/// nor than a hundred times as long as counting it takes (W-194): a log
+/// written in the home had every folder below walked each few seconds.
+const REST: Duration = Duration::from_secs(30);
 
 /// The totals of one listing's folders, by entry. A copy shares what did
 /// not change, so each update the view is sent costs little.

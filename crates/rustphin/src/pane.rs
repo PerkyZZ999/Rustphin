@@ -439,7 +439,7 @@ impl Pane {
     /// Has the model count folders' sizes while they are wanted (D-046: the
     /// Size column or a sort by size, never the trash or as administrator),
     /// and says what is in view; true when what the rows show changed.
-    pub fn follow_folder_sizes(&mut self, admin: bool) -> bool {
+    pub fn follow_folder_sizes(&mut self, admin: bool, shown: bool) -> bool {
         let column = self.mode == ViewMode::Details && self.chosen.shown().contains(&Column::Size);
         let wanted = self.folder_sizes
             && !admin
@@ -448,6 +448,8 @@ impl Pane {
         let Some(model) = self.model.as_mut() else {
             return false;
         };
+        // Before it is given the counting: a tab restored behind starts none.
+        model.set_shown(shown);
         let turned = wanted != self.sizing;
         if turned {
             self.sizing = wanted;
@@ -491,7 +493,11 @@ impl Pane {
     }
 
     /// The count of the folder in `row`, as far as it is known.
-    fn folder_count(&self, snapshot: &Snapshot, row: usize) -> Option<rustphin_core::FolderCount> {
+    pub(crate) fn folder_count(
+        &self,
+        snapshot: &Snapshot,
+        row: usize,
+    ) -> Option<rustphin_core::FolderCount> {
         let newest = [&self.totals, &self.totals_before]
             .into_iter()
             .flatten()

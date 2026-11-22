@@ -842,6 +842,7 @@ of 500,000 files beside others.
 | FS2 | Click Size twice; go into a folder and back | Folders by their totals, then the other way; on the way back every total at once |
 | FS3 | Settings, Views, Folder sizes: Off, then Calculate; begin administrator mode (the fake helper, as AD1) | The dash at once, then the totals again; as administrator the dash, and the tab that was open lists through the helper (W-191) |
 | FS4 | Open the parent of 500,000 files and scroll while it counts | A running total with an ellipsis, no commit over 16 ms, the scroll benchmark within 5% |
+| FS5 | A generated tree of 100,000 files in a folder of its own; append to a file beside its folders twice a second for a minute and read the process's CPU time (`/proc/<pid>/stat`); again with that tab behind, and minimised | Under 1 s of CPU a minute in front, less behind and minimised, none while nothing changes (W-194); the totals stay right |
 
 ## Service menus (S15, R-022, W-180)
 

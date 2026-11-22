@@ -1,5 +1,18 @@
 # Validation evidence
 
+### 2026-11-22 — W-194 The trial's CPU and memory since folder sizes
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Cause of the CPU, reproduced with the installed `31da198`:** any change the shown folder's watch reports (a history file written in a home) walked every folder below again, as often as every 5 s or 10 times the count; every tab behind did the same, and each operation's end did it in every tab.
+- **Fix, within D-046 (a change still recounts):** such a recount rests 30 s or 100 times the count, 10 minutes at most; a model not shown starts no count and, once shown, counts what waited. Time spent hidden is not timed as counting.
+- **Measured** (release, isolated KWin, generated trees, 94,000 files below the folder, a file beside them appended twice a second for 60 s): 2.24 s of CPU before, 0.82 s after; 0.74 s with that tab behind and another shown; 0.24 s minimised; 0.00 s when nothing changes, before and after. Anonymous memory 20-27 MiB in a window and 8-9 MiB minimised, not growing.
+- **The memory:** not the process's own. It had 19.6-27 MiB anonymous in every reading, while its units held 72-214 MB of reclaimable kernel slab. This machine's slab is 1.5 KiB per cached inode, so a 4.5-5.8 GiB peak is what walking some three to four million files leaves cached. That last step is inferred: those runs had ended, and their folders were not walked to check.
+- **Tests:** four new (the rest with its bounds, two for a hidden model, one on two tabs); six mutations, killed.
+- **Gate:** `rust-tc doctor` PASS; DESIGN.md lint 0 errors.
+- **Not verified:** a tree of millions of files, a cold disk, two windows (each window's active tab counts). A revisit of a folder still recounts it, as D-046 says.
+- **Waiver:** none
+- **Follow-up:** the trial.
+
 ### 2026-11-22 — The trial build replaced twice: W-198, then W-199 and W-197
 - **Phase:** 6 Implement
 - **Result:** pass

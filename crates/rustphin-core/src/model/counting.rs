@@ -3,8 +3,10 @@
 //! One thread works for each visit to a folder. A re-read of the same folder
 //! does not restart it, or a folder changing twice a second would never get
 //! the total of a long count: the visit follows its folders by name into
-//! each new listing, and recounts a changing folder at most every few
-//! seconds. A sort by size moves rows only once every total is in.
+//! each new listing, and recounts a changing folder at most every half
+//! minute, walking a hundredth of the time at most. A model that is not
+//! shown starts no count: what waits is counted once it is (W-194). A sort
+//! by size moves rows only once every total is in.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -26,6 +28,11 @@ use crate::{
 
 /// The totals are sent on at most this often.
 const TOLD_EVERY: Duration = Duration::from_millis(30);
+/// How many times as long as a count took a changing folder rests after it.
+const REST_FACTOR: u32 = 100;
+/// …but never longer: a first count off a cold disk, or the machine asleep
+/// during one, is not what the next will take.
+const LONGEST_REST: Duration = Duration::from_secs(600);
 /// How often a thread waiting to recount looks whether it is still wanted.
 const WAIT: Duration = Duration::from_millis(50);
 
@@ -74,6 +81,9 @@ struct Visit {
 #[derive(Default)]
 pub(super) struct Counting {
     state: Mutex<State>,
+    /// The model is in a tab behind. Set before the state's lock is taken to
+    /// start counting, read under it to end, so no visit is left unstarted.
+    hidden: AtomicBool,
     /// Moves whenever what a finished listing publishes would differ.
     changes: AtomicU64,
 }
@@ -105,6 +115,11 @@ impl Counting {
         state.sizer = sizer;
         self.changes.fetch_add(1, Ordering::Relaxed);
         true
+    }
+
+    /// Says whether the model is shown; true when that is news.
+    pub(super) fn set_shown(&self, shown: bool) -> bool {
+        self.hidden.swap(!shown, Ordering::Relaxed) == shown
     }
 
     pub(super) fn changes(&self) -> u64 {
@@ -212,7 +227,8 @@ impl Visit {
             }
             self.totals = totals;
         }
-        let rest_until = self.counted_at + self.sizer.rest().max(self.took * 10);
+        let long = self.took.saturating_mul(REST_FACTOR).min(LONGEST_REST);
+        let rest_until = self.counted_at + self.sizer.rest().max(long);
         if reread && (first || !unasked || Instant::now() >= rest_until) {
             self.recount();
         } else if reread {
@@ -370,6 +386,13 @@ impl Shared {
             }
             return;
         }
+        if self.counting.hidden.load(Ordering::Relaxed) {
+            return;
+        }
+        if visit.recounting {
+            // Timed from here: what waited while hidden took no counting.
+            visit.counted_at = Instant::now();
+        }
         let (shared, stop) = (Arc::clone(self), Arc::clone(&visit.stop));
         let started = thread::Builder::new()
             .name("rustphin-sizes".to_owned())
@@ -417,16 +440,29 @@ impl Shared {
         });
     }
 
+    /// Under the state's lock: whether the visit's thread is to end as the
+    /// model is hidden. What waits stays, for when it is shown.
+    fn ends_while_hidden(&self, visit: &mut Visit) -> bool {
+        let hidden = self.counting.hidden.load(Ordering::Relaxed);
+        if hidden {
+            visit.working = false;
+        }
+        hidden
+    }
+
     /// The visit's thread: counts what is due, waits while a recount is
     /// owed, and ends with the visit or when nothing is.
     fn count_folders(self: &Arc<Self>, stop: &Arc<AtomicBool>) {
         loop {
             let sizer = self.during(stop, |visit, _| {
+                if self.ends_while_hidden(visit) {
+                    return None;
+                }
                 // Afresh: the last walk passed over what was still running.
                 visit.order_queue();
-                Arc::clone(&visit.sizer)
+                Some(Arc::clone(&visit.sizer))
             });
-            let Some(sizer) = sizer else {
+            let Some(Some(sizer)) = sizer else {
                 return;
             };
             let given = Mutex::new(Vec::<Box<[u8]>>::new());
@@ -481,14 +517,19 @@ impl Shared {
             }
             loop {
                 thread::sleep(WAIT);
-                let Some(go) = self.during(stop, |visit, _| match visit.recount_at {
-                    _ if !visit.due.is_empty() => true,
-                    Some(at) if Instant::now() < at => false,
-                    Some(_) => {
-                        visit.recount();
-                        true
+                let Some(Some(go)) = self.during(stop, |visit, _| {
+                    if self.ends_while_hidden(visit) {
+                        return None;
                     }
-                    None => true,
+                    Some(match visit.recount_at {
+                        _ if !visit.due.is_empty() => true,
+                        Some(at) if Instant::now() < at => false,
+                        Some(_) => {
+                            visit.recount();
+                            true
+                        }
+                        None => true,
+                    })
                 }) else {
                     return;
                 };
@@ -745,6 +786,106 @@ mod tests {
         assert!(matches!(visit.walked(true), Walked::More));
         visit.order_queue();
         assert_eq!(visit.next(&nothing_in_view).as_deref(), Some(&b"a"[..]));
+    }
+
+    #[test]
+    fn a_folder_that_keeps_changing_is_walked_a_hundredth_of_the_time_at_most() {
+        for (took, rests) in [(0, 30), (2, 200), (3600, 600)] {
+            let sizer = Arc::new(FolderSizer::new(Arc::new(Idle)));
+            let mut visit = Visit::new(PathBuf::from("/folder"), sizer);
+            let listing = |id| Listing {
+                id,
+                store: EntryStore::default(),
+                details: None,
+            };
+            visit.follow(&listing(1), false, true, false);
+            visit.took = Duration::from_secs(took);
+            visit.follow(&listing(2), false, false, true);
+            let rested = visit.recount_at.unwrap() - visit.counted_at;
+            assert!(
+                rested >= Duration::from_secs(rests) && rested <= Duration::from_secs(rests + 1),
+                "after {took} s of counting it rests {rested:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_model_not_shown_counts_nothing_until_it_is() {
+        let mut scene = Scene::new(&["a"], ViewOptions::default(), NEVER);
+        assert_eq!(scene.taken(), "a");
+        scene.model.set_shown(false);
+        scene.counted(1);
+        scene.until(|s| s.sizes() == [Some(1)]);
+        scene.ended.recv_timeout(PATIENCE).unwrap();
+        // An operation's end, and a folder made meanwhile.
+        scene.model.recount_folders();
+        fs::create_dir(scene.dir.path().join("b")).unwrap();
+        scene.until(|s| s.names() == ["a", "b"]);
+        assert_eq!(scene.took.try_recv().ok(), None, "counted while hidden");
+        // Hidden for a quarter of an hour, which is no time spent counting.
+        let long = Duration::from_secs(900);
+        lock(&scene.model.shared.counting.state)
+            .visit
+            .as_mut()
+            .unwrap()
+            .counted_at -= long;
+        scene.model.set_shown(true);
+        assert_eq!(scene.taken(), "a");
+        scene.counted(5);
+        assert_eq!(scene.taken(), "b");
+        scene.counted(7);
+        scene.until(|s| s.sizes() == [Some(5), Some(7)]);
+        scene.ended.recv_timeout(PATIENCE).unwrap();
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let visit = lock(&scene.model.shared.counting.state)
+                .visit
+                .as_ref()
+                .map(|visit| (visit.recounting, visit.took))
+                .unwrap();
+            if !visit.0 {
+                assert!(
+                    visit.1 < long,
+                    "hidden time taken as counting: {:?}",
+                    visit.1
+                );
+                break;
+            }
+            assert!(Instant::now() < end, "the recount never ends");
+            thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn a_model_hidden_while_it_waits_to_recount_lets_its_thread_go() {
+        let mut scene = Scene::new(&["a"], ViewOptions::default(), NEVER);
+        assert_eq!(scene.taken(), "a");
+        scene.counted(1);
+        scene.until(|s| s.sizes() == [Some(1)]);
+        scene.ended.recv_timeout(PATIENCE).unwrap();
+        fs::create_dir(scene.dir.path().join("b")).unwrap();
+        assert_eq!(scene.taken(), "b");
+        scene.model.set_shown(false);
+        scene.counted(2);
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let working = lock(&scene.model.shared.counting.state)
+                .visit
+                .as_ref()
+                .is_some_and(|visit| visit.working);
+            if !working {
+                break;
+            }
+            assert!(Instant::now() < end, "still polling for a hidden folder");
+            thread::yield_now();
+        }
+        // The recount owed is not forgotten.
+        assert!(
+            lock(&scene.model.shared.counting.state)
+                .visit
+                .as_ref()
+                .is_some_and(|visit| visit.recount_at.is_some())
+        );
     }
 
     struct Idle;

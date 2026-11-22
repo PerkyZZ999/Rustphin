@@ -526,7 +526,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         }
     }
     let mut moved = false;
-    for pane in s.tabs.all_mut() {
+    for (pane, shown) in s.tabs.all_mut_shown() {
         let before = pane.location();
         // A refused rename's field was kicked last frame: it springs back
         // now, in motion, which is the shake (W-174d).
@@ -535,7 +535,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             changed = true;
         }
         changed |= pane.take_snapshots() | pane.take_scroll() | pane.take_thumbnails();
-        changed |= pane.follow_folder_sizes(admin);
+        changed |= pane.follow_folder_sizes(admin, shown);
         if operation_ended {
             pane.recount_folders();
         }
@@ -1809,6 +1809,43 @@ mod tests {
         until_dashed(&mut rt);
         crate::settings::set("folder-sizes", "calculate", &mut facts, None);
         until_said(&mut rt, "1.5 KiB");
+    }
+
+    /// W-194: each tab behind walked its folders again at every change.
+    #[test]
+    fn a_tab_behind_counts_only_once_it_is_shown() {
+        let (dir, mut rt) = sized_window();
+        let behind = rt.state.tabs.active_at();
+        let folder = dir.path().to_owned();
+        rt.update(move |s, _| s.open_tab(folder, Vec::new()));
+        assert_ne!(rt.state.tabs.active_at(), behind, "the new tab is in front");
+        until_said(&mut rt, "1.5 KiB");
+        let from = tempfile::tempdir().unwrap();
+        fs::write(from.path().join("more"), [0; 2000]).unwrap();
+        rt.update(|_, _| {
+            let request = rustphin_core::ops::Request::Copy {
+                sources: vec![from.path().join("more")],
+                into: dir.path().join("Documents/a/.b"),
+            };
+            crate::hub::start(request, false);
+        });
+        until_said(&mut rt, "3.4 KiB");
+        // Time enough for the tab behind to have done as the one in front.
+        for _ in 0..20 {
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let pane = rt.state.tabs.at(behind);
+        let shown = pane.snapshot().unwrap();
+        let Some(rustphin_core::FolderCount::Counted(old)) = pane.folder_count(shown, 0) else {
+            panic!("the tab behind lost its totals");
+        };
+        assert_eq!(old.bytes, 1500, "counted while behind");
+        rt.update(|s, _| s.tabs.activate(0));
+        until_said(&mut rt, "3.4 KiB");
     }
 
     #[test]

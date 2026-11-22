@@ -956,6 +956,15 @@ impl DirectoryModel {
         self.shared.recount_folders();
     }
 
+    /// Says whether this model is shown (it is until told otherwise). One
+    /// that is not starts no count of folders' sizes; once shown, it counts
+    /// what waited (W-194).
+    pub fn set_shown(&self, shown: bool) {
+        if self.shared.counting.set_shown(shown) && shown {
+            self.shared.start_counting();
+        }
+    }
+
     /// Says which entries of `listing` are in view, to be counted first.
     pub fn show_in_view(&self, listing: u64, entries: Vec<u32>) {
         self.shared.counting.show_in_view(listing, entries);

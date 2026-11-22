@@ -926,7 +926,11 @@ Everything sits on a 4-pixel grid; use only the `spacing` tokens.
   accessible name say "At least 1.2 GiB: 3 folders or files inside could
   not be read."; a dash where none is counted (Settings' Off, links,
   network and FUSE folders, `/proc` and `/sys`, the trash, administrator
-  mode). Rows follow the zoom table (32 px
+  mode). Only the active tab's panes count; a tab behind counts once it is
+  shown. A folder that keeps changing is counted again after resting half a
+  minute, or a hundred times as long as counting took (ten minutes at
+  most); what is new, Reload and Rustphin's own operations count at once
+  (W-194). Rows follow the zoom table (32 px
   with 24 px icons by default). The name keeps 200 px: where the columns
   would leave it less they go from the right, so with the default's three
   Modified leaves below 624 px of pane, Size below 456 and Type below 360.

@@ -193,6 +193,15 @@ impl Tabs {
         self.panes.values().flatten()
     }
 
+    /// Every pane of every tab, to change, each with whether it is shown:
+    /// it is in the active tab.
+    pub fn all_mut_shown(&mut self) -> impl Iterator<Item = (&mut Pane, bool)> {
+        let active = self.workspace.active().key();
+        self.panes
+            .iter_mut()
+            .flat_map(move |(&tab, panes)| panes.iter_mut().map(move |pane| (pane, tab == active)))
+    }
+
     /// Every pane of every tab, to change.
     pub fn all_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
         self.panes.values_mut().flatten()
