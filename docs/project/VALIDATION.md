@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-21 — W-173h (step 5) Administrator mode replayed on RUNE (AD1–AD4); the title says so
+- **Phase:** 6 Implement
+- **Result:** pass after one fix
+- **Evidence:** the same isolated session, `RUSTPHIN_ADMIN_BUS=session`, the stand-in helper (`fake_admin_helper`) on the session's own bus over a sandbox in the isolated home; never the real helper. AD1: the shield asked the helper (`stat "file:///"`, then `listDir` of `sandbox/etc` in its log), the bar "Acting as administrator…" with "Stop acting as administrator" and the warning that the folder does not belong to root showed. AD2: a double click on `conf.d` listed it through the helper (`listDir …/etc/conf.d`). AD3: Stop removed the bar and said "No longer acting as administrator.". AD4: with `FAKE_ADMIN_REFUSE=1`, "Administrator access was not granted: the password was not given."; with no helper on the bus, "KDE's administrator helper could not be reached. Install the kio-admin package, then try again."; the mode stayed off both times.
+- **Found and fixed:** the drawn title bar read the folder's name alone, where Main.qml shows "etc (administrator) — Rustphin" (and "etc — Rustphin" outside the mode). `Ui::window_title` now gives both the desktop's title and the drawn one; the administrator test checks the drawn title (failing with the old title). `rust-tc doctor` PASS.
+- **Not replayed:** AD5–AD11 (new folder, delete for good, menus, Properties, batch rename and duplicate, other windows); their logic is covered by the RUNE administrator tests and `rustphin-view`.
+- **Waiver:** none
+- **Follow-up:** the maintainer's days on the RUNE build before W-173i.
+
 ### 2026-11-21 — W-173h (step 4) Batch rename, archives and a drag between views replayed on RUNE; two fixes
 - **Phase:** 6 Implement
 - **Result:** pass after two fixes

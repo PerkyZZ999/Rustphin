@@ -261,6 +261,15 @@ impl Ui {
     }
 
     /// Whether the window draws its own title bar (Settings, Title bar).
+    /// The window's title, as Main.qml writes it.
+    pub fn window_title(&self) -> String {
+        if self.admin_titled {
+            format!("{} (administrator) — Rustphin", self.title)
+        } else {
+            format!("{} — Rustphin", self.title)
+        }
+    }
+
     pub fn own_title_bar(&self) -> bool {
         crate::prefs::with(|store| store.settings().title_bar()) == TitleBar::Rustphin
     }
@@ -483,13 +492,9 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         }
     }
     if title != s.title || admin != s.admin_titled {
-        tx.set_title(if admin {
-            format!("{title} (administrator)")
-        } else {
-            title.clone()
-        });
         s.title = title;
         s.admin_titled = admin;
+        tx.set_title(s.window_title());
         changed = true;
     }
     changed
@@ -577,7 +582,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     let t = &s.theme;
     let mut window = col().key("window").w_full().h_full().fill(t.window);
     if s.own_title_bar() {
-        window = window.child(chrome::title_bar(t, &s.title));
+        window = window.child(chrome::title_bar(t, &s.window_title()));
     }
     // Each pane has its status line; the window's says a drag of files is
     // over it.
@@ -2965,6 +2970,11 @@ mod tests {
                 .any(|w| w.starts_with("Acting as administrator")),
             "{words:?}"
         );
+        let titled = format!(
+            "{} (administrator) — Rustphin",
+            dir.path().file_name().unwrap().to_string_lossy()
+        );
+        assert!(words.contains(&titled), "{words:?}");
         assert!(
             rt.elements()
                 .iter()
