@@ -33,6 +33,7 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 - [x] W-187 — Details view reads Name, Type, Size, Modified (the maintainer, 2026-11-22), Type now showing at the default window's width; and the Settings switches for those columns reach the panes again (broken on RUNE: `Columns::within` was never called).
 - [x] W-188 — Details columns chosen in Settings, Views: add, remove, reorder; Created, Accessed, Permissions, Owner and Group added (R-024, the maintainer's request of 2026-11-22: "go for it"). With it: cells line up with their headings; detail batches are shared between snapshots; freed large blocks go back to the system (R-102).
 - [x] W-190 — A settings file from before W-188 raised "Some settings were not understood" for the three column switches (found installing it, 2026-11-22): they are always written.
+- [x] W-191 — Beginning administrator mode relisted the open tabs as the user: `switch_filesystem` ignored the filesystem given (broken by d5ed2e5 in W-176, found and fixed 2026-11-22).
 - [ ] W-189 — Folder sizes in the Size column: FOLDER_SIZES_PLAN.md, R-025, approved as D-046 on 2026-11-22:
   - [x] W-189a — the walk, with Properties on it (2026-11-22).
   - [x] W-189b — totals in the model, remembered, and the sort by them (2026-11-22).

@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-22 — W-191 Administrator mode lists the open tabs through the helper again
+- **Phase:** 6 Implement
+- **Result:** pass; the W-176 entries' claim for administrator windows was wrong
+- **Found:** reading the pane for W-189c: `Pane::switch_filesystem` discarded the filesystem given and listed through the user's own. Commit d5ed2e5 (2026-11-21 23:20, not pushed) introduced it beside a correct fix for new tabs; by its shape it is a mutation made to prove that fix's test and committed with it (inferred: that session's log was not available). Every build installed since has it: while a window acted as administrator its operations ran as root and new tabs listed through the helper, but the tabs open when it began listed as the user. Leaving the mode was unaffected.
+- **Evidence:** a window test failed on it ("the open tab listed as the user") and passes now.
+- **Audit:** no other leftover found: 49 mutation pairs of the scripts still at hand checked against the tree, the 30 W-176 commits read without their tests, and every unpushed source change scanned for discarded arguments and switched-off checks.
+- **Not verified:** on screen (AD1, with W-189d); mutations whose scripts are gone, beyond that reading and scan.
+- **Waiver:** none
+- **Follow-up:** replay AD1; install.
+
 ### 2026-11-22 — W-189b Folder totals in the model
 - **Phase:** 6 Implement
 - **Result:** pass

@@ -3582,6 +3582,26 @@ mod tests {
     /// A tab opened while the window acts as administrator lists through
     /// the helper too, as the tabs already open do.
     #[test]
+    fn the_tabs_open_when_administrator_mode_begins_list_through_the_helper() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let before = HELPER_LISTED.load(Relaxed);
+        rt.update(|s, _| {
+            crate::admin::grant(s.admin_window(), std::sync::Arc::new(Unwatched), None);
+        });
+        until(&mut rt, |s| {
+            s.admin_shown && s.pane().loaded_rows() == Some(3)
+        });
+        // No new tab: the one that was open.
+        let end = Instant::now() + Duration::from_secs(5);
+        while HELPER_LISTED.load(Relaxed) == before {
+            assert!(Instant::now() < end, "the open tab listed as the user");
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
     fn a_new_tab_of_an_administrator_window_lists_through_the_helper() {
         use std::sync::atomic::Ordering::Relaxed;
         let (_dir, mut rt) = window();

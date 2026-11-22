@@ -11,8 +11,7 @@ use rune::{
     Color, Cx, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input,
 };
 use rustphin_core::{
-    DirectoryModel, LoadError, ModelEvent, NameFilter, RealFs, Selection, Snapshot, SortKey,
-    ViewOptions,
+    DirectoryModel, LoadError, ModelEvent, NameFilter, Selection, Snapshot, SortKey, ViewOptions,
 };
 use rustphin_platform::thumbnails::{ThumbSize, Thumbnail};
 use rustphin_view::{
@@ -320,8 +319,7 @@ impl Pane {
             return;
         };
         self.state.leave_filesystem();
-        let _ = fs;
-        self.list_through(Arc::new(RealFs), folder);
+        self.list_through(fs, folder);
     }
 
     /// Starts a model over `fs` and opens `folder` in it.
@@ -2522,6 +2520,8 @@ fn column_cell(
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+
+    use rustphin_core::RealFs;
 
     use super::*;
 
