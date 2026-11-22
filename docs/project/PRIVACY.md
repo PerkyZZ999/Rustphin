@@ -42,10 +42,11 @@ approved programs and shortcuts can run; archives libarchive cannot read are
 handed by path to an installed 7-Zip or unrar. Those programs' own
 connections and history, and filesystem access to an already mounted remote
 filesystem, are outside Rustphin's application-owned connection contract.
-For an encrypted archive read that way, the password is passed on the
-tool's command line, where other local users can read it in `/proc` while
-the tool runs (unless `/proc` is mounted with `hidepid`), and Cancel does not
-stop the tool until it ends; both are open (W-176). The tool's own handling
+For an encrypted archive read that way, 7-Zip gets the password through a
+pipe, never on its command line. unrar still gets it on its command line,
+where other local users can read it in `/proc` while it runs (unless `/proc`
+is mounted with `hidepid`), and Cancel does not stop either tool until it
+ends; both are open (W-176). The tool's own handling
 of `..` and links while it unpacks into the private cache folder is trusted
 until Rustphin reads the result back, which it checks.
 

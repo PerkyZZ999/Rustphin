@@ -7,7 +7,11 @@
 //! A tool extracts into a private folder in Rustphin's cache, never into
 //! the destination; the entries are read from there and the folder is
 //! removed. A tool never asks anything itself: it gets the password the
-//! engine asked for, or an empty one.
+//! engine asked for, or an empty one. 7-Zip reads it from a pipe, so it is
+//! never on a command line other processes can read; unrar takes it as an
+//! argument (shortcut: unrar's reading of a piped password is unchecked
+//! here, with no encrypted RAR to try it on; move it to the pipe once one
+//! is).
 
 use std::{
     ffi::{OsStr, OsString},
@@ -65,8 +69,9 @@ pub fn find(path: Option<&OsStr>) -> Option<Tool> {
 }
 
 /// The arguments that make `tool` extract `archive` into the empty folder
-/// `into`, with `password` (an empty one when none was given, so the tool
-/// never stops to ask) and without overwriting anything.
+/// `into` without overwriting anything. unrar gets `password` here (`-p-`,
+/// none, when none was given, so it never stops to ask); 7-Zip asks for it
+/// on its standard input ([`password_line`]).
 pub fn arguments(
     tool: &Tool,
     archive: &Path,
@@ -80,7 +85,6 @@ pub fn arguments(
             vec![
                 "x".into(),
                 "-aos".into(),
-                format!("-p{}", password.unwrap_or("")).into(),
                 output,
                 "--".into(),
                 archive.as_os_str().to_owned(),
@@ -102,6 +106,15 @@ pub fn arguments(
                 destination,
             ]
         }
+    }
+}
+
+/// What `tool` reads on its standard input: 7-Zip the password, an empty
+/// line when none was given (a wrong password, never a wait).
+pub fn password_line(tool: &Tool, password: Option<&str>) -> Vec<u8> {
+    match tool {
+        Tool::SevenZip(_) => format!("{}\n", password.unwrap_or("")).into_bytes(),
+        Tool::Unrar(_) => Vec::new(),
     }
 }
 
@@ -233,18 +246,24 @@ fn read_with_tool(
     let program = match tool {
         Tool::SevenZip(program) | Tool::Unrar(program) => program,
     };
-    let output = Command::new(program)
+    let started = |error: io::Error| {
+        ReadError::Io(io::Error::new(
+            error.kind(),
+            format!("{} could not be started: {error}", tool.name()),
+        ))
+    };
+    let mut child = Command::new(program)
         .args(arguments(tool, archive, &folder.0, password))
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
-        .output()
-        .map_err(|error| {
-            ReadError::Io(io::Error::new(
-                error.kind(),
-                format!("{} could not be started: {error}", tool.name()),
-            ))
-        })?;
+        .spawn()
+        .map_err(started)?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // A tool that never reads it closes the pipe: that is no failure.
+        let _ = std::io::Write::write_all(&mut stdin, &password_line(tool, password));
+    }
+    let output = child.wait_with_output().map_err(started)?;
     if !output.status.success() {
         let said = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
         // 7-Zip says "Wrong password"; unrar exits with 11 for one.

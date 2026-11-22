@@ -100,16 +100,18 @@ fn each_tool_gets_the_password_never_overwrites_and_never_asks() {
         [
             "x",
             "-aos",
-            "-p",
             "-o/cache/.extract-1-0",
             "--",
             "/home/someone/film.rar"
         ]
     );
+    // 7-Zip's password goes down a pipe, never on its command line.
     assert_eq!(
-        arguments(&seven, archive, into, Some("s3cret"))[2],
-        "-ps3cret"
+        arguments(&seven, archive, into, Some("s3cret")),
+        arguments(&seven, archive, into, None)
     );
+    assert_eq!(password_line(&seven, Some("s3cret")), b"s3cret\n");
+    assert_eq!(password_line(&seven, None), b"\n");
     assert_eq!(
         arguments(&unrar, archive, into, None),
         [
@@ -236,6 +238,30 @@ fn the_real_seven_zip_reads_what_libarchive_cannot_with_the_engines_password() {
     assert!(matches!(none, Err(ReadError::NeedsPassword)), "{none:?}");
     assert!(matches!(wrong, Err(ReadError::WrongPassword)), "{wrong:?}");
     assert_eq!(right, [("notes.txt".to_owned(), b"hello\n".to_vec())]);
+}
+
+/// The stand-in 7-Zip extracts only when its standard input brings the
+/// password.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn seven_zip_reads_the_password_from_its_standard_input() {
+    let bin = tempfile::tempdir().unwrap();
+    let tool = fake_tool(
+        bin.path(),
+        r#"read -r pw; [ "$pw" = secret ] || { echo 'Wrong password' >&2; exit 2; }
+printf 'hello\n' > "$out/notes.txt""#,
+    );
+    let right = read(
+        "locked.7z",
+        Some("secret"),
+        Some(Tool::SevenZip(tool.clone())),
+    );
+    assert_eq!(
+        right.unwrap(),
+        [("notes.txt".to_owned(), b"hello\n".to_vec())]
+    );
+    let none = read("locked.7z", None, Some(Tool::SevenZip(tool)));
+    assert!(matches!(none, Err(ReadError::NeedsPassword)), "{none:?}");
 }
 
 #[test]
