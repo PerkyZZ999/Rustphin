@@ -179,6 +179,51 @@ fn load_groups(ui: &mut Ui) {
     );
 }
 
+/// Saves of the place groups, numbered as they are asked for: each runs on
+/// its own thread, and one asked for earlier never lands over a later one.
+static GROUP_SAVES: Ordered = Ordered::new();
+
+/// Edits of KDE's shared places file: one read, change and write at a time,
+/// so two quick edits never both start from the old file.
+static PLACES_FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Writes numbered in the order they were asked for, the older skipped once
+/// a newer one has been written.
+struct Ordered {
+    asked: std::sync::atomic::AtomicU64,
+    written: std::sync::Mutex<u64>,
+}
+
+impl Ordered {
+    const fn new() -> Self {
+        Self {
+            asked: std::sync::atomic::AtomicU64::new(0),
+            written: std::sync::Mutex::new(0),
+        }
+    }
+
+    /// The number of a write asked for now.
+    fn ask(&self) -> u64 {
+        self.asked
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1
+    }
+
+    /// Runs `write` for the write numbered `number` unless a later one has
+    /// been written; false when skipped.
+    fn write(&self, number: u64, write: impl FnOnce()) -> bool {
+        let Ok(mut written) = self.written.lock() else {
+            return false;
+        };
+        if number < *written {
+            return false;
+        }
+        write();
+        *written = number;
+        true
+    }
+}
+
 fn save_groups(ui: &Ui) {
     if !ui.places.groups_file.may_save() {
         return;
@@ -187,12 +232,15 @@ fn save_groups(ui: &Ui) {
         return;
     };
     let text = ui.places.panel.groups().to_toml();
+    let number = GROUP_SAVES.ask();
     let _ = std::thread::Builder::new()
         .name("rustphin-groups-save".into())
         .spawn(move || {
-            if let Err(error) = config::write_atomic(&path, text.as_bytes()) {
-                eprintln!("rustphin: could not save the place groups: {error}");
-            }
+            GROUP_SAVES.write(number, || {
+                if let Err(error) = config::write_atomic(&path, text.as_bytes()) {
+                    eprintln!("rustphin: could not save the place groups: {error}");
+                }
+            });
         });
 }
 
@@ -243,6 +291,7 @@ fn edit_places(ui: &mut Ui, edit: PlacesEdit) {
     ui.poster().spawn(
         "rustphin-places-edit",
         move || {
+            let _one_at_a_time = PLACES_FILE.lock().map_err(|error| error.to_string())?;
             let text = config::read(&path)
                 .map_err(|error| error.to_string())?
                 .unwrap_or_else(|| EMPTY.to_owned());
@@ -1485,5 +1534,20 @@ mod tests {
         set_style(&mut rt, DriveStyle::Rings);
         let [_, _, _, h] = place(&rt, "Data").unwrap().rect;
         assert!((h - size::DRIVE_RING_ROW).abs() < 0.5, "{h}");
+    }
+}
+
+#[cfg(test)]
+mod ordered_tests {
+    /// Two saves of the place groups, the second finishing first: the
+    /// first, older one must not land over it.
+    #[test]
+    fn an_older_write_never_lands_over_a_newer_one() {
+        let saves = super::Ordered::new();
+        let (first, second) = (saves.ask(), saves.ask());
+        let landed = std::cell::RefCell::new(Vec::new());
+        assert!(saves.write(second, || landed.borrow_mut().push("second")));
+        assert!(!saves.write(first, || landed.borrow_mut().push("first")));
+        assert_eq!(*landed.borrow(), ["second"]);
     }
 }
