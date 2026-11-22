@@ -44,6 +44,15 @@ pub struct Menu {
 }
 
 impl Menu {
+    /// Whether the row named `label` is offered and can be chosen.
+    #[cfg(test)]
+    pub fn enabled(&self, label: &str) -> Option<bool> {
+        self.rows
+            .iter()
+            .find(|row| row.label == label)
+            .map(|row| row.enabled)
+    }
+
     fn new(rows: Vec<DrawnRow>, at: (f32, f32), owner: Owner) -> Self {
         let keys = by_path(&rows);
         Self {
@@ -164,26 +173,67 @@ pub fn open_places(s: &mut Ui, x: f32, y: f32) {
 /// come with W-173f and W-173g; until then their rows are left out or
 /// shown as the facts make them.
 fn facts(s: &Ui, pane: At, on_selection: bool) -> MenuFacts {
-    let pane = s.tabs.at(pane);
+    let shown = s.tabs.at(pane);
     let rows = if on_selection {
-        pane.selected_rows()
+        shown.selected_rows()
     } else {
         Vec::new()
     };
-    let single_container = rows.len() == 1 && pane.is_container(rows[0]);
+    let snapshot = shown.snapshot().filter(|_| on_selection);
+    let single_container = rows.len() == 1 && shown.is_container(rows[0]);
+    let types = crate::types::get();
+    // Open with: the applications of a single file's type, the default first.
+    let applications = match (rows.as_slice(), snapshot, types) {
+        ([row], Some(snapshot), Some(types)) if !single_container => types
+            .applications(types.mime(snapshot.name(*row), false))
+            .into_iter()
+            .map(|app| rustphin_view::menu::AppChoice {
+                icon: types.app_icon(&app.id).map(std::sync::Arc::from),
+                id: app.id,
+                name: app.name,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let (all_archives, extract_folder, compress_names) = match snapshot {
+        Some(snapshot) if !rows.is_empty() => {
+            let all_archives = rows.iter().all(|&row| {
+                let name = snapshot.name(row);
+                !snapshot.is_container(row)
+                    && rustphin_view::archives::opener(
+                        name,
+                        types.map(|types| types.mime(name, false)),
+                    )
+                    .is_some()
+            });
+            let extract_folder = (rows.len() == 1)
+                .then(|| rustphin_view::archives::folder_for(snapshot.name(rows[0])));
+            let entries: Vec<(&[u8], bool)> = rows
+                .iter()
+                .map(|&row| (snapshot.name(row), snapshot.is_container(row)))
+                .collect();
+            let listed = snapshot.listed_names();
+            (
+                all_archives,
+                extract_folder,
+                rustphin_view::archives::quick_names(&entries, |name| listed.contains(name)),
+            )
+        }
+        _ => (false, None, Default::default()),
+    };
     MenuFacts {
         on_selection,
         count: rows.len(),
         single_container,
-        in_trash: pane.trash_dir().is_some(),
-        as_administrator: false,
-        read_only: pane.read_only(),
-        can_paste: false,
-        applications: Vec::new(),
-        types_ready: crate::types::get().is_some(),
-        all_archives: false,
-        extract_folder: None,
-        compress_names: Default::default(),
+        in_trash: shown.trash_dir().is_some(),
+        as_administrator: s.admin(),
+        read_only: shown.read_only(),
+        can_paste: crate::hub::with(|hub| hub.board.can_paste()),
+        applications,
+        types_ready: types.is_some(),
+        all_archives,
+        extract_folder,
+        compress_names,
     }
 }
 
@@ -219,6 +269,16 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                     // Another trash, to browse.
                     MenuCommand::OpenTrash(files) => {
                         s.tabs.at_mut(pane).open(files);
+                        true
+                    }
+                    MenuCommand::OpenWith(app) => {
+                        if let [path] = crate::pane_ops::selected_paths(s).as_slice() {
+                            let what = crate::launch::Launch::Open {
+                                path: path.clone(),
+                                app: Some(app.id),
+                            };
+                            crate::launch::launch(s, what);
+                        }
                         true
                     }
                     MenuCommand::NewFromTemplate { index, .. } => {

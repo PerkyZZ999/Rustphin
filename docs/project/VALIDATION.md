@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173g (step 2) Opening files, the run question and Open with on RUNE; the context menu's facts
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune`: Enter and a click that opens activate the selection as the Qt pane's `activate_selected` (one folder opens here; files open): a document goes to its type's default application; a program or an application shortcut asks first (`questions::launch`, drawn by the operations' question dialog, an operation's own question first) unless Settings, Confirmations already answered; the file is read off the UI thread (`apps::launch_kind`). Open with's rows start the application chosen. Applications are started through `launch.rs` (`Launch::Open`, `Launch::Run`), which a test window only notes. The context menu's facts are no longer placeholders: Paste when the clipboard holds files, Open with's applications, the archive rows (all archives, the folder to extract into, the quick names), administrator mode.
+- **Tests:** `rust-tc doctor` PASS, 1,237 tests; new: Enter opens a document and asks before running a program (R runs it; with Settings saying open, it opens without asking); the folder's menu offers Paste once files are copied. Proved by breaking seven parts (the Settings answer, asking, running, answering, showing the run question, opening a folder, Paste's fact); each failed.
+- **Not verified:** Open with's rows in a test (the test windows read no applications); the application chooser (next step); starting real applications (W-173h).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173g (step 1) Files dropped on a RUNE window go where they land
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

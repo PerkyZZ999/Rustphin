@@ -58,10 +58,7 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
                 crate::launch::launch(s, crate::launch::Launch::Terminal(folder));
             }
         }
-        // Opening files comes with the desktop exchange (W-173g).
-        P::Activate => {
-            pane.open_focused();
-        }
+        P::Activate => crate::pane_ops::activate(s),
         P::Show(mode) => pane.set_mode(mode),
         P::ToggleHidden => pane.toggle_hidden(),
         P::ToggleFoldersFirst => pane.toggle_folders_first(),

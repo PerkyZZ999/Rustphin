@@ -59,6 +59,9 @@ pub struct Ui {
     pub asking: crate::ops_view::Asking,
     /// The transfer or the problems dialog, while one is open.
     pub ops_dialog: Option<crate::ops_view::Dialog>,
+    /// A program or shortcut waiting for the run question's answer: the
+    /// file, whether it is a program, and the question.
+    pub launching: Option<(PathBuf, bool, rustphin_view::questions::Shown)>,
     /// Batch rename or Compress to…, while one is open.
     pub dialogs: crate::op_dialogs::Dialogs,
     /// A drive's Properties, while they are open.
@@ -154,6 +157,7 @@ impl Ui {
             owner: None,
             drive: None,
             dialogs: crate::op_dialogs::Dialogs::default(),
+            launching: None,
         };
         ui.follow_desktop();
         ui
@@ -2959,6 +2963,87 @@ mod tests {
         );
         until(&mut rt, |_| dir.path().join("b.txt").exists());
         assert!(!outside.path().join("b.txt").exists(), "moved");
+    }
+
+    #[test]
+    fn enter_opens_a_document_and_asks_before_running_a_program() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (dir, mut rt) = window();
+        let script = dir.path().join("run.sh");
+        fs::write(&script, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("4 items"));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Enter, Mods::default());
+        until(&mut rt, |s| !s.launched.is_empty());
+        assert_eq!(
+            rt.state.launched,
+            vec![crate::launch::Launch::Open {
+                path: dir.path().join("notes.txt"),
+                app: None
+            }]
+        );
+        rt.update(|s, _| s.launched.clear());
+        // A program: the question first; R runs it.
+        select_named(&mut rt, "run.sh");
+        key(&mut rt, Key::Enter, Mods::default());
+        until(&mut rt, |s| s.launching.is_some());
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.role == "dialog" && !e.exiting)
+        );
+        assert!(
+            rt.state.launched.is_empty(),
+            "nothing runs before the answer"
+        );
+        press_key(&mut rt, Key::Text("r".into()));
+        assert_eq!(
+            rt.state.launched,
+            vec![crate::launch::Launch::Run {
+                path: script.clone(),
+                program: true
+            }]
+        );
+        // Settings answered once for all: no question.
+        rt.update(|s, _| s.launched.clear());
+        let mut facts = rustphin_view::settings_form::Facts::default();
+        crate::settings::set("programs", "open", &mut facts, None);
+        key(&mut rt, Key::Enter, Mods::default());
+        until(&mut rt, |s| !s.launched.is_empty());
+        assert_eq!(
+            rt.state.launched,
+            vec![crate::launch::Launch::Open {
+                path: script,
+                app: None
+            }]
+        );
+        assert!(rt.state.launching.is_none());
+    }
+
+    #[test]
+    fn the_folder_s_menu_offers_paste_once_files_are_copied() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let paste_offered = |rt: &mut Runtime<Ui>| {
+            rt.update(|s, _| {
+                let at = s.tabs.active_at();
+                crate::menu::open(s, at, 10.0, 10.0, false);
+            });
+            let enabled = rt
+                .state
+                .menu
+                .as_ref()
+                .and_then(|menu| menu.enabled("Paste"));
+            rt.update(|s, _| s.menu = None);
+            enabled
+        };
+        assert_eq!(paste_offered(&mut rt), Some(false));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Command('c'), ctrl());
+        until(&mut rt, |s| s.notice().is_some());
+        assert_eq!(paste_offered(&mut rt), Some(true));
     }
 
     #[test]

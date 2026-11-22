@@ -895,21 +895,6 @@ impl Pane {
         self.ask(generation);
     }
 
-    /// Opens the focused entry if it is a folder; true when it was.
-    pub fn open_focused(&mut self) -> bool {
-        let Some(snapshot) = self.state.snapshot().cloned() else {
-            return false;
-        };
-        let Some(row) = self.state.selection().focus_row(&snapshot) else {
-            return false;
-        };
-        if !snapshot.is_container(row) {
-            return false;
-        }
-        self.open(snapshot.entry_path(row));
-        true
-    }
-
     /// A press on the entry `id`: select it alone, add or take it away
     /// (Ctrl), or extend to it (Shift), as in Dolphin.
     pub(crate) fn press(&mut self, id: u32, mods: rune::Mods) {
@@ -1925,9 +1910,8 @@ fn entry_handlers(entry: El, at: At, id: u32) -> El {
                 && (one_click() || drag.clicks == 2)
             {
                 s.focus_pane(at);
-                let pane = s.tabs.at_mut(at);
-                pane.press(id, rune::Mods::default());
-                pane.open_focused();
+                s.tabs.at_mut(at).press(id, rune::Mods::default());
+                crate::pane_ops::activate(s);
             }
         })
         .on_secondary_press(move |s: &mut Ui, p: rune::PointerPress, _| {

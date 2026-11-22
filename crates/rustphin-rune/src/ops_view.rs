@@ -227,7 +227,7 @@ pub fn notice_bar(s: &Ui) -> Option<El> {
 
 /// The question an operation asks, over the window, when there is one.
 pub fn question(s: &Ui) -> Option<El> {
-    let shown = hub::with(|hub| hub.board.question(&TimeZone::system()))?;
+    let shown = asked(s)?;
     let t = &s.theme;
     let glyph = icons::by_name(shown.icon).unwrap_or(&icons::INFO);
     let mut content = col()
@@ -697,9 +697,20 @@ fn problems(s: &Ui) -> Option<(String, El)> {
 /// The password field's key.
 const PASSWORD: &str = "question/password";
 
+/// The question shown: an operation's first, else the run question.
+fn asked(s: &Ui) -> Option<Shown> {
+    hub::with(|hub| hub.board.question(&TimeZone::system()))
+        .or_else(|| s.launching.as_ref().map(|(_, _, shown)| shown.clone()))
+}
+
 /// Answers the question shown with `value`, with the password and the
 /// "for all" box as they are.
 pub fn answer(s: &mut Ui, value: Answer) {
+    if hub::with(|hub| hub.board.question(&TimeZone::system()).is_none())
+        && let Some((path, program, _)) = s.launching.take()
+    {
+        return crate::pane_ops::carry_out(s, path, program, value);
+    }
     let asking = std::mem::take(&mut s.asking);
     let password = Some(asking.password.text.clone()).filter(|text| !text.is_empty());
     hub::answer(value, asking.apply_to_all, password);
@@ -707,7 +718,7 @@ pub fn answer(s: &mut Ui, value: Answer) {
 
 /// A key while the question is shown: a button's key, or A for the box.
 fn question_key(s: &mut Ui, ev: &KeyEvent) -> bool {
-    let Some(shown) = hub::with(|hub| hub.board.question(&TimeZone::system())) else {
+    let Some(shown) = asked(s) else {
         return false;
     };
     let key = match &ev.key {

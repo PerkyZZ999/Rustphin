@@ -98,6 +98,11 @@ fn listed_selection(s: &Ui) -> (Vec<PathBuf>, Vec<Listed>) {
         .unzip()
 }
 
+/// The active pane's selected entries.
+pub fn selected_paths(s: &Ui) -> Vec<PathBuf> {
+    listed_selection(s).0
+}
+
 /// F2: renames the focused entry in place, or several at once (batch
 /// rename) when more are selected.
 pub fn begin_rename(s: &mut Ui) {
@@ -260,6 +265,96 @@ pub fn drop_at(s: &mut Ui, picked: Option<&str>, dropped: crate::desktop::Droppe
             |row| snapshot.entry_path(row),
         );
     hub::drop_files(dropped.paths, into, dropped.action, admin);
+}
+
+/// Enter, or a click that opens: one folder opens here; files open with
+/// their applications, as the Qt pane's `activate_selected`.
+pub fn activate(s: &mut Ui) {
+    let pane = s.pane_mut();
+    let Some(snapshot) = pane.snapshot().cloned() else {
+        return;
+    };
+    let mut rows = pane.selected_rows();
+    if rows.is_empty() {
+        rows.extend(pane.focus_row());
+    }
+    if let [row] = rows[..]
+        && snapshot.is_container(row)
+    {
+        pane.open(snapshot.entry_path(row));
+        return;
+    }
+    for row in rows {
+        if !snapshot.is_container(row) {
+            activate_file(s, snapshot.entry_path(row));
+        }
+    }
+}
+
+/// A file activated: a document opens with its type's default application;
+/// a program or an application shortcut runs after asking, unless Settings
+/// already answered (Confirmations).
+pub fn activate_file(s: &mut Ui, path: PathBuf) {
+    use rustphin_platform::apps::{LaunchKind, launch_kind};
+    s.poster().spawn(
+        "rustphin-activate",
+        {
+            let path = path.clone();
+            move || launch_kind(&path)
+        },
+        move |s, kind| {
+            let (name, program) = match kind {
+                LaunchKind::Document => {
+                    return crate::launch::launch(
+                        s,
+                        crate::launch::Launch::Open { path, app: None },
+                    );
+                }
+                LaunchKind::Unreadable(message) => return hub::say(message, true),
+                LaunchKind::Program => (String::new(), true),
+                LaunchKind::Desktop { name } => (name, false),
+            };
+            use rustphin_view::{questions::Answer, settings::Programs};
+            let choice = crate::prefs::with(|store| store.settings().confirmations().programs);
+            let decided = match (choice, program) {
+                (Programs::Run, _) => Some(Answer::Run),
+                (Programs::Open, true) => Some(Answer::Open),
+                _ => None,
+            };
+            match decided {
+                Some(answer) => carry_out(s, path, program, answer),
+                None => {
+                    let name = if name.is_empty() {
+                        rustphin_view::questions::label(&path)
+                    } else {
+                        name
+                    };
+                    let location = path
+                        .parent()
+                        .map(|folder| folder.display().to_string())
+                        .unwrap_or_default();
+                    let shown = rustphin_view::questions::launch(&name, &location, program);
+                    s.launching = Some((path, program, shown));
+                }
+            }
+        },
+    );
+}
+
+/// Runs, opens or leaves the file, as the run question was answered.
+pub fn carry_out(
+    s: &mut Ui,
+    path: PathBuf,
+    program: bool,
+    answer: rustphin_view::questions::Answer,
+) {
+    use rustphin_view::questions::Answer;
+    let what = match answer {
+        Answer::Run => crate::launch::Launch::Run { path, program },
+        Answer::Open => crate::launch::Launch::Open { path, app: None },
+        _ => return,
+    };
+    crate::launch::launch(s, what);
 }
 
 /// The New menu's templates, from the user's and the system's folders:

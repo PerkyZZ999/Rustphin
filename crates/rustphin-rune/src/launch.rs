@@ -26,6 +26,21 @@ pub enum Launch {
     Properties(PathBuf),
     /// The Settings window, or the one open brought forward.
     Settings,
+    /// A file handed to an application: its type's default, or the one
+    /// with this desktop id (Open with).
+    Open {
+        /// The file.
+        path: PathBuf,
+        /// The application chosen, if any.
+        app: Option<String>,
+    },
+    /// A program or an application shortcut run, after asking.
+    Run {
+        /// The file.
+        path: PathBuf,
+        /// A program, not a shortcut.
+        program: bool,
+    },
 }
 
 /// Starts `what`, or notes it in a test window; says why when it cannot.
@@ -38,6 +53,25 @@ pub fn launch(s: &mut Ui, what: Launch) {
         Launch::Remote { address, new_tab } => crate::remote::open(s, address, new_tab),
         Launch::Properties(path) => crate::properties::open_window(s, path),
         Launch::Settings => crate::settings_window::open_window(s),
+        Launch::Open { path, app } => s.poster().spawn(
+            "rustphin-open",
+            move || match app {
+                Some(id) => rustphin_platform::apps::open_with(&id, &path),
+                None => rustphin_platform::apps::open_with_default(&path),
+            },
+            said,
+        ),
+        Launch::Run { path, program } => s.poster().spawn(
+            "rustphin-run",
+            move || {
+                if program {
+                    rustphin_platform::apps::run_program(&path)
+                } else {
+                    rustphin_platform::apps::run_desktop(&path)
+                }
+            },
+            said,
+        ),
         Launch::Terminal(folder) => {
             let command =
                 crate::prefs::with(|store| store.settings().terminal().map(str::to_owned));
@@ -57,5 +91,12 @@ pub fn launch(s: &mut Ui, what: Launch) {
                 },
             );
         }
+    }
+}
+
+/// Says why an application could not be started.
+fn said(_: &mut Ui, result: Result<(), rustphin_platform::apps::LaunchError>) {
+    if let Err(error) = result {
+        crate::hub::say(error.to_string(), true);
     }
 }
