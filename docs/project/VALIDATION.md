@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-22 — W-190 An older settings file is understood whole
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Found:** the smoke test of the installed build `25b7d28`, with a settings file as older builds write it: a notice that `view.column_modified`, `column_size` and `column_type` were not understood. W-188 stopped writing those keys while they are true, and the check for settings not understood compares a file with what would be written.
+- **Evidence:** a regression test failed with those three paths and passes now: an older file, switched off or not, raises nothing, and a saved list keeps the three switches for older builds. `rust-tc validate` PASS.
+- **Not verified:** the notice gone on screen (recorded with the install).
+- **Waiver:** none
+- **Follow-up:** install the fixed build.
+
 ### 2026-11-22 — W-189 research: how fast folder sizes can be
 - **Phase:** 6 Implement (plan only)
 - **Result:** measured; nothing built

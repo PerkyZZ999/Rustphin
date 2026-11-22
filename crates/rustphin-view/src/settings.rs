@@ -450,11 +450,6 @@ where
     Ok(T::deserialize(value).unwrap_or_default())
 }
 
-/// Whether a value that is true by default can stay out of the file.
-fn is_true(value: &bool) -> bool {
-    *value
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 struct View {
@@ -472,13 +467,14 @@ struct View {
     /// saved is the default's. An empty list is the name alone.
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
     columns: Option<Vec<String>>,
-    /// The switches of before W-188, read while no list is saved and left
-    /// out once one is.
-    #[serde(skip_serializing_if = "is_true", deserialize_with = "lenient_true")]
+    /// The switches of before W-188: read while no list is saved, and
+    /// always written, so that a file holding them is understood whole and
+    /// an older build still shows the columns chosen.
+    #[serde(deserialize_with = "lenient_true")]
     column_size: bool,
-    #[serde(skip_serializing_if = "is_true", deserialize_with = "lenient_true")]
+    #[serde(deserialize_with = "lenient_true")]
     column_modified: bool,
-    #[serde(skip_serializing_if = "is_true", deserialize_with = "lenient_true")]
+    #[serde(deserialize_with = "lenient_true")]
     column_type: bool,
     #[serde(deserialize_with = "lenient")]
     dates: Dates,
@@ -644,9 +640,10 @@ impl Settings {
     /// Chooses the details columns; the default's are saved as nothing.
     pub fn set_columns(&mut self, columns: &Columns) {
         self.view.columns = (*columns != Columns::default()).then(|| columns.to_ids());
-        self.view.column_size = true;
-        self.view.column_modified = true;
-        self.view.column_type = true;
+        let on = |column| columns.shown().contains(&column);
+        self.view.column_size = on(Column::Size);
+        self.view.column_modified = on(Column::Modified);
+        self.view.column_type = on(Column::Type);
         self.version = VERSION;
     }
 
@@ -1316,7 +1313,11 @@ mod tests {
         assert_eq!(saved.columns().to_ids(), ["type", "size"]);
         // A choice replaces them, the default and the name alone included.
         saved.set_columns(&Columns::default());
-        assert!(!saved.to_toml().contains("column"), "{}", saved.to_toml());
+        assert!(
+            !saved.to_toml().contains("columns ="),
+            "{}",
+            saved.to_toml()
+        );
         assert_eq!(
             Settings::parse(&saved.to_toml()).columns(),
             Columns::default()
@@ -1328,6 +1329,31 @@ mod tests {
                 .shown()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_file_saved_before_the_list_raises_no_notice() {
+        // As every build before W-188 wrote it.
+        let old = "version = 3\n[view]\nmode = \"details\"\nzoom = 0\nsort = \"modified\"\n\
+            column_size = true\ncolumn_modified = true\ncolumn_type = true\n";
+        assert_eq!(Settings::not_understood(old), Vec::<String>::new());
+        let off = old.replace("column_type = true", "column_type = false");
+        assert_eq!(Settings::not_understood(&off), Vec::<String>::new());
+        // As a build that knows the list writes it, read here and by one before.
+        let mut settings = Settings::parse(old);
+        settings.set_columns(&Columns::from_ids(&["owner".to_owned(), "size".to_owned()]));
+        let saved = settings.to_toml();
+        assert_eq!(Settings::not_understood(&saved), Vec::<String>::new());
+        for switch in [
+            "column_size = true",
+            "column_modified = false",
+            "column_type = false",
+        ] {
+            assert!(
+                saved.contains(switch),
+                "an older build reads {switch}: {saved}"
+            );
+        }
     }
 
     #[test]
