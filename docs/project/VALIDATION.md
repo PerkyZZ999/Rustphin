@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-22 — The trial build replaced with W-195 and W-196
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Installed:** `~/.local/bin/rustphin`, the release build of `f4c22d7` (checksum equal to the build's), under the standing instruction of the same day; the build it replaces (`0655884`) kept as `rustphin.pre-w195-backup` (checksum equal to the old one). The running Rustphin was idle for over ten seconds (no I/O, no CPU, no regular file open), was asked to quit with `--quit` and did.
+- **Before and after installing** (that binary, then the installed path; isolated KWin, own homes): selecting moved nothing; the Trash place's menu had Empty trash…; no commit over 16 ms.
+- **Evidence for W-194, read before quitting** (that run, 11 minutes, folder sizes on): the process had 19.6 MiB anonymous and at most 143,828 kB resident; the unit held 93.6 MB, of which 71.6 MB was reclaimable kernel slab, and had peaked at 336.6 MB; 76 s of CPU, 50 of them in the kernel. In that run the unit's figure was mostly kernel caches, as a walk of many files leaves; the 4.5-5.8 GiB runs were not seen this way and are not explained by it.
+- **Not verified:** a launch on the maintainer's desktop.
+- **Waiver:** none
+- **Follow-up:** W-194.
+
 ### 2026-11-22 — W-196 Empty trash from the places
 - **Phase:** 6 Implement
 - **Result:** pass
