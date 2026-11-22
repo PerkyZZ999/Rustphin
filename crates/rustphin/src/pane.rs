@@ -669,7 +669,7 @@ impl Pane {
     pub fn zoom_by(&mut self, step: isize) {
         self.zoom = match step {
             0 => DEFAULT_ZOOM,
-            _ => self.zoom.saturating_add_signed(step).min(ZOOM_LEVELS - 1),
+            _ => rustphin_view::layout::step_zoom(self.zoom, step),
         };
         self.save_view();
     }

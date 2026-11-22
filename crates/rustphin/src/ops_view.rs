@@ -732,26 +732,11 @@ fn question_key(s: &mut Ui, ev: &KeyEvent) -> bool {
         s.asking.apply_to_all = !s.asking.apply_to_all;
         return true;
     }
-    match answer_for(&shown, &key) {
+    match rustphin_view::questions::answer_for_key(&shown, &key) {
         Some(value) => {
             answer(s, value);
             true
         }
         None => false,
     }
-}
-
-/// The answer the key `key` gives, as the Qt dialog reads it: K is Enter
-/// when the box is offered.
-fn answer_for(shown: &Shown, key: &str) -> Option<Answer> {
-    let key = if key == "k" && shown.apply_to_all {
-        "enter"
-    } else {
-        key
-    };
-    shown
-        .buttons
-        .iter()
-        .find(|button| button.enabled && button.keys.contains(&key))
-        .map(|button| button.answer)
 }

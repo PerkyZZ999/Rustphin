@@ -71,8 +71,14 @@ impl PlacesSide {
     pub fn new() -> Self {
         let choice = crate::prefs::with(|store| store.settings().places());
         let width = choice.width as f32;
+        let mut panel = PlacesPanel::new(choice, xdg::home());
+        // The Trash place is marked while its folder is shown (as the Qt
+        // build did).
+        panel.set_trash_folder(
+            crate::hub::with(|hub| hub.trash()).map(|trash| trash.home_trash().join("files")),
+        );
         Self {
-            panel: PlacesPanel::new(choice, xdg::home()),
+            panel,
             places_path: xdg::data_dirs()
                 .into_iter()
                 .next()
