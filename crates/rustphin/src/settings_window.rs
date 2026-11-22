@@ -1235,10 +1235,20 @@ fn look_tile(t: &Theme, key: &'static str, look: &'static str, chosen: bool) -> 
         .py(space::SM)
         .gap(space::SM)
         .radius(size::RADIUS)
-        .border(
-            if chosen { 2.0 } else { 1.0 },
-            if chosen { t.accent } else { t.border_strong },
-        )
+        .border(1.0, t.border_strong)
+        // The chosen look's outline: one element that glides between the
+        // tiles (W-174g).
+        .children(chosen.then(|| {
+            el().key("settings/look/outline")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .radius(size::RADIUS)
+                .border(2.0, t.accent)
+                .matched("settings/look/chosen")
+                .motion(crate::motion::snap())
+                .inert()
+        }))
         .role("radio")
         .label(words)
         .checked(chosen)

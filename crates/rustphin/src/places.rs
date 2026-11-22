@@ -692,7 +692,8 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
                     el().h_full()
                         .w_frac(view.usage as f32)
                         .radius(size::RADIUS)
-                        .fill(bar_ink),
+                        .fill(bar_ink)
+                        .transition(crate::motion::fill_in()),
                 ),
         );
     }
@@ -919,6 +920,7 @@ fn drive_row(s: &Ui, at: usize, view: &RowView) -> El {
         track.child(
             el().h_full()
                 .w_frac(view.usage.clamp(0.0, 1.0) as f32)
+                .transition(crate::motion::fill_in())
                 .radius(size::RADIUS)
                 .fill(if view.nearly_full {
                     t.danger

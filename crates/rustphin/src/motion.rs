@@ -135,6 +135,17 @@ pub fn confirm() -> Transition {
     ))
 }
 
+/// A drive's usage bar the first time it shows: it fills from the leading
+/// edge.
+pub fn fill_in() -> Transition {
+    Transition::reveal(Edge::Leading).springs(pair(tokens::REFLOW))
+}
+
+/// A calm pulse for something still loading after 0.4 s; never a spinner.
+pub fn loading_pulse() -> rune::LoopSpec {
+    rune::LoopSpec::opacity(1.2, 0.4, 0.55, 1.0)
+}
+
 /// A thumbnail replacing its type icon: scales from 0.96 and fades.
 pub fn thumbnail() -> Transition {
     Transition::scale(0.96).springs(pair(tokens::SETTLE))

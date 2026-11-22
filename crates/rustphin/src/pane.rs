@@ -1412,12 +1412,21 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
             .center_y()
             .fill(t.chrome)
             .role("status")
-            .child(
-                text(pane.status())
+            .child({
+                let words = text(pane.status())
                     .font(t.small_data())
                     .color(t.text_muted)
-                    .truncate(),
-            ),
+                    .truncate();
+                // Still loading after 0.4 s: a calm pulse, never a spinner.
+                if pane
+                    .snapshot()
+                    .is_some_and(|snapshot| snapshot.is_loading())
+                {
+                    words.looping(crate::motion::loading_pulse())
+                } else {
+                    words
+                }
+            }),
     )
 }
 

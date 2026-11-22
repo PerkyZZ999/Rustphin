@@ -406,3 +406,35 @@ fn shortcuts_are_searched_and_about_shows_the_licence() {
     click(&mut rt, "settings/about/back");
     assert!(texts(&rt).contains(&"No telemetry".to_owned()));
 }
+
+/// The chosen look's outline glides from one tile to the other (W-174g).
+#[test]
+fn the_chosen_look_s_outline_glides_to_the_other_tile() {
+    let (mut rt, _) = window();
+    rt.update(|s, _| s.choose(Page::Appearance));
+    frame(&mut rt);
+    let outline = |rt: &Runtime<SettingsUi>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some("settings/look/outline"))
+            .map(|e| e.rect[0])
+    };
+    let glass = outline(&rt).unwrap();
+    let (x, y) = rt.find("settings/look/opaque").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.update(|s, tx| {
+        poll(s, 0.0, tx);
+    });
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    let between = outline(&rt).unwrap();
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
+    let opaque = outline(&rt).unwrap();
+    assert!(
+        glass < between && between < opaque,
+        "{glass} {between} {opaque}"
+    );
+}
