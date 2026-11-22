@@ -3,8 +3,8 @@
 Asked by the maintainer on 2026-11-22: show each folder's size in the Size
 column, calculated fast enough to feel good.
 
-**Status: researched and proposed on 2026-11-22. Waiting for the maintainer's
-approval; nothing here is built.**
+**Status: approved by the maintainer on 2026-11-22 (D-046), all three
+proposals as written.**
 
 ## In short
 
@@ -68,7 +68,7 @@ machine (16 threads, NVMe).
 | btrfs quota groups | per subvolume, not per folder; an administrator must switch them on; btrfs only |
 | An index or daemon | work while nobody looks, and a file of the user's folder names to keep (PRIVACY.md) |
 
-## Proposed behaviour
+## Behaviour
 
 - **Setting:** Settings, Views, "Folder sizes": Calculate (proposed default)
   or Off (the dash, as today).
@@ -100,7 +100,7 @@ machine (16 threads, NVMe).
   through a trait as `Trash` is.
 - `rustphin-view`: the words and the setting; `rustphin`: draws them.
 
-## Proposed requirement R-025
+## Requirement R-025
 
 - [ ] With a warm cache every child's size of a 500,000-file tree shows
   within 250 ms on the maintainer's machine, a folder under 10,000 files
@@ -118,11 +118,9 @@ machine (16 threads, NVMe).
 3. The column, the setting, scenarios on screen, the scroll benchmark while
    counting.
 
-## For the maintainer
+## The maintainer's answers (D-046)
 
-Approve as written, or change any of these proposals:
-
-1. **On by default** (proposed), or off until switched on.
-2. **The size of the contents** (proposed; matches the Size of files), or
-   the space used on disk (differs with compression and sparse files).
-3. **Local disks only** (proposed), or network folders too.
+1. **On by default.**
+2. **The size of the contents** (it matches the Size of files), not the
+   space used on disk.
+3. **Local disks only.**

@@ -33,7 +33,11 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 - [x] W-187 — Details view reads Name, Type, Size, Modified (the maintainer, 2026-11-22), Type now showing at the default window's width; and the Settings switches for those columns reach the panes again (broken on RUNE: `Columns::within` was never called).
 - [x] W-188 — Details columns chosen in Settings, Views: add, remove, reorder; Created, Accessed, Permissions, Owner and Group added (R-024, the maintainer's request of 2026-11-22: "go for it"). With it: cells line up with their headings; detail batches are shared between snapshots; freed large blocks go back to the system (R-102).
 - [x] W-190 — A settings file from before W-188 raised "Some settings were not understood" for the three column switches (found installing it, 2026-11-22): they are always written.
-- [ ] W-189 — Folder sizes in the Size column: research, measurements and a plan (FOLDER_SIZES_PLAN.md, done 2026-11-22); open: the maintainer's approval, then the build.
+- [ ] W-189 — Folder sizes in the Size column: FOLDER_SIZES_PLAN.md, R-025, approved as D-046 on 2026-11-22:
+  - [ ] W-189a — the walk, with Properties on it.
+  - [ ] W-189b — totals in the model, remembered, and the sort by them.
+  - [ ] W-189c — the column and the setting.
+  - [ ] W-189d — scenarios FS1–FS4 and the measurements.
 - [ ] W-179 — S14 packaging: `packaging/arch/PKGBUILD` (`rustphin-git`) and `assets/org.rustphin.Rustphin.service` written 2026-11-22; built with makepkg from the local repository (VALIDATION.md). Open: installing the package and running it (the maintainer's step, with the AUR).
 - [x] W-180 — S15 service menus (SERVICE_MENUS_PLAN.md, R-022, approved as D-044, corrected as D-045):
   - [x] W-180a — finding, parsing and matching, with fixtures and the `service_menu` fuzz target (2026-11-22).

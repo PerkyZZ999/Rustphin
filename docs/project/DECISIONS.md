@@ -445,3 +445,16 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Reopen criteria:** the trial shows a menu missing, or cached previews prove too few.
 - **Confirmed by / date:** The maintainer, 2026-11-22
 - **Supersedes / superseded by:** amends D-044 and D-040's description of S16
+
+## D-046 — Folder sizes as their plan says
+- **Status:** locked
+- **Date:** 2026-11-22
+- **Context:** the maintainer asked during the trial for each folder's size in the Size column, as fast as possible. FOLDER_SIZES_PLAN.md compared the ways by measurement and proposed three defaults.
+- **Decision:** the plan as written: a parallel walk on idle-priority threads of its own with large folders split, no index or daemon; calculated by default; the size of the contents, not the space on disk; local disks only (network and FUSE folders, `/proc`, `/sys`, the trash and administrator mode keep the dash); Properties takes the same walk and so the same number. R-025 enters REQUIREMENTS.md.
+- **Rationale:** 11-13 times as fast as the walk Properties had, with no privilege, dependency or saved index.
+- **Evidence:** the maintainer: "Approve plan", to "Should I build folder sizes as the plan proposes (on by default, size of contents, local disks only)?"; VALIDATION.md of that date, W-189 research.
+- **Consequences:** Properties no longer adds what is mounted below a folder. Totals are kept in memory for the run only (PRIVACY.md unchanged but for the setting).
+- **Alternatives:** off by default; space used on disk; network folders too; io_uring; an index.
+- **Reopen criteria:** the trial finds counting slow on a cold cache, or that it disturbs the machine.
+- **Confirmed by / date:** The maintainer, 2026-11-22
+- **Supersedes / superseded by:** none

@@ -257,6 +257,21 @@ Conventions:
   of both windows; an isolated-session scenario (UI_SCENARIOS.md, DC1–DC3);
   `rust-tc bench-listing`.
 
+### R-025 — Folder sizes (v0.2.0, D-046)
+- **Priority:** should.
+- **Acceptance:**
+  - [ ] With a warm cache every child's size of a 500,000-file tree shows
+    within 250 ms on the maintainer's machine, a folder under 10,000 files
+    within 50 ms.
+  - [ ] Totals equal `du -s --apparent-size` less the folders' own sizes, on
+    fixtures with hard links, links, unreadable folders and deep trees.
+  - [ ] Leaving a folder stops its counting within 50 ms.
+  - [ ] While counting, scrolling keeps R-101 (at most 5% dropped frames) and
+    R-102's memory limits hold.
+- **Validation:** walk tests on fixture trees, model tests over a fake walker,
+  headless window tests, isolated-session scenarios (UI_SCENARIOS.md,
+  FS1–FS4), the scroll benchmark while counting.
+
 ## MVP — non-functional
 
 ### R-101 — Responsiveness at scale
