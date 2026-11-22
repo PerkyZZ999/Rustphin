@@ -1,5 +1,18 @@
 # Validation evidence
 
+### 2026-11-22 — W-206 A launch into the running process no longer ends it
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Reported:** the app sometimes closes at once when started; the second start works.
+- **Evidence:** the maintainer's journal, twice (13:39:14 and 13:39:21), as a kept-running process opened its next window: `not a valid new object id (4278190082), message data_offer(n)`, `Io error: Invalid argument`, the event loop ended. The launch after started a new process.
+- **Cause:** each window had a data device on RUNE's connection; closing the window destroyed the proxy without a request. KWin still offered to it, libwayland discarded the offer with its id, and the next id was then invalid.
+- **Fix:** one data device for the display, kept; windows register, and the thread runs while one listens. Selection offers are released.
+- **Tests:** two new; the first reproduced the same message and id before the fix. Five mutations, killed.
+- **Gate:** `rust-tc doctor` PASS.
+- **Not verified here:** the maintainer's desktop. Miri cannot run the libwayland calls; no unsafe code changed.
+- **Waiver:** none
+- **Follow-up:** the replay in an isolated session is recorded with the install.
+
 ### 2026-11-22 — W-194 to W-204 installed for the trial
 - **Phase:** 7 Validate
 - **Result:** pass

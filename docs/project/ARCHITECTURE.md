@@ -134,7 +134,7 @@ flowchart LR
 3. Core threads do the work and publish snapshots, progress, questions or results on channels.
 4. Each window's `poll` takes, every frame, what arrived since the last: work posted back from other threads (`post`), the panes' snapshots and the hub's events. There `PaneState::arrive` or the hub's `OperationBoard` decides what changes; RUNE draws the view again from the state, and `virtual_rows` builds only the rows on screen.
 5. The hub, one per process on the UI thread, owns the user's engine runner (`RealFs`, `FreedesktopTrash`, `ForeignArchives::installed()`) and, while administrator mode is on, a second runner (`AdminFs`, no trash, `ForeignArchives::as_administrator()`); the clipboard; and the notice timers. It outlives the windows, so operations carry on while Rustphin runs in the background.
-6. Desktop effects (clipboard, mount, places edits, remote mounts) are calls from the interface into platform code on background threads; blur and drag and drop with other applications go through `rustphin_platform::wayland` on RUNE's Wayland connection (`desktop`).
+6. Desktop effects (clipboard, mount, places edits, remote mounts) are calls from the interface into platform code on background threads; blur and drag and drop with other applications go through `rustphin_platform::wayland` on RUNE's Wayland connection (`desktop`); the drag and drop has one data device for the process's life, which the windows register with (W-206).
 
 Stale results are discarded by generation number, so a fast navigation never shows a previous directory's late results.
 

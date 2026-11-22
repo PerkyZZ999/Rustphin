@@ -541,3 +541,82 @@ fn actions_read_from_wayland_prefer_asking_then_moving() {
     );
     assert_eq!(DropAction::from_wayland(DndAction::empty()), None);
 }
+
+/// W-206: closing a window destroyed its data device on this side alone.
+/// The compositor's next offer to it was then discarded, id and all, and the
+/// one after broke the connection: Rustphin exited as its next window opened.
+#[test]
+fn closing_a_window_leaves_the_connection_able_to_take_offers() {
+    let (client, socket) = UnixStream::pair().unwrap();
+    let server = Server::start(socket);
+    let toolkit = Connection::from_socket(client).unwrap();
+    let (globals, mut queue) = registry_queue_init::<Window>(&toolkit).unwrap();
+    let handle = queue.handle();
+    let compositor: wayland_client::protocol::wl_compositor::WlCompositor =
+        globals.bind(&handle, 1..=4, ()).unwrap();
+    let mut windows = Vec::new();
+    for _ in 0..3 {
+        let surface = compositor.create_surface(&handle, ());
+        queue.roundtrip(&mut Window).unwrap();
+        let window = WindowSurface {
+            display: std::ptr::NonNull::new(toolkit.backend().display_ptr().cast()).unwrap(),
+            surface: std::ptr::NonNull::new(surface.id().as_ptr().cast()).unwrap(),
+            window: std::marker::PhantomData,
+        };
+        let (dnd, events) = Dnd::start(&window, Arc::new(|| {})).unwrap();
+        server.seen(0);
+        // As KWin does when a window takes the keyboard: the selection is
+        // offered to each data device of the client.
+        server.step(|state, handle| {
+            for device in &state.devices {
+                let offer = device
+                    .client()
+                    .unwrap()
+                    .create_resource::<WlDataOffer, (), Compositor>(handle, 3, ())
+                    .unwrap();
+                device.data_offer(&offer);
+                device.selection(Some(&offer));
+            }
+        });
+        queue.roundtrip(&mut Window).unwrap();
+        // Kept to the test's end: only the window's services are dropped.
+        windows.push((surface, events));
+        drop(dnd);
+    }
+}
+
+#[test]
+fn windows_sharing_the_device_each_get_their_own_drags() {
+    let (client, socket) = UnixStream::pair().unwrap();
+    let server = Server::start(socket);
+    let connection = Connection::from_socket(client).unwrap();
+    let (globals, mut queue) = registry_queue_init::<Window>(&connection).unwrap();
+    let handle = queue.handle();
+    let compositor: wayland_client::protocol::wl_compositor::WlCompositor =
+        globals.bind(&handle, 1..=4, ()).unwrap();
+    let first = compositor.create_surface(&handle, ());
+    let second = compositor.create_surface(&handle, ());
+    queue.roundtrip(&mut Window).unwrap();
+    let start = |surface: &wayland_client::protocol::wl_surface::WlSurface| {
+        Dnd::start_on(connection.clone(), surface.clone(), Arc::new(|| {})).unwrap()
+    };
+    let (one, one_hears) = start(&first);
+    let (two, two_hears) = start(&second);
+    server.seen(0);
+    offer_drag(&server, &[URI_LIST], 1, None);
+    assert_eq!(next(&two_hears), DndEvent::Entered { x: 10.0, y: 20.0 });
+    assert!(one_hears.is_empty(), "not the other window's");
+    server.step(|state, _| state.devices[0].leave());
+    assert_eq!(next(&two_hears), DndEvent::Left);
+
+    // The second closed, then every window, then one opened again.
+    drop(two);
+    offer_drag(&server, &[URI_LIST], 0, None);
+    assert_eq!(next(&one_hears), DndEvent::Entered { x: 10.0, y: 20.0 });
+    server.step(|state, _| state.devices[0].leave());
+    assert_eq!(next(&one_hears), DndEvent::Left);
+    drop(one);
+    let (_again, hears) = start(&first);
+    offer_drag(&server, &[URI_LIST], 0, None);
+    assert_eq!(next(&hears), DndEvent::Entered { x: 10.0, y: 20.0 });
+}

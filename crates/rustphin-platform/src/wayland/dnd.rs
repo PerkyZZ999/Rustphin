@@ -8,13 +8,18 @@
 //! (`uri::paths_from_uri_list`). [`Dnd::drag_out`] starts a drag of paths from
 //! the button press the window is handling: it needs the serial of that press,
 //! which a `wl_pointer` of our own on the same seat sees.
+//!
+//! A display has one data device for the process's life, whatever windows
+//! come and go (W-206): destroyed on this side, libwayland discards the
+//! offers still sent to it, ids and all, and the next offer then breaks the
+//! whole connection.
 
 use std::{
     io::{self, Read as _, Write as _},
     net::Shutdown,
     os::{fd::AsFd, unix::net::UnixStream},
     path::PathBuf,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     thread::{self, JoinHandle},
 };
 
@@ -136,24 +141,152 @@ fn connection_error(error: impl std::fmt::Display) -> DndError {
     DndError::Connection(error.to_string())
 }
 
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The displays' data devices. Never emptied: dropping a [`Hub`] would
+/// destroy its proxies.
+static HUBS: Mutex<Vec<Arc<Hub>>> = Mutex::new(Vec::new());
+
+/// One display's data device, shared by its windows.
+struct Hub {
+    display: usize,
+    connection: Connection,
+    shared: Arc<Mutex<Shared>>,
+    events: Mutex<Events>,
+}
+
+/// Who dispatches the device's events: a thread while a window listens, so
+/// that none reads the display as the toolkit closes it at exit.
+struct Events {
+    next_window: u64,
+    idle: Option<(EventQueue<State>, State)>,
+    worker: Option<Worker>,
+}
+
+struct Worker {
+    stop: UnixStream,
+    thread: JoinHandle<()>,
+    back: flume::Receiver<(EventQueue<State>, State)>,
+}
+
 /// Drag and drop for one window; dropping it stops listening.
 pub struct Dnd {
-    shared: Arc<Mutex<Shared>>,
-    connection: Connection,
-    stop: UnixStream,
-    worker: Option<JoinHandle<()>>,
+    hub: Arc<Hub>,
+    window: u64,
+    surface: WlSurface,
 }
 
 /// What the UI thread and the event thread share.
 struct Shared {
     manager: WlDataDeviceManager,
     device: WlDataDevice,
-    surface: WlSurface,
     queue: QueueHandle<State>,
-    /// The serial of the latest button press on this window.
+    /// The serial of the latest button press on Rustphin's windows.
     press: Option<u32>,
-    /// What the drag being made offers.
-    outgoing: Vec<u8>,
+    windows: Vec<Listener>,
+}
+
+/// A window that listens.
+struct Listener {
+    window: u64,
+    surface: WlSurface,
+    sender: flume::Sender<DndEvent>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+/// A drag out: the window it left and what it offers.
+struct Outgoing {
+    window: u64,
+    list: Vec<u8>,
+}
+
+impl Hub {
+    /// The hub of `connection`'s display, made by its first window.
+    fn of(connection: Connection) -> Result<Arc<Self>, DndError> {
+        let display = connection.backend().display_ptr() as usize;
+        let mut hubs = locked(&HUBS);
+        if let Some(hub) = hubs.iter().find(|hub| hub.display == display) {
+            return Ok(hub.clone());
+        }
+        let (globals, queue) =
+            registry_queue_init::<State>(&connection).map_err(connection_error)?;
+        let handle = queue.handle();
+        let seat: WlSeat = globals
+            .bind(&handle, 1..=7, ())
+            .map_err(|_| DndError::Unsupported)?;
+        let manager: WlDataDeviceManager = globals
+            .bind(&handle, 1..=3, ())
+            .map_err(|_| DndError::Unsupported)?;
+        let device = manager.get_data_device(&seat, &handle, ());
+        // A pointer of our own on the seat sees the serials of button presses.
+        seat.get_pointer(&handle, ());
+        let flushed = connection.flush();
+        let shared = Arc::new(Mutex::new(Shared {
+            manager,
+            device,
+            queue: handle,
+            press: None,
+            windows: Vec::new(),
+        }));
+        let state = State {
+            shared: shared.clone(),
+            offer: None,
+            drag_action: None,
+        };
+        let hub = Arc::new(Self {
+            display,
+            connection,
+            shared,
+            events: Mutex::new(Events {
+                next_window: 0,
+                idle: Some((queue, state)),
+                worker: None,
+            }),
+        });
+        // Kept also when the flush failed: the device is made.
+        hubs.push(hub.clone());
+        flushed.map_err(connection_error)?;
+        Ok(hub)
+    }
+}
+
+impl Events {
+    fn start(&mut self) -> Result<(), DndError> {
+        if self.worker.is_some() {
+            return Ok(());
+        }
+        let (stop, cancelled) = UnixStream::pair().map_err(connection_error)?;
+        // Handed over once the thread runs: a spawn that fails drops what
+        // it was given, and these are never to be dropped.
+        let (give, given) = flume::bounded(1);
+        let (give_back, back) = flume::bounded(1);
+        let thread = thread::Builder::new()
+            .name("rustphin-dnd".into())
+            .spawn(move || {
+                let Ok((mut queue, mut state)) = given.recv() else {
+                    return;
+                };
+                run(&mut queue, &mut state, &cancelled);
+                let _ = give_back.send((queue, state));
+            })
+            .map_err(connection_error)?;
+        if let Some(idle) = self.idle.take() {
+            let _ = give.send(idle);
+        }
+        self.worker = Some(Worker { stop, thread, back });
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        let Some(worker) = self.worker.take() else {
+            return;
+        };
+        let _ = worker.stop.shutdown(Shutdown::Both);
+        let _ = worker.thread.join();
+        self.idle = worker.back.try_recv().ok();
+    }
 }
 
 impl Dnd {
@@ -175,59 +308,41 @@ impl Dnd {
         surface: WlSurface,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<(Self, flume::Receiver<DndEvent>), DndError> {
-        let (globals, queue) =
-            registry_queue_init::<State>(&connection).map_err(connection_error)?;
-        let handle = queue.handle();
-        let seat: WlSeat = globals
-            .bind(&handle, 1..=7, ())
-            .map_err(|_| DndError::Unsupported)?;
-        let manager: WlDataDeviceManager = globals
-            .bind(&handle, 1..=3, ())
-            .map_err(|_| DndError::Unsupported)?;
-        let device = manager.get_data_device(&seat, &handle, ());
-        // A pointer of our own on the seat sees the serials of button presses.
-        seat.get_pointer(&handle, ());
-        connection.flush().map_err(connection_error)?;
-        let shared = Arc::new(Mutex::new(Shared {
-            manager,
-            device,
+        let hub = Hub::of(connection)?;
+        let surface =
+            WlSurface::from_id(&hub.connection, surface.id()).map_err(connection_error)?;
+        let (sender, received) = flume::unbounded();
+        let mut events = locked(&hub.events);
+        events.start()?;
+        events.next_window += 1;
+        let window = events.next_window;
+        locked(&hub.shared).windows.push(Listener {
+            window,
             surface: surface.clone(),
-            queue: handle,
-            press: None,
-            outgoing: Vec::new(),
-        }));
-        let (sender, events) = flume::unbounded();
-        let state = State {
-            shared: shared.clone(),
-            surface,
             sender,
             wake,
-            offer: None,
-            drag_action: None,
-        };
-        let (stop, cancelled) = UnixStream::pair().map_err(connection_error)?;
-        let worker = thread::Builder::new()
-            .name("rustphin-dnd".into())
-            .spawn(move || run(queue, state, &cancelled))
-            .map_err(connection_error)?;
+        });
+        drop(events);
         Ok((
             Self {
-                shared,
-                connection,
-                stop,
-                worker: Some(worker),
+                hub,
+                window,
+                surface,
             },
-            events,
+            received,
         ))
     }
 
     /// Drags `paths` out of the window from the button press now held,
     /// offering `actions` (Copy, Move, or both; Wayland has no link action).
     pub fn drag_out(&self, paths: &[PathBuf], actions: &[DropAction]) -> Result<(), DndError> {
-        let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let shared = locked(&self.hub.shared);
         let serial = shared.press.ok_or(DndError::NoPress)?;
-        shared.outgoing = uri_list(paths).into_bytes();
-        let source = shared.manager.create_data_source(&shared.queue, ());
+        let outgoing = Outgoing {
+            window: self.window,
+            list: uri_list(paths).into_bytes(),
+        };
+        let source = shared.manager.create_data_source(&shared.queue, outgoing);
         source.offer(URI_LIST.into());
         if source.version() >= 3 {
             let offered = actions
@@ -237,26 +352,32 @@ impl Dnd {
         }
         shared
             .device
-            .start_drag(Some(&source), &shared.surface, None, serial);
+            .start_drag(Some(&source), &self.surface, None, serial);
         drop(shared);
-        self.connection.flush().map_err(connection_error)
+        self.hub.connection.flush().map_err(connection_error)
     }
 }
 
 impl Drop for Dnd {
     fn drop(&mut self) {
-        let _ = self.stop.shutdown(Shutdown::Both);
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+        let mut events = locked(&self.hub.events);
+        let none_left = {
+            let mut shared = locked(&self.hub.shared);
+            shared.windows.retain(|w| w.window != self.window);
+            shared.windows.is_empty()
+        };
+        // Outside the lock: the thread takes it while it dispatches.
+        if none_left {
+            events.stop();
         }
     }
 }
 
 /// Dispatches our queue until `cancelled` is shut down, without ever reading
 /// the toolkit's queues (libwayland routes each event to its own queue).
-fn run(mut queue: EventQueue<State>, mut state: State, cancelled: &UnixStream) {
+fn run(queue: &mut EventQueue<State>, state: &mut State, cancelled: &UnixStream) {
     loop {
-        if queue.dispatch_pending(&mut state).is_err() || queue.flush().is_err() {
+        if queue.dispatch_pending(state).is_err() || queue.flush().is_err() {
             return;
         }
         let Some(guard) = queue.prepare_read() else {
@@ -281,8 +402,9 @@ fn run(mut queue: EventQueue<State>, mut state: State, cancelled: &UnixStream) {
     }
 }
 
-/// The offer a drag over this window holds, and the action last agreed on.
+/// The offer a drag over a window holds, and the action last agreed on.
 struct Offer {
+    window: u64,
     offer: WlDataOffer,
     files: bool,
     action: Option<DropAction>,
@@ -291,21 +413,31 @@ struct Offer {
 
 struct State {
     shared: Arc<Mutex<Shared>>,
-    surface: WlSurface,
-    sender: flume::Sender<DndEvent>,
-    wake: Arc<dyn Fn() + Send + Sync>,
     offer: Option<Offer>,
     /// The action the target of our own drag last chose.
     drag_action: Option<DropAction>,
 }
 
 impl State {
-    fn emit(&self, event: DndEvent) {
-        if self.sender.send(event).is_ok() {
-            (self.wake)();
+    /// Where `window`'s events go, while it listens.
+    fn listener(&self, window: u64) -> Option<(flume::Sender<DndEvent>, Waker)> {
+        locked(&self.shared)
+            .windows
+            .iter()
+            .find(|w| w.window == window)
+            .map(|w| (w.sender.clone(), w.wake.clone()))
+    }
+
+    fn emit(&self, window: u64, event: DndEvent) {
+        if let Some((sender, wake)) = self.listener(window)
+            && sender.send(event).is_ok()
+        {
+            wake();
         }
     }
 }
+
+type Waker = Arc<dyn Fn() + Send + Sync>;
 
 /// The types and action an offer announces before it enters.
 #[derive(Default)]
@@ -401,10 +533,15 @@ impl Dispatch<WlDataDevice, ()> for State {
                 y,
                 id: Some(offer),
             } => {
-                if surface != state.surface {
+                let entered = locked(&state.shared)
+                    .windows
+                    .iter()
+                    .find(|w| w.surface == surface)
+                    .map(|w| w.window);
+                let Some(window) = entered else {
                     offer.destroy();
                     return;
-                }
+                };
                 let data = offer.data::<OfferData>();
                 let files = data.is_some_and(|d| {
                     d.mimes
@@ -423,11 +560,12 @@ impl Dispatch<WlDataDevice, ()> for State {
                             DndAction::Copy,
                         );
                     }
-                    state.emit(DndEvent::Entered { x, y });
+                    state.emit(window, DndEvent::Entered { x, y });
                 } else {
                     offer.accept(serial, None);
                 }
                 state.offer = Some(Offer {
+                    window,
                     offer,
                     files,
                     action,
@@ -438,7 +576,8 @@ impl Dispatch<WlDataDevice, ()> for State {
                 if let Some(current) = state.offer.as_mut() {
                     current.point = (x, y);
                     if current.files {
-                        state.emit(DndEvent::Moved { x, y });
+                        let window = current.window;
+                        state.emit(window, DndEvent::Moved { x, y });
                     }
                 }
             }
@@ -446,7 +585,7 @@ impl Dispatch<WlDataDevice, ()> for State {
                 if let Some(current) = state.offer.take() {
                     current.offer.destroy();
                     if current.files {
-                        state.emit(DndEvent::Left);
+                        state.emit(current.window, DndEvent::Left);
                     }
                 }
             }
@@ -460,7 +599,7 @@ impl Dispatch<WlDataDevice, ()> for State {
                 }
                 let Ok((mut reader, writer)) = io::pipe() else {
                     current.offer.destroy();
-                    state.emit(DndEvent::Left);
+                    state.emit(current.window, DndEvent::Left);
                     return;
                 };
                 current.offer.receive(URI_LIST.into(), writer.as_fd());
@@ -468,8 +607,10 @@ impl Dispatch<WlDataDevice, ()> for State {
                 let _ = connection.flush();
                 // The source writes into the pipe from its own process; read it
                 // on a thread so this queue keeps dispatching meanwhile.
-                let sender = state.sender.clone();
-                let wake = state.wake.clone();
+                let Some((sender, wake)) = state.listener(current.window) else {
+                    current.offer.destroy();
+                    return;
+                };
                 let flusher = connection.clone();
                 let Offer {
                     offer,
@@ -503,6 +644,8 @@ impl Dispatch<WlDataDevice, ()> for State {
                         }
                     });
             }
+            // Offered to us with the keyboard; the clipboard is read elsewhere.
+            wl_data_device::Event::Selection { id: Some(offer) } => offer.destroy(),
             _ => {}
         }
     }
@@ -512,25 +655,19 @@ impl Dispatch<WlDataDevice, ()> for State {
     ]);
 }
 
-impl Dispatch<WlDataSource, ()> for State {
+impl Dispatch<WlDataSource, Outgoing> for State {
     fn event(
         state: &mut Self,
         source: &WlDataSource,
         event: wl_data_source::Event,
-        _: &(),
+        drag: &Outgoing,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         match event {
             wl_data_source::Event::Send { fd, .. } => {
-                let bytes = state
-                    .shared
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .outgoing
-                    .clone();
                 let mut file = std::fs::File::from(fd);
-                let _ = file.write_all(&bytes);
+                let _ = file.write_all(&drag.list);
             }
             wl_data_source::Event::Action {
                 dnd_action: WEnum::Value(action),
@@ -540,12 +677,12 @@ impl Dispatch<WlDataSource, ()> for State {
             wl_data_source::Event::DndFinished => {
                 let action = state.drag_action.take();
                 source.destroy();
-                state.emit(DndEvent::DragFinished { action });
+                state.emit(drag.window, DndEvent::DragFinished { action });
             }
             wl_data_source::Event::Cancelled => {
                 state.drag_action = None;
                 source.destroy();
-                state.emit(DndEvent::DragCancelled);
+                state.emit(drag.window, DndEvent::DragCancelled);
             }
             _ => {}
         }

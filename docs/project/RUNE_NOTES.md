@@ -101,6 +101,13 @@ Learned in W-202:
 - A focused field that goes away passes the keyboard to the next control:
   `Tx::blur` when the list should have it.
 
+Learned in W-206:
+
+- Dropping a wayland-client backend made from RUNE's display destroys its
+  proxies without their requests. libwayland then discards their events, and
+  one that carried a new id (`data_offer`) breaks the connection at the next:
+  such an object lives as long as the display.
+
 Learned in W-204:
 
 - `layout_size` is `None` until the element was laid out: the first view of
