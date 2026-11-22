@@ -30,6 +30,8 @@ pub enum PlaceCommand {
     MoveUp,
     /// One position down among its neighbours.
     MoveDown,
+    /// Choose the place's or drive's icon (W-209).
+    ChangeIcon,
     /// Edit the place's or group's name in place.
     Rename,
     /// Hide the place (it stays in the shared file).
@@ -101,7 +103,8 @@ impl PlaceCommand {
             | Self::AddSeparator
             | Self::DriveProperties
             | Self::Properties
-            | Self::EmptyTrash => {
+            | Self::EmptyTrash
+            | Self::ChangeIcon => {
                 return None;
             }
         })
@@ -139,6 +142,7 @@ impl Command for PlaceCommand {
             Self::RemoveSeparator => IconName::CircleX,
             Self::DriveProperties | Self::Properties => IconName::Info,
             Self::EmptyTrash => IconName::Trash,
+            Self::ChangeIcon => IconName::Palette,
         })
     }
 }
@@ -184,6 +188,8 @@ pub enum Target<'a> {
         /// It can be safely removed: removable or able to power off, and
         /// not a volume the system or the home folder runs from.
         can_remove: bool,
+        /// It has a UUID to keep a chosen icon under.
+        can_change_icon: bool,
     },
     /// The panel's empty space or its title.
     Panel {
@@ -201,6 +207,9 @@ fn item(label: &str, command: PlaceCommand, enabled: bool) -> MenuEntry<PlaceCom
         enabled,
     }
 }
+
+/// The label of the row that opens the icon picker.
+pub const CHANGE_ICON: &str = "Change icon\u{2026}";
 
 /// The label of the submenu that sorts a place into a group.
 pub const MOVE_TO_GROUP: &str = "Move to group";
@@ -261,6 +270,7 @@ pub fn place_menu(target: Target<'_>) -> Vec<MenuEntry<PlaceCommand>> {
             }
             entries.push(MenuEntry::Separator);
             entries.push(item("Rename", PlaceCommand::Rename, true));
+            entries.push(item(CHANGE_ICON, PlaceCommand::ChangeIcon, true));
             entries.push(if hidden {
                 item("Show", PlaceCommand::Show, true)
             } else {
@@ -299,6 +309,7 @@ pub fn place_menu(target: Target<'_>) -> Vec<MenuEntry<PlaceCommand>> {
             mounted,
             can_unmount,
             can_remove,
+            can_change_icon,
         } => {
             let mut entries = vec![
                 item("Open", PlaceCommand::Open, true),
@@ -320,6 +331,9 @@ pub fn place_menu(target: Target<'_>) -> Vec<MenuEntry<PlaceCommand>> {
             entries.push(MenuEntry::Separator);
             if mounted {
                 entries.push(item("Copy location", PlaceCommand::CopyLocation, true));
+            }
+            if can_change_icon {
+                entries.push(item(CHANGE_ICON, PlaceCommand::ChangeIcon, true));
             }
             entries.push(item("Properties", PlaceCommand::DriveProperties, true));
             entries
@@ -510,7 +524,22 @@ mod tests {
             mounted,
             can_unmount,
             can_remove,
+            can_change_icon: false,
         })
+    }
+
+    #[test]
+    fn a_place_and_a_drive_with_a_uuid_offer_another_icon() {
+        assert!(labels(&place_menu(place(None, &[]))).contains(&CHANGE_ICON));
+        let with_uuid = place_menu(Target::Device {
+            mounted: true,
+            can_unmount: false,
+            can_remove: false,
+            can_change_icon: true,
+        });
+        assert!(labels(&with_uuid).contains(&CHANGE_ICON));
+        // Without one the choice would pass to the next drive plugged in.
+        assert!(!labels(&drive(true, false, false)).contains(&CHANGE_ICON));
     }
 
     #[test]

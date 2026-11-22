@@ -25,8 +25,9 @@ use super::{
 use crate::{
     commands::PlacesCommand,
     format::Units,
-    groups::{Groups, SeparatorAt},
+    groups::{Groups, SeparatorAt, drive_key},
     menu::OpenMenu,
+    place_icons::IconPicker,
     place_menu::{self, PlaceCommand, Target},
     settings::{DriveStyle, PlacesChoice},
 };
@@ -168,6 +169,9 @@ pub enum Effect {
     /// Empty the home trash, the one the Trash place opens, asking first as
     /// Settings say.
     EmptyTrash,
+    /// Show the icon picker (W-209); its choice comes back through
+    /// [`PlacesPanel::set_icon`].
+    ChangeIcon(IconPicker),
     /// Keep in Settings whether hidden places are shown.
     ShowHidden(bool),
     /// Tell the user something (not an error).
@@ -396,7 +400,7 @@ impl PlacesPanel {
                 RowView {
                     kind: RowKind::Place,
                     title: place.title.clone(),
-                    icon: icon_for(place),
+                    icon: self.groups.icon(id).unwrap_or_else(|| icon_for(place)),
                     current: self.current.is_some()
                         && if place.href.starts_with("trash:") {
                             self.trash_folder == self.current
@@ -478,11 +482,9 @@ impl PlacesPanel {
                 RowView {
                     kind: RowKind::Device,
                     title: device_name(device),
-                    icon: if device.removable {
-                        "usb"
-                    } else {
-                        "hard-drive"
-                    },
+                    icon: drive_icon_key(device)
+                        .and_then(|key| self.groups.icon(&key))
+                        .unwrap_or_else(|| usual_drive_icon(device)),
                     current: self.current.is_some() && device.mount_point == self.current,
                     detail: match self.choice.drive_style {
                         DriveStyle::Rings => card.rings_line,
@@ -717,6 +719,7 @@ impl PlacesPanel {
                     mounted: device.mount_point.is_some(),
                     can_unmount: can_unmount(device, home),
                     can_remove: can_remove(device, home),
+                    can_change_icon: drive_icon_key(device).is_some(),
                 })
             }
             Some(Row::Devices | Row::Remote) => return None,
@@ -837,6 +840,12 @@ impl PlacesPanel {
                 None => Vec::new(),
             },
             PlaceCommand::EmptyTrash => vec![Effect::EmptyTrash],
+            PlaceCommand::ChangeIcon => row
+                .as_ref()
+                .and_then(|row| self.icon_picker(row))
+                .map(Effect::ChangeIcon)
+                .into_iter()
+                .collect(),
             PlaceCommand::CopyLocation => match device {
                 Some(device) => match device.mount_point.clone() {
                     Some(path) => vec![
@@ -1018,6 +1027,36 @@ impl PlacesPanel {
     }
 
     // ----- Inside -----
+
+    fn icon_picker(&self, row: &Row) -> Option<IconPicker> {
+        let (key, name, usual) = match row {
+            Row::Place(id) => {
+                let place = self.place(id)?;
+                (id.clone(), place.title.clone(), icon_for(place))
+            }
+            Row::Device(id) => {
+                let device = self.device(id)?;
+                (
+                    drive_icon_key(device)?,
+                    device_name(device),
+                    usual_drive_icon(device),
+                )
+            }
+            _ => return None,
+        };
+        let chosen = self.groups.icon(&key);
+        Some(IconPicker::new(key, name, usual, chosen))
+    }
+
+    /// The picker's choice for the item kept as `key`; `None` for its usual
+    /// icon.
+    pub fn set_icon(&mut self, key: &str, icon: Option<&str>) -> Vec<Effect> {
+        if self.groups.set_icon(key, icon) {
+            self.changed(true)
+        } else {
+            Vec::new()
+        }
+    }
 
     fn place(&self, id: &str) -> Option<&Place> {
         self.places.iter().find(|place| place.id == id)
@@ -1436,6 +1475,19 @@ impl PlacesPanel {
 /// Whether `place` is the Trash itself, not a folder inside it.
 fn is_trash(place: &Place) -> bool {
     place.href.trim_end_matches('/') == "trash:"
+}
+
+/// What a drive's chosen icon is kept under, when it can be kept.
+fn drive_icon_key(device: &Device) -> Option<String> {
+    device.details.uuid.as_deref().map(drive_key)
+}
+
+fn usual_drive_icon(device: &Device) -> &'static str {
+    if device.removable {
+        "usb"
+    } else {
+        "hard-drive"
+    }
 }
 
 #[cfg(test)]
@@ -2911,6 +2963,84 @@ mod tests {
         for row in [Row::Group(0), sep(2), Row::Devices, Row::Remote] {
             assert!(world.panel.ends_section(&row), "{row:?}");
         }
+    }
+
+    /// W-209: chosen in the picker, shown on the row, kept in Rustphin's
+    /// own file, and gone with the place.
+    #[test]
+    fn a_chosen_icon_shows_is_saved_and_goes_with_its_place() {
+        let mut world = world();
+        let effects = choose(&mut world, &p("a"), place_menu::CHANGE_ICON);
+        let picker = effects
+            .into_iter()
+            .find_map(|effect| match effect {
+                Effect::ChangeIcon(picker) => Some(picker),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!((picker.key(), picker.chosen()), ("a", None));
+        let file = world.file.clone();
+        let effects = world.panel.set_icon(picker.key(), Some("rocket"));
+        world.carry_out(effects);
+        assert_eq!(world.panel.view(&p("a")).unwrap().icon, "rocket");
+        assert_ne!(world.panel.view(&p("b")).unwrap().icon, "rocket");
+        assert_eq!(world.saved.as_ref().unwrap().icon("a"), Some("rocket"));
+        assert_eq!(world.file, file, "KDE's shared file is untouched");
+
+        let effects = world.panel.set_icon("a", None);
+        world.carry_out(effects);
+        assert_eq!(world.panel.view(&p("a")).unwrap().icon, "folder");
+        assert_eq!(world.saved.as_ref().unwrap().icon("a"), None);
+        assert!(
+            world.panel.set_icon("a", None).is_empty(),
+            "nothing to save"
+        );
+
+        let effects = world.panel.set_icon("a", Some("bug"));
+        world.carry_out(effects);
+        let left: Vec<Place> = world
+            .panel
+            .places()
+            .iter()
+            .filter(|place| place.id != "a")
+            .cloned()
+            .collect();
+        let effects = world.panel.set_places(left);
+        world.carry_out(effects);
+        assert_eq!(
+            world.saved.as_ref().unwrap().icon("a"),
+            None,
+            "gone with it"
+        );
+    }
+
+    #[test]
+    fn a_drive_keeps_its_icon_by_its_uuid_not_the_name_it_was_plugged_in_as() {
+        let mut world = World::new(&[], Vec::new());
+        let mut stick = device("sdb1", Some("/media/stick"), true);
+        stick.details.uuid = Some("AAAA".into());
+        let mut groups = Groups::default();
+        groups.set_icon(&drive_key("AAAA"), Some("rocket"));
+        let effects = world.panel.set_groups(groups);
+        world.carry_out(effects);
+        world.panel.devices = vec![stick.clone()];
+        assert_eq!(world.panel.view(&d("sdb1")).unwrap().icon, "rocket");
+        // Another drive given the same name, and the first under a new one.
+        let mut other = stick.clone();
+        other.details.uuid = Some("BBBB".into());
+        stick.id = "sdc1".into();
+        world.panel.devices = vec![other, stick];
+        assert_eq!(world.panel.view(&d("sdb1")).unwrap().icon, "usb");
+        assert_eq!(world.panel.view(&d("sdc1")).unwrap().icon, "rocket");
+        world.panel.lay_out();
+        assert!(menu_labels(&mut world, &d("sdc1")).contains(&place_menu::CHANGE_ICON.to_owned()));
+        let mut groups = world.panel.groups().clone();
+        groups.forget_missing(&[]);
+        assert_eq!(
+            groups.icon(&drive_key("AAAA")),
+            Some("rocket"),
+            "kept unplugged"
+        );
     }
 
     #[test]

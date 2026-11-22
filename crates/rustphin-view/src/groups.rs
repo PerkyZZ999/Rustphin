@@ -12,17 +12,35 @@
 //! groups ([`LooseSeparator`], below the place it follows, as those places
 //! keep the shared file's order). Each has an identifier of its own,
 //! `separator-N`, which no KDE bookmark identifier can be.
+//!
+//! And the icons chosen for places and drives (W-209), a drive's under
+//! [`drive_key`].
 
-use std::{collections::HashSet, io};
+use std::{
+    collections::{BTreeMap, HashSet},
+    io,
+};
 
 use rustphin_platform::places::Place;
 use serde::{Deserialize, Serialize};
 
 use crate::saved_file::{self, FileIssue};
 
-/// The format version this build writes. Version 2 added separators
-/// (W-152): an older Rustphin keeps such a file rather than losing them.
-const VERSION: u32 = 2;
+/// The newest format this build reads. Version 2 added separators (W-152),
+/// version 3 chosen icons (W-209): an older Rustphin keeps such a file
+/// rather than losing them, so 3 is written only while there are icons.
+const VERSION: u32 = 3;
+/// The format of a file without chosen icons.
+const WITHOUT_ICONS: u32 = 2;
+
+/// How a drive's key among the icons starts.
+const DRIVE_PREFIX: &str = "drive-";
+
+/// What a drive's icon is kept under: its filesystem's UUID, since the
+/// service's own name for it passes to the next drive plugged in.
+pub fn drive_key(uuid: &str) -> String {
+    format!("{DRIVE_PREFIX}{uuid}")
+}
 
 /// How every separator's identifier starts.
 const SEPARATOR_PREFIX: &str = "separator-";
@@ -97,6 +115,9 @@ pub struct Groups {
     /// The separators among the places outside groups, in the order drawn
     /// where two follow the same place.
     pub separators: Vec<LooseSeparator>,
+    /// The icons chosen, by place identifier or [`drive_key`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub icons: BTreeMap<String, String>,
     /// The groups and the separators between them, top to bottom. Last:
     /// TOML writes tables after values.
     pub groups: Vec<Group>,
@@ -194,10 +215,15 @@ impl Groups {
     /// The text to store.
     pub fn to_toml(&self) -> String {
         let stored = Self {
-            version: VERSION,
+            version: if self.icons.is_empty() {
+                WITHOUT_ICONS
+            } else {
+                VERSION
+            },
             devices_folded: self.devices_folded,
             remote_folded: self.remote_folded,
             separators: self.separators.clone(),
+            icons: self.icons.clone(),
             groups: self.groups.clone(),
         };
         toml::to_string(&stored).unwrap_or_default()
@@ -334,7 +360,8 @@ impl Groups {
     /// Only call this with a list that was read successfully: an unreadable
     /// places file must not empty every group.
     ///
-    /// A separator below a place outside groups goes with that place.
+    /// A separator below a place outside groups goes with that place, as
+    /// does a place's icon; a drive's stays for when it is plugged in again.
     pub fn forget_missing(&mut self, existing: &[Place]) -> bool {
         let known: HashSet<&str> = existing.iter().map(|place| place.id.as_str()).collect();
         let mut changed = false;
@@ -352,7 +379,30 @@ impl Groups {
                 .as_deref()
                 .is_none_or(|after| known.contains(after))
         });
-        changed | (self.separators.len() != before)
+        changed |= self.separators.len() != before;
+        let before = self.icons.len();
+        self.icons
+            .retain(|key, _| key.starts_with(DRIVE_PREFIX) || known.contains(key.as_str()));
+        changed | (self.icons.len() != before)
+    }
+
+    /// The icon chosen for `key`, when this build offers it.
+    pub fn icon(&self, key: &str) -> Option<&'static str> {
+        crate::place_icons::find(self.icons.get(key)?)
+    }
+
+    /// Chooses the icon of `key`, or its usual one with `None`. Returns
+    /// whether that changed anything.
+    pub fn set_icon(&mut self, key: &str, icon: Option<&str>) -> bool {
+        match icon {
+            Some(icon) => {
+                self.icons
+                    .insert(key.to_owned(), icon.to_owned())
+                    .as_deref()
+                    != Some(icon)
+            }
+            None => self.icons.remove(key).is_some(),
+        }
     }
 
     // ----- Separators (W-152) -----
@@ -581,7 +631,7 @@ mod tests {
 
     fn groups(spec: &[(&str, &[&str])]) -> Groups {
         Groups {
-            version: VERSION,
+            version: WITHOUT_ICONS,
             devices_folded: false,
             remote_folded: false,
             separators: Vec::new(),
@@ -594,6 +644,7 @@ mod tests {
                     separator: None,
                 })
                 .collect(),
+            icons: BTreeMap::new(),
         }
     }
 
@@ -898,5 +949,25 @@ mod tests {
         g.move_separator_loose(&id, Some("p"), None);
         assert_eq!(g.groups.len(), 2);
         assert_eq!(g.find_separator(&id), Some(SeparatorAt::Loose(0)));
+    }
+    /// W-209: icons make the file's format 3, which an older Rustphin keeps
+    /// rather than losing them; without icons it can still change the file.
+    #[test]
+    fn chosen_icons_survive_the_file_and_raise_its_format_only_while_there_are_any() {
+        let mut groups = Groups::default();
+        groups.add("Work");
+        groups.add_loose_separator(None);
+        assert!(groups.to_toml().starts_with("version = 2"));
+        groups.set_icon("1700000000/3", Some("rocket"));
+        groups.set_icon(&drive_key("AAAA-BBBB"), Some("usb"));
+        let text = groups.to_toml();
+        assert!(text.starts_with("version = 3"), "{text}");
+        let read = GroupsFile::default().loaded(Ok(Some(text)));
+        assert!(read.1.is_none(), "this build may write it");
+        let kept = read.0.unwrap_or_default();
+        assert_eq!(kept.icon("1700000000/3"), Some("rocket"));
+        assert_eq!(kept.icon(&drive_key("AAAA-BBBB")), Some("usb"));
+        assert_eq!(kept.groups, groups.groups);
+        assert_eq!(kept.separators, groups.separators);
     }
 }

@@ -177,6 +177,8 @@ fn load_groups(ui: &mut Ui) {
             // Changes are not written until the file has been read, nor over a
             // file that could not be used (W-140).
             let (groups, issue) = ui.places.groups_file.loaded(read);
+            // Another window's change may still be on its way to the file.
+            let groups = shared_groups().or(groups);
             if let Some(issue) = issue {
                 ui.say(issue.notice(SavedFile::Groups), true);
             }
@@ -233,10 +235,24 @@ impl Ordered {
     }
 }
 
+thread_local! {
+    /// The groups as last changed by any window: each takes them up, or its
+    /// next save would undo the others' (W-209).
+    static GROUPS: std::cell::RefCell<Option<rustphin_view::groups::Groups>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn shared_groups() -> Option<rustphin_view::groups::Groups> {
+    GROUPS.with(|shared| shared.borrow().clone())
+}
+
 fn save_groups(ui: &Ui) {
     if !ui.places.groups_file.may_save() {
         return;
     }
+    GROUPS.with(|shared| *shared.borrow_mut() = Some(ui.places.panel.groups().clone()));
+    // Wakes every window, which takes them up in `adopt_settings`.
+    crate::prefs::changed();
     let Some(path) = ui.places.groups_path.clone() else {
         return;
     };
@@ -444,6 +460,7 @@ pub fn apply(ui: &mut Ui, effects: Vec<Effect>) {
                 let effects = ui.places.panel.set_choice(choice);
                 apply(ui, effects);
             }
+            Effect::ChangeIcon(picker) => crate::place_icon_view::open(ui, picker),
             Effect::DriveProperties(device) => crate::drive_view::open(ui, device),
             Effect::Properties(path) => crate::properties::open(ui, path),
             Effect::EmptyTrash => {
@@ -489,6 +506,9 @@ pub fn adopt_settings(ui: &mut Ui) {
     ui.places.width = choice.width as f32;
     let mut effects = ui.places.panel.set_choice(choice);
     effects.extend(ui.places.panel.set_units(units));
+    if let Some(groups) = shared_groups().filter(|groups| groups != ui.places.panel.groups()) {
+        effects.extend(ui.places.panel.set_groups(groups));
+    }
     apply(ui, effects);
 }
 
@@ -1624,6 +1644,154 @@ places = ["2/0"]
         until(&mut rt, |_| {
             !trash.join("files/old.txt").exists() && !trash.join("info/old.txt.trashinfo").exists()
         });
+    }
+
+    /// The icon the place `title` shows.
+    fn glyph_of(rt: &Runtime<Ui>, title: &str) -> &'static str {
+        let panel = &rt.state.places.panel;
+        panel
+            .rows()
+            .iter()
+            .filter_map(|row| panel.view(row))
+            .find(|view| view.title == title)
+            .unwrap()
+            .icon
+    }
+
+    fn change_icon(rt: &mut Runtime<Ui>, title: &str) {
+        let at = centre(rt, title);
+        rt.pointer_move(at.0, at.1);
+        rt.secondary_down(at.0, at.1);
+        rt.secondary_up(at.0, at.1);
+        rt.frame(1.0 / 60.0);
+        choose(rt, "Change icon");
+        assert!(rt.state.place_icon.is_some(), "the picker opens");
+        rt.update(|s, tx| {
+            app::poll(s, 0.0, tx);
+        });
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn press_key(rt: &mut Runtime<Ui>, key: rune::Key) {
+        rt.key(rune::KeyEvent {
+            key,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+
+    /// Whether the picker's tile `icon` is inside the grid's viewport.
+    fn in_view(rt: &Runtime<Ui>, icon: &str) -> bool {
+        let rect = |key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .unwrap()
+                .rect
+        };
+        let [_, top, _, height] = rect("place-icon/grid");
+        let [_, y, _, h] = rect(&format!("place-icon/icon/{icon}"));
+        y >= top - 1.0 && y + h <= top + height + 1.0
+    }
+
+    /// W-209: Change icon, by the keys and by the pointer.
+    #[test]
+    fn a_place_s_icon_is_changed_from_its_menu_and_kept() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Music").is_some());
+        let usual = glyph_of(&rt, "Music");
+        let offered: Vec<_> = rustphin_view::place_icons::all().collect();
+
+        change_icon(&mut rt, "Music");
+        press_key(&mut rt, rune::Key::Right);
+        press_key(&mut rt, rune::Key::Right);
+        press_key(&mut rt, rune::Key::Escape);
+        assert!(rt.state.place_icon.is_none(), "Escape cancels");
+        assert_eq!(glyph_of(&rt, "Music"), usual);
+
+        // The keys, down to the last row, which scrolls into view.
+        change_icon(&mut rt, "Music");
+        for _ in 0..10 {
+            press_key(&mut rt, rune::Key::Down);
+        }
+        assert!(in_view(&rt, offered[90]), "the keys' choice is scrolled to");
+        press_key(&mut rt, rune::Key::Enter);
+        assert_eq!(glyph_of(&rt, "Music"), offered[90]);
+        let groups = dir.path().join("place-groups.toml");
+        until(&mut rt, |_| {
+            std::fs::read_to_string(&groups).is_ok_and(|text| text.contains(offered[90]))
+        });
+
+        // Opened again it shows that choice; a double click takes another.
+        change_icon(&mut rt, "Music");
+        assert!(in_view(&rt, offered[90]), "it opens on the choice");
+        press_key(&mut rt, rune::Key::Up);
+        let key = format!("place-icon/icon/{}", offered[80]);
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key.as_str()))
+            .unwrap()
+            .rect;
+        for _ in 0..2 {
+            rt.pointer_down(x + w / 2.0, y + h / 2.0);
+            rt.pointer_up(x + w / 2.0, y + h / 2.0);
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.state.place_icon.is_none(), "a double click applies");
+        assert_eq!(glyph_of(&rt, "Music"), offered[80]);
+
+        change_icon(&mut rt, "Music");
+        let (x, y) = rt.find("place-icon/default").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        press_key(&mut rt, rune::Key::Enter);
+        assert_eq!(glyph_of(&rt, "Music"), usual, "the default again");
+    }
+
+    #[test]
+    fn the_picker_opens_scrolled_to_the_icon_chosen() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Music").is_some());
+        let last = rustphin_view::place_icons::all().last().unwrap();
+        rt.update(|s, _| {
+            let id = s.places.panel.places()[0].id.clone();
+            let effects = s.places.panel.set_icon(&id, Some(last));
+            apply(s, effects);
+        });
+        change_icon(&mut rt, "Music");
+        assert!(in_view(&rt, last));
+    }
+
+    /// W-209: each window saved its own copy of the groups' file, so an
+    /// icon chosen in one was undone by the next change made in another.
+    #[test]
+    fn an_icon_chosen_in_one_window_shows_in_the_other() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Music").is_some());
+        let mut ui = Ui::with_store(dir.path().join("Projects"), Store::new(Loaded::default()));
+        ui.places = PlacesSide::over(
+            dir.path().join("user-places.xbel"),
+            dir.path().join("place-groups.toml"),
+        );
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut other = Runtime::new(ui, app::view, (1000.0, 600.0), env);
+        other.update(|s, _| app::setup(s, std::sync::Arc::new(|| {})));
+        until(&mut other, |other| place(other, "Music").is_some());
+
+        change_icon(&mut rt, "Music");
+        press_key(&mut rt, rune::Key::Right);
+        press_key(&mut rt, rune::Key::Enter);
+        let chosen = glyph_of(&rt, "Music");
+        until(&mut other, |other| glyph_of(other, "Music") == chosen);
     }
 
     #[test]

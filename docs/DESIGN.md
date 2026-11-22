@@ -1342,6 +1342,18 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   its edge fades over the rows past it. Open with › lists the type's
   applications, then a hairline and `layout-grid` "Other application…",
   always there, even for a type no application lists (W-169).
+- **Icon picker** (`place_icon_view`, W-209): Change icon… (`palette`) in
+  the menu of a place, and of a drive whose filesystem has a UUID. A dialog
+  480 px wide titled "Change the icon of “<name>”"; a 20 px preview with the
+  choice in words ("Git branch", "Default (Folder)"); on `content`, up to
+  384 px tall and scrolling, 100 Lucide icons under six `body-sm` headings
+  (Development 20, Internet 10, Computers 20, Files and work 20, Media and
+  play 10, Life 20) in rows of ten: 36 px targets 4 px apart, 20 px glyphs,
+  each named in a tooltip and to assistive technology. The choice has the
+  `selection` fill and a 2 px `primary-bright` outline. Arrows move it and
+  scroll it into view, Enter or a double click applies, Escape cancels;
+  footer: Use default, Cancel (Esc), Apply (Enter). The panel draws the
+  choice at 16 px in the row's own colours.
 - **Application chooser** (`chooser`, W-169): Dolphin's "Other
   Application…". 640 px like batch rename, title row with `app-window`
   ("Open “name” with"); a 32 px search field with a `search` icon, which has

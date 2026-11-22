@@ -152,6 +152,10 @@ pub mod size {
     pub const PREVIEW_LINE: f32 = 20.;
     /// The quick preview's line numbers: six figures.
     pub const PREVIEW_NUMBER: f32 = 48.;
+    /// One icon of the icon picker, pointer target and all (W-209).
+    pub const ICON_CHOICE: f32 = 36.;
+    /// The icon picker's grid, which scrolls beyond it.
+    pub const ICON_PICKER_GRID: f32 = 384.;
     /// Width of the Compress to… dialog.
     pub const COMPRESS_DIALOG: f32 = 560.;
     /// Width of the batch-rename dialog, which has a two-column preview.

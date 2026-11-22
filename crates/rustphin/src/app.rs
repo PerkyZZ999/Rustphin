@@ -87,6 +87,8 @@ pub struct Ui {
     pub close_now: bool,
     /// The application chooser, while it is open.
     pub chooser: Option<crate::chooser::Chooser>,
+    /// The places' icon picker, while it is open.
+    pub place_icon: Option<crate::place_icon_view::Open>,
     /// Batch rename or Compress to…, while one is open.
     pub dialogs: crate::op_dialogs::Dialogs,
     /// A drive's Properties, while they are open.
@@ -219,6 +221,7 @@ impl Ui {
             launching: None,
             launch_queue: std::collections::VecDeque::new(),
             chooser: None,
+            place_icon: None,
             close_asked: None,
             close_now: false,
         };
@@ -535,6 +538,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         }
     }
     changed |= crate::toolbar::follow_editing(s, tx);
+    changed |= crate::place_icon_view::poll(s, tx);
     let mut moved = false;
     for (pane, shown) in s.tabs.all_mut_shown() {
         let before = pane.location();
@@ -691,6 +695,7 @@ pub(crate) fn dialog_open(s: &Ui) -> bool {
         || s.palette.is_some()
         || s.ops_dialog.is_some()
         || s.chooser.is_some()
+        || s.place_icon.is_some()
         || s.dialogs.open.is_some()
         || s.drive.is_some()
         || crate::ops_view::asking(s)
@@ -841,6 +846,9 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         window = window.child(dialog);
     }
     if let Some(dialog) = crate::op_dialogs::view(s, size) {
+        window = window.child(dialog);
+    }
+    if let Some(dialog) = crate::place_icon_view::view(s, size) {
         window = window.child(dialog);
     }
     if let Some(dialog) = crate::chooser::view(s, size) {

@@ -109,7 +109,9 @@ edited (K7, K8). The panel takes Alt+Up and Alt+Down ahead of the window's
 Alt+Up (up one folder) while it has the focus (W-123). Ctrl+Shift+G (new
 group) is a window shortcut: it works from anywhere and takes the keyboard
 to the panel to name the group. "List or hide hidden places" has no key; it
-is in the panel's menu and the palette.
+is in the panel's menu and the palette. Change icon… is in the menu (Menu
+key or Shift+F10): in its dialog the arrows choose, Enter applies and Escape
+cancels (W-209).
 
 ## Not offered yet
 

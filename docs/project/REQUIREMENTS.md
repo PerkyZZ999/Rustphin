@@ -117,6 +117,7 @@ Conventions:
   - [x] A group's collapsed state and order persist between sessions.
   - [x] A grouped place still appears, ungrouped, in Dolphin and KDE file dialogs; the shared file remains valid for them after any Rustphin edit.
   - [x] Deleting a group does not delete its places.
+  - [x] A place's or drive's icon can be chosen from about 100 bundled ones (half for development, the internet and computers) through its menu and put back; the choice persists and is never written to the shared file. (Asked for by the maintainer on 2026-11-22; W-209.)
 - **Validation:** test (shared-file round trip against fixtures), ui-test, manual (Dolphin interop)
 
 ### R-013 — Devices

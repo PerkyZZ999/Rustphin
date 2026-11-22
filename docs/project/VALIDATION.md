@@ -1,5 +1,16 @@
 # Validation evidence
 
+### 2026-11-22 — W-209 Change icon for places and drives
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Built:** "Change icon…" in the menu of a place and of a drive with a UUID; 100 icons, half technical. The 79 new SVGs were copied from the lucide-static 1.74.0 package already cached on the machine (ISC, the same licence text as the bundled one), checked to hold only shapes. Kept in Rustphin's own file (D-008). Found while building: each window saved its own copy of the groups; they share the last change now.
+- **Tests:** the list, the grid's steps, the file's format, the menu, a drive by UUID, the dialog by keys and pointer, its scrolling, two windows; thirteen mutations, killed.
+- **Seen** (K24; release, isolated KWin, own home): the menu, the picker, Git branch applied and kept after a restart with format 3 in the test home and nothing in user-places.xbel; arrows to the last row scrolled to it.
+- **Gate:** `rust-tc doctor` PASS.
+- **Not verified:** a drive's picker on screen (the session's drives are the maintainer's real ones; unit-tested).
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-22 — W-208 Opening a folder shows no other
 - **Phase:** 6 Implement
 - **Result:** pass

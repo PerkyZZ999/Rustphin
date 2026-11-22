@@ -25,6 +25,7 @@ mod ops_view;
 mod palette;
 mod pane;
 mod pane_ops;
+mod place_icon_view;
 mod places;
 mod post;
 mod prefs;
