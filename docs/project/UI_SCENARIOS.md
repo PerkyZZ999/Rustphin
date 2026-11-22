@@ -786,3 +786,21 @@ Test archives are made in the isolated home (`zip`, `tar`, `7z`, `gzip`; an AES 
 | AR8 | Extract › Extract to…, type a folder in the isolated home | The archive extracts there; nothing appears anywhere else |
 | AR9 | Select two archives; Extract › Extract each into its own folder; Keep both for each clash | Two operations run side by side, each with its own question; both folders appear |
 | AR10 | In the trash, and acting as administrator | No Extract or Compress entries in the context menu. Run from the palette, they say "Archives cannot be extracted or made in the trash. Restore the files first." and "Archives cannot be extracted or made as administrator." (W-140) |
+
+## Service menus (S15, R-022, W-180)
+
+Fixture, in the isolated home: executable service menus in
+`~/.local/share/kio/servicemenus` whose `Exec` is a script writing its folder
+and arguments to a file (one plain with `--folder=%F`, one with
+`X-KDE-Submenu=Send to`, one `X-KDE-Priority=TopLevel`), one more without the
+executable bit; a work folder with a folder whose name has a space, a `.ttf`,
+and a copy of `/usr/bin/true` named without an extension. The system's own
+service menus show too: choose only the fixture's actions.
+
+| ID | Steps | Expect |
+|---|---|---|
+| SM1 | Right-click the folder; point at Actions, then Send to | The top-level action after Open; Actions holds Send to, then the fixture's and the system's folder actions by name with their icons, then "Context menu settings…"; the file without the executable bit is absent (and named in the log); Send to opens a third level inside the window |
+| SM2 | Choose the plain action, then Email in Send to | Each script ran in the folder's parent with the whole path as one argument (`--folder=…/Album with space`) |
+| SM3 | Right-click the extensionless program, and the `.ttf` | Actions offers Run In Konsole for the program and Install… for the font (where installed) |
+| SM4 | Actions › Context menu settings…; switch one action off; `rustphin --quit`; start again; right-click | Settings opens at Context menu, each action with icon, name, origin and switch; the action is gone from the menu after the restart |
+| SM5 | In a folder of 80 files press End; in a long context menu press Up; in the palette press Down twelve times | The keyboard's row is in view each time (W-183) |

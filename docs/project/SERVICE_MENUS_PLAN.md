@@ -87,18 +87,18 @@ listed in PRIVACY.md.
 
 - **Priority:** should (v0.2.0, D-040).
 - **Acceptance:**
-  - [ ] An action from a system service menu whose `MimeType` matches every
+  - [x] An action from a system service menu whose `MimeType` matches every
     selected entry appears under Actions, and choosing it starts its `Exec`
     with those files (an isolated-home scenario with a fixture service menu
     that writes its arguments to a file).
-  - [ ] `X-KDE-Priority=TopLevel`, `X-KDE-Submenu`, the URL-count keys and
+  - [x] `X-KDE-Priority=TopLevel`, `X-KDE-Submenu`, the URL-count keys and
     `MimeType` groups and parents behave as the table above says (unit tests
     over fixtures shaped as the six service menus installed on the maintainer's
     machine, D-045).
-  - [ ] A service menu neither executable nor owned by root is not offered.
-  - [ ] Switching an action off in Settings › Context menu hides it in every
+  - [x] A service menu neither executable nor owned by root is not offered.
+  - [x] Switching an action off in Settings › Context menu hides it in every
     window at once and survives a restart.
-  - [ ] The parser is fuzzed for the usual bounded campaign without a finding.
+  - [x] The parser is fuzzed for the usual bounded campaign without a finding.
 - **Validation:** unit tests in `rustphin-platform` (parsing, matching) and
   `rustphin-view` (menu placement), headless window tests of the menu, an
   isolated-session scenario (UI_SCENARIOS.md, new SM1–SM4), fuzzing.

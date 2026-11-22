@@ -28,11 +28,11 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 - [x] W-182 — Every test gets a throwaway home, runtime folder and bus address from the runner (2026-11-22): fixing the settings fallback alone had left tests writing thumbnail markers into the real home.
 - [x] W-183 — The keyboard's row scrolls into view in the file list, the palette and menus (found in W-180d, broken since W-173e; 2026-11-22).
 - [ ] W-179 — S14 packaging: `packaging/arch/PKGBUILD` (`rustphin-git`) and `assets/org.rustphin.Rustphin.service` written 2026-11-22; built with makepkg from the local repository (VALIDATION.md). Open: installing the package and running it (the maintainer's step, with the AUR).
-- [ ] W-180 — S15 service menus (SERVICE_MENUS_PLAN.md, R-022, approved as D-044, corrected as D-045):
+- [x] W-180 — S15 service menus (SERVICE_MENUS_PLAN.md, R-022, approved as D-044, corrected as D-045):
   - [x] W-180a — finding, parsing and matching, with fixtures and the `service_menu` fuzz target (2026-11-22).
   - [x] W-180b — placement in the context menu and the palette; launching (2026-11-22).
   - [x] W-180c — Settings › Context menu and the saved switches (2026-11-22).
-  - [ ] W-180d — scenarios SM1–SM4 and the documents.
+  - [x] W-180d — scenarios SM1–SM5 and the documents (2026-11-22).
 - [ ] W-181 — S16 quick preview (QUICK_PREVIEW_PLAN.md, R-023, approved as D-044, corrected as D-045), after W-180:
   - [ ] W-181a — what previews as what, and the bounded reads.
   - [ ] W-181b — the card, its keys, motion and accessibility.

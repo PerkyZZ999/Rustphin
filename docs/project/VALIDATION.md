@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-22 — W-180d Service menus on screen; S15 closed
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** isolated KWin session with its own home, release build, the machine's six installed service menus beside four fixtures. SM1: the top-level action, Actions with Ghostty, Filelight and both KRename actions with their icons, Send to as a third level; the file without the executable bit absent and logged. SM2: both fixture scripts ran in the parent folder with "Album with space" whole (`--folder=…` from an embedded `%F`). SM3: Run In Konsole on an extensionless ELF, Install… on a `.ttf`: all six installed menus seen where they apply. SM4: Settings opened at the page from the menu, Install… switched off, `rustphin --quit`, started again: absent. SM5: End in 80 files shows file80 (W-183).
+- **Not verified:** the installed programs' own actions were not started (only the fixtures'); SM5's palette and menu halves are headless only after the fix; the maintainer's desktop.
+- **Waiver:** none
+- **Follow-up:** W-181 (S16).
+
 ### 2026-11-22 — W-183 The keyboard's row scrolls into view again
 - **Phase:** 6 Implement
 - **Result:** pass
