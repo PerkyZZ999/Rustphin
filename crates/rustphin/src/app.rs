@@ -595,7 +595,7 @@ fn dialog_open(s: &Ui) -> bool {
 fn is_field(key: &str) -> bool {
     key == crate::palette::FIELD
         || key == crate::places::RENAME
-        || (key.starts_with("pane/") && (key.ends_with("/filter") || key.ends_with("/rename")))
+        || crate::target::is_pane_field(key)
 }
 
 /// The window.

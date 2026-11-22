@@ -583,7 +583,7 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
                 &icons::CHEVRON_DOWN
             };
             let mut heading = row()
-                .key(format!("places/{at}"))
+                .key(crate::target::place(at))
                 .w_full()
                 .h(size::PLACE_ROW)
                 .px(space::MD)
@@ -650,7 +650,7 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
     }
     let tall = view.usage >= 0.0 || !view.figures.is_empty();
     let mut line = row()
-        .key(format!("places/{at}"))
+        .key(crate::target::place(at))
         .w_full()
         .h(if tall {
             size::DEVICE_CARD
@@ -979,7 +979,7 @@ fn drive_row(s: &Ui, at: usize, view: &RowView) -> El {
         }
     };
     let card = row()
-        .key(format!("places/{at}"))
+        .key(crate::target::place(at))
         .w_full()
         .h(drive_height(view, style))
         .px(space::SM)

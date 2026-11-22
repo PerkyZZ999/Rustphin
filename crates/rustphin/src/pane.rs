@@ -240,7 +240,7 @@ impl Pane {
 
     /// The key of its element `part`.
     pub(crate) fn part(&self, part: &str) -> String {
-        format!("pane/{}/{part}", self.serial)
+        crate::target::pane_part(self.serial, part)
     }
 
     /// Whether [`Pane::start`] ran.
