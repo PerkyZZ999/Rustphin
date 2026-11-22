@@ -66,23 +66,7 @@ pub struct Problems {
     pub entries: Vec<rustphin_core::ops::Skipped>,
 }
 
-impl Problems {
-    /// As JSON for the details dialog: the operation, then each entry left
-    /// out and why.
-    pub fn json(&self) -> String {
-        let entries: Vec<serde_json::Value> = self
-            .entries
-            .iter()
-            .map(|skipped| {
-                serde_json::json!({
-                    "path": skipped.path.display().to_string(),
-                    "reason": skipped.reason,
-                })
-            })
-            .collect();
-        serde_json::json!({ "title": self.title, "entries": entries }).to_string()
-    }
-}
+impl Problems {}
 
 /// What a question's list of names shows beside a name, from the folder
 /// listing the question came from (nothing is read for it).
@@ -782,34 +766,6 @@ mod tests {
         // Two sources whose copies would collide get different names.
         let made = duplicate_names(&[b"x.txt".to_vec(), b"x.txt".to_vec()], |_| false);
         assert_eq!(made, [b"x copy.txt".to_vec(), b"x copy (1).txt".to_vec()]);
-    }
-
-    #[test]
-    fn what_was_left_out_reaches_the_details_dialog_entry_by_entry() {
-        let problems = Problems {
-            title: "Copying 2 items to \u{201c}b\u{201d}".to_owned(),
-            entries: vec![
-                Skipped {
-                    path: "/a/secret".into(),
-                    reason: "Permission denied".to_owned(),
-                },
-                Skipped {
-                    path: "/a/big".into(),
-                    reason: "No space left".to_owned(),
-                },
-            ],
-        };
-        let json: serde_json::Value = serde_json::from_str(&problems.json()).unwrap();
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "title": "Copying 2 items to \u{201c}b\u{201d}",
-                "entries": [
-                    { "path": "/a/secret", "reason": "Permission denied" },
-                    { "path": "/a/big", "reason": "No space left" },
-                ],
-            })
-        );
     }
 
     fn progress(items: (u64, u64), bytes: (u64, u64)) -> Progress {

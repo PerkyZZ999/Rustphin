@@ -248,12 +248,6 @@ impl Grid {
         )
     }
 
-    /// The left and right edges of entry `index`'s column.
-    pub fn column_span(&self, index: usize) -> (f32, f32) {
-        let left = self.cell(index).1 as f32 * self.pitch();
-        (left, left + self.pitch())
-    }
-
     /// The columns of a view that fills down that show between `left` and
     /// `right`, in list coordinates.
     pub fn columns_between(&self, left: f32, right: f32) -> std::ops::Range<usize> {
@@ -620,7 +614,6 @@ mod tests {
         assert_eq!(grid.lines(), 3);
         assert_eq!(grid.width(), 3. * 248.);
         assert_eq!(grid.cell_bottom_left(4), (248., 2. * compact_row()));
-        assert_eq!(grid.column_span(5), (248., 496.));
     }
 
     #[test]

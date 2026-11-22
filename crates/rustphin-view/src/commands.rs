@@ -355,42 +355,6 @@ pub fn key_of(action: Action) -> Option<String> {
     of(action).and_then(Command::shown_key)
 }
 
-/// One window shortcut: a command's keys that one `Shortcut` item listens
-/// to.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct WindowShortcut {
-    /// The command it runs.
-    pub id: &'static str,
-    /// Its sequences, as Qt reads them.
-    pub keys: Vec<&'static str>,
-    /// Only while the file list has the focus and no field is edited.
-    pub list: bool,
-}
-
-/// The shortcuts the window listens to: per command, its window keys and
-/// its list keys.
-pub fn window_shortcuts() -> Vec<WindowShortcut> {
-    let mut shortcuts = Vec::new();
-    for command in COMMANDS {
-        for (catcher, list) in [(Catcher::Window, false), (Catcher::List, true)] {
-            let keys: Vec<&'static str> = command
-                .keys
-                .iter()
-                .filter(|key| key.catcher == catcher)
-                .map(|key| key.sequence)
-                .collect();
-            if !keys.is_empty() {
-                shortcuts.push(WindowShortcut {
-                    id: command.id,
-                    keys,
-                    list,
-                });
-            }
-        }
-    }
-    shortcuts
-}
-
 /// Splits a sequence into its modifiers and its key ("Ctrl++" is Ctrl and
 /// "+").
 fn split(sequence: &str) -> (Vec<&str>, &str) {
@@ -1503,17 +1467,19 @@ mod tests {
 
     #[test]
     fn the_window_listens_to_its_shortcuts_and_leaves_text_keys_to_the_handlers() {
-        let shortcuts = window_shortcuts();
-        let of = |id: &str, list: bool| {
-            shortcuts
+        let keys = |id: &str, catcher: Catcher| -> Vec<&str> {
+            find(id)
+                .unwrap()
+                .keys
                 .iter()
-                .find(|shortcut| shortcut.id == id && shortcut.list == list)
-                .map(|shortcut| shortcut.keys.clone())
+                .filter(|key| key.catcher == catcher)
+                .map(|key| key.sequence)
+                .collect()
         };
-        assert_eq!(of("go-back", false), Some(vec!["Alt+Left", "Back"]));
-        assert_eq!(of("move-to-trash", true), Some(vec!["Delete"]));
-        assert_eq!(of("move-to-trash", false), None);
-        // Keys that also edit text never become window shortcuts.
+        assert_eq!(keys("go-back", Catcher::Window), ["Alt+Left", "Back"]);
+        assert_eq!(keys("move-to-trash", Catcher::List), ["Delete"]);
+        assert!(keys("move-to-trash", Catcher::Window).is_empty());
+        // Keys that also edit text never belong to the window or the list.
         for text_key in [
             "Backspace",
             "Return",
@@ -1524,12 +1490,14 @@ mod tests {
             "Tab",
             "Escape",
         ] {
-            assert!(
-                shortcuts
-                    .iter()
-                    .all(|shortcut| !shortcut.keys.contains(&text_key)),
-                "{text_key} is a window shortcut"
-            );
+            for command in COMMANDS {
+                assert!(
+                    command.keys.iter().all(|key| key.sequence != text_key
+                        || !matches!(key.catcher, Catcher::Window | Catcher::List)),
+                    "{text_key} is a window shortcut of {}",
+                    command.id
+                );
+            }
         }
     }
 

@@ -32,18 +32,6 @@ impl Color {
             a: channel(0),
         }
     }
-
-    /// The colour as QML writes it: `#AARRGGBB`.
-    pub fn qml(self) -> String {
-        let byte = |c: f32| (c.clamp(0., 1.) * 255.).round() as u8;
-        format!(
-            "#{:02x}{:02x}{:02x}{:02x}",
-            byte(self.a),
-            byte(self.r),
-            byte(self.g),
-            byte(self.b)
-        )
-    }
 }
 
 /// `top` composited over an opaque `bottom`.
@@ -470,10 +458,10 @@ mod tests {
     }
 
     #[test]
-    fn colours_read_as_designed_and_write_as_qml_does() {
+    fn colours_read_as_designed() {
         let glass = Color::rgba(0x0d1524cc);
-        assert_eq!(glass.qml(), "#cc0d1524");
-        assert_eq!(Color::rgb(0xff9b9b).qml(), "#ffff9b9b");
+        assert_eq!(glass.r, 0x0d as f32 / 255.);
+        assert_eq!(glass.a, 0xcc as f32 / 255.);
         assert_eq!(Color::rgb(0x2d4cc8).a, 1.);
     }
 

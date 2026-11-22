@@ -153,13 +153,6 @@ impl Page {
     pub fn resettable(self) -> bool {
         !matches!(self, Page::Shortcuts | Page::About)
     }
-
-    /// The page a QML number names.
-    pub fn from_number(number: i32) -> Option<Page> {
-        usize::try_from(number)
-            .ok()
-            .and_then(|index| Page::ALL.get(index).copied())
-    }
 }
 
 /// The numbers of the pages the dialog's search finds, in the dialog's

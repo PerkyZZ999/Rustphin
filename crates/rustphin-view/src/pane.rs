@@ -248,15 +248,6 @@ impl StatusZones {
     }
 }
 
-/// The free space on the status line.
-pub fn free_text(total: u64, free: u64, volume: Option<&str>) -> String {
-    let text = format!("Free: {} of {}", format::size(free), format::size(total));
-    match volume {
-        Some(name) => format!("{text} ({name})"),
-        None => text,
-    }
-}
-
 /// Which optional detail columns show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Columns {
@@ -912,11 +903,6 @@ mod tests {
         let narrow = StatusZones::for_width(size::STATUS_SELECTION_ONLY_BELOW - 1., true);
         assert!(!narrow.free_space && !narrow.totals);
         assert!(StatusZones::for_width(size::STATUS_SELECTION_ONLY_BELOW - 1., false).totals);
-        let gib = 1024 * 1024 * 1024;
-        assert_eq!(
-            free_text(4 * gib, gib, Some("Data")),
-            "Free: 1.0 GiB of 4.0 GiB (Data)"
-        );
     }
 
     #[test]

@@ -2,11 +2,7 @@
 //! W-114f), free of any toolkit: what is typed and chosen, what the
 //! dialog says about it, and the request it makes.
 
-use std::{
-    collections::HashSet,
-    ffi::OsString,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashSet, ffi::OsString, path::PathBuf};
 
 use rustphin_core::{
     CaseChange, Preview, RenameRules,
@@ -346,11 +342,6 @@ impl BatchRename {
     }
 }
 
-/// The folder a dialog's entries are in, by name, for its words.
-pub fn place_of(path: &Path) -> String {
-    folder_name(path)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,7 +405,7 @@ mod tests {
         assert!(matches!(
             compress.request(),
             Some(Request::Compress { archive, format: Format::TarXz, level: Level::Smallest, .. })
-                if archive == Path::new("/srv/Archive.tar.xz")
+                if archive == std::path::Path::new("/srv/Archive.tar.xz")
         ));
         compress.name = String::new();
         assert!(compress.request().is_none() && !compress.note().1);
@@ -516,10 +507,5 @@ mod tests {
             view.rows.iter().map(|row| row.changes).collect::<Vec<_>>(),
             [true, false]
         );
-    }
-
-    #[test]
-    fn a_dialog_names_its_folder() {
-        assert_eq!(place_of(Path::new("/srv/data")), "\u{201c}data\u{201d}");
     }
 }

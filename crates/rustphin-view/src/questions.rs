@@ -119,7 +119,7 @@ impl From<Answer> for i32 {
 }
 
 impl Answer {
-    /// The QML number of an answer.
+    /// A number naming the answer: its button's key.
     pub fn number(self) -> i32 {
         match self {
             Self::Cancel => 0,
@@ -130,20 +130,6 @@ impl Answer {
             Self::Open => 5,
             Self::Run => 6,
         }
-    }
-
-    /// The answer a QML number names.
-    pub fn from_number(number: i32) -> Option<Self> {
-        Some(match number {
-            0 => Self::Cancel,
-            1 => Self::Skip,
-            2 => Self::Replace,
-            3 => Self::Accept,
-            4 => Self::Copy,
-            5 => Self::Open,
-            6 => Self::Run,
-            _ => return None,
-        })
     }
 }
 
@@ -691,21 +677,5 @@ mod tests {
         assert!(shown.sentence.starts_with("This window has 3 tabs."));
         assert_eq!(answer_for_key(&shown, "enter"), Some(Answer::Accept));
         assert_eq!(answer_for_key(&shown, "escape"), Some(Answer::Cancel));
-    }
-
-    #[test]
-    fn answers_survive_their_qml_numbers() {
-        for answer in [
-            Answer::Cancel,
-            Answer::Skip,
-            Answer::Replace,
-            Answer::Accept,
-            Answer::Copy,
-            Answer::Open,
-            Answer::Run,
-        ] {
-            assert_eq!(Answer::from_number(answer.number()), Some(answer));
-        }
-        assert_eq!(Answer::from_number(9), None);
     }
 }

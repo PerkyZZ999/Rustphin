@@ -6,7 +6,7 @@ use std::path::Path;
 
 use jiff::tz::TimeZone;
 use rustphin_core::{
-    display_name, execute_bit, has_bit, has_special, octal_mode, read_bit, symbolic_mode, write_bit,
+    execute_bit, has_bit, has_special, octal_mode, read_bit, symbolic_mode, write_bit,
 };
 use rustphin_platform::properties::{Facts, Kind};
 use serde::Serialize;
@@ -120,35 +120,6 @@ pub fn type_label(facts: &Facts, description: &str) -> String {
     } else {
         description.to_owned()
     }
-}
-
-/// The facts as label and value pairs, in the dialog's order.
-pub fn facts_rows(
-    path: &Path,
-    facts: &Facts,
-    size: &str,
-    zone: &TimeZone,
-) -> Vec<(String, String)> {
-    let location = path
-        .parent()
-        .map(|folder| display_name(folder.as_os_str().as_encoded_bytes()).into_owned())
-        .unwrap_or_default();
-    let mut rows = vec![
-        ("Location".to_owned(), location),
-        ("Size".to_owned(), size.to_owned()),
-        ("Modified".to_owned(), time_text(facts.modified, zone)),
-        ("Accessed".to_owned(), time_text(facts.accessed, zone)),
-    ];
-    if let Some(created) = facts.created {
-        rows.push(("Created".to_owned(), time_text(Some(created), zone)));
-    }
-    if let Some(target) = &facts.target {
-        rows.push((
-            "Points to".to_owned(),
-            display_name(target.as_os_str().as_encoded_bytes()).into_owned(),
-        ));
-    }
-    rows
 }
 
 /// One class of permissions.
@@ -292,15 +263,5 @@ mod tests {
         assert!(!link.editable);
         assert_eq!(bit(1, 1), 0o020);
         assert_eq!(type_label(&facts(Kind::Symlink), "Folder"), "Symbolic link");
-    }
-
-    #[test]
-    fn facts_list_location_times_and_a_links_target() {
-        let mut link = facts(Kind::Symlink);
-        link.target = Some("/srv/data".into());
-        let rows = facts_rows(Path::new("/home/ana/x"), &link, "2 KiB", &TimeZone::UTC);
-        assert_eq!(rows[0], ("Location".to_owned(), "/home/ana".to_owned()));
-        assert_eq!(rows[2].1, "Unknown");
-        assert_eq!(rows.last().map(|row| row.0.as_str()), Some("Points to"));
     }
 }
