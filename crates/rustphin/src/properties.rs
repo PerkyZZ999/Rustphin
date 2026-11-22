@@ -497,7 +497,7 @@ pub fn view(s: &Props, cx: &mut rune::Cx<Props>) -> El {
     if let Some(view) = &shown {
         window = window.child(tab_strip(s, view));
     }
-    window = window.child(divider(t));
+    window = window.child(widgets::divider(t));
     let mut page = col()
         // Each tab its own page, so a tab change cross-fades (W-174g).
         .key(format!("properties/page/{}", s.tab))
@@ -632,10 +632,6 @@ fn tab_strip(s: &Props, view: &View) -> El {
         .children(tabs)
 }
 
-fn divider(t: &Theme) -> El {
-    el().w_full().h(size::HAIRLINE).fill(t.border)
-}
-
 fn words(t: &Theme, words: &str) -> El {
     text(words.to_owned()).font(t.body()).color(t.text).wrap()
 }
@@ -644,43 +640,12 @@ fn data(t: &Theme, words: &str) -> El {
     text(words.to_owned()).font(t.data()).color(t.text)
 }
 
-/// A section: its heading and note over a panel of lines (or the lines
-/// straight on the page).
-fn section(t: &Theme, title: &str, note: &str, panelled: bool, lines: Vec<El>) -> El {
-    let mut head = col().w_full();
-    if !title.is_empty() {
-        head = head.child(
-            text(title.to_owned())
-                .font(t.strong())
-                .color(t.text)
-                .role("heading"),
-        );
-    }
-    if !note.is_empty() {
-        head = head.child(
-            text(note.to_owned())
-                .font(t.small())
-                .color(t.text_muted)
-                .wrap(),
-        );
-    }
-    let mut panel = col().w_full().radius(size::RADIUS);
-    if panelled {
-        panel = panel.fill(t.panel).border(1.0, t.border);
-    }
-    col()
-        .w_full()
-        .gap(space::SM)
-        .child(head)
-        .child(panel.children(lines))
-}
-
 /// One line of a section: a label in its column (with a quieter second line
 /// under it), then the line's content; a hairline above all but the first.
 fn line(t: &Theme, first: bool, label: &str, sublabel: &str, content: Vec<El>) -> El {
     let mut out = col().w_full();
     if !first {
-        out = out.child(divider(t));
+        out = out.child(widgets::divider(t));
     }
     let mut body = row()
         .w_full()
@@ -747,7 +712,7 @@ fn fact_section(t: &Theme, title: &str, rows: &[Row]) -> El {
         .enumerate()
         .map(|(at, row)| fact(t, at == 0, row))
         .collect();
-    section(t, title, "", true, lines)
+    widgets::section(t, title, "", true, lines)
 }
 
 /// General: the header, where it opens or lies, its size and dates.
@@ -877,7 +842,7 @@ fn general_page(s: &Props, shown: &Shown, view: &View, page: El) -> El {
         })
         .collect();
     page.child(header)
-        .child(section(
+        .child(widgets::section(
             t,
             if view.folder { "Location" } else { "Opening" },
             "",
@@ -1179,7 +1144,7 @@ fn permissions_page(s: &Props, view: &View, page: El) -> El {
                     .children(boxes),
             );
         }
-        lines.push(col().w_full().child(divider(t)).child(grid));
+        lines.push(col().w_full().child(widgets::divider(t)).child(grid));
     }
     let group_shown = view
         .groups
@@ -1219,8 +1184,8 @@ fn permissions_page(s: &Props, view: &View, page: El) -> El {
             ],
         ),
     ];
-    page.child(section(t, "Access", &access.note, true, lines))
-        .child(section(t, "Ownership", "", true, ownership))
+    page.child(widgets::section(t, "Access", &access.note, true, lines))
+        .child(widgets::section(t, "Ownership", "", true, ownership))
 }
 
 /// The "Check a download" field's key.
@@ -1379,14 +1344,13 @@ fn checksums_page(s: &Props, view: &View, page: El) -> El {
             line(t, at == 0, sum.name, "", content)
         })
         .collect();
-    page.child(section(
+    page.child(widgets::section(
         t,
         "Check a download",
         "Paste the checksum the website gives for this file. Rustphin finds which kind it is and calculates that one.",
         false,
-        check_lines,
-    ))
-    .child(section(t, "Checksums", "", true, sums))
+        check_lines,))
+    .child(widgets::section(t, "Checksums", "", true, sums))
 }
 
 /// The footer: what waits for Apply, Close and Apply.
@@ -1398,7 +1362,7 @@ fn footer(s: &Props, view: Option<&View>) -> El {
         .key("properties/footer")
         .w_full()
         .fill(t.chrome)
-        .child(divider(t))
+        .child(widgets::divider(t))
         .child(
             row()
                 .w_full()

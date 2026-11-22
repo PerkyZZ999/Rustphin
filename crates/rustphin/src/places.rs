@@ -574,7 +574,7 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
                 .h(size::PLACE_SEPARATOR)
                 .center_y()
                 .px(space::MD)
-                .child(el().w_full().h(size::HAIRLINE).fill(t.border));
+                .child(crate::widgets::divider(t));
         }
         RowKind::Heading | RowKind::Group => {
             let chevron = if view.collapsed {

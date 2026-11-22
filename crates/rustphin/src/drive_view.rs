@@ -128,7 +128,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .wrap(),
         );
     }
-    body = body.child(el().w_full().h(size::HAIRLINE).fill(t.border));
+    body = body.child(crate::widgets::divider(t));
     for (label, value) in &sheet.facts {
         body = body.child(
             row()

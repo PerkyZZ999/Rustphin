@@ -55,7 +55,7 @@ pub fn strip(s: &Ui, cx: &mut Cx<Ui>) -> El {
         .role("tablist")
         .label("Tabs")
         .child(row().w_full().grow(1.0).child(tabs).child(add))
-        .child(el().w_full().h(size::HAIRLINE).fill(t.border))
+        .child(crate::widgets::divider(t))
 }
 
 /// Opens a tab where the active pane is, and shows it (Ctrl+T, "+").

@@ -9,7 +9,7 @@ use rustphin_view::{
     toolbar_items::{Item, available},
 };
 
-use super::{SettingsUi, divider, key_cap};
+use super::{SettingsUi, key_cap};
 use crate::{icons, theme::Theme, widgets};
 
 /// Rustphin's licence, shown on the About page.
@@ -35,34 +35,6 @@ pub enum GroupEdit {
     Rename(usize, String),
     /// Delete it; its places stay.
     Delete(usize),
-}
-
-fn section(t: &Theme, title: &str, note: &str, lines: Vec<El>) -> El {
-    let mut head = col().w_full();
-    if !title.is_empty() {
-        head = head.child(
-            text(title.to_owned())
-                .font(t.strong())
-                .color(t.text)
-                .role("heading"),
-        );
-    }
-    if !note.is_empty() {
-        head = head.child(
-            text(note.to_owned())
-                .font(t.small())
-                .color(t.text_muted)
-                .wrap(),
-        );
-    }
-    col().w_full().gap(space::SM).child(head).child(
-        col()
-            .w_full()
-            .radius(size::RADIUS)
-            .fill(t.panel)
-            .border(1.0, t.border)
-            .children(lines),
-    )
 }
 
 fn quiet(t: &Theme, words: String) -> El {
@@ -448,10 +420,11 @@ pub fn toolbar(s: &SettingsUi) -> El {
     col()
         .w_full()
         .gap(space::LG + space::SM)
-        .child(section(
+        .child(widgets::section(
             t,
             "Preview",
             "The toolbar as it will look. Pick a button to find it in the list.",
+            true,
             vec![
                 row()
                     .w_full()
@@ -462,7 +435,7 @@ pub fn toolbar(s: &SettingsUi) -> El {
             ],
         ))
         .child(lists)
-        .child(section(t, "Buttons", "", vec![words_line]))
+        .child(widgets::section(t, "Buttons", "", true, vec![words_line]))
 }
 
 impl SettingsUi {
@@ -621,7 +594,7 @@ pub fn groups(s: &SettingsUi) -> El {
                 ));
             let mut out = col().w_full();
             if at > 0 {
-                out = out.child(divider(t));
+                out = out.child(widgets::divider(t));
             }
             out.child(line)
         })
@@ -634,7 +607,7 @@ pub fn groups(s: &SettingsUi) -> El {
     } else {
         lines
     };
-    section(
+    widgets::section(
         t,
         "Groups",
         if count == 0 {
@@ -642,6 +615,7 @@ pub fn groups(s: &SettingsUi) -> El {
         } else {
             "Deleting a group keeps its places."
         },
+        true,
         lines,
     )
 }
@@ -688,12 +662,12 @@ pub fn shortcuts(s: &SettingsUi) -> El {
                 }
                 let mut out = col().w_full();
                 if at > 0 {
-                    out = out.child(divider(t));
+                    out = out.child(widgets::divider(t));
                 }
                 out.child(line)
             })
             .collect();
-        page = page.child(section(t, &category, "", lines));
+        page = page.child(widgets::section(t, &category, "", true, lines));
     }
     page
 }
@@ -749,7 +723,7 @@ pub fn about(s: &SettingsUi) -> El {
                         .shrink(),
                 );
             if at > 0 {
-                col().w_full().child(divider(t)).child(line)
+                col().w_full().child(widgets::divider(t)).child(line)
             } else {
                 line
             }
@@ -814,11 +788,12 @@ pub fn about(s: &SettingsUi) -> El {
                         .child(quiet(t, "Rustphin never uses the network.".to_owned())),
                 ),
         )
-        .child(section(t, "Credits", "", credit_lines))
-        .child(section(
+        .child(widgets::section(t, "Credits", "", true, credit_lines))
+        .child(widgets::section(
             t,
             "Settings file",
             "",
+            true,
             vec![
                 row()
                     .w_full()

@@ -473,7 +473,7 @@ fn entry_row(s: &Ui, drawn: &DrawnRow, cursor: bool, place: Place) -> El {
                 .w_full()
                 .h(SEPARATOR)
                 .center()
-                .child(el().w_full().h(size::HAIRLINE).fill(t.border));
+                .child(crate::widgets::divider(t));
         }
         DrawnKind::Submenu(_) => true,
         DrawnKind::Item => false,

@@ -89,6 +89,42 @@ pub fn icon_button<S: 'static>(
         .child(icon(glyph, size::ICON).color(t.text))
 }
 
+/// A hairline across its container.
+pub fn divider(t: &Theme) -> El {
+    el().w_full().h(size::HAIRLINE).fill(t.border)
+}
+
+/// A titled group of lines, as Settings and Properties draw them: the
+/// title and a quieter note over the lines, on a panel when `panelled`.
+pub fn section(t: &Theme, title: &str, note: &str, panelled: bool, lines: Vec<El>) -> El {
+    let mut head = col().w_full();
+    if !title.is_empty() {
+        head = head.child(
+            text(title.to_owned())
+                .font(t.strong())
+                .color(t.text)
+                .role("heading"),
+        );
+    }
+    if !note.is_empty() {
+        head = head.child(
+            text(note.to_owned())
+                .font(t.small())
+                .color(t.text_muted)
+                .wrap(),
+        );
+    }
+    let mut panel = col().w_full().radius(size::RADIUS);
+    if panelled {
+        panel = panel.fill(t.panel).border(1.0, t.border);
+    }
+    col()
+        .w_full()
+        .gap(space::SM)
+        .child(head)
+        .child(panel.children(lines))
+}
+
 /// A dialog's card: a floating surface around `content`, `width` wide
 /// inside its halo, announced as a dialog named `label`, scaling in as it
 /// opens (W-174f). Callers add `.modal()` and their keys.

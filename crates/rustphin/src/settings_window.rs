@@ -374,7 +374,7 @@ pub fn view(s: &SettingsUi, cx: &mut rune::Cx<SettingsUi>) -> El {
         .motion(crate::motion::snap())
         .hover_motion_within(crate::motion::instant(), crate::motion::hover_out())
         .child(title_row(s, narrow))
-        .child(divider(t));
+        .child(widgets::divider(t));
     let pages = navigation(s, narrow);
     let page = page_view(s, &groups);
     let body = if narrow {
@@ -384,7 +384,7 @@ pub fn view(s: &SettingsUi, cx: &mut rune::Cx<SettingsUi>) -> El {
             .shrink()
             .min_h(0.0)
             .child(pages)
-            .child(divider(t))
+            .child(widgets::divider(t))
             .child(page)
     } else {
         row()
@@ -405,10 +405,6 @@ pub fn view(s: &SettingsUi, cx: &mut rune::Cx<SettingsUi>) -> El {
         window = window.child(choice_list(t, key, value, options, [x, y + h, w]));
     }
     window
-}
-
-fn divider(t: &Theme) -> El {
-    el().w_full().h(size::HAIRLINE).fill(t.border)
 }
 
 /// The title row: the name (with Rustphin's own title bar), the search,
@@ -568,7 +564,9 @@ fn navigation(s: &SettingsUi, narrow: bool) -> El {
             .position(|&p| p == Page::About)
             .unwrap_or(7);
         if s.shown.contains(&about) {
-            list = list.child(divider(t)).child(page_row(s, about, narrow));
+            list = list
+                .child(widgets::divider(t))
+                .child(page_row(s, about, narrow));
         }
         list
     };
@@ -701,7 +699,7 @@ fn page_view(s: &SettingsUi, groups: &[Group]) -> El {
         );
     if s.page.resettable() {
         let title = s.page.title();
-        page = page.child(divider(t)).child(
+        page = page.child(widgets::divider(t)).child(
             row()
                 .w_full()
                 .h(size::SETTING_LINE)
@@ -813,7 +811,7 @@ fn setting_row(s: &SettingsUi, setting: &Row, first: bool) -> El {
     };
     let mut out = col().key(format!("settings/row/{}", setting.key)).w_full();
     if !first {
-        out = out.child(divider(t));
+        out = out.child(widgets::divider(t));
     }
     out.child(
         el().w_full()
