@@ -29,18 +29,20 @@ pub enum SurfaceError {
 }
 
 /// A window's `wl_surface` and the `wl_display` it belongs to, both owned by
-/// the toolkit. Valid while the toolkit's window lives: use it right after
-/// the window is created (RUNE's `App::on_window`) and make a new one for
-/// every window the toolkit creates.
-#[derive(Debug, Clone, Copy)]
-pub struct WindowSurface {
+/// the toolkit. It borrows the window handle it came from (`'w`), so it
+/// cannot outlive it: use it while the toolkit hands out the handle (RUNE's
+/// `App::on_window`, inside `with_raw_handle`) and make a new one for every
+/// window the toolkit creates.
+#[derive(Debug)]
+pub struct WindowSurface<'w> {
     display: NonNull<c_void>,
     surface: NonNull<c_void>,
+    window: std::marker::PhantomData<&'w ()>,
 }
 
-impl WindowSurface {
-    /// The Wayland surface behind `window`.
-    pub fn of(window: &dyn HasWindowHandle) -> Result<Self, SurfaceError> {
+impl<'w> WindowSurface<'w> {
+    /// The Wayland surface behind `window`, for as long as it is borrowed.
+    pub fn of(window: &'w dyn HasWindowHandle) -> Result<Self, SurfaceError> {
         let handle = window
             .window_handle()
             .map_err(|e| SurfaceError::Handle(e.to_string()))?;
@@ -64,7 +66,11 @@ impl WindowSurface {
         };
         let display = NonNull::new(display.cast::<c_void>())
             .ok_or_else(|| SurfaceError::Handle("the surface has no display".into()))?;
-        Ok(Self { display, surface })
+        Ok(Self {
+            display,
+            surface,
+            window: std::marker::PhantomData,
+        })
     }
 
     /// The toolkit's `wl_display`, borrowed.

@@ -160,7 +160,7 @@ impl Dnd {
     /// Listens for file drags over `window` and readies drags out of it.
     /// `wake` is called after each event is queued, from another thread.
     pub fn start(
-        window: &WindowSurface,
+        window: &WindowSurface<'_>,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<(Self, flume::Receiver<DndEvent>), DndError> {
         let (connection, surface) = window.connect().map_err(|e| match e {

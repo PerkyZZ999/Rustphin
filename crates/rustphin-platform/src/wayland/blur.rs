@@ -48,13 +48,13 @@ pub trait BackgroundBlur {
     ///
     /// On success the request stays attached to the window's surface. On
     /// failure the caller should draw an opaque background instead.
-    fn enable(&self, window: &WindowSurface) -> Result<(), BlurError>;
+    fn enable(&self, window: &WindowSurface<'_>) -> Result<(), BlurError>;
 
     /// Watches the same compositor using an owned connection.
     ///
     /// Callers must stay opaque until support is confirmed and fall back on
     /// errors or channel closure. Dropping the watch stops its worker.
-    fn watch(&self, window: &WindowSurface) -> Result<BlurWatch, BlurError>;
+    fn watch(&self, window: &WindowSurface<'_>) -> Result<BlurWatch, BlurError>;
 }
 
 /// The fallback: never blurs, so callers use their opaque appearance.
@@ -62,11 +62,11 @@ pub trait BackgroundBlur {
 pub struct NoBlur;
 
 impl BackgroundBlur for NoBlur {
-    fn enable(&self, _: &WindowSurface) -> Result<(), BlurError> {
+    fn enable(&self, _: &WindowSurface<'_>) -> Result<(), BlurError> {
         Err(BlurError::Disabled)
     }
 
-    fn watch(&self, _: &WindowSurface) -> Result<BlurWatch, BlurError> {
+    fn watch(&self, _: &WindowSurface<'_>) -> Result<BlurWatch, BlurError> {
         Err(BlurError::Disabled)
     }
 }
@@ -111,12 +111,12 @@ delegate_noop!(State: ignore WlCompositor);
 delegate_noop!(State: ignore WlRegion);
 
 impl BackgroundBlur for WaylandBlur {
-    fn enable(&self, window: &WindowSurface) -> Result<(), BlurError> {
+    fn enable(&self, window: &WindowSurface<'_>) -> Result<(), BlurError> {
         let (connection, surface) = window.connect().map_err(surface_error)?;
         enable_on(connection, surface)
     }
 
-    fn watch(&self, window: &WindowSurface) -> Result<BlurWatch, BlurError> {
+    fn watch(&self, window: &WindowSurface<'_>) -> Result<BlurWatch, BlurError> {
         watch::start(window.display_ptr())
     }
 }

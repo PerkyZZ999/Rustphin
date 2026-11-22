@@ -49,25 +49,35 @@ struct Found {
 /// Called for every window RUNE creates: asks for blur and starts drag and
 /// drop on its surface, then gives them to the window's state.
 pub fn on_window(handle: &AppHandle<Ui>, window: &WindowHandle) {
-    let surface = window.with_raw_handle(|raw| WindowSurface::of(&raw));
-    let surface = match surface {
-        Ok(Ok(surface)) => surface,
-        Ok(Err(error)) => return eprintln!("rustphin: {error}; no blur or drag and drop"),
-        Err(error) => return eprintln!("rustphin: no window handle ({error})"),
-    };
-    if let Err(error) = WaylandBlur.enable(&surface) {
+    // The surface is only used while the handle is lent.
+    let found = window.with_raw_handle(|raw| match WindowSurface::of(&raw) {
+        Ok(surface) => Some(services(handle, &surface)),
+        Err(error) => {
+            eprintln!("rustphin: {error}; no blur or drag and drop");
+            None
+        }
+    });
+    match found {
+        Ok(Some(found)) => handle.update(move |s: &mut Ui, _| s.desktop.attach(found)),
+        Ok(None) => {}
+        Err(error) => eprintln!("rustphin: no window handle ({error})"),
+    }
+}
+
+/// Asks for blur and starts drag and drop on `surface`.
+fn services(handle: &AppHandle<Ui>, surface: &WindowSurface<'_>) -> Found {
+    if let Err(error) = WaylandBlur.enable(surface) {
         eprintln!("rustphin: {error}");
     }
     let blur_watch = WaylandBlur
-        .watch(&surface)
+        .watch(surface)
         .map_err(|error| eprintln!("rustphin: {error}"))
         .ok();
     let wake_handle = handle.clone();
-    let dnd = Dnd::start(&surface, Arc::new(move || wake_handle.wake()))
+    let dnd = Dnd::start(surface, Arc::new(move || wake_handle.wake()))
         .map_err(|error| eprintln!("rustphin: {error}"))
         .ok();
-    let found = Found { blur_watch, dnd };
-    handle.update(move |s: &mut Ui, _| s.desktop.attach(found));
+    Found { blur_watch, dnd }
 }
 
 impl Desktop {
