@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173f (step 11) The toolbar's New menu on RUNE; W-173f done
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune`: the toolbar's New button opens `rustphin_view::menu::new_menu` under itself (a folder, then each template; nothing in the trash); a template's row makes the file under a free name and opens its name field, as the Qt pane's `create_from_template`. The templates are read once in the background from the user's and the system's folders, KDE's built-in ones until then (`pane_ops::new_files`). Every toolbar item, command and dialog of the Qt build is now carried out on RUNE, apart from Open with and the application chooser (W-173g).
+- **Tests:** `rust-tc doctor` PASS, 1,234 tests; new: the New button's menu makes a file from a template. Proved by breaking four parts (the template row, the name field, opening the menu, its anchor); each failed.
+- **Not verified:** the user's own templates folder (`templates::load` is tested in `rustphin-platform`); a live window (W-173h).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173f (step 10) Administrator mode on RUNE
 - **Phase:** 6 Implement (W-098, D-028, W-173, D-042)
 - **Result:** pass

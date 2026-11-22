@@ -212,6 +212,48 @@ pub fn to_other_view(s: &mut Ui, moving: bool) {
     }
 }
 
+/// The New menu's templates, from the user's and the system's folders:
+/// read once in the background; KDE's built-in ones until then.
+pub fn new_files() -> Vec<rustphin_platform::templates::NewFile> {
+    use rustphin_platform::{templates, xdg};
+    static FILES: std::sync::OnceLock<Vec<templates::NewFile>> = std::sync::OnceLock::new();
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        std::thread::spawn(|| {
+            let folder = xdg::home()
+                .and_then(|home| templates::templates_dir(&home, xdg::config_home().as_deref()));
+            let _ = FILES.set(templates::load(folder.as_deref(), &xdg::data_dirs()));
+        });
+    });
+    FILES.get().cloned().unwrap_or_else(templates::built_in)
+}
+
+/// New, from the template at `index` of [`new_files`]: a free name in the
+/// folder shown, then its name field open, as the Qt pane does.
+pub fn create_from_template(s: &mut Ui, index: usize) {
+    let admin = s.admin();
+    let Some(file) = new_files().get(index).cloned() else {
+        return;
+    };
+    let pane = s.pane_mut();
+    let Some(snapshot) = pane.snapshot().cloned() else {
+        return;
+    };
+    let name = rustphin_platform::templates::free_file_name(&file.file_name, |name| {
+        snapshot.row_of(name.as_bytes()).is_some()
+    });
+    pane.state_mut()
+        .select_when_seen(name.clone().into_bytes(), true);
+    hub::start(
+        Request::CreateFromTemplate {
+            parent: snapshot.path().to_owned(),
+            name: name.into(),
+            template: file.template,
+        },
+        admin,
+    );
+}
+
 /// Properties: the first selected entry's, in a window of its own.
 pub fn properties(s: &mut Ui) {
     let (paths, _) = listed_selection(s);

@@ -163,11 +163,11 @@ fn button(t: &Theme, item: &Item) -> Option<El> {
             run(s, Action::Window(WindowCommand::OpenSettings), tx);
         },
         Item::Admin => return None,
+        // The New menu, under its button.
         Item::New => |s, _| {
-            s.say(
-                "The New menu comes to this build with W-173f's last step.".to_owned(),
-                false,
-            );
+            if let Some([x, y, _, h]) = s.new_anchor.get() {
+                crate::menu::open_new(s, x, y + h);
+            }
         },
         Item::Palette => |s, _| crate::palette::open(s),
         Item::Location | Item::Separator | Item::Command(_) => return None,

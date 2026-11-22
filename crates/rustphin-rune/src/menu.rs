@@ -118,6 +118,40 @@ pub fn open_trash(s: &mut Ui, pane: At, x: f32, y: f32) {
     s.menu = Some(Menu::new(rows, (x, y), Owner::Pane(pane, open)));
 }
 
+/// The toolbar's New menu for the active pane, under (`x`, `y`): a folder,
+/// then each template; nothing in the trash.
+pub fn open_new(s: &mut Ui, x: f32, y: f32) {
+    use rustphin_view::menu::TemplateKind;
+    let pane = s.tabs.active_at();
+    let shown = s.tabs.at(pane);
+    if shown.trash_dir().is_some() || shown.snapshot().is_none() {
+        return;
+    }
+    let templates: Vec<(String, TemplateKind)> = crate::pane_ops::new_files()
+        .into_iter()
+        .map(|file| {
+            use rustphin_platform::templates::BuiltIn;
+            let kind = match file.built_in {
+                Some(BuiltIn::Text) => TemplateKind::Text,
+                Some(BuiltIn::Markdown) => TemplateKind::Markdown,
+                Some(BuiltIn::Empty) => TemplateKind::Empty,
+                Some(BuiltIn::Html) => TemplateKind::Html,
+                None => TemplateKind::Other,
+            };
+            (file.label, kind)
+        })
+        .collect();
+    let mut open = OpenMenu::default();
+    if open
+        .open(rustphin_view::menu::new_menu(&templates), ())
+        .is_none()
+    {
+        return;
+    }
+    let rows = open.rows().unwrap_or_default();
+    s.menu = Some(Menu::new(rows, (x, y), Owner::Pane(pane, open)));
+}
+
 /// Shows the places panel's menu, which it has just opened, at (`x`, `y`).
 pub fn open_places(s: &mut Ui, x: f32, y: f32) {
     if let Some(rows) = s.places.panel.menu_rows() {
@@ -185,6 +219,10 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                     // Another trash, to browse.
                     MenuCommand::OpenTrash(files) => {
                         s.tabs.at_mut(pane).open(files);
+                        true
+                    }
+                    MenuCommand::NewFromTemplate { index, .. } => {
+                        crate::pane_ops::create_from_template(s, index);
                         true
                     }
                     command => command

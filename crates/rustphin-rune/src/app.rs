@@ -63,6 +63,8 @@ pub struct Ui {
     pub dialogs: crate::op_dialogs::Dialogs,
     /// A drive's Properties, while they are open.
     pub drive: Option<rustphin_view::drive_properties::DriveSheet>,
+    /// Where the toolbar's New button is, for its menu.
+    pub new_anchor: std::cell::Cell<Option<[f32; 4]>>,
     /// The window's number for administrator mode (D-028).
     admin_window: u64,
     /// Whether the panes list as administrator now.
@@ -145,6 +147,7 @@ impl Ui {
             properties: Vec::new(),
             settings_revision: crate::prefs::revision(),
             settings: None,
+            new_anchor: std::cell::Cell::new(None),
             admin_window: crate::admin::new_window(),
             admin_shown: false,
             admin_titled: false,
@@ -531,6 +534,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     // The crumbs shown follow the window's width, as in the Qt build.
     let width = cx.layout_size("toolbar").map_or(f32::MAX, |[w, _]| w);
     window = window.child(crate::toolbar::view(s, width));
+    s.new_anchor.set(cx.layout("toolbar/new"));
     if let Some(bar) = crate::toolbar::admin_bar(s) {
         window = window.child(bar);
     }
@@ -2874,6 +2878,34 @@ mod tests {
                 .iter()
                 .any(|w| w.starts_with("Acting as administrator"))
         );
+    }
+
+    #[test]
+    fn the_new_button_s_menu_makes_a_file_from_a_template() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        tool(&mut rt, "new");
+        assert!(rt.state.menu.is_some(), "the New menu opens");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.role == "menuitem" && e.label.as_deref().is_some_and(|l| l.starts_with("Text"))
+            })
+            .unwrap()
+            .rect;
+        rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        rt.frame(1.0 / 60.0);
+        until(&mut rt, |_| {
+            names_in(dir.path())
+                .iter()
+                .any(|n| n.ends_with(".txt") && n != "notes.txt")
+        });
+        until(&mut rt, |s| s.pane().rename.is_some());
     }
 
     #[test]
