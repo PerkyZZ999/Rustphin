@@ -419,6 +419,16 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             crate::pane_ops::drop_at(s, picked.as_ref().map(rune::Picked::path), dropped);
         });
     }
+    // A drag resting over a folder opens it.
+    let resting = s
+        .desktop
+        .spring
+        .hover(s.desktop.drag_over, std::time::Instant::now());
+    if let Some((x, y)) = resting {
+        tx.element_at::<Ui>(x as f32, y as f32, |s, picked, _| {
+            crate::pane_ops::spring_open(s, picked.as_ref().map(rune::Picked::path));
+        });
+    }
     // Administrator mode began or ended: the panes list through its helper.
     let admin = s.admin();
     if admin != s.admin_shown {
@@ -432,14 +442,15 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         crate::op_dialogs::open(s, dialog, tx);
         changed = true;
     }
-    // The earliest of the operations' timers and the end of a
-    // "Reloaded" status line.
+    // The earliest of the operations' timers, the end of a "Reloaded"
+    // status line and a resting drag's opening.
     let reloaded = s
         .tabs
         .all()
         .filter_map(crate::pane::Pane::reloaded_until)
         .min();
-    if let Some(next) = next.into_iter().chain(reloaded).min() {
+    let resting = s.desktop.spring.due();
+    if let Some(next) = next.into_iter().chain(reloaded).chain(resting).min() {
         tx.wake_after(crate::hub::until(next));
     }
     // An administrator operation finished: nothing watches the folders the
@@ -916,6 +927,27 @@ mod tests {
             status.iter().any(|t| t == "Drop to copy or move here"),
             "{status:?}"
         );
+    }
+
+    /// Files dragged over a folder row and held there open it, so the drop
+    /// can reach a folder inside (spring-loaded folders).
+    #[test]
+    fn a_drag_resting_on_a_folder_opens_it() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let row = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "listitem" && e.label.as_deref() == Some("Documents"))
+            .unwrap();
+        let [x, y, w, h] = row.rect;
+        let over = (f64::from(x + w / 2.0), f64::from(y + h / 2.0));
+        rt.update(move |s, _| s.desktop.drag_over = Some(over));
+        until(&mut rt, |s| {
+            s.pane()
+                .location()
+                .is_some_and(|at| at.ends_with("Documents"))
+        });
     }
 
     #[test]

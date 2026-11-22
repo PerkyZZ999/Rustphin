@@ -267,14 +267,38 @@ pub fn drop_at(s: &mut Ui, picked: Option<&str>, dropped: crate::desktop::Droppe
     };
     // shortcut: a row's key is its entry id in the details view only; in the
     // icons and compact views a drop goes into the folder shown.
-    let into = entry
+    let into = row_folder(&snapshot, entry).unwrap_or_else(|| snapshot.path().to_owned());
+    hub::drop_files(dropped.paths, into, dropped.action, admin);
+}
+
+/// The folder of the row with entry id `entry`, when it is one.
+fn row_folder(
+    snapshot: &rustphin_core::Snapshot,
+    entry: Option<u32>,
+) -> Option<std::path::PathBuf> {
+    entry
         .and_then(|id| snapshot.row_of_entry(id))
         .filter(|&row| snapshot.is_container(row))
-        .map_or_else(
-            || snapshot.path().to_owned(),
-            |row| snapshot.entry_path(row),
-        );
-    hub::drop_files(dropped.paths, into, dropped.action, admin);
+        .map(|row| snapshot.entry_path(row))
+}
+
+/// A drag of files rested over the element at `picked` (spring-loaded
+/// folders, MOTION_PLAN.md): a folder row there opens in its pane, so the
+/// drop can go deeper.
+pub fn spring_open(s: &mut Ui, picked: Option<&str>) {
+    use crate::target::{Target, target};
+    let Target::Pane { serial, entry } = picked.map_or(Target::Elsewhere, target) else {
+        return;
+    };
+    let Some(pane) = s.tabs.all_mut().find(|pane| pane.serial() == serial) else {
+        return;
+    };
+    if let Some(folder) = pane
+        .snapshot()
+        .and_then(|snapshot| row_folder(snapshot, entry))
+    {
+        pane.open(folder);
+    }
 }
 
 /// Enter, or a click that opens: one folder opens here; files open with
