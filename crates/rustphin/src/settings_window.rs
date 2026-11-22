@@ -386,6 +386,7 @@ pub fn view(s: &SettingsUi, cx: &mut rune::Cx<SettingsUi>) -> El {
     s.scale.set(cx.env().scale);
     crate::motion::follow_setting(cx);
     let t = &s.theme;
+    widgets::focus_rings(t, cx);
     let narrow = cx
         .layout_size("settings")
         .is_some_and(|[w, _]| w < size::SETTINGS_NARROW);
@@ -477,6 +478,7 @@ fn title_row(s: &SettingsUi, narrow: bool) -> El {
         .radius(size::RADIUS)
         .fill(t.content)
         .border(1.0, t.border_strong)
+        .focus_within_ring(2.0, -2.0, t.accent)
         .child(icon(&icons::SEARCH, size::ICON_SMALL).color(t.text_muted))
         .child(
             text_input(&s.search, t.body())
@@ -501,7 +503,7 @@ fn title_row(s: &SettingsUi, narrow: bool) -> El {
     }
     title = title.child(search);
     if s.own_title_bar {
-        title = title.child(widgets::icon_button(
+        title = title.child(widgets::dialog_icon_button(
             t,
             "settings/close",
             &icons::X,
@@ -745,7 +747,7 @@ fn page_view(s: &SettingsUi, groups: &[Group]) -> El {
                         .color(t.text_muted)
                         .grow(1.0),
                 )
-                .child(widgets::button(
+                .child(widgets::dialog_button(
                     t,
                     "settings/reset",
                     &format!("Reset {title} to defaults"),
@@ -1018,6 +1020,7 @@ fn control_view(s: &SettingsUi, setting: &Row) -> Option<El> {
                 .radius(size::RADIUS)
                 .fill(t.content)
                 .border(1.0, t.border_strong)
+                .focus_within_ring(2.0, -2.0, t.accent)
                 .child(
                     text_input(&editing, t.body())
                         .key(format!("settings/text/{key}"))
@@ -1043,7 +1046,7 @@ fn control_view(s: &SettingsUi, setting: &Row) -> Option<El> {
                         }),
                 )
         }
-        Control::Button { label: words } => widgets::button(
+        Control::Button { label: words } => widgets::dialog_button(
             t,
             format!("settings/button/{key}"),
             words,
@@ -1072,7 +1075,7 @@ fn column_list(t: &Theme, listed: &[(rustphin_view::columns::Column, bool)]) -> 
         let title = column.title();
         let arrow = |key: &'static str, glyph, words: String, enabled: bool| {
             let name = format!("settings/{key}/{}", column.id());
-            let button = widgets::icon_button(
+            let button = widgets::dialog_icon_button(
                 t,
                 name,
                 glyph,

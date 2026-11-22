@@ -175,6 +175,7 @@ fn field(s: &Ui, field: Field, label: &str, editing: &TextEdit) -> El {
         .radius(size::RADIUS)
         .fill(t.content)
         .border(1.0, t.border_strong)
+        .focus_within_ring(2.0, -2.0, t.accent)
         .child(
             text_input(editing, t.body())
                 .key(field.key())
@@ -287,7 +288,7 @@ fn frame(s: &Ui, frame: Frame<'_>, body: El) -> El {
                         .shrink()
                         .role("heading"),
                 )
-                .child(widgets::icon_button(
+                .child(widgets::dialog_icon_button(
                     t,
                     format!("{key}/cancel-x"),
                     &icons::X,
@@ -307,7 +308,7 @@ fn frame(s: &Ui, frame: Frame<'_>, body: El) -> El {
                 .center_y()
                 .fill(t.chrome)
                 .radius(size::RADIUS)
-                .child(widgets::button(
+                .child(widgets::dialog_button(
                     t,
                     format!("{key}/cancel"),
                     "Cancel (Esc)",
@@ -316,7 +317,7 @@ fn frame(s: &Ui, frame: Frame<'_>, body: El) -> El {
                     true,
                     |s: &mut Ui, _| cancel(s),
                 ))
-                .child(widgets::button(
+                .child(widgets::dialog_button(
                     t,
                     format!("{key}/accept"),
                     words,

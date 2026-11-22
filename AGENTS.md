@@ -183,6 +183,7 @@ Interface:
 RUNE:
 
 - `rune::Color` is linear light; DESIGN.md's tokens are sRGB. Convert through `theme::color` (it decodes), never by writing the token's numbers into a `Color`.
+- Return does not press a focused button (Space does): in anything with an Enter default use `widgets::dialog_button` or `dialog_icon_button`, or Enter on a focused Cancel runs the default (W-202).
 - `on_press` runs on release inside the element. Anything that must act while the button is held (a window edge, a drag out) uses `on_drag` with `Phase::Down` or the first `Phase::Move` (an element that drags out to other applications gets no `Phase::Down`).
 - `El::pin` takes (left, top, right, bottom).
 - An element with both `on_drag` and `on_press` gets the press at the release that ends a drag too: a handler that must not run after a drag (an empty-space click clearing a band's selection) checks for it.

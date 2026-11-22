@@ -224,6 +224,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .radius(size::RADIUS)
                 .fill(t.content)
                 .border(1.0, t.border_strong)
+                .focus_within_ring(2.0, -2.0, t.accent)
                 .child(icon(&icons::SEARCH, size::ICON_SMALL).color(t.text_muted))
                 .child(
                     text_input(&chooser.search, t.body())
@@ -317,7 +318,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                         .shrink()
                         .role("heading"),
                 )
-                .child(widgets::icon_button(
+                .child(widgets::dialog_icon_button(
                     t,
                     "chooser/cancel-x",
                     &icons::X,
@@ -337,7 +338,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .center_y()
                 .fill(t.chrome)
                 .radius(size::RADIUS)
-                .child(widgets::button(
+                .child(widgets::dialog_button(
                     t,
                     "chooser/cancel",
                     "Cancel (Esc)",
@@ -346,7 +347,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                     true,
                     |s: &mut Ui, _| s.chooser = None,
                 ))
-                .child(widgets::button(
+                .child(widgets::dialog_button(
                     t,
                     "chooser/accept",
                     if shown.choose_only {

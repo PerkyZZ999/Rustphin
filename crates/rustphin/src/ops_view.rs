@@ -412,7 +412,7 @@ pub fn question(s: &Ui) -> Option<El> {
     }
     let buttons = shown.buttons.iter().map(|button| {
         let value = button.answer;
-        widgets::button(
+        widgets::dialog_button(
             t,
             format!("question/{}", value.number()),
             &button.label,
@@ -471,7 +471,7 @@ pub fn dialog(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .role("heading"),
         )
         .child(body)
-        .child(row().w_full().justify_end().child(widgets::button(
+        .child(row().w_full().justify_end().child(widgets::dialog_button(
             t,
             format!("{key}/close"),
             "Close",
@@ -578,7 +578,7 @@ fn transfers(s: &Ui, width: f32, height: f32) -> El {
                             .grow(1.0)
                             .shrink(),
                     )
-                    .child(widgets::icon_button(
+                    .child(widgets::dialog_icon_button(
                         t,
                         format!("{TRANSFERS}/{id}/stop"),
                         &icons::CIRCLE_STOP,

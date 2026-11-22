@@ -1,5 +1,17 @@
 # Validation evidence
 
+### 2026-11-22 — W-202 Enter presses the focused button; focus rings as designed
+- **Phase:** 6 Implement
+- **Result:** pass; a data-loss defect fixed
+- **Found replaying keyboard-only use (release, isolated KWin, own home):** in "Delete for good?", Tab to Cancel and Enter deleted the throwaway file permanently. RUNE sends Return to the dialog's default whatever is focused. The same held for every question, the operation dialogs, Properties and the chooser, and is in every RUNE build installed before this one. Also: leaving the location field left the keyboard on the toolbar's New, where Space presses it; focus rings were RUNE's 3 px half clear blue, and text fields had none.
+- **Fix:** dialog buttons take Enter while they show the ring; the location field hands back the keyboard; every window sets the 2 px `primary-bright` ring, fields have it, filled buttons a white one inside.
+- **Tests:** five new, four of them failing before (the delete one with the file gone); four mutations, killed.
+- **Seen after** (K23): the file kept, no ring on New, Enter on Properties' X closes it; the ring sampled at #7B98F2 on a field and a button; white on "Delete for good".
+- **Gate:** `rust-tc doctor` PASS.
+- **Not verified:** the rings have no test (the headless runtime shows no drawn rings); on screen only a Settings field and the dialogs above were looked at.
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-22 — W-201 The blur status line as designed
 - **Phase:** 6 Implement
 - **Result:** pass

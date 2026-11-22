@@ -481,7 +481,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         head.child(el().grow(1.0))
     };
     head = head
-        .child(widgets::button(
+        .child(widgets::dialog_button(
             t,
             "preview/open",
             &rules::open_label(preview.folder, preview.application.as_deref()),
@@ -490,7 +490,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
             true,
             |s: &mut Ui, _| activate(s),
         ))
-        .child(widgets::icon_button(
+        .child(widgets::dialog_icon_button(
             t,
             "preview/close",
             &icons::X,

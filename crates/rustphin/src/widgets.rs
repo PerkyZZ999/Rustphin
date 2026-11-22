@@ -59,6 +59,10 @@ pub fn button<S: 'static>(
             button.dim(0.5)
         };
     }
+    if style != Style::Plain {
+        // On a fill the ring is white and inside it (DESIGN.md).
+        button = button.focus_ring(2.0, -2.0, t.on_button);
+    }
     button
         .focusable(true)
         .hover(lit)
@@ -87,6 +91,69 @@ pub fn icon_button<S: 'static>(
         .press_scale(0.97)
         .on_press_tx(move |s: &mut S, tx: &mut Tx| act(s, tx))
         .child(icon(glyph, size::ICON).color(t.text))
+}
+
+/// DESIGN.md's focus ring on whatever takes the keyboard, in place of RUNE's
+/// own: 3 px of a half clear system blue (W-202). Set on every run of a view.
+pub fn focus_rings<S: 'static>(t: &Theme, cx: &mut rune::Cx<S>) {
+    cx.focus_ring(2.0, 0.0, t.accent);
+}
+
+/// [`button`] in a dialog: while it shows the keyboard's ring Enter presses
+/// it, ahead of the dialog's own Enter.
+pub fn dialog_button<S: 'static>(
+    t: &Theme,
+    key: impl Into<String>,
+    label: &str,
+    glyph: Option<&'static rune::Icon>,
+    style: Style,
+    enabled: bool,
+    act: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
+    let act = std::rc::Rc::new(act);
+    let press = act.clone();
+    let button = button(t, key, label, glyph, style, enabled, move |s, tx| {
+        press(s, tx)
+    });
+    if enabled {
+        enter_presses(button, act)
+    } else {
+        button
+    }
+}
+
+/// [`icon_button`] in a dialog, pressed by Enter as [`dialog_button`] is.
+pub fn dialog_icon_button<S: 'static>(
+    t: &Theme,
+    key: impl Into<String>,
+    glyph: &'static rune::Icon,
+    label: &str,
+    tip: &str,
+    act: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
+    let act = std::rc::Rc::new(act);
+    let press = act.clone();
+    enter_presses(
+        icon_button(t, key, glyph, label, tip, move |s, tx| press(s, tx)),
+        act,
+    )
+}
+
+/// RUNE presses a focused button on Space only and leaves Enter to the
+/// dialog's default: on a focused Cancel that deleted for good (W-202).
+fn enter_presses<S: 'static>(
+    button: El,
+    act: std::rc::Rc<impl Fn(&mut S, &mut Tx) + 'static>,
+) -> El {
+    button.on_key(move |s: &mut S, ev: &rune::KeyEvent, tx: &mut Tx| {
+        let plain_enter = ev.key == rune::Key::Enter && ev.mods == rune::Mods::default();
+        // Focus a click left shows no ring: Enter is the default's then.
+        if !plain_enter || !tx.focus_visible() {
+            return false;
+        }
+        act(s, tx);
+        true
+    })
 }
 
 /// `words` with rolling digits, as an odometer (W-174c): each digit is an

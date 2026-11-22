@@ -323,10 +323,17 @@ fn location(s: &Ui, width: f32) -> El {
                     Some(edit) => edit,
                     None => &mut s.location.spare,
                 })
-                .on_submit(|s: &mut Ui, _| submit(s))
-                .on_input_key(|s: &mut Ui, key: &KeyEvent, _| {
+                .on_submit(|s: &mut Ui, tx| {
+                    submit(s);
+                    // Else the next button takes the keyboard (W-202).
+                    if s.location.editing.is_none() {
+                        tx.blur();
+                    }
+                })
+                .on_input_key(|s: &mut Ui, key: &KeyEvent, tx| {
                     if key.key == Key::Escape {
                         s.location.editing = None;
+                        tx.blur();
                         return true;
                     }
                     false

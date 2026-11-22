@@ -709,6 +709,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     crate::motion::follow_setting(cx);
     s.scale.set(cx.env().scale);
     let t = &s.theme;
+    crate::widgets::focus_rings(t, cx);
     let mut window = col()
         .key("window")
         .w_full()
@@ -3331,6 +3332,148 @@ mod tests {
         rt.frame(1.0 / 60.0);
         press_key(&mut rt, Key::Enter);
         until(&mut rt, |_| !dir.path().join("notes.txt").exists());
+    }
+
+    /// Tab until the control named `label` has the keyboard.
+    fn tab_to(rt: &mut Runtime<Ui>, label: &str) {
+        for _ in 0..24 {
+            let there = rt
+                .elements()
+                .iter()
+                .any(|e| e.focused && e.label.as_deref() == Some(label));
+            if there {
+                return;
+            }
+            press_key(rt, Key::Tab);
+            rt.settle_all();
+        }
+        panic!("Tab never reached {label}");
+    }
+
+    /// W-202: the keyboard went on to the toolbar's New button, so the next
+    /// Space pressed it instead of previewing.
+    #[test]
+    fn leaving_the_location_field_gives_the_list_the_keyboard() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        for done in [Key::Enter, Key::Escape] {
+            key(&mut rt, Key::Command('l'), ctrl());
+            rt.frame(1.0 / 60.0);
+            until_typing(&mut rt, crate::toolbar::FIELD);
+            press_key(&mut rt, Key::End);
+            press_key(&mut rt, done);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let at: Vec<_> = rt.elements().into_iter().filter(|e| e.focused).collect();
+            assert!(at.is_empty(), "focus left on {:?}", at[0].key);
+        }
+    }
+
+    /// W-202: without a ring Enter is still the dialog's default.
+    #[test]
+    fn enter_after_a_press_slid_off_a_button_is_the_default() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        key(
+            &mut rt,
+            Key::Delete,
+            Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        );
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "button" && e.label.as_deref() == Some("Cancel (Esc)"))
+            .unwrap()
+            .rect;
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_move(2.0, 2.0);
+        rt.pointer_up(2.0, 2.0);
+        rt.frame(1.0 / 60.0);
+        press_key(&mut rt, Key::Enter);
+        until(&mut rt, |_| !dir.path().join("notes.txt").exists());
+    }
+
+    /// W-202: Enter was the dialog's default wherever the keyboard was, so
+    /// on a focused Cancel it deleted for good.
+    #[test]
+    fn enter_on_a_focused_cancel_deletes_nothing() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        key(
+            &mut rt,
+            Key::Delete,
+            Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        );
+        rt.frame(1.0 / 60.0);
+        tab_to(&mut rt, "Cancel (Esc)");
+        press_key(&mut rt, Key::Enter);
+        rt.frame(1.0 / 60.0);
+        assert!(!crate::ops_view::asking(&rt.state), "answered");
+        // A later operation on the file finishes only if it is still there.
+        key(&mut rt, Key::Command('d'), ctrl());
+        until(&mut rt, |_| {
+            dir.path().join("notes copy.txt").exists()
+                && crate::hub::with(|hub| hub.board.running_count() == 0)
+        });
+        assert!(dir.path().join("notes.txt").exists(), "nothing deleted");
+    }
+
+    /// W-202: the button with the ring is the one Enter presses.
+    #[test]
+    fn enter_on_a_focused_replace_replaces() {
+        let (dir, mut rt) = window();
+        fs::write(dir.path().join("Documents/notes.txt"), "older").unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Command('c'), ctrl());
+        until(&mut rt, |s| s.notice().is_some());
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Documents")));
+        until(&mut rt, |s| {
+            s.title == "Documents" && s.pane().loaded_rows().is_some()
+        });
+        key(&mut rt, Key::Command('v'), ctrl());
+        until(&mut rt, |_| {
+            crate::hub::with(|hub| hub.board.question(&jiff::tz::TimeZone::UTC).is_some())
+        });
+        rt.frame(1.0 / 60.0);
+        tab_to(&mut rt, "Replace (R)");
+        press_key(&mut rt, Key::Enter);
+        until(&mut rt, |_| {
+            fs::read_to_string(dir.path().join("Documents/notes.txt")).is_ok_and(|kept| kept == "x")
+        });
+    }
+
+    /// W-202: in the dialogs with an Enter default and in those without.
+    #[test]
+    fn enter_presses_a_dialog_s_focused_button() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        run_window(&mut rt, WindowCommand::ShowOperations);
+        tab_to(&mut rt, "Close");
+        press_key(&mut rt, Key::Enter);
+        assert!(rt.state.ops_dialog.is_none(), "Close closes");
+
+        key(&mut rt, Key::Command('a'), ctrl());
+        key(&mut rt, Key::Function(2), Mods::default());
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+        rt.frame(1.0 / 60.0);
+        until_typing(&mut rt, "batch/find");
+        tab_to(&mut rt, "Cancel (Esc)");
+        press_key(&mut rt, Key::Enter);
+        assert!(rt.state.dialogs.open.is_none(), "Cancel cancels");
     }
 
     #[test]

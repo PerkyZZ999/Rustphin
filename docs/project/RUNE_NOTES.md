@@ -90,6 +90,17 @@ out. The spike (W-173a) checks both.
 
 ## Motion vocabulary (for MOTION_PLAN.md)
 
+Learned in W-202:
+
+- Space presses a focused button, Return does not: it goes on to the
+  default or the app's `on_key`. A button that must take it has an `on_key`
+  of its own (`widgets::dialog_button`), which runs before its ancestors'.
+- The default focus ring is 3 px of a half clear system blue and a text field
+  has none: set `Cx::focus_ring` on every view run, and `focus_within_ring`
+  on a field's box.
+- A focused field that goes away passes the keyboard to the next control:
+  `Tx::blur` when the list should have it.
+
 Learned in W-200:
 
 - A wake only runs `poll`: news draws only if `poll` then says changed. A

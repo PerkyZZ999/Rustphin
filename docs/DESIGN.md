@@ -1192,7 +1192,9 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   others are outlined. `button-primary` is `primary` with `on-primary` words
   (`primary-hover` under the pointer or pressed); `button-destructive` is
   `destructive` with `on-primary` words (`destructive-hover`). Keyboard focus
-  draws a 2 px `on-primary` ring inside the fill. Every dialog button shows its
+  draws a 2 px `on-primary` ring inside the fill. While a dialog's button
+  shows that ring, Enter and Space press it; the default has Enter otherwise
+  (W-202). Every dialog button shows its
   key ("Close (Esc)", "Apply (Enter)", "Skip (S)"). A disabled default keeps
   its fill at half opacity with `text-disabled` words.
 - **Command palette and Settings buttons (W-154, W-156):** toolbar icon

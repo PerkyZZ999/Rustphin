@@ -509,6 +509,7 @@ pub fn on_key(s: &mut Props, ev: &KeyEvent, tx: &mut Tx) -> bool {
 pub fn view(s: &Props, cx: &mut rune::Cx<Props>) -> El {
     crate::motion::follow_setting(cx);
     let t = &s.theme;
+    widgets::focus_rings(t, cx);
     s.scale.set(cx.env().scale);
     let shown = s.view();
     let mut window = col()
@@ -609,7 +610,7 @@ fn title_row(s: &Props) -> El {
                 .shrink()
                 .role("heading"),
         )
-        .child(widgets::icon_button(
+        .child(widgets::dialog_icon_button(
             t,
             "properties/close-x",
             &icons::X,
@@ -816,7 +817,7 @@ fn general_page(s: &Props, shown: &Shown, view: &View, page: El) -> El {
                 .shrink(),
         });
         content.push(el().grow(1.0));
-        content.push(widgets::button(
+        content.push(widgets::dialog_button(
             t,
             "properties/change-app",
             "Change\u{2026}",
@@ -842,7 +843,7 @@ fn general_page(s: &Props, shown: &Shown, view: &View, page: El) -> El {
         vec![
             data(t, &view.location).truncate_middle().shrink(),
             el().grow(1.0),
-            widgets::icon_button(
+            widgets::dialog_icon_button(
                 t,
                 "properties/reveal",
                 &icons::FOLDER_OPEN,
@@ -1241,6 +1242,7 @@ fn checksums_page(s: &Props, view: &View, page: El) -> El {
                 .radius(size::RADIUS)
                 .fill(t.content)
                 .border(1.0, t.border_strong)
+                .focus_within_ring(2.0, -2.0, t.accent)
                 .child(
                     text_input(&s.expected, t.body())
                         .key(EXPECTED)
@@ -1256,7 +1258,7 @@ fn checksums_page(s: &Props, view: &View, page: El) -> El {
                         .on_input_change(|s: &mut Props, _| s.pasted()),
                 ),
         )
-        .child(widgets::button(
+        .child(widgets::dialog_button(
             t,
             "properties/paste",
             "Paste",
@@ -1340,7 +1342,7 @@ fn checksums_page(s: &Props, view: &View, page: El) -> El {
             match sum.state {
                 SumState::Done => {
                     let value = sum.value.clone();
-                    content.push(widgets::icon_button(
+                    content.push(widgets::dialog_icon_button(
                         t,
                         format!("{key}/copy"),
                         &icons::COPY,
@@ -1349,7 +1351,7 @@ fn checksums_page(s: &Props, view: &View, page: El) -> El {
                         move |_: &mut Props, tx| tx.copy(value.clone()),
                     ));
                 }
-                SumState::Running => content.push(widgets::button(
+                SumState::Running => content.push(widgets::dialog_button(
                     t,
                     format!("{key}/stop"),
                     "Stop",
@@ -1360,7 +1362,7 @@ fn checksums_page(s: &Props, view: &View, page: El) -> El {
                         s.change(|entry| entry.stop_sum(at));
                     },
                 )),
-                SumState::Idle | SumState::Failed => content.push(widgets::button(
+                SumState::Idle | SumState::Failed => content.push(widgets::dialog_button(
                     t,
                     format!("{key}/calculate"),
                     if sum.state == SumState::Failed {
@@ -1412,7 +1414,7 @@ fn footer(s: &Props, view: Option<&View>) -> El {
                         .grow(1.0)
                         .shrink(),
                 )
-                .child(widgets::button(
+                .child(widgets::dialog_button(
                     t,
                     "properties/close",
                     "Close (Esc)",
@@ -1421,7 +1423,7 @@ fn footer(s: &Props, view: Option<&View>) -> El {
                     true,
                     |_: &mut Props, tx| tx.close_window(),
                 ))
-                .child(widgets::button(
+                .child(widgets::dialog_button(
                     t,
                     "properties/apply",
                     "Apply (Enter)",

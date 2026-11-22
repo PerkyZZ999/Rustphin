@@ -170,7 +170,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                         .shrink()
                         .role("heading"),
                 )
-                .child(widgets::icon_button(
+                .child(widgets::dialog_icon_button(
                     t,
                     "drive/close-x",
                     &icons::X,
@@ -200,7 +200,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .center_y()
                 .fill(t.chrome)
                 .radius(size::RADIUS)
-                .child(widgets::button(
+                .child(widgets::dialog_button(
                     t,
                     "drive/close",
                     "Close (Esc)",
