@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-21 — W-173i (step 1) RUNE serves Rustphin's bus name and FileManager1; launches open in tabs
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** the maintainer asked for the switch on 2026-11-21 ("Switch now") without the days of use the plan suggested. `rustphin-rune` now claims `org.rustphin.Rustphin` (`instance::NAME`) and serves `FileManager1` in the process that owns it, as the Qt main.rs did. The service keeps its windows' handles: a later launch's folders, and another application's ShowItems/ShowFolders, open as tabs of the newest window when Settings say "New tab" (the default), else a window each, the later folders of one request joining the first's window; Properties requests open over the newest window or a new one on the home folder (Qt's `rustphin_shell_show`, `_reveal`, `_properties`). Before this, every later launch opened a new window whatever Settings said. New test: `a_folder_shown_for_another_application_opens_in_a_tab_with_its_names_selected` (fails when the selection is dropped); the window-closing test now names the window that closed. `rust-tc doctor` PASS.
+- **Limits:** the newest window stands for the last active one (RUNE does not say which has the focus); marked as a shortcut in `service.rs`.
+- **Not verified yet:** a real FileManager1 call and a second launch, live (next step's replay).
+- **Waiver:** none
+- **Follow-up:** W-173i step 2, the switch itself.
+
 ### 2026-11-21 — W-173h (step 5) Administrator mode replayed on RUNE (AD1–AD4); the title says so
 - **Phase:** 6 Implement
 - **Result:** pass after one fix

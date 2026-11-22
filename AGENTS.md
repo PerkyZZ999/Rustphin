@@ -199,7 +199,7 @@ RUNE (the interface being built in `crates/rustphin-rune`, W-173):
 - The headless `rune::Runtime` carries no modifier state with pointer presses and runs no `poll` or `on_key` by itself: tests call `app::poll`, `app::on_key` and the press handling through `rt.update`.
 - AT-SPI shows RUNE windows only once the session's accessibility bus is enabled (`busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true` on the isolated session's bus), as `QT_LINUX_ACCESSIBILITY_ALWAYS_ON` was for Qt.
 - `RUNE_COMMIT_BUDGET_MS=16` prints every commit over budget with where its time went.
-- The RUNE build serves `org.rustphin.RustphinRune`, never the Qt app's bus name or `FileManager1`, until the switch.
+- The RUNE build serves `org.rustphin.Rustphin` and `FileManager1` since W-173i: test it only in an isolated kwin-mcp session, which has its own session bus, so it never answers the maintainer's desktop.
 
 Testing with kwin-mcp:
 

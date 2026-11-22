@@ -33,6 +33,8 @@ pub struct Ui {
     title: String,
     /// The service that opened the window, told when it closes.
     service: Option<rune::AppHandle<Service>>,
+    /// The service's name for this window.
+    pub(crate) window_key: u64,
     /// The places panel.
     pub places: crate::places::PlacesSide,
     /// The location bar.
@@ -163,6 +165,7 @@ impl Ui {
             forced_opaque,
             title: "Rustphin".to_owned(),
             service: None,
+            window_key: 0,
             places: crate::places::PlacesSide::new(),
             location: crate::toolbar::Location::default(),
             palette: None,
@@ -261,6 +264,16 @@ impl Ui {
     }
 
     /// Whether the window draws its own title bar (Settings, Title bar).
+    /// Opens `folder` in a new tab, with `select` selected once it is
+    /// listed: a later launch or another application's request (Main.qml's
+    /// `openTabs` and `reveal`).
+    pub fn open_tab(&mut self, folder: PathBuf, select: Vec<Vec<u8>>) {
+        self.tabs.open(folder, true);
+        if !select.is_empty() {
+            self.pane_mut().state_mut().select_on_arrival(select);
+        }
+    }
+
     /// The window's title, as Main.qml writes it.
     pub fn window_title(&self) -> String {
         if self.admin_titled {
@@ -366,7 +379,8 @@ pub fn closing(s: &mut Ui, _: &mut Tx) {
         properties.close();
     }
     if let Some(service) = &s.service {
-        service.update(|service: &mut Service, tx| service.closed(tx));
+        let key = s.window_key;
+        service.update(move |service: &mut Service, tx| service.closed(key, tx));
     }
 }
 
@@ -881,8 +895,11 @@ mod tests {
     }
 
     fn names_selected(rt: &Runtime<Ui>) -> Vec<String> {
-        let mut names: Vec<_> = rt
-            .state
+        names_selected_in(&rt.state)
+    }
+
+    fn names_selected_in(s: &Ui) -> Vec<String> {
+        let mut names: Vec<_> = s
             .pane()
             .selected_paths()
             .iter()
@@ -981,6 +998,21 @@ mod tests {
             crate::pane::dragged_paths(pane, documents),
             [dir.path().join("Documents")]
         );
+    }
+
+    /// Another application's "show this file": a new tab on its folder,
+    /// with the file selected once listed.
+    #[test]
+    fn a_folder_shown_for_another_application_opens_in_a_tab_with_its_names_selected() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        fs::write(dir.path().join("Documents/report.txt"), "r").unwrap();
+        let documents = dir.path().join("Documents");
+        rt.update(move |s, _| s.open_tab(documents, vec![b"report.txt".to_vec()]));
+        until(&mut rt, |s| s.title == "Documents");
+        until(&mut rt, |s| !names_selected_in(s).is_empty());
+        assert_eq!(rt.state.tabs.workspace().tabs().count(), 2);
+        assert_eq!(names_selected_in(&rt.state), ["report.txt"]);
     }
 
     #[test]
