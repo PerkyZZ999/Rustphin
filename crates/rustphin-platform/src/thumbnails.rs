@@ -210,14 +210,25 @@ impl ThumbnailCache {
 
     /// Decodes `file` within the limits and scales it down to fit `size`.
     fn render(file: &Path, size: ThumbSize) -> Result<(image::RgbaImage, (u32, u32)), ThumbError> {
-        if fs::metadata(file)?.len() > MAX_FILE_BYTES {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        // Opened without waiting, and checked on the open file: a pipe named
+        // like a picture would otherwise block this worker for good.
+        let opened = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(file)?;
+        let facts = opened.metadata()?;
+        if !facts.is_file() {
+            return Err(ThumbError::Unreadable("not a regular file".to_owned()));
+        }
+        if facts.len() > MAX_FILE_BYTES {
             return Err(ThumbError::TooLarge);
         }
         let unreadable = |error: image::ImageError| match error {
             image::ImageError::Limits(_) => ThumbError::TooLarge,
             other => ThumbError::Unreadable(other.to_string()),
         };
-        let mut reader = image::ImageReader::open(file)?
+        let mut reader = image::ImageReader::new(std::io::BufReader::new(opened))
             .with_guessed_format()
             .map_err(ThumbError::Io)?;
         let mut limits = image::Limits::default();
@@ -460,6 +471,27 @@ mod tests {
             .iter()
             .map(|chunk| (chunk.keyword.clone(), chunk.text.clone()))
             .collect()
+    }
+
+    /// A pipe named like a picture: no thumbnail, and the worker is not
+    /// left waiting for someone to write to it.
+    #[test]
+    fn a_pipe_named_like_a_picture_is_refused_at_once() {
+        let f = fixture();
+        let pipe = f.dir.join("a.png");
+        rustix::fs::mknodat(
+            rustix::fs::CWD,
+            &pipe,
+            rustix::fs::FileType::Fifo,
+            rustix::fs::Mode::from_raw_mode(0o600),
+            0,
+        )
+        .unwrap();
+        let (done, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(f.cache.generate(&pipe, 0, ThumbSize::Normal).is_err());
+        });
+        assert_eq!(answer.recv_timeout(Duration::from_secs(10)), Ok(true));
     }
 
     #[test]
