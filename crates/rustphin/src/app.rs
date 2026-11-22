@@ -2894,6 +2894,17 @@ mod tests {
             .collect()
     }
 
+    /// A text with a character of RUNE's symbol range has it load the
+    /// system's math fonts on the UI thread, some 260 ms (W-184).
+    fn no_symbol_text(rt: &Runtime<Ui>) {
+        for shown in shown_texts(rt) {
+            assert!(
+                !shown.chars().any(|c| matches!(c, '\u{2100}'..='\u{2bff}')),
+                "draw an icon instead: {shown:?}"
+            );
+        }
+    }
+
     /// A click in the middle of the element `key`.
     fn click(rt: &mut Runtime<Ui>, key: &str) {
         let (x, y) = centre(rt, key);
@@ -3224,6 +3235,7 @@ mod tests {
             rows.contains(&"notes.txt becomes n0tes.txt".to_owned()),
             "{rows:?}"
         );
+        no_symbol_text(&rt);
         press_key(&mut rt, Key::Enter);
         until(&mut rt, |_| dir.path().join("n0tes.txt").exists());
         assert!(dir.path().join("D0cuments").is_dir());
@@ -4424,6 +4436,14 @@ mod tests {
             .find(|e| e.role == "dialog")
             .unwrap();
         assert_eq!(dialog.label.as_deref(), Some("Preview of a.txt"));
+        no_symbol_text(&rt);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.role == "group"
+                    && e.label.as_deref() == Some(rustphin_view::preview::KEYS)),
+            "the keys are read out, arrows and all"
+        );
         preview_key(&mut rt, Key::Text(" ".into()));
         assert!(rt.state.preview.is_none());
         assert_eq!(names_selected(&rt), ["a.txt"]);

@@ -46,6 +46,8 @@ pub struct Preview {
     kind: Kind,
     body: Body,
     started: Instant,
+    /// What was read has not reached the screen yet (the frame log).
+    unseen: std::cell::Cell<bool>,
     number: u64,
     cancelled: Arc<AtomicBool>,
 }
@@ -214,6 +216,7 @@ fn show(s: &mut Ui, entry: usize) -> bool {
         kind,
         body: Body::Reading,
         started: Instant::now(),
+        unseen: std::cell::Cell::new(false),
         number,
         cancelled: cancelled.clone(),
         typed,
@@ -270,6 +273,7 @@ fn finished(s: &mut Ui, number: u64, answer: Option<Answer>) {
     if preview.number != number || !matches!(preview.body, Body::Reading) {
         return;
     }
+    preview.unseen.set(true);
     preview.body = match answer {
         Answer::Picture(picture, own) => match s.icons.as_ref() {
             Some(loaded) => Body::Picture {
@@ -315,6 +319,16 @@ pub fn poll(s: &mut Ui, now: Instant) -> bool {
 
 fn close(s: &mut Ui) {
     s.preview = None;
+}
+
+/// For the frame log: the first frame after what was read arrived gives
+/// when Space or an arrow asked, and the entry's bytes.
+pub fn answered(s: &Ui) -> Option<(Instant, u64)> {
+    let preview = s.preview.as_ref()?;
+    preview
+        .unseen
+        .replace(false)
+        .then(|| (preview.started, preview.bytes.unwrap_or(0)))
 }
 
 /// Closes it as the keys do, the icon flying back to its row.
@@ -518,12 +532,31 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         .gap(space::MD)
         .center_y()
         .child(
-            text(rules::KEYS)
-                .font(t.small())
-                .color(t.text_muted)
-                .truncate()
+            row()
                 .grow(1.0)
-                .shrink(),
+                .shrink()
+                .center_y()
+                .gap(space::XS)
+                // Not "text": AccessKit names a text by its value alone.
+                .role("group")
+                .label(rules::KEYS)
+                // Icons, as arrows as text load the system's math fonts (W-184).
+                .child(icon(&icons::ARROW_LEFT, size::ICON_SMALL).color(t.text_muted))
+                .child(icon(&icons::ARROW_UP, size::ICON_SMALL).color(t.text_muted))
+                .child(
+                    text(rules::KEYS_PREVIOUS)
+                        .font(t.small())
+                        .color(t.text_muted),
+                )
+                .child(icon(&icons::ARROW_RIGHT, size::ICON_SMALL).color(t.text_muted))
+                .child(icon(&icons::ARROW_DOWN, size::ICON_SMALL).color(t.text_muted))
+                .child(
+                    text(rules::KEYS_NEXT)
+                        .font(t.small())
+                        .color(t.text_muted)
+                        .truncate()
+                        .shrink(),
+                ),
         )
         .child(text(position).font(t.small_data()).color(t.text_muted));
     let content = col()

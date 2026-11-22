@@ -50,17 +50,17 @@ preview"). Nothing is written and nothing is executed.
 
 - **Priority:** should (v0.2.0, D-040).
 - **Acceptance:**
-  - [ ] Space on a picture shows it within 200 ms for a 12-megapixel JPEG on
+  - [x] Space on a picture shows it within 200 ms for a 12-megapixel JPEG on
     the maintainer's machine; Space or Escape closes it and the focus is where
     it was.
-  - [ ] ←/→ move through the folder in the view's order, the preview following;
+  - [x] ←/→ move through the folder in the view's order, the preview following;
     Enter opens the file with its default application.
-  - [ ] Text shows its first 256 KiB; a 1 GiB text file previews as fast as a
+  - [x] Text shows its first 256 KiB; a 1 GiB text file previews as fast as a
     small one.
   - [ ] A file that cannot be previewed shows its facts and says so; a
     damaged picture says it could not be read; no read blocks the UI thread
     over 16 ms (R-101's rule).
-  - [ ] The card is announced as a dialog named for the entry; every control
+  - [x] The card is announced as a dialog named for the entry; every control
     has a name and the keys work without a pointer (R-107).
 - **Validation:** headless window tests (opening, moving, closing, the
   states), bounded-read unit tests, the frame log while moving through a

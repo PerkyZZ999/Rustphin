@@ -1,5 +1,19 @@
 # Validation evidence
 
+### 2026-11-22 — W-181c, W-184 The quick preview on screen; its first-open freeze
+- **Phase:** 6 Implement
+- **Result:** pass, with one criterion failing (W-185)
+- **Found:** the first preview of a process took 302.2 ms, with a 286.6 ms commit of text layout. Timed on the bundled fonts (a throwaway test): the footer's arrows 266.8 ms and batch rename's arrow 257.3 ms, the same line without arrows 0.06 ms; having walked the font folders first changed nothing (263.2 ms).
+- **Fix (W-184):** those arrows are Lucide icons. Both regression tests failed on the characters first, then passed. The footer's accessible name, empty over AT-SPI after that, is fixed and was read back.
+- **Measured** (release, isolated KWin at 60 Hz, 4000 × 3000 JPEGs of 3.8 MiB): first preview of a process 102.2 ms (twice); moving 98.1–113.9 ms; small picture 20.7, damaged 12.0, source 11.7, 1 GiB text 17.8–22.9 ms or 18.6 while moving, SVG facts 6.8 ms; no commit over 16 ms in those runs.
+- **Seen:** QP1–QP4: pictures, the arrows both ways, the damaged picture's words, text, paging, "No preview for this type." for an `.iso` and an SVG, a folder's 30 items and 20 names, Escape and Space closing on the entry, Enter starting a fixture application with that one file, the focused dialog named for the entry, Tab to its button; batch rename's arrows as icons.
+- **Failing (W-185):** a file named with → as the first of a process: 308.2 ms commit, first entries 380.7 ms; a previewed text holding →: 266.1 ms commit, preview 283.3 ms. R-101's 16 ms criterion is unticked and R-023's fourth stays open.
+- **Scroll benchmark** (20,000 entries, after W-183): two runs, each 2 of 1,200 intervals dropped (0.17%), PASS.
+- **Gate:** `rust-tc validate` PASS (doctor with 1,333 tests; 500,000 entries: first 3.9 ms, sorted 198.3 ms, re-sort 88.1 ms; palette at most 2.1 ms).
+- **Not verified:** the smallest window on screen (tested headlessly); a physical display; the blurred theme behind the card; the five other labelled text roles (W-186); Orca.
+- **Waiver:** none
+- **Follow-up:** W-185, W-186.
+
 ### 2026-11-22 — W-181b The quick preview's card, keys and motion
 - **Phase:** 6 Implement
 - **Result:** pass, headlessly

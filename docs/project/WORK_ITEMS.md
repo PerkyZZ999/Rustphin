@@ -27,16 +27,19 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 - [x] W-178 — Undo what can be undone of an operation that also replaced or deleted something (ROADMAP S13, 2026-11-22): the rest is reverted, the replaced or deleted entries (and what was moved onto a replaced name) stay, and the notice names them.
 - [x] W-182 — Every test gets a throwaway home, runtime folder and bus address from the runner (2026-11-22): fixing the settings fallback alone had left tests writing thumbnail markers into the real home.
 - [x] W-183 — The keyboard's row scrolls into view in the file list, the palette and menus (found in W-180d, broken since W-173e; 2026-11-22).
+- [x] W-184 — The first preview and batch rename froze 260–290 ms: their arrows, as text, made RUNE load system fonts. They are icons now (found in W-181c, 2026-11-22).
+- [ ] W-185 — A symbol (U+2100–2BFF: → ✓ ★ …) in a file name or previewed text stops the UI thread 266–308 ms, once per process: RUNE makes fontconfig's collection on that thread (RUNE_NOTES.md, gap 8). Needs a change to RUNE, so a planned work item of its own (the pinned revision); reopens R-101's 16 ms criterion.
+- [ ] W-186 — An element with `role("text")` and a label has no accessible name over AT-SPI (seen on the preview's footer, fixed there). Five other uses are in `drive_view` and Settings, not yet read over AT-SPI.
 - [ ] W-179 — S14 packaging: `packaging/arch/PKGBUILD` (`rustphin-git`) and `assets/org.rustphin.Rustphin.service` written 2026-11-22; built with makepkg from the local repository (VALIDATION.md). Open: installing the package and running it (the maintainer's step, with the AUR).
 - [x] W-180 — S15 service menus (SERVICE_MENUS_PLAN.md, R-022, approved as D-044, corrected as D-045):
   - [x] W-180a — finding, parsing and matching, with fixtures and the `service_menu` fuzz target (2026-11-22).
   - [x] W-180b — placement in the context menu and the palette; launching (2026-11-22).
   - [x] W-180c — Settings › Context menu and the saved switches (2026-11-22).
   - [x] W-180d — scenarios SM1–SM5 and the documents (2026-11-22).
-- [ ] W-181 — S16 quick preview (QUICK_PREVIEW_PLAN.md, R-023, approved as D-044, corrected as D-045), after W-180:
+- [x] W-181 — S16 quick preview (QUICK_PREVIEW_PLAN.md, R-023, approved as D-044, corrected as D-045), after W-180:
   - [x] W-181a — what previews as what, and the bounded reads (2026-11-22).
   - [x] W-181b — the card, its keys, motion and accessibility (2026-11-22).
-  - [ ] W-181c — scenarios QP1–QP4, measurements and the documents.
+  - [x] W-181c — scenarios QP1–QP4, measurements and the documents (2026-11-22; R-023 has one criterion open, on W-185).
 
 ## Queue
 - [x] W-072 — Namespace durability audit complete in W-072a/b/c: configuration writes, cross-filesystem destination/source ordering, and batch-journal publication/removal sync. Delayed errors preserve visible state; barriers and late errors fault-tested (401-test XFS full gate). Physical power loss, partial-source namespace durability and R-103 immediate-after-kill batch semantics remain unproved; no criterion waived.

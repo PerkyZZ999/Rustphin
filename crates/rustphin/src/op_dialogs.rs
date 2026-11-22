@@ -490,12 +490,19 @@ fn batch(s: &Ui, state: &BatchRename, fields: &[TextEdit; 5], window: [f32; 2]) 
                 ),
             )
             .child(
-                el().w_frac(0.5).child(
-                    text(format!("\u{2192} {}", preview.to))
-                        .font(t.data())
-                        .color(ink)
-                        .truncate_middle(),
-                ),
+                row()
+                    .w_frac(0.5)
+                    .center_y()
+                    .gap(space::XS)
+                    // An icon, as an arrow as text loads system fonts (W-184).
+                    .child(icon(&icons::ARROW_RIGHT, size::ICON_SMALL).color(ink))
+                    .child(
+                        text(preview.to.clone())
+                            .font(t.data())
+                            .color(ink)
+                            .truncate_middle()
+                            .shrink(),
+                    ),
             )
     });
     // The dialog is at most 560 points high, as the Qt one: the preview

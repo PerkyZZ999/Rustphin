@@ -1334,7 +1334,8 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   20 px lines and 48 px line numbers in `text-muted`, a folder's count and
   first names, or the facts under the 48 px icon, the name and what happened.
   While reading: a still block in `hover` that pulses gently and "Reading the
-  picture…", no spinner. A 28 px foot: the keys, and "3 of 24". The entry's
+  picture…", no spinner. A 28 px foot: the keys (the arrows as 12 px icons,
+  never as characters, W-184), and "3 of 24". The entry's
   icon flies between its row and the head (`reflow`); the body cross-fades
   (`settle`).
 - **Drive Properties** (`drive_view`, W-153): title "<name> —
@@ -1645,7 +1646,9 @@ settings…", which opens Settings › Context menu: a panel of rows, each an
 action's icon, name, where it comes from in small muted text, and a switch.
 
 The quick preview (S16) is built as "Quick preview" above says. Mockup 42's
-footer names only ← and →; the build names ↑ and ↓ too (D-044).
+footer names only ← and →; the build names ↑ and ↓ too (D-044), all four as
+`arrow-*` icons, and batch rename's arrow before a new name is `arrow-right`
+(W-184).
 
 Where the build differs from this document today:
 

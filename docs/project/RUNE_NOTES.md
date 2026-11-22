@@ -74,6 +74,13 @@ Confirmed in the source at `c6df83fe`:
 5. **Window position:** cannot be set or read on Wayland (as with Qt).
 6. **Interactive layer-shell overlays:** unavailable on Wayland (not needed).
 7. **Media playback and recording:** none on Linux (not needed today).
+8. **System fonts load on the UI thread:** the first text with a character
+   in U+2100–2BFF (arrows, ✓, ★; also when a bundled face covers it) or
+   one the bundled faces lack has fontconfig's collection made in a
+   thread-local of `fonts/system_fonts/fontconfig.rs`: 257–308 ms, once per
+   process. A worker cannot warm a thread-local, and walking the font
+   folders first changes nothing (W-184). Rustphin's own words use icons for
+   such characters; file names and file contents wait on W-185.
 
 Rustphin closes 1–3 itself in `rustphin-platform`, on Rune's own Wayland
 connection, the way D-010 did for GPUI: `ext-background-effect-v1` for blur

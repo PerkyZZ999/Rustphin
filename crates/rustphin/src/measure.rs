@@ -1,5 +1,5 @@
 //! The frame log and scroll benchmark of AGENTS.md on RUNE (R-101, D-019,
-//! W-073g, W-085): with `RUSTPHIN_FRAME_LOG` each opened folder logs a "first
+//! W-073g, W-085; a "preview" line for each quick preview, R-023): with `RUSTPHIN_FRAME_LOG` each opened folder logs a "first
 //! entries" line, from asking for the listing to the frame that showed its
 //! rows; with `RUSTPHIN_SCROLL_BENCH` the list also scrolls itself once a
 //! folder of more than 1,000 entries has loaded, and every 1,200 frames a
@@ -139,6 +139,12 @@ pub fn drawn(rt: &Runtime<Ui>) {
         return;
     }
     s.measure.frame_drawn(Instant::now());
+    if let Some((asked, bytes)) = crate::preview::answered(s) {
+        eprintln!(
+            "rustphin: preview: {:.1} ms to the frame showing it, {bytes} bytes",
+            asked.elapsed().as_secs_f64() * 1e3,
+        );
+    }
     if let Some((asked, rows, loading)) = s.pane().answered() {
         eprintln!(
             "rustphin: first entries: {:.1} ms to the frame showing {rows} rows{}, own memory {} kB",

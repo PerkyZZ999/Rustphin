@@ -17,8 +17,13 @@ pub const READS: usize = 2;
 pub const UPSCALE: f32 = 2.0;
 /// The share of the window the card fills (D-044).
 pub const SHARE: f32 = 0.8;
-/// The keys, under the preview.
-pub const KEYS: &str = "\u{2190}\u{2191} previous \u{b7} \u{2192}\u{2193} next \u{b7} Enter opens \u{b7} Space or Escape closes";
+/// The keys under the preview, as they are read out.
+pub const KEYS: &str =
+    "Left or Up previous, Right or Down next, Enter opens, Space or Escape closes";
+/// What follows the footer's left and up arrows, which are icons (W-184).
+pub const KEYS_PREVIOUS: &str = "previous \u{b7}";
+/// What follows the footer's right and down arrows.
+pub const KEYS_NEXT: &str = "next \u{b7} Enter opens \u{b7} Space or Escape closes";
 /// What the facts say of a type that has no preview.
 pub const NO_PREVIEW: &str = "No preview for this type.";
 /// What the facts say of a read that took longer than [`READ_TIME`].

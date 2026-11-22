@@ -804,3 +804,20 @@ service menus show too: choose only the fixture's actions.
 | SM3 | Right-click the extensionless program, and the `.ttf` | Actions offers Run In Konsole for the program and Install… for the font (where installed) |
 | SM4 | Actions › Context menu settings…; switch one action off; `rustphin --quit`; start again; right-click | Settings opens at Context menu, each action with icon, name, origin and switch; the action is gone from the menu after the restart |
 | SM5 | In a folder of 80 files press End; in a long context menu press Up; in the palette press Down twelve times | The keyboard's row is in view each time (W-183) |
+
+## Quick preview (S16, R-023, W-181)
+
+Fixture, in the isolated home: a folder with four 4000 × 3000 JPEGs of about
+4 MB, a small PNG, a damaged PNG, a source file, a 1 GiB sparse text file, an
+`.iso`, a text file without an extension, an SVG and a folder of 30 files; a
+`.desktop` file made the default for `text/plain` that writes its arguments
+to a file (Enter starts the real default application otherwise). Run with
+`RUSTPHIN_FRAME_LOG=1 RUNE_COMMIT_BUDGET_MS=16`, in a fresh process: the first
+preview is the one that can stall.
+
+| ID | Steps | Expect |
+|---|---|---|
+| QP1 | Click a photo, Space; Right, Down, Left, Up | The picture within 200 ms each time ("preview" lines), no commit over 16 ms; header, "2 of 12"; the arrows move both ways in the view's order |
+| QP2 | Move on through the other files; Page Down on the large text | The small picture at most twice its size; the damaged one says it could not be read, with facts; source and the extensionless file as text; the 1 GiB text as fast, "Showing the first 256 KiB."; the `.iso` and the SVG say "No preview for this type."; the text scrolls a page |
+| QP3 | Escape; Home; Space; Space; then Space on the text and Enter | The focus is on the entry previewed last; the folder shows "30 items" and 20 names; Space closes; Enter starts the fixture with that one file and closes |
+| QP4 | With the accessibility bus on: open, read the tree, press Tab | A focused dialog "Preview of <name>"; Open with and Close are named buttons and Tab reaches them; the footer's keys have a name |
