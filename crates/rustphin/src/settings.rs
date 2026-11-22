@@ -69,6 +69,20 @@ pub fn reset(page: Page, service: Option<&rune::AppHandle<Service>>) -> After {
     settled(applied, service)
 }
 
+/// Switches the service menus' action `id` on or off.
+pub fn show_service(id: &str, shown: bool, service: Option<&rune::AppHandle<Service>>) {
+    let changed =
+        crate::prefs::with(|store| store.update(|settings| settings.set_service_shown(id, shown)));
+    settled(
+        if changed.any {
+            Applied::Changed
+        } else {
+            Applied::Nothing
+        },
+        service,
+    );
+}
+
 /// Changes the toolbar's items with `edit` and saves them.
 pub fn change_toolbar(
     edit: impl FnOnce(&mut rustphin_view::toolbar_items::Toolbar),

@@ -33,6 +33,8 @@ pub enum Launch {
     Properties(PathBuf),
     /// The Settings window, or the one open brought forward.
     Settings,
+    /// The same, at this page.
+    SettingsPage(rustphin_view::settings_form::Page),
     /// A file handed to an application: its type's default, or the one
     /// with this desktop id (Open with).
     Open {
@@ -75,7 +77,8 @@ pub fn launch(s: &mut Ui, what: Launch) {
         Launch::Remote { address, new_tab } => crate::remote::open(s, address, new_tab),
         Launch::RemotePane { at, address } => crate::remote::open_in(s, at, address),
         Launch::Properties(path) => crate::properties::open_window(s, path),
-        Launch::Settings => crate::settings_window::open_window(s),
+        Launch::Settings => crate::settings_window::open_window(s, None),
+        Launch::SettingsPage(page) => crate::settings_window::open_window(s, Some(page)),
         Launch::Open { path, app } => s.poster().spawn(
             "rustphin-open",
             move || match app {

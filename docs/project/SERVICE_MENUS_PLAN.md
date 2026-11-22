@@ -65,8 +65,10 @@ The trash and administrator mode offer none (an
 action would run as the user on files the user may not own). The palette
 lists them as commands ("Actions: Rotate Right") when the selection matches.
 
-Settings gains a **Context menu** page listing every service menu found, with
-the application that installed it and a switch; switched-off actions are
+Settings gains a **Context menu** page listing every action found, with a
+switch and where it comes from (the program it starts, or the user's own
+folder: which package installed a file is not knowable without a package
+manager); Actions ends with a row that opens that page. Switched-off actions are
 saved in `settings.toml` (`context_menu.hidden = ["file.desktop:action"]`),
 listed in PRIVACY.md.
 

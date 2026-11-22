@@ -75,6 +75,9 @@ pub struct SettingsUi {
     own_title_bar: bool,
     titled: bool,
     revision: u64,
+    /// The icons of service menus' actions, as loaded for this window.
+    icons: Option<crate::types::Icons>,
+    scale: std::cell::Cell<f32>,
 }
 
 impl SettingsUi {
@@ -123,6 +126,8 @@ impl SettingsUi {
             own_title_bar,
             titled: false,
             revision: crate::prefs::revision(),
+            icons: None,
+            scale: std::cell::Cell::new(1.0),
         }
     }
 
@@ -145,11 +150,25 @@ impl SettingsUi {
         );
     }
 
+    /// Reads the service menus again, off the UI thread, so a file just
+    /// added shows on the page.
+    fn read_services(&self) {
+        #[cfg(not(test))]
+        self.poster().spawn(
+            "rustphin-settings-services",
+            crate::services::read,
+            |_, ()| {},
+        );
+    }
+
     /// Shows page `page`.
     pub fn choose(&mut self, page: Page) {
         self.page = page;
         self.licence = false;
         self.choosing = None;
+        if page == Page::ContextMenu {
+            self.read_services();
+        }
     }
 
     /// The page `delta` steps away among those the search finds.
@@ -232,8 +251,11 @@ fn login(on: bool) {
 }
 
 /// Opens the Settings window of the window `s`, unless it has one open.
-pub fn open_window(s: &mut crate::app::Ui) {
-    if s.settings.is_some() {
+pub fn open_window(s: &mut crate::app::Ui, page: Option<Page>) {
+    if let Some(open) = &s.settings {
+        if let Some(page) = page {
+            open.update(move |settings: &mut SettingsUi, _| settings.choose(page));
+        }
         return;
     }
     let poster = s.poster();
@@ -246,6 +268,9 @@ pub fn open_window(s: &mut crate::app::Ui) {
         poster.post(move |ui| crate::places::edit_group(ui, edit));
     }));
     settings.groups = crate::places::group_lines(s);
+    if let Some(page) = page {
+        settings.page = page;
+    }
     let (spec, handle) = window("settings".to_owned(), settings);
     rune::open_window(spec);
     s.settings = Some(handle);
@@ -297,8 +322,12 @@ pub fn run_tools(rune_args: Vec<String>) {
 
 fn setup(s: &mut SettingsUi, waker: Waker) {
     s.inbox = Inbox::new(Some(waker.clone()));
+    s.icons = Some(crate::types::Icons::new(waker.clone()));
     crate::prefs::watch(waker);
     s.read_facts();
+    if s.page == Page::ContextMenu {
+        s.read_services();
+    }
 }
 
 /// Takes what the workers found and a change of the settings.
@@ -354,6 +383,7 @@ pub const NAV: &str = "settings/pages";
 
 /// The window.
 pub fn view(s: &SettingsUi, cx: &mut rune::Cx<SettingsUi>) -> El {
+    s.scale.set(cx.env().scale);
     crate::motion::follow_setting(cx);
     let t = &s.theme;
     let narrow = cx
@@ -674,6 +704,7 @@ fn page_view(s: &SettingsUi, groups: &[Group]) -> El {
     column = match s.page {
         Page::Toolbar => column.child(pages::toolbar(s)),
         Page::Places => column.child(pages::groups(s)),
+        Page::ContextMenu => column.child(pages::service_menus(s)),
         Page::Shortcuts => column.child(pages::shortcuts(s)),
         Page::About => column.child(pages::about(s)),
         _ => column,

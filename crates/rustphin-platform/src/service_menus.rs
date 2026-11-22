@@ -160,7 +160,12 @@ impl ServiceMenus {
         &self.skipped
     }
 
-    /// Every action found, for Settings.
+    /// Every menu found, for Settings.
+    pub fn menus(&self) -> &[ServiceMenu] {
+        &self.menus
+    }
+
+    /// Every action found.
     pub fn actions(&self) -> impl Iterator<Item = &Action> {
         self.menus
             .iter()
@@ -237,6 +242,11 @@ impl ServiceMenus {
 }
 
 impl Action {
+    /// The file it was read from.
+    pub fn file(&self) -> &Path {
+        &self.file
+    }
+
     /// The program it starts, by its file name, for Settings.
     pub fn program(&self) -> Option<String> {
         let program = apps::split_exec(&self.exec)?.into_iter().next()?;

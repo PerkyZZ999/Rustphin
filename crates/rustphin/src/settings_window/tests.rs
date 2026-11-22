@@ -438,3 +438,28 @@ fn the_chosen_look_s_outline_glides_to_the_other_tile() {
         "{glass} {between} {opaque}"
     );
 }
+
+#[test]
+fn the_context_menu_page_switches_an_action_off_and_resets() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let data = tempfile::tempdir().unwrap();
+    let folder = data.path().join("kio/servicemenus");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("count.desktop");
+    std::fs::write(
+        &file,
+        "[Desktop Entry]\nMimeType=all/all;\nActions=go\n[Desktop Action go]\nName=Count\nExec=count %F\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::services::install(rustphin_platform::service_menus::ServiceMenus::load(&[
+        data.path().to_owned(),
+    ]));
+    let (mut rt, _closed) = window();
+    rt.update(|s, _| s.choose(Page::ContextMenu));
+    click(&mut rt, "settings/service-switch/count.desktop:go");
+    let hidden = || crate::prefs::with(|store| store.settings().hidden_services().to_vec());
+    assert_eq!(hidden(), ["count.desktop:go"]);
+    click(&mut rt, "settings/reset");
+    assert!(hidden().is_empty());
+}

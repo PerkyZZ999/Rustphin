@@ -365,6 +365,15 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                         run_service(s, choice.id);
                         true
                     }
+                    MenuCommand::ContextMenuSettings => {
+                        crate::launch::launch(
+                            s,
+                            crate::launch::Launch::SettingsPage(
+                                rustphin_view::settings_form::Page::ContextMenu,
+                            ),
+                        );
+                        true
+                    }
                     MenuCommand::ChooseApplication => {
                         if let [path] = crate::pane_ops::selected_paths(s).as_slice() {
                             crate::chooser::open(s, path.clone(), false);

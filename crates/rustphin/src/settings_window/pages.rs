@@ -840,3 +840,104 @@ fn open_settings_folder() {
         });
     }
 }
+
+/// Settings › Context menu: a switch for every service menu's action
+/// (S15, mockup 41c).
+pub fn service_menus(s: &SettingsUi) -> El {
+    let t = &s.theme;
+    let found = crate::services::get();
+    let hidden = crate::prefs::with(|store| store.settings().hidden_services().to_vec());
+    let own = rustphin_platform::xdg::data_home();
+    let listed = found.as_ref().map_or_else(Vec::new, |found| {
+        rustphin_view::service_menus::switches(found.menus.menus(), &hidden, own.as_deref())
+    });
+    let mut lines: Vec<El> = Vec::new();
+    for (at, switch) in listed.into_iter().enumerate() {
+        if at > 0 {
+            lines.push(widgets::divider(t));
+        }
+        let image = found
+            .as_ref()
+            .and_then(|found| found.icon(&switch.id))
+            .zip(s.icons.as_ref())
+            .map(|(path, loaded)| {
+                el().size(size::ICON, size::ICON)
+                    .pixels(loaded.picture(&path, size::ICON, s.scale.get()).pixels())
+            });
+        let id = switch.id.clone();
+        lines.push(
+            row()
+                .key(format!("settings/service/{}", switch.id))
+                .w_full()
+                .min_h(size::SETTING_LINE - size::HAIRLINE)
+                .px(space::LG)
+                .py(space::SM)
+                .gap(space::MD)
+                .center_y()
+                .child(
+                    image.unwrap_or_else(|| {
+                        icon(&icons::APP_WINDOW, size::ICON).color(t.text_muted)
+                    }),
+                )
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .child(
+                            text(switch.name.clone())
+                                .font(t.body())
+                                .color(t.text)
+                                .wrap(),
+                        )
+                        .child(
+                            text(switch.detail.clone())
+                                .font(t.small())
+                                .color(t.text_muted)
+                                .wrap(),
+                        ),
+                )
+                .child(super::switch_with(
+                    t,
+                    &format!("settings/service-switch/{}", switch.id),
+                    &switch.name,
+                    &switch.detail,
+                    switch.on,
+                    true,
+                    move |s: &mut SettingsUi, on| {
+                        crate::settings::show_service(&id, on, s.service.as_ref());
+                    },
+                )),
+        );
+    }
+    if lines.is_empty() {
+        let words = if found.is_some() {
+            "No service menus are installed. Applications add them; your own go in \
+             ~/.local/share/kio/servicemenus and must be executable."
+        } else {
+            "Reading the service menus\u{2026}"
+        };
+        lines.push(
+            el().w_full()
+                .px(space::LG)
+                .py(space::MD)
+                .child(text(words).font(t.small()).color(t.text_muted).wrap()),
+        );
+    }
+    col()
+        .w_full()
+        .gap(space::SM)
+        .child(widgets::section(
+            t,
+            "Service menus",
+            "Actions other applications add to the context menu. Turn off the ones you do not use.",
+            true,
+            lines,
+        ))
+        .child(
+            text("A file of your own must be executable to be offered.")
+                .font(t.small())
+                .color(t.text_muted)
+                .wrap(),
+        )
+}

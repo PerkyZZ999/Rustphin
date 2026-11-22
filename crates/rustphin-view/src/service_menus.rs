@@ -74,8 +74,13 @@ struct Gathered<'a> {
 /// Where the actions of `menus` go: top-level ones in the menu, the others
 /// in Actions, Important ones first; in each, submenus before single
 /// actions, sorted by name between separators (SERVICE_MENUS_PLAN.md).
-/// `icon` finds an action's icon file.
-pub fn rows(menus: &[&ServiceMenu], icon: impl Fn(&Action) -> Option<Arc<Path>>) -> ServiceRows {
+/// Those in `hidden` (Settings › Context menu) are left out; `icon` finds
+/// an action's icon file.
+pub fn rows(
+    menus: &[&ServiceMenu],
+    hidden: &[String],
+    icon: impl Fn(&Action) -> Option<Arc<Path>>,
+) -> ServiceRows {
     let mut lists: [Gathered<'_>; 3] = Default::default();
     for menu in menus {
         let list = &mut lists[match menu.priority {
@@ -87,7 +92,10 @@ pub fn rows(menus: &[&ServiceMenu], icon: impl Fn(&Action) -> Option<Arc<Path>>)
             Some(name) => list.submenus.entry(name).or_default(),
             None => &mut list.single,
         }
-        .extend(&menu.items);
+        .extend(menu.items.iter().filter(|item| match item {
+            Item::Action(action) => !hidden.contains(&action.id),
+            Item::Separator => true,
+        }));
     }
     let [top, important, normal] = lists;
     let mut rows = ServiceRows::default();
@@ -147,6 +155,60 @@ fn sorted(items: &[&Item], icon: &impl Fn(&Action) -> Option<Arc<Path>>) -> Vec<
         }));
     }
     entries
+}
+
+/// One action as Settings › Context menu lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceSwitch {
+    /// The action's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Where it comes from: the program it starts, or the user's own
+    /// folder with the file's name, and the submenu it is in.
+    pub detail: String,
+    /// It is offered.
+    pub on: bool,
+}
+
+/// Every action of `menus` by name, as Settings lists them. `own` is the
+/// user's data folder.
+pub fn switches(
+    menus: &[ServiceMenu],
+    hidden: &[String],
+    own: Option<&Path>,
+) -> Vec<ServiceSwitch> {
+    let mut switches = Vec::new();
+    let mut seen = HashSet::new();
+    for menu in menus {
+        for item in &menu.items {
+            let Item::Action(action) = item else { continue };
+            if !seen.insert(&action.id) {
+                continue;
+            }
+            let file = action.file();
+            let file_name = file.file_name().unwrap_or_default().to_string_lossy();
+            let mut detail = if own.is_some_and(|own| file.starts_with(own)) {
+                format!("Your own folder \u{b7} {file_name}")
+            } else {
+                action.program().map_or_else(
+                    || file_name.into_owned(),
+                    |program| format!("Starts {program}"),
+                )
+            };
+            if let Some(submenu) = &menu.submenu {
+                detail.push_str(&format!(" \u{b7} in {submenu}"));
+            }
+            switches.push(ServiceSwitch {
+                id: action.id.clone(),
+                name: action.name.clone(),
+                detail,
+                on: !hidden.contains(&action.id),
+            });
+        }
+    }
+    switches.sort_by_cached_key(|switch| (switch.name.to_lowercase(), switch.id.clone()));
+    switches
 }
 
 /// A selection as service menus match it.
@@ -211,7 +273,7 @@ mod tests {
     }
 
     fn placed(menus: &[ServiceMenu]) -> ServiceRows {
-        rows(&menus.iter().collect::<Vec<_>>(), |_| None)
+        rows(&menus.iter().collect::<Vec<_>>(), &[], |_| None)
     }
 
     #[test]
@@ -265,6 +327,46 @@ mod tests {
             ],
         )]);
         assert_eq!(words(&rows.actions), ["A", "b", "-", "c", "d"]);
+    }
+
+    #[test]
+    fn a_switched_off_action_leaves_and_so_does_the_submenu_it_empties() {
+        let menus = [
+            menu("X-KDE-Submenu=Send to", &["Phone"]),
+            menu("", &["Count", "Find"]),
+        ];
+        let hidden = [
+            "Phone.desktop:Phone".to_owned(),
+            "Count-Find.desktop:Count".to_owned(),
+        ];
+        let rows = rows(&menus.iter().collect::<Vec<_>>(), &hidden, |_| None);
+        assert_eq!(words(&rows.actions), ["Find"]);
+    }
+
+    #[test]
+    fn settings_list_says_where_each_action_is_from_and_whether_it_is_on() {
+        let menus = [
+            menu("X-KDE-Submenu=Send to", &["Phone"]),
+            menu("", &["Count"]),
+        ];
+        let hidden = ["Phone.desktop:Phone".to_owned()];
+        let shown = |own: Option<&Path>| -> Vec<(String, String, bool)> {
+            switches(&menus, &hidden, own)
+                .into_iter()
+                .map(|switch| (switch.name, switch.detail, switch.on))
+                .collect()
+        };
+        assert_eq!(
+            shown(None),
+            [
+                ("Count".into(), "Starts run".into(), true),
+                ("Phone".into(), "Starts run \u{b7} in Send to".into(), false),
+            ]
+        );
+        assert_eq!(
+            shown(Some(Path::new("/menus")))[0].1,
+            "Your own folder \u{b7} Count.desktop"
+        );
     }
 
     #[test]

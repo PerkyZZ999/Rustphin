@@ -37,6 +37,8 @@ pub enum MenuCommand {
     OpenWith(AppChoice),
     /// Run this service menu's action on the selection (S15).
     Service(crate::service_menus::ServiceChoice),
+    /// Settings at its Context menu page, at the foot of Actions (S15).
+    ContextMenuSettings,
     /// Choose any installed application to open the file with (Dolphin's
     /// "Other Application…", W-169).
     ChooseApplication,
@@ -191,6 +193,7 @@ impl MenuCommand {
             Self::EmptyTrash => P::EmptyTrash,
             Self::OpenWith(_)
             | Self::Service(_)
+            | Self::ContextMenuSettings
             | Self::ChooseApplication
             | Self::OpenTrash(_)
             | Self::NewFromTemplate { .. } => return None,
@@ -225,6 +228,7 @@ impl MenuCommand {
             Self::Open => I::SquareArrowOutUpRight,
             Self::OpenWith(_) | Self::Service(_) => I::AppWindow,
             Self::ChooseApplication => I::LayoutGrid,
+            Self::ContextMenuSettings => I::Settings,
             Self::Cut => I::Scissors,
             Self::Copy => I::Copy,
             Self::Paste => I::ClipboardPaste,
@@ -556,10 +560,17 @@ fn selection_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
     if !facts.in_trash && !facts.as_administrator {
         entries.extend(facts.services.top.iter().cloned());
         if !facts.services.actions.is_empty() {
+            let mut items = facts.services.actions.clone();
+            items.push(MenuEntry::Separator);
+            items.push(item(
+                "Context menu settings\u{2026}",
+                MenuCommand::ContextMenuSettings,
+                true,
+            ));
             entries.push(MenuEntry::Submenu {
                 label: "Actions".to_owned(),
                 icon: crate::icons::Icon::Menu,
-                items: facts.services.actions.clone(),
+                items,
             });
         }
     }
@@ -1008,6 +1019,25 @@ pub(crate) mod tests {
                 "{shown:?}"
             );
         }
+    }
+
+    #[test]
+    fn actions_ends_with_the_way_to_switch_them_off() {
+        let menu = context_menu(&facts(|f| f.services.actions = vec![service("Count")]));
+        let items = menu
+            .iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Submenu { label, items, .. } if label == "Actions" => Some(items),
+                _ => None,
+            })
+            .unwrap();
+        assert!(matches!(
+            items.last(),
+            Some(MenuEntry::Item {
+                command: MenuCommand::ContextMenuSettings,
+                ..
+            })
+        ));
     }
 
     #[test]

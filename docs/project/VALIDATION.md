@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-22 — W-180c Settings › Context menu
+- **Phase:** 6 Implement
+- **Result:** pass, headlessly
+- **Evidence:** settings round trip, switching an action off (its menu row and an emptied submenu leave), the page's switch and Reset clicked in the headless Settings window, the Actions row that opens the page. 11 hand mutations: each fails a test. Two tests that pinned the page list were updated for the new page.
+- **Not verified:** on screen, and after a real restart (W-180d).
+- **Waiver:** none
+- **Follow-up:** W-180d.
+
 ### 2026-11-22 — W-180b Service menus in the context menu and the palette
 - **Phase:** 6 Implement
 - **Result:** pass, headlessly

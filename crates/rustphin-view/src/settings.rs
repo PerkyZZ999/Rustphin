@@ -32,7 +32,17 @@ pub struct Settings {
     confirm: Confirm,
     places: Places,
     toolbar: ToolbarSaved,
+    context_menu: ContextMenuSaved,
     view: View,
+}
+
+/// What the context menu leaves out (S15).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct ContextMenuSaved {
+    /// The service menus' actions switched off, by `file.desktop:action`.
+    #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "lenient")]
+    hidden: Vec<String>,
 }
 
 /// The toolbar's items as ids, and those that show words (W-106f). Empty
@@ -551,6 +561,7 @@ impl Settings {
             confirm: Confirm::default(),
             places: Places::default(),
             toolbar: ToolbarSaved::default(),
+            context_menu: ContextMenuSaved::default(),
             view: View {
                 mode: match mode {
                     ViewMode::Icons => Mode::Icons,
@@ -801,6 +812,27 @@ impl Settings {
         self.version = VERSION;
     }
 
+    /// The service menus' actions switched off, by their ids.
+    pub fn hidden_services(&self) -> &[String] {
+        &self.context_menu.hidden
+    }
+
+    /// Switches the service menus' action `id` on (`shown`) or off.
+    pub fn set_service_shown(&mut self, id: &str, shown: bool) {
+        self.context_menu.hidden.retain(|hidden| hidden != id);
+        if !shown {
+            self.context_menu.hidden.push(id.to_owned());
+            self.context_menu.hidden.sort();
+        }
+        self.version = VERSION;
+    }
+
+    /// Every service menu's action on again.
+    pub fn reset_context_menu(&mut self) {
+        self.context_menu = ContextMenuSaved::default();
+        self.version = VERSION;
+    }
+
     /// The places panel's choices.
     pub fn places(&self) -> PlacesChoice {
         PlacesChoice {
@@ -975,6 +1007,19 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn switched_off_service_actions_survive_a_restart() {
+        let mut settings = Settings::default();
+        settings.set_service_shown("b.desktop:go", false);
+        settings.set_service_shown("a.desktop:go", false);
+        settings.set_service_shown("b.desktop:go", false);
+        let again = Settings::parse(&settings.to_toml());
+        assert_eq!(again.hidden_services(), ["a.desktop:go", "b.desktop:go"]);
+        settings.set_service_shown("a.desktop:go", true);
+        assert_eq!(settings.hidden_services(), ["b.desktop:go"]);
+        assert!(Settings::not_understood(&settings.to_toml()).is_empty());
+    }
 
     #[test]
     fn glass_needs_the_look_the_run_and_the_desktop_to_agree() {

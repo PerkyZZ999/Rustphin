@@ -4074,6 +4074,36 @@ mod tests {
     }
 
     #[test]
+    fn an_action_switched_off_in_settings_leaves_the_next_menu() {
+        install_services(&[("count", "MimeType=inode/directory;", &["Count"])]);
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        crate::settings::show_service("count.desktop:Count", false, None);
+        let at = entry_at(&mut rt, "Documents");
+        right_click(&mut rt, at);
+        assert!(!menu_labels(&rt).iter().any(|label| label == "Actions"));
+    }
+
+    #[test]
+    fn actions_opens_settings_at_the_context_menu_page() {
+        install_services(&[("count", "MimeType=inode/directory;", &["Count"])]);
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let at = entry_at(&mut rt, "Documents");
+        right_click(&mut rt, at);
+        rt.update(|s, _| s.menu.as_mut().unwrap().open_submenu("Actions"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        click_menu_row(&mut rt, "Context menu settings\u{2026}");
+        assert_eq!(
+            rt.state.launched,
+            vec![crate::launch::Launch::SettingsPage(
+                rustphin_view::settings_form::Page::ContextMenu
+            )]
+        );
+    }
+
+    #[test]
     fn the_palette_runs_a_matching_service_action() {
         install_services(&[("count", "MimeType=inode/directory;", &["Count"])]);
         let (dir, mut rt) = window();

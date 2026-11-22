@@ -1619,7 +1619,9 @@ Service menus (S15, mockup 41) are built in the context menu: top-level
 actions after Open with, the others in an Actions submenu, whose own submenus
 open as a third level on the same side, or back over the menu where the
 window has no room. An action shows its own icon, else the application
-outline; a submenu shows the menu outline.
+outline; a submenu shows the menu outline. Actions ends with "Context menu
+settings…", which opens Settings › Context menu: a panel of rows, each an
+action's icon, name, where it comes from in small muted text, and a switch.
 
 Where the build differs from this document today:
 

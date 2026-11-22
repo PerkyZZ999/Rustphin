@@ -118,6 +118,7 @@ pub struct Query {
     types: Option<&'static Arc<Types>>,
     snapshot: Arc<Snapshot>,
     selected: Vec<usize>,
+    hidden: Vec<String>,
 }
 
 /// The question for the selection of the pane `at`; `None` where service
@@ -138,6 +139,7 @@ pub fn query(s: &Ui, at: At) -> Option<Query> {
         types: crate::types::get(),
         snapshot: pane.snapshot()?.clone(),
         selected,
+        hidden: crate::prefs::with(|store| store.settings().hidden_services().to_vec()),
     })
 }
 
@@ -207,6 +209,6 @@ impl Query {
 
     fn offered(&self, known: &[Selected]) -> ServiceRows {
         let menus = self.found.menus.offered(self.selected.len(), known);
-        rows(&menus, |action| self.found.icon(&action.id))
+        rows(&menus, &self.hidden, |action| self.found.icon(&action.id))
     }
 }

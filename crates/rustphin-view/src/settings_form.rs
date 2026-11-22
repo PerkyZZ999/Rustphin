@@ -30,6 +30,8 @@ pub enum Page {
     Toolbar,
     /// The places panel.
     Places,
+    /// The context menu: which service menus' actions it offers.
+    ContextMenu,
     /// Which actions ask first.
     Confirmations,
     /// The keys.
@@ -40,12 +42,13 @@ pub enum Page {
 
 impl Page {
     /// Every page, in the dialog's order.
-    pub const ALL: [Page; 8] = [
+    pub const ALL: [Page; 9] = [
         Page::General,
         Page::Appearance,
         Page::Views,
         Page::Toolbar,
         Page::Places,
+        Page::ContextMenu,
         Page::Confirmations,
         Page::Shortcuts,
         Page::About,
@@ -59,6 +62,7 @@ impl Page {
             Page::Views => "Views",
             Page::Toolbar => "Toolbar",
             Page::Places => "Places",
+            Page::ContextMenu => "Context menu",
             Page::Confirmations => "Confirmations",
             Page::Shortcuts => "Shortcuts",
             Page::About => "About",
@@ -72,6 +76,9 @@ impl Page {
             Page::Views => "How folders are shown when they open.",
             Page::Toolbar => "Which buttons the toolbar shows, and in which order.",
             Page::Places => "What the places panel shows, and how it is grouped.",
+            Page::ContextMenu => {
+                "What the menu on a file or folder offers besides Rustphin\u{2019}s own actions."
+            }
             Page::Confirmations => "Which actions ask before they act.",
             Page::Shortcuts => "The keys Rustphin understands. Changing them comes later.",
             Page::Appearance => {
@@ -89,6 +96,7 @@ impl Page {
             Page::Views => "layout-grid",
             Page::Toolbar => "panel-top",
             Page::Places => "panel-left",
+            Page::ContextMenu => "menu",
             Page::Confirmations => "circle-check",
             Page::Shortcuts => "keyboard",
             Page::About => "info",
@@ -100,7 +108,7 @@ impl Page {
     pub fn section(self) -> &'static str {
         match self {
             Page::General | Page::Appearance => "Rustphin",
-            Page::Views | Page::Toolbar | Page::Places => "Browsing",
+            Page::Views | Page::Toolbar | Page::Places | Page::ContextMenu => "Browsing",
             Page::Confirmations | Page::Shortcuts => "Behaviour",
             Page::About => "",
         }
@@ -127,6 +135,10 @@ impl Page {
             Page::Places => {
                 "places panel sidebar devices drives remote network hidden places width groups \
                  separators style bars compact rings removable"
+            }
+            Page::ContextMenu => {
+                "context menu right click service menus actions scripts extensions applications \
+                 hide show"
             }
             Page::Confirmations => {
                 "ask confirm trash delete empty close tabs window executable programs run"
@@ -411,7 +423,7 @@ pub fn page(page: Page, settings: &Settings, facts: &Facts) -> Vec<Group> {
         Page::Views => views(settings),
         Page::Places => places(settings),
         Page::Confirmations => confirmations(settings),
-        Page::Toolbar | Page::Shortcuts | Page::About => Vec::new(),
+        Page::Toolbar | Page::ContextMenu | Page::Shortcuts | Page::About => Vec::new(),
     }
 }
 
@@ -1345,6 +1357,7 @@ pub fn reset(settings: &mut Settings, page: Page) -> Applied {
         Page::Views => settings.reset_views(),
         Page::Toolbar => settings.reset_toolbar(),
         Page::Places => settings.reset_places(),
+        Page::ContextMenu => settings.reset_context_menu(),
         Page::Confirmations => settings.reset_confirmations(),
         Page::Shortcuts | Page::About => {}
     }
@@ -1546,7 +1559,8 @@ mod tests {
         assert_eq!(matching_pages(""), (0..Page::ALL.len()).collect::<Vec<_>>());
         assert_eq!(matching_pages("  "), matching_pages(""));
         assert_eq!(matching_pages("BLUR"), [1]);
-        assert_eq!(matching_pages("Shortcuts"), [6]);
+        assert_eq!(matching_pages("Shortcuts"), [7]);
+        assert_eq!(matching_pages("service scripts"), [5]);
         assert_eq!(matching_pages("terminal"), [0]);
         // Every word must be found, in any order.
         assert_eq!(matching_pages("files hidden"), [1, 2]);
@@ -1562,6 +1576,7 @@ mod tests {
             [
                 "Rustphin",
                 "Rustphin",
+                "Browsing",
                 "Browsing",
                 "Browsing",
                 "Browsing",
