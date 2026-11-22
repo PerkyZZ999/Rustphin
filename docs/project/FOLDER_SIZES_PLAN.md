@@ -10,9 +10,9 @@ approval; nothing here is built.**
 
 Count every child folder at once on an idle-priority thread pool of its own,
 splitting very large folders between threads, and show each total as it
-arrives, remembering it for the run. Measured here, that is 12–13 times as
+arrives, remembering it for the run. Measured here, that is 11–13 times as
 fast as the walk Properties does today, and for folders already in the
-kernel's cache every size arrives in 45–120 ms, even for `/usr`'s 650,000
+kernel's cache every size arrives in 44–117 ms, even for `/usr`'s 650,000
 files. It needs no daemon, index, root or new dependency.
 
 ## What was measured
