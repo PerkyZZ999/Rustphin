@@ -89,6 +89,28 @@ pub fn icon_button<S: 'static>(
         .child(icon(glyph, size::ICON).color(t.text))
 }
 
+/// `words` with rolling digits, as an odometer (W-174c): each digit is an
+/// element of its own, keyed by its place from the right and its value, so
+/// a digit that changes rolls while the rest stay. For figures in the
+/// monospaced data font, where every character has the same width.
+pub fn rolling(key: &str, words: &str, font: rune::TextStyle, color: Color) -> El {
+    let count = words.chars().count();
+    row()
+        .min_w(0.0)
+        .shrink()
+        .clip_rounded(0.0)
+        .children(words.chars().enumerate().map(|(index, character)| {
+            let glyph = text(character.to_string()).font(font).color(color);
+            if character.is_ascii_digit() {
+                el().key(format!("{key}/{}/{character}", count - index))
+                    .transition(crate::motion::roll())
+                    .child(glyph)
+            } else {
+                glyph
+            }
+        }))
+}
+
 /// A hairline across its container.
 pub fn divider(t: &Theme) -> El {
     el().w_full().h(size::HAIRLINE).fill(t.border)

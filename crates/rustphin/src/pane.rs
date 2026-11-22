@@ -1412,11 +1412,16 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
             .center_y()
             .fill(t.chrome)
             .role("status")
+            // Read whole, though its digits are elements of their own.
+            .label(pane.status())
             .child({
-                let words = text(pane.status())
-                    .font(t.small_data())
-                    .color(t.text_muted)
-                    .truncate();
+                // Its figures roll as they change (W-174c).
+                let words = crate::widgets::rolling(
+                    &pane.part("status/words"),
+                    &pane.status(),
+                    t.small_data(),
+                    t.text_muted,
+                );
                 // Still loading after 0.4 s: a calm pulse, never a spinner.
                 if pane
                     .snapshot()

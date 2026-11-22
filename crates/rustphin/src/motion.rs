@@ -141,6 +141,13 @@ pub fn fill_in() -> Transition {
     Transition::reveal(Edge::Leading).springs(pair(tokens::REFLOW))
 }
 
+/// A digit of rolling figures (an odometer): the new one comes up from
+/// below as the old one leaves upward.
+pub fn roll() -> Transition {
+    let shift = |y: f32| Transition::offset(0.0, y).combined(Transition::opacity());
+    Transition::asymmetric(shift(tokens::PUSH), shift(-tokens::PUSH)).springs(pair(tokens::SNAP))
+}
+
 /// A calm pulse for something still loading after 0.4 s; never a spinner.
 pub fn loading_pulse() -> rune::LoopSpec {
     rune::LoopSpec::opacity(1.2, 0.4, 0.55, 1.0)

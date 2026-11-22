@@ -1186,6 +1186,48 @@ mod tests {
         assert_eq!(rt.state.pane().reload_turns, 1);
     }
 
+    /// The status line's figures roll: selecting a second entry turns
+    /// "1 item selected" into "2 items selected", the 1 leaving upward as
+    /// the 2 comes up.
+    #[test]
+    fn the_status_line_s_figures_roll() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        press(&mut rt, "Documents", Mods::default());
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let id = rt.state.pane().id_of("Pictures").unwrap();
+        rt.update(move |s, tx| {
+            tx.animated();
+            s.pane_mut().press(
+                id,
+                Mods {
+                    shift: true,
+                    ..Mods::default()
+                },
+            );
+        });
+        rt.frame(1.0 / 60.0);
+        let digits: Vec<(String, bool, f32, f32)> = rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| {
+                let key = e.key?;
+                key.contains("status/words/")
+                    .then(|| (key, e.exiting, e.rect[1], e.target[1]))
+            })
+            .collect();
+        let leaving = digits
+            .iter()
+            .find(|(key, exiting, ..)| key.ends_with("/1") && *exiting);
+        let coming = digits
+            .iter()
+            .find(|(key, exiting, ..)| key.ends_with("/2") && !*exiting);
+        assert!(leaving.is_some() && coming.is_some(), "{digits:?}");
+        let (_, _, y, target) = coming.unwrap();
+        assert!(y > target, "the 2 comes up from below: {y} {target}");
+    }
+
     #[test]
     fn shift_with_the_arrows_extends_and_escape_clears() {
         let (_dir, mut rt) = window();
