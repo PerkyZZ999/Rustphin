@@ -547,14 +547,16 @@ impl Engine<'_> {
                 path: target.clone(),
             });
         }
+        // The temporary folder goes first: an entry that landed but cannot
+        // be read back is still reported, without leaving it behind.
+        if from != temp {
+            self.remove_temp(temp);
+        }
         let info = self.fs.info(&target).map_err(io_error(&target))?;
         self.changes.push(Change::Copied {
             to: target.clone(),
             info,
         });
-        if from != temp {
-            self.remove_temp(temp);
-        }
         let _ = self.fs.sync_directory(into);
         Ok(true)
     }
