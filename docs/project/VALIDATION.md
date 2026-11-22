@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-22 — W-181a The quick preview's reads and rules
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** tests of each bound: a picture scaled down, never up, over the limit, damaged, turned by its EXIF; a 1 GiB sparse text read to 256 KiB; controls and long lines; a pipe refused; a folder's count, its limit and cancelling; the cached thumbnail found with none made. View tests of what previews as what and the words. 20 hand mutations: each fails a test.
+- **Fuzzing:** `images`, now also through the preview's decode, 120 s on `nightly-2026-11-03`: 18,554 runs, no finding (the thumbnailer's decode moved into a function both use).
+- **Not verified:** the 200 ms of R-023 and the window (W-181b, c). Thumbnails still ignore EXIF orientation: only the preview turns a photo.
+- **Waiver:** none
+- **Follow-up:** W-181b.
+
 ### 2026-11-22 — W-180d Service menus on screen; S15 closed
 - **Phase:** 6 Implement
 - **Result:** pass

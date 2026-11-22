@@ -210,37 +210,8 @@ impl ThumbnailCache {
 
     /// Decodes `file` within the limits and scales it down to fit `size`.
     fn render(file: &Path, size: ThumbSize) -> Result<(image::RgbaImage, (u32, u32)), ThumbError> {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        // Opened without waiting, and checked on the open file: a pipe named
-        // like a picture would otherwise block this worker for good.
-        let opened = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(file)?;
-        let facts = opened.metadata()?;
-        if !facts.is_file() {
-            return Err(ThumbError::Unreadable("not a regular file".to_owned()));
-        }
-        if facts.len() > MAX_FILE_BYTES {
-            return Err(ThumbError::TooLarge);
-        }
-        let unreadable = |error: image::ImageError| match error {
-            image::ImageError::Limits(_) => ThumbError::TooLarge,
-            other => ThumbError::Unreadable(other.to_string()),
-        };
-        let mut reader = image::ImageReader::new(std::io::BufReader::new(opened))
-            .with_guessed_format()
-            .map_err(ThumbError::Io)?;
-        let mut limits = image::Limits::default();
-        limits.max_image_width = Some(MAX_IMAGE_EDGE);
-        limits.max_image_height = Some(MAX_IMAGE_EDGE);
-        limits.max_alloc = Some(MAX_DECODE_BYTES);
-        reader.limits(limits);
-        let image = reader.decode().map_err(unreadable)?;
+        let image = decode(file, MAX_FILE_BYTES, false)?;
         let original = (image.width(), image.height());
-        if original.0 == 0 || original.1 == 0 {
-            return Err(ThumbError::Unreadable("the image has no pixels".to_owned()));
-        }
         let edge = size.pixels();
         // Never scaled up: a small image is its own thumbnail.
         let scaled = if original.0 > edge || original.1 > edge {
@@ -313,6 +284,63 @@ impl ThumbnailCache {
         }
         self.generate(file, mtime, size).ok()
     }
+}
+
+/// Decodes the picture `file` of at most `max_bytes` (and never more than
+/// [`MAX_FILE_BYTES`]) within the limits on its edge and memory; turned the
+/// way up its EXIF says when `upright`. The caller catches a decoder's
+/// panic.
+pub(crate) fn decode(
+    file: &Path,
+    max_bytes: u64,
+    upright: bool,
+) -> Result<image::DynamicImage, ThumbError> {
+    use image::ImageDecoder as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    // Opened without waiting, and checked on the open file: a pipe named
+    // like a picture would otherwise block this worker for good.
+    let opened = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(file)?;
+    let facts = opened.metadata()?;
+    if !facts.is_file() {
+        return Err(ThumbError::Unreadable("not a regular file".to_owned()));
+    }
+    if facts.len() > max_bytes.min(MAX_FILE_BYTES) {
+        return Err(ThumbError::TooLarge);
+    }
+    let unreadable = |error: image::ImageError| match error {
+        image::ImageError::Limits(_) => ThumbError::TooLarge,
+        other => ThumbError::Unreadable(other.to_string()),
+    };
+    let mut reader = image::ImageReader::new(io::BufReader::new(opened))
+        .with_guessed_format()
+        .map_err(ThumbError::Io)?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_EDGE);
+    limits.max_image_height = Some(MAX_IMAGE_EDGE);
+    limits.max_alloc = Some(MAX_DECODE_BYTES);
+    reader.limits(limits);
+    let image = if upright {
+        let mut decoder = reader.into_decoder().map_err(unreadable)?;
+        // `decode` holds the pixels to the memory limit; a decoder does not.
+        if decoder.total_bytes() > MAX_DECODE_BYTES {
+            return Err(ThumbError::TooLarge);
+        }
+        let turn = decoder
+            .orientation()
+            .unwrap_or(image::metadata::Orientation::NoTransforms);
+        let mut image = image::DynamicImage::from_decoder(decoder).map_err(unreadable)?;
+        image.apply_orientation(turn);
+        image
+    } else {
+        reader.decode().map_err(unreadable)?
+    };
+    if image.width() == 0 || image.height() == 0 {
+        return Err(ThumbError::Unreadable("the image has no pixels".to_owned()));
+    }
+    Ok(image)
 }
 
 /// A finished request: the file, and its thumbnail if there is one.

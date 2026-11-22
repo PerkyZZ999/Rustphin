@@ -1,0 +1,345 @@
+//! What the quick preview reads (S16, R-023, QUICK_PREVIEW_PLAN.md): a
+//! picture within the thumbnailer's limits, the head of a text, a folder's
+//! first names, a thumbnail another application left. Every read is bounded
+//! and for a worker thread. Nothing is written and nothing is executed
+//! (R-104, D-045).
+
+use std::{
+    fs,
+    io::Read as _,
+    os::unix::{
+        ffi::OsStrExt as _,
+        fs::{MetadataExt as _, OpenOptionsExt as _},
+    },
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+use crate::thumbnails::{self, ThumbError, ThumbSize, ThumbnailCache};
+
+/// How much of a text is shown.
+pub const TEXT_BYTES: usize = 256 * 1024;
+/// The characters shown of one line; the rest is an ellipsis.
+pub const LINE_CHARS: usize = 500;
+/// Counting a folder's entries stops here.
+pub const COUNTED: usize = 100_000;
+/// The names shown of a folder.
+pub const NAMES: usize = 20;
+
+/// A picture as it will be drawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    /// Pixels across.
+    pub width: u32,
+    /// Pixels down.
+    pub height: u32,
+    /// Straight RGBA, row by row.
+    pub pixels: Vec<u8>,
+    /// The file's own width and height, the way up it is shown.
+    pub original: (u32, u32),
+}
+
+/// The head of a text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Text {
+    /// Its lines, fit for display only.
+    pub lines: Vec<String>,
+    /// The file goes on past [`TEXT_BYTES`].
+    pub cut: bool,
+}
+
+/// What a folder holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Folder {
+    /// Its entries, hidden ones too, up to [`COUNTED`].
+    pub count: usize,
+    /// It holds more.
+    pub more: bool,
+    /// The first [`NAMES`] of the names not hidden, in natural order, each
+    /// with whether it is a folder.
+    pub first: Vec<(Vec<u8>, bool)>,
+}
+
+/// Reads the picture `file` of at most `max_bytes`, the way up it says
+/// (EXIF), scaled down to fit `room` pixels; never up. A decoder's panic is
+/// a picture that could not be read.
+pub fn picture(file: &Path, max_bytes: u64, room: (u32, u32)) -> Result<Picture, ThumbError> {
+    std::panic::catch_unwind(|| {
+        let mut image = thumbnails::decode(file, max_bytes, true)?;
+        let original = (image.width(), image.height());
+        let room = (room.0.max(1), room.1.max(1));
+        if original.0 > room.0 || original.1 > room.1 {
+            image = image.thumbnail(room.0, room.1);
+        }
+        let pixels = image.to_rgba8();
+        Ok(Picture {
+            width: pixels.width(),
+            height: pixels.height(),
+            pixels: pixels.into_raw(),
+            original,
+        })
+    })
+    .unwrap_or_else(|_| Err(ThumbError::Unreadable("the decoder failed".to_owned())))
+}
+
+/// The largest thumbnail of `file` that is already in `cache` and current.
+/// Makes none.
+pub fn cached(cache: &ThumbnailCache, file: &Path) -> Option<PathBuf> {
+    let mtime = fs::metadata(file).ok()?.mtime();
+    [ThumbSize::XLarge, ThumbSize::Large, ThumbSize::Normal]
+        .into_iter()
+        .find_map(|size| cache.lookup(file, mtime, size))
+}
+
+/// The first [`TEXT_BYTES`] of `file` as lines. Reads no further, however
+/// large it is; a pipe or a device is refused unread.
+pub fn text(file: &Path) -> std::io::Result<Text> {
+    let opened = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(file)?;
+    if !opened.metadata()?.is_file() {
+        return Err(std::io::Error::other("it is not a regular file"));
+    }
+    let mut bytes = Vec::new();
+    opened.take(TEXT_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+    let cut = bytes.len() > TEXT_BYTES;
+    bytes.truncate(TEXT_BYTES);
+    let text = String::from_utf8_lossy(&bytes);
+    Ok(Text {
+        lines: text.lines().map(shown).collect(),
+        cut,
+    })
+}
+
+/// A line fit to draw: tabs as spaces, other controls replaced, cut at
+/// [`LINE_CHARS`].
+fn shown(line: &str) -> String {
+    let mut out = String::new();
+    let mut chars = line.chars();
+    let mut count = 0;
+    for char in chars.by_ref() {
+        match char {
+            '\t' => {
+                let width = 4 - count % 4;
+                out.extend(std::iter::repeat_n(' ', width));
+                count += width;
+            }
+            char if char.is_control() => {
+                out.push('\u{fffd}');
+                count += 1;
+            }
+            char => {
+                out.push(char);
+                count += 1;
+            }
+        }
+        if count >= LINE_CHARS {
+            break;
+        }
+    }
+    if chars.next().is_some() {
+        out.push('\u{2026}');
+    }
+    out
+}
+
+/// Counts what `folder` holds and keeps its first names. Stops at
+/// [`COUNTED`], or once `cancelled`.
+pub fn folder(folder: &Path, cancelled: &AtomicBool) -> std::io::Result<Folder> {
+    list(folder, cancelled, COUNTED)
+}
+
+fn list(folder: &Path, cancelled: &AtomicBool, limit: usize) -> std::io::Result<Folder> {
+    let mut named = Vec::new();
+    let mut count = 0;
+    let mut more = false;
+    for entry in fs::read_dir(folder)? {
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        let entry = entry?;
+        if count == limit {
+            more = true;
+            break;
+        }
+        count += 1;
+        let name = entry.file_name();
+        if !name.as_bytes().starts_with(b".") {
+            let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            named.push((name.as_bytes().to_vec(), is_folder));
+        }
+    }
+    let by_name = |a: &(Vec<u8>, bool), b: &(Vec<u8>, bool)| {
+        rustphin_core::natural_cmp(&a.0, &b.0).then_with(|| a.0.cmp(&b.0))
+    };
+    if named.len() > NAMES {
+        named.select_nth_unstable_by(NAMES, by_name);
+        named.truncate(NAMES);
+    }
+    named.sort_by(by_name);
+    Ok(Folder {
+        count,
+        more,
+        first: named,
+    })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn png(dir: &Path, width: u32, height: u32) -> PathBuf {
+        let file = dir.join("picture.png");
+        image::RgbaImage::from_pixel(width, height, image::Rgba([200, 10, 10, 255]))
+            .save(&file)
+            .unwrap();
+        file
+    }
+
+    #[test]
+    fn a_picture_is_scaled_down_to_the_room_and_keeps_its_own_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = png(dir.path(), 400, 200);
+        let picture = picture(&file, 1 << 20, (100, 100)).unwrap();
+        assert_eq!((picture.width, picture.height), (100, 50));
+        assert_eq!(picture.original, (400, 200));
+        assert_eq!(picture.pixels.len(), 100 * 50 * 4);
+    }
+
+    #[test]
+    fn a_small_picture_is_never_scaled_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = png(dir.path(), 8, 4);
+        let picture = picture(&file, 1 << 20, (100, 100)).unwrap();
+        assert_eq!((picture.width, picture.height), (8, 4));
+    }
+
+    #[test]
+    fn a_picture_over_the_limit_is_too_large() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = png(dir.path(), 64, 64);
+        assert!(matches!(
+            picture(&file, 10, (100, 100)),
+            Err(ThumbError::TooLarge)
+        ));
+    }
+
+    #[test]
+    fn a_damaged_picture_could_not_be_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("broken.png");
+        fs::write(&file, b"\x89PNG\r\n\x1a\nnot really").unwrap();
+        assert!(matches!(
+            picture(&file, 1 << 20, (100, 100)),
+            Err(ThumbError::Unreadable(_))
+        ));
+    }
+
+    /// A camera's sideways JPEG: EXIF orientation 6, a quarter turn.
+    #[test]
+    fn a_photo_stands_the_way_up_it_says() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("photo.jpg");
+        image::RgbImage::from_pixel(40, 20, image::Rgb([9, 9, 9]))
+            .save(&file)
+            .unwrap();
+        let mut bytes = fs::read(&file).unwrap();
+        let exif: &[u8] = b"\xff\xe1\x00\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        bytes.splice(2..2, exif.iter().copied());
+        fs::write(&file, bytes).unwrap();
+        let picture = picture(&file, 1 << 20, (100, 100)).unwrap();
+        assert_eq!(picture.original, (20, 40));
+    }
+
+    #[test]
+    fn a_text_of_a_gibibyte_gives_only_its_head() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("big.txt");
+        fs::write(&file, "first\nsecond\n").unwrap();
+        // Sparse: it takes no room on the disk.
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_len(1 << 30)
+            .unwrap();
+        let text = text(&file).unwrap();
+        assert!(text.cut);
+        assert_eq!(text.lines[..2], ["first", "second"]);
+        assert_eq!(text.lines.len(), 3, "the zeros are one line");
+        assert_eq!(text.lines[2].chars().count(), LINE_CHARS + 1);
+    }
+
+    #[test]
+    fn a_text_s_bytes_are_made_fit_to_draw() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("odd.txt");
+        fs::write(&file, b"a\tb\r\ncaf\xe9\x1b[0m\n").unwrap();
+        let text = text(&file).unwrap();
+        assert!(!text.cut);
+        assert_eq!(text.lines, ["a   b", "caf\u{fffd}\u{fffd}[0m"]);
+    }
+
+    #[test]
+    fn a_pipe_is_not_read_as_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = dir.path().join("pipe.txt");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&pipe)
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(text(&pipe).is_err());
+    }
+
+    #[test]
+    fn a_folder_says_how_many_and_its_first_names() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in 1..=25 {
+            fs::write(dir.path().join(format!("file{n}")), "").unwrap();
+        }
+        fs::write(dir.path().join(".hidden"), "").unwrap();
+        fs::create_dir(dir.path().join("album")).unwrap();
+        let folder = folder(dir.path(), &AtomicBool::new(false)).unwrap();
+        assert_eq!((folder.count, folder.more), (27, false));
+        assert_eq!(folder.first.len(), NAMES);
+        assert_eq!(folder.first[0], (b"album".to_vec(), true));
+        assert_eq!(folder.first[2], (b"file2".to_vec(), false), "natural order");
+        assert_eq!(folder.first[19], (b"file19".to_vec(), false));
+    }
+
+    #[test]
+    fn counting_stops_at_its_limit_and_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in 0..6 {
+            fs::write(dir.path().join(format!("f{n}")), "").unwrap();
+        }
+        let folder = list(dir.path(), &AtomicBool::new(false), 5).unwrap();
+        assert_eq!((folder.count, folder.more), (5, true));
+    }
+
+    #[test]
+    fn a_cancelled_count_stops() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a"), "").unwrap();
+        let stopped = folder(dir.path(), &AtomicBool::new(true)).unwrap_err();
+        assert_eq!(stopped.kind(), std::io::ErrorKind::Interrupted);
+    }
+
+    #[test]
+    fn the_largest_current_thumbnail_is_found_and_none_is_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = png(dir.path(), 300, 300);
+        let cache = ThumbnailCache::new(dir.path().join("cache"));
+        assert_eq!(cached(&cache, &file), None);
+        assert!(!dir.path().join("cache").exists(), "nothing was written");
+        let mtime = fs::metadata(&file).unwrap().mtime();
+        cache.generate(&file, mtime, ThumbSize::Normal).unwrap();
+        let large = cache.generate(&file, mtime, ThumbSize::Large).unwrap();
+        assert_eq!(cached(&cache, &file), Some(large));
+    }
+}

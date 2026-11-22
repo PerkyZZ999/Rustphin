@@ -27,7 +27,9 @@ optional second argument changes the campaign duration, for example
   arguments must be NUL-free, and parsing must preserve the source bytes.
 - `images`: thumbnail generation and malformed image handling in a fresh
   temporary source/cache. Success must be discoverable through cache lookup;
-  failure must create a failure marker; source bytes must remain unchanged.
+  failure must create a failure marker; source bytes must remain unchanged. The
+  quick preview's decode of the same bytes (upright, W-181a) must stay inside
+  the room it is given.
 - `admin_entry`: entries from KDE's kio-admin helper (KIO `UDSEntry` in Qt's
   `QDataStream` layout, W-098). Any input must decode or be refused without a
   panic; an accepted entry must have a plain name (not empty, no `/`),

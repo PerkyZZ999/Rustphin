@@ -32,8 +32,8 @@ DESIGN.md's tokens win, and its footer gains ↑ and ↓.
 
 | Entry | Preview | Bound |
 |---|---|---|
-| PNG, JPEG, GIF (first frame), WebP, BMP | the picture fitted, never upscaled past 2× | decoded off the UI thread with the thumbnailer's limits (128 MiB, 16,384 px, 512 MiB of memory) and Settings' thumbnail size limit; past that limit the facts |
-| Text and source (`text/*`, and types whose parent is `text/plain`) | the first 256 KiB in the data font, with line numbers; "Showing the first 256 KiB" when cut | bytes decoded lossily for display; no syntax colouring in v1 |
+| PNG, JPEG, GIF (first frame), WebP, BMP | the picture fitted, the way up its EXIF says, never upscaled past 2× | decoded off the UI thread with the thumbnailer's limits (128 MiB, 16,384 px, 512 MiB of memory) and Settings' thumbnail size limit; past that limit the facts |
+| Text and source (`text/*`, types whose parent is `text/plain` but pictures, audio and video, so an SVG is no source; a file whose name tells no type and whose content is text) | the first 256 KiB in the data font, with line numbers; "Showing the first 256 KiB" when cut | bytes decoded lossily for display; no syntax colouring in v1 |
 | Any other file (SVG, PDF, video, audio, documents) | a thumbnail another application already left in the shared cache, the largest up to 512 px; else the facts | a cache lookup; no program is ever started (R-104, D-045) |
 | Folders | the number of entries and the first 20 names | counting stops at 100,000 entries and says "more than" |
 | Anything without those | the type icon, Type, Size, Modified, Location, "No preview for this type." | — |

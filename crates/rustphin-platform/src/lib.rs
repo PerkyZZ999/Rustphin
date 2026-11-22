@@ -20,6 +20,7 @@ pub mod libarchive;
 pub mod memory;
 pub mod mime;
 pub mod places;
+pub mod preview;
 pub mod process;
 pub mod properties;
 pub mod remote;

@@ -161,6 +161,28 @@ impl Associations {
             .collect()
     }
 
+    /// Whether `mime` is `wanted` or a kind of it (`text/plain` for every
+    /// `text/*` type).
+    pub fn is_a(&self, mime: &str, wanted: &str) -> bool {
+        let mut seen = HashSet::new();
+        let mut next = vec![mime];
+        while let Some(mime) = next.pop() {
+            if mime == wanted {
+                return true;
+            }
+            if seen.len() == MAX_PARENTS || !seen.insert(mime) {
+                continue;
+            }
+            if let Some(parents) = self.parents.get(mime) {
+                next.extend(parents.iter().map(String::as_str));
+            }
+            if mime.starts_with("text/") {
+                next.push("text/plain");
+            }
+        }
+        false
+    }
+
     /// The application the desktop opens `mime` with by default, if a
     /// mimeapps list names one that is installed and not removed.
     pub fn default_for(&self, mime: &str) -> Option<&Application> {
@@ -921,6 +943,22 @@ mod tests {
 
     /// Ghostty's service menu passes `--working-directory=%F`: a list code
     /// inside an argument takes the files, as KDE expands it.
+    #[test]
+    fn a_type_is_a_kind_of_its_parents() {
+        let root = tempfile::tempdir().unwrap();
+        let mime = root.path().join("mime");
+        fs::create_dir_all(&mime).unwrap();
+        fs::write(
+            mime.join("subclasses"),
+            "application/json application/ecmascript\napplication/ecmascript text/plain\n",
+        )
+        .unwrap();
+        let index = Associations::load(&[], &[root.path().to_owned()]);
+        assert!(index.is_a("application/json", "text/plain"));
+        assert!(index.is_a("text/x-unheard-of", "text/plain"));
+        assert!(!index.is_a("application/pdf", "text/plain"));
+    }
+
     #[test]
     fn a_list_code_inside_an_argument_takes_the_files() {
         let files = [PathBuf::from("/a b"), PathBuf::from("/c")];

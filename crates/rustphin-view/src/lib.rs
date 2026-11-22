@@ -30,6 +30,7 @@ pub mod pane_state;
 pub mod place_menu;
 pub mod places_panel;
 pub mod preferences;
+pub mod preview;
 pub mod properties;
 pub mod properties_entry;
 pub mod properties_window;
