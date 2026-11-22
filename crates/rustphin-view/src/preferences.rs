@@ -142,10 +142,11 @@ impl Store {
         let store = Self {
             writer: loaded.path.filter(|_| !kept).map(Writer::new),
             // The folders' views are kept as the settings are: not over a
-            // file this run could not read whole (W-143).
+            // file this run could not read whole (W-143). Each file answers
+            // for itself: a newer settings file says nothing about views.
             folder_writer: loaded
                 .folder_path
-                .filter(|_| !newer && loaded.folder_issue.is_none())
+                .filter(|_| loaded.folder_issue.is_none())
                 .map(Writer::new),
             folder_issue: loaded.folder_issue,
             // Kept as the others are: not over a file this run could not
@@ -640,6 +641,25 @@ mod tests {
         let newer = Store::new(views_at(dir.path(), Ok(Some("version = 9\n".to_owned()))));
         assert_eq!(unreadable.folder_views_path(), None);
         assert_eq!(newer.folder_views_path(), None);
+    }
+
+    /// Settings written by a newer Rustphin are kept; a readable views
+    /// file beside them is still saved to.
+    #[test]
+    fn a_newer_settings_file_does_not_stop_saving_folder_views() {
+        let dir = tempfile::tempdir().unwrap();
+        let (settings, issue) = Settings::read(Ok(Some("version = 9\n".to_owned())));
+        let store = Store::new(Loaded {
+            settings,
+            issue,
+            path: Some(dir.path().join("settings.toml")),
+            ..views_at(dir.path(), Ok(None))
+        });
+        assert_eq!(store.path(), None, "the settings are kept");
+        assert_eq!(
+            store.folder_views_path(),
+            Some(dir.path().join("views.toml").as_path())
+        );
     }
 
     fn window_at(dir: &Path, text: &str) -> Loaded {
