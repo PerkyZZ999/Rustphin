@@ -613,6 +613,16 @@ place in the second; capture frames after each click (`screenshot_after_ms`).
 | GF3 | Settings, Animations: Reduced; fold a group | The rows below land at once and nothing of the folded group is drawn over them |
 | GF4 | Drag a folder from the list onto a place in a group (waypoints with pauses) | The place is outlined while the drag is over it; the folder becomes a place in that group and its count goes up |
 
+## Emptying from the Trash place (W-196)
+
+Isolated home only, with two generated items in its own `Trash`. Never click
+another volume's trash, and confirm only when the question's count is the
+fixture's.
+
+| ID | Steps | Expected |
+|---|---|---|
+| ET1 | Right-click Trash in the places, Empty trash…; read the count; Enter | "Empty trash…" after Open in new tab; "Empty the trash?" with "It holds 2 items."; afterwards "Emptied the trash." and that home's `Trash/files` and `Trash/info` are empty. Other places have no such row |
+
 ## Reordering groups (W-105)
 
 Isolated home with three places, each in its own group: Work, Music, Photos.

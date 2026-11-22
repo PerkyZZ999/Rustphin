@@ -1,5 +1,17 @@
 # Validation evidence
 
+### 2026-11-22 — W-196 Empty trash from the places
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Asked for:** emptying the trash by right-clicking Trash in the places.
+- **Built:** "Empty trash…" on the Trash place alone; it empties the home trash (the one the place opens) through the operation of Trash actions, asking as Settings say. Other volumes' trashes are left alone.
+- **Tests:** one new window test on a trash of its own (asks, then both the file and its record go; failed before) and the places test extended (not on folders, addresses or a folder inside the trash). Two mutations, killed.
+- **Seen** (release, isolated KWin, own home, two planted items; ET1): the row, "It holds 2 items.", Enter, "Emptied the trash.", both folders empty and the home's other files untouched.
+- **Gate:** `rust-tc doctor` PASS; DESIGN.md lint 0 errors.
+- **Not verified:** the question switched off in Settings, an empty trash's notice and an administrator window, from this row.
+- **Waiver:** none
+- **Follow-up:** none blocking.
+
 ### 2026-11-22 — W-195 Selecting moves nothing (D-047)
 - **Phase:** 6 Implement
 - **Result:** pass

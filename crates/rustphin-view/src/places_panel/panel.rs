@@ -165,6 +165,9 @@ pub enum Effect {
     DriveProperties(Device),
     /// Show the Properties of this folder (a place's).
     Properties(PathBuf),
+    /// Empty the home trash, the one the Trash place opens, asking first as
+    /// Settings say.
+    EmptyTrash,
     /// Keep in Settings whether hidden places are shown.
     ShowHidden(bool),
     /// Tell the user something (not an error).
@@ -700,6 +703,7 @@ impl PlacesPanel {
                     groups: &names,
                     separable: group.is_some() || !is_remote(place),
                     folder: place.path.is_some(),
+                    trash: is_trash(place),
                 })
             }
             Some(Row::Separator(_)) => place_menu::place_menu(Target::Separator),
@@ -832,6 +836,7 @@ impl PlacesPanel {
                 Some(path) => vec![Effect::Properties(path)],
                 None => Vec::new(),
             },
+            PlaceCommand::EmptyTrash => vec![Effect::EmptyTrash],
             PlaceCommand::CopyLocation => match device {
                 Some(device) => match device.mount_point.clone() {
                     Some(path) => vec![
@@ -1426,6 +1431,11 @@ impl PlacesPanel {
         self.lay_out();
         vec![Effect::ShowHidden(show), Effect::Relayout]
     }
+}
+
+/// Whether `place` is the Trash itself, not a folder inside it.
+fn is_trash(place: &Place) -> bool {
+    place.href.trim_end_matches('/') == "trash:"
 }
 
 #[cfg(test)]
@@ -2904,10 +2914,14 @@ mod tests {
     }
 
     #[test]
-    fn properties_are_offered_for_places_that_are_folders_only() {
+    fn properties_are_for_folders_and_emptying_for_the_trash_itself() {
         let mut world = world();
         let mut places = world.panel.places().to_vec();
-        for (id, href) in [("bin", "trash:/"), ("nas", "smb://nas/share")] {
+        for (id, href) in [
+            ("bin", "trash:/"),
+            ("binned", "trash:/Old"),
+            ("nas", "smb://nas/share"),
+        ] {
             places.push(Place {
                 id: id.into(),
                 title: id.into(),
@@ -2925,6 +2939,13 @@ mod tests {
             choose(&mut world, &p("a"), "Properties").last(),
             Some(&Effect::Properties(PathBuf::from("/a")))
         );
+        let empties = |world: &mut World, id: &str| {
+            menu_labels(world, &p(id)).contains(&"Empty trash\u{2026}".to_owned())
+        };
+        assert!(empties(&mut world, "bin"), "the Trash can be emptied");
+        for id in ["a", "nas", "binned"] {
+            assert!(!empties(&mut world, id), "{id} is not the Trash");
+        }
         for id in ["bin", "nas"] {
             let labels = menu_labels(&mut world, &p(id));
             assert!(

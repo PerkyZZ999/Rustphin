@@ -1603,6 +1603,7 @@ mod tests {
                 groups: &groups,
                 separable: true,
                 folder: true,
+                trash: false,
             },
             Target::Place {
                 system: true,
@@ -1611,6 +1612,7 @@ mod tests {
                 groups: &groups,
                 separable: false,
                 folder: true,
+                trash: false,
             },
             Target::Group { collapsed: false },
             Target::Group { collapsed: true },

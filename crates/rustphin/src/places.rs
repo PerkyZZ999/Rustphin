@@ -446,6 +446,11 @@ pub fn apply(ui: &mut Ui, effects: Vec<Effect>) {
             }
             Effect::DriveProperties(device) => crate::drive_view::open(ui, device),
             Effect::Properties(path) => crate::properties::open(ui, path),
+            Effect::EmptyTrash => {
+                if let Some(trash) = crate::hub::with(|hub| hub.trash()) {
+                    crate::hub::empty_trash(trash.home_trash().to_owned());
+                }
+            }
         }
     }
 }
@@ -1574,6 +1579,51 @@ places = ["2/0"]
         until(&mut rt, |rt| titles(rt).contains(&"Tunes".to_owned()));
         let saved = std::fs::read_to_string(dir.path().join("user-places.xbel")).unwrap();
         assert!(saved.contains("<title>Tunes</title>"), "{saved}");
+    }
+
+    #[test]
+    fn the_trash_s_menu_empties_the_home_trash_after_asking() {
+        let (dir, mut rt) = window();
+        let trash = dir.path().join("Trash");
+        for part in ["files", "info"] {
+            std::fs::create_dir_all(trash.join(part)).unwrap();
+        }
+        std::fs::write(trash.join("files/old.txt"), "x").unwrap();
+        std::fs::write(
+            trash.join("info/old.txt.trashinfo"),
+            "[Trash Info]\nPath=/old.txt\nDeletionDate=2026-11-22T10:00:00\n",
+        )
+        .unwrap();
+        crate::hub::install_for_tests(trash.clone());
+        let file = dir.path().join("user-places.xbel");
+        let bin = r#" <bookmark href="trash:/">
+  <title>Bin</title>
+  <info><metadata owner="http://www.kde.org"><ID>3/0</ID><isSystemItem>true</isSystemItem></metadata></info>
+ </bookmark>
+</xbel>"#;
+        let places = places_file(dir.path()).replace("</xbel>", bin);
+        std::fs::write(&file, places).unwrap();
+        rt.state.places = PlacesSide::over(file, dir.path().join("place-groups.toml"));
+        rt.update(|s, _| app::setup(s, std::sync::Arc::new(|| {})));
+        until(&mut rt, |rt| place(rt, "Bin").is_some());
+        let at = centre(&mut rt, "Bin");
+        rt.pointer_move(at.0, at.1);
+        rt.secondary_down(at.0, at.1);
+        rt.secondary_up(at.0, at.1);
+        rt.frame(1.0 / 60.0);
+        choose(&mut rt, "Empty trash");
+        until(&mut rt, |_| {
+            crate::hub::with(|hub| hub.board.question(&jiff::tz::TimeZone::UTC).is_some())
+        });
+        assert!(trash.join("files/old.txt").exists(), "it asks first");
+        rt.frame(1.0 / 60.0);
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Enter,
+            mods: rune::Mods::default(),
+        });
+        until(&mut rt, |_| {
+            !trash.join("files/old.txt").exists() && !trash.join("info/old.txt.trashinfo").exists()
+        });
     }
 
     #[test]

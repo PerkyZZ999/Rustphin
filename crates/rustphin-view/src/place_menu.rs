@@ -68,6 +68,8 @@ pub enum PlaceCommand {
     DriveProperties,
     /// Show the Properties of the place's folder (W-193).
     Properties,
+    /// Empty the trash the Trash place opens, asking first (W-196).
+    EmptyTrash,
 }
 
 impl PlaceCommand {
@@ -98,7 +100,8 @@ impl PlaceCommand {
             | Self::CopyLocation
             | Self::AddSeparator
             | Self::DriveProperties
-            | Self::Properties => {
+            | Self::Properties
+            | Self::EmptyTrash => {
                 return None;
             }
         })
@@ -135,6 +138,7 @@ impl Command for PlaceCommand {
             Self::AddSeparator => IconName::SeparatorHorizontal,
             Self::RemoveSeparator => IconName::CircleX,
             Self::DriveProperties | Self::Properties => IconName::Info,
+            Self::EmptyTrash => IconName::Trash,
         })
     }
 }
@@ -160,6 +164,8 @@ pub enum Target<'a> {
         /// It leads to a folder, whose Properties can be shown: not the
         /// trash and not an address.
         folder: bool,
+        /// It is the Trash, which can be emptied.
+        trash: bool,
     },
     /// A group heading.
     Group {
@@ -209,6 +215,7 @@ pub fn place_menu(target: Target<'_>) -> Vec<MenuEntry<PlaceCommand>> {
             groups,
             separable,
             folder,
+            trash,
         } => {
             let mut sort: Vec<MenuEntry<PlaceCommand>> = groups
                 .iter()
@@ -230,6 +237,12 @@ pub fn place_menu(target: Target<'_>) -> Vec<MenuEntry<PlaceCommand>> {
             let mut entries = vec![
                 item("Open", PlaceCommand::Open, true),
                 item("Open in new tab", PlaceCommand::OpenInNewTab, true),
+            ];
+            if trash {
+                entries.push(MenuEntry::Separator);
+                entries.push(item("Empty trash\u{2026}", PlaceCommand::EmptyTrash, true));
+            }
+            entries.extend([
                 MenuEntry::Separator,
                 MenuEntry::Submenu {
                     label: MOVE_TO_GROUP.to_owned(),
@@ -238,7 +251,7 @@ pub fn place_menu(target: Target<'_>) -> Vec<MenuEntry<PlaceCommand>> {
                 },
                 item("Move up", PlaceCommand::MoveUp, true),
                 item("Move down", PlaceCommand::MoveDown, true),
-            ];
+            ]);
             if separable {
                 entries.push(item(
                     "Add separator below",
@@ -346,6 +359,7 @@ mod tests {
             groups,
             separable: true,
             folder: true,
+            trash: false,
         }
     }
 
@@ -406,6 +420,7 @@ mod tests {
             groups: &[],
             separable: true,
             folder: true,
+            trash: false,
         });
         assert!(labels(&system).contains(&"Hide"));
         assert!(!labels(&system).contains(&"Remove from places"));
@@ -416,6 +431,7 @@ mod tests {
             groups: &[],
             separable: true,
             folder: true,
+            trash: false,
         });
         assert!(labels(&hidden).contains(&"Show"));
         assert!(labels(&hidden).contains(&"Remove from places"));
@@ -484,6 +500,7 @@ mod tests {
             groups: &[],
             separable: false,
             folder: true,
+            trash: false,
         });
         assert!(!labels(&remote).contains(&"Add separator below"));
     }

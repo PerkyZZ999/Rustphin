@@ -1228,8 +1228,10 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   Add separator below (`separator-horizontal`; not for a place in the Remote
   section); Rename (F2), Hide or Show (H), Remove from places (Delete; not
   offered for KDE's built-in places); then, where the place is a folder
-  (not the trash or an address), Properties (`info`, W-193). On a group
-  heading: Collapse or Expand;
+  (not the trash or an address), Properties (`info`, W-193). The Trash
+  has "Empty trash…" (`trash`, W-196) in a group of its own after Open in
+  new tab: it empties the home trash, which the place opens, after the same
+  question as Trash actions. On a group heading: Collapse or Expand;
   Move up, Move down, Add separator above; Rename group (F2), Delete group
   (Delete; its places stay). On a separator: Move up, Move down; Remove
   separator (Delete, `circle-x`). On empty space: New group (Ctrl+Shift+G),
