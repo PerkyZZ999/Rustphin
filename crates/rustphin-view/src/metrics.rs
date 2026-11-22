@@ -71,7 +71,7 @@ pub mod size {
     /// Narrowest pane that still shows the modified column.
     pub const WIDTH_FOR_MODIFIED: f32 = 600.;
     /// Narrowest pane that still shows the type column.
-    pub const WIDTH_FOR_TYPE: f32 = 820.;
+    pub const WIDTH_FOR_TYPE: f32 = 680.;
     /// Icons in empty and error states.
     pub const ICON_LARGE: f32 = 32.;
     /// Height of a drive card's row in the places panel: the card and the

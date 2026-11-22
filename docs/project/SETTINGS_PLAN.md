@@ -84,7 +84,7 @@ choice in this plan.
 | Remember the view for each folder | On · Off (one view everywhere) | Off | one view everywhere |
 | Sort by, direction, folders first | as the view menu | Name, ascending, folders first | remembered globally |
 | Show hidden files | On · Off | Off | toggle |
-| Details columns | Size · Modified · Type (on/off each); later Permissions, Owner | all on | all on |
+| Details columns | Type · Size · Modified (on/off each); later Permissions, Owner | all on | all on |
 | Dates | "2026-11-12 14:32" · "Today 14:32" · system format | ISO | ISO |
 | Sizes | Binary (KiB, MiB) · Decimal (kB, MB) | Binary | binary |
 | Previews | Show thumbnails · up to N MB per file | On, 50 MB | on |

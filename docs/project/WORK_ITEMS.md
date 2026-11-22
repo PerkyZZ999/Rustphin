@@ -30,6 +30,7 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 - [x] W-184 — The first preview and batch rename froze 260–290 ms: their arrows, as text, made RUNE load system fonts. They are icons now (found in W-181c, 2026-11-22).
 - [ ] W-185 — A symbol (U+2100–2BFF: → ✓ ★ …) in a file name or previewed text stops the UI thread 266–308 ms, once per process: RUNE makes fontconfig's collection on that thread (RUNE_NOTES.md, gap 8). Needs a change to RUNE, so a planned work item of its own (the pinned revision); reopens R-101's 16 ms criterion.
 - [ ] W-186 — An element with `role("text")` and a label has no accessible name over AT-SPI (seen on the preview's footer, fixed there). Five other uses are in `drive_view` and Settings, not yet read over AT-SPI.
+- [x] W-187 — Details view reads Name, Type, Size, Modified (the maintainer, 2026-11-22), Type now showing at the default window's width; and the Settings switches for those columns reach the panes again (broken on RUNE: `Columns::within` was never called).
 - [ ] W-179 — S14 packaging: `packaging/arch/PKGBUILD` (`rustphin-git`) and `assets/org.rustphin.Rustphin.service` written 2026-11-22; built with makepkg from the local repository (VALIDATION.md). Open: installing the package and running it (the maintainer's step, with the AUR).
 - [x] W-180 — S15 service menus (SERVICE_MENUS_PLAN.md, R-022, approved as D-044, corrected as D-045):
   - [x] W-180a — finding, parsing and matching, with fixtures and the `service_menu` fuzz target (2026-11-22).

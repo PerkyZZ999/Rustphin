@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-22 — W-187 The details columns' order and their switches
+- **Phase:** 6 Implement
+- **Result:** pass, headlessly
+- **Found:** Type came last and left below 820 px of pane, so a window of the default width never showed it; the switches in Settings, Views changed the saved setting only (`Columns::within` had no caller on RUNE).
+- **Evidence:** two window tests failed on the old code (`["Name", "Size", "Modified"]` at 960 px; Size still shown after being switched off) and pass now; `rust-tc doctor` PASS.
+- **Not verified:** on screen (replayed with the columns' customisation, W-188).
+- **Waiver:** none
+- **Follow-up:** W-188.
+
 ### 2026-11-22 — The trial build replaced, at the maintainer's request
 - **Phase:** 6 Implement
 - **Result:** pass

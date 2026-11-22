@@ -25,6 +25,7 @@ use rustphin_view::{
         status_parts, total_size,
     },
     pane_state::PaneState,
+    settings::DetailColumns,
     thumbs::{Thumbs, has_thumbnail},
 };
 
@@ -119,6 +120,8 @@ pub struct Pane {
     /// The detail columns that fit, as the last view measured them; the rows
     /// built after it read them.
     columns: Cell<Columns>,
+    /// The detail columns chosen in Settings, Views.
+    chosen: DetailColumns,
     /// The status line for (generation, rows, loading, selection revision):
     /// summing 500,000 sizes on every commit would cost the UI thread more
     /// than a frame (R-101).
@@ -189,9 +192,10 @@ impl Pane {
     /// A pane drawn with the settings' view, hidden-entry opacity and
     /// thumbnails; `serial` keys its elements apart from other panes'.
     pub fn new(serial: u32) -> Self {
-        let (hidden_opacity, previews, view, epoch) = crate::prefs::with(|store| {
+        let (chosen, hidden_opacity, previews, view, epoch) = crate::prefs::with(|store| {
             let settings = store.settings();
             (
+                settings.detail_columns(),
                 settings.hidden_opacity() as f32 / 100.0,
                 settings.previews(),
                 store.default_view(),
@@ -199,6 +203,7 @@ impl Pane {
             )
         });
         let mut pane = Self::bare(serial);
+        pane.chosen = chosen;
         pane.hidden_opacity = hidden_opacity;
         pane.view_epoch = epoch;
         pane.take_view(view);
@@ -229,6 +234,11 @@ impl Pane {
             },
             zone: TimeZone::system(),
             columns: Cell::new(Columns::for_width(f32::MAX)),
+            chosen: DetailColumns {
+                size: true,
+                modified: true,
+                kind: true,
+            },
             status: std::cell::RefCell::new(None),
             shown_size: std::cell::RefCell::new(None),
             asked: Cell::new(None),
@@ -771,7 +781,7 @@ impl Pane {
     /// has no view of its own; hidden entries' opacity; thumbnails.
     pub fn adopt_settings(&mut self) {
         let location = self.location();
-        let (epoch, adopt, hidden_opacity, previews) = crate::prefs::with(|store| {
+        let (epoch, adopt, chosen, hidden_opacity, previews) = crate::prefs::with(|store| {
             let own = store.settings().per_folder()
                 && location.as_ref().is_some_and(|folder| {
                     store
@@ -783,6 +793,7 @@ impl Pane {
             (
                 store.view_epoch(),
                 (!own).then(|| store.default_view()),
+                store.settings().detail_columns(),
                 store.settings().hidden_opacity() as f32 / 100.0,
                 store.settings().previews(),
             )
@@ -793,6 +804,7 @@ impl Pane {
                 self.take_view(view);
             }
         }
+        self.chosen = chosen;
         self.hidden_opacity = hidden_opacity;
         let thumbs = self.thumbs.get_mut();
         thumbs.set_limit(previews.limit_bytes());
@@ -1366,6 +1378,9 @@ impl Pane {
             .px(space::XS)
             .fill(t.chrome)
             .child(heading("Name", SortKey::Name, None));
+        if columns.kind {
+            line = line.child(heading("Type", SortKey::Type, Some(size::COLUMN_TYPE)));
+        }
         if columns.size {
             line = line.child(heading("Size", SortKey::Size, Some(size::COLUMN_SIZE)));
         }
@@ -1375,9 +1390,6 @@ impl Pane {
                 SortKey::Modified,
                 Some(size::COLUMN_MODIFIED),
             ));
-        }
-        if columns.kind {
-            line = line.child(heading("Type", SortKey::Type, Some(size::COLUMN_TYPE)));
         }
         line
     }
@@ -1892,7 +1904,7 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     if let Some(rect) = cx.layout(pane.list_key()) {
         pane.list_rect.set(rect);
     }
-    let columns = Columns::for_width(width);
+    let columns = Columns::for_width(width).within(pane.chosen);
     pane.columns.set(columns);
     let layout = pane.layout();
     let lanes = match pane.mode {
@@ -2446,6 +2458,23 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
                 .shrink()
         }));
     let data = rune::TextStyle::new(layout.data_text * t.text_scale, 400.0).mono();
+    if columns.kind {
+        let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
+        let words = crate::types::get()
+            .map(|types| types.description(types.mime(typed, folder)).to_string())
+            .unwrap_or_default();
+        line = line.child(
+            el().w(size::COLUMN_TYPE)
+                .px(space::SM)
+                // Words, not figures: the body face at the data size.
+                .child(
+                    text(words)
+                        .font(rune::TextStyle::new(layout.data_text * t.text_scale, 400.0))
+                        .color(t.text_muted)
+                        .truncate(),
+                ),
+        );
+    }
     if columns.size {
         let words = format::size_column(folder, metadata.map(|m| m.size));
         line = line.child(
@@ -2464,23 +2493,6 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
             el().w(size::COLUMN_MODIFIED)
                 .px(space::SM)
                 .child(text(words).font(data).color(t.text_muted).truncate()),
-        );
-    }
-    if columns.kind {
-        let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
-        let words = crate::types::get()
-            .map(|types| types.description(types.mime(typed, folder)).to_string())
-            .unwrap_or_default();
-        line = line.child(
-            el().w(size::COLUMN_TYPE)
-                .px(space::SM)
-                // Words, not figures: the body face at the data size.
-                .child(
-                    text(words)
-                        .font(rune::TextStyle::new(layout.data_text * t.text_scale, 400.0))
-                        .color(t.text_muted)
-                        .truncate(),
-                ),
         );
     }
     let line = entry_handlers(line, at, id);

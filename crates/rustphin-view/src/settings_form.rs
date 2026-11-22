@@ -871,6 +871,11 @@ fn views(settings: &Settings) -> Vec<Group> {
                     Control::Chips {
                         chips: vec![
                             Chip {
+                                key: "column-type",
+                                words: "Type",
+                                on: columns.kind,
+                            },
+                            Chip {
                                 key: "column-size",
                                 words: "Size",
                                 on: columns.size,
@@ -879,11 +884,6 @@ fn views(settings: &Settings) -> Vec<Group> {
                                 key: "column-modified",
                                 words: "Modified",
                                 on: columns.modified,
-                            },
-                            Chip {
-                                key: "column-type",
-                                words: "Type",
-                                on: columns.kind,
                             },
                         ],
                     },

@@ -287,7 +287,7 @@ components:
   column-type:
     width: 160px
   details-type-column-min:
-    width: 820px
+    width: 680px
   details-modified-column-min:
     width: 600px
   details-size-column-min:
@@ -906,10 +906,10 @@ Everything sits on a 4-pixel grid; use only the `spacing` tokens.
   compact style and 48 px in the rings style (`DRIVE_RING_ROW`), with 16 px
   icons. The
   panel scrolls on its own.
-- **Details view:** 28 px heading row (Name, Size, Modified, Type); columns
-  name (fills), size (96 px, right-aligned), modified (168 px), type (160 px),
+- **Details view:** 28 px heading row (Name, Type, Size, Modified); columns
+  name (fills), type (160 px), size (96 px, right-aligned), modified (168 px),
   each data column with 8 px on both sides. Rows follow the zoom table (32 px
-  with 24 px icons by default). Below 820 px of pane width the type column
+  with 24 px icons by default). Below 680 px of pane width the type column
   goes, below 600 px the modified column, below 360 px the size column;
   Settings, Views can also turn each column off.
 - **Zoom:** seven levels (`layout.rs`) with 16, 20, 24, 28, 32, 40 and 48 px
@@ -1036,7 +1036,7 @@ Everything sits on a 4-pixel grid; use only the `spacing` tokens.
   - **Views:** "Default view" (View; Size, a stepper showing the icon size;
     Each folder, to remember a view per folder); "Order" (Sort by, Direction A
     to Z or Z to A, Folders first, Show hidden files); "Details view" (the
-    Size, Modified and Type columns; Dates; Sizes: Binary or Decimal);
+    Type, Size and Modified columns; Dates; Sizes: Binary or Decimal);
     "Previews" (Show pictures' thumbnails; Largest picture previewed).
   - **Toolbar:** "Preview", the toolbar drawn small as it will look (28 px
     buttons, the location field as a box); picking a button picks it in the
@@ -1652,6 +1652,8 @@ footer names only ← and →; the build names ↑ and ↓ too (D-044), all four
 
 Where the build differs from this document today:
 
+- **Mockups' column order:** the mockups draw Name, Size, Modified, Type; the
+  maintainer chose Name, Type, Size, Modified (W-187).
 - **Since the switch to RUNE (W-173i):** tooltips and scrollbars are RUNE's
   own (`help`, its scroll views); their delay, size and colours were not
   checked against this document. The screens were compared with the Qt

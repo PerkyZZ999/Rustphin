@@ -1435,6 +1435,60 @@ mod tests {
         assert!(row_names(&rt).contains(&".secret".to_owned()));
     }
 
+    /// The details headings from left to right.
+    fn shown_headings(rt: &Runtime<Ui>) -> Vec<String> {
+        let mut found: Vec<(f32, String)> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.role == "columnheader" && !e.exiting)
+            .filter_map(|e| Some((e.rect[0], e.label?)))
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found.into_iter().map(|(_, label)| label).collect()
+    }
+
+    #[test]
+    fn details_read_name_type_size_modified_at_the_default_window_s_width() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.set_viewport((960.0, 640.0), 1.0);
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(shown_headings(&rt), ["Name", "Type", "Size", "Modified"]);
+        // The rows keep to the headings: the folders' dash is under Size.
+        let heading = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "columnheader" && e.label.as_deref() == Some("Size"))
+            .unwrap()
+            .rect;
+        let dash = rt
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.text.as_deref() == Some("\u{2014}"))
+            .unwrap()
+            .rect;
+        assert!(
+            dash[0] >= heading[0] && dash[0] < heading[0] + heading[2],
+            "{dash:?} under {heading:?}"
+        );
+    }
+
+    #[test]
+    fn a_column_switched_off_in_settings_leaves_the_open_window() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        assert!(shown_headings(&rt).contains(&"Size".to_owned()));
+        let mut facts = rustphin_view::settings_form::Facts::default();
+        crate::settings::set("column-size", "false", &mut facts, None);
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+        assert!(!shown_headings(&rt).contains(&"Size".to_owned()));
+    }
+
     #[test]
     fn a_narrow_pane_keeps_the_names_and_drops_the_columns() {
         let (_dir, mut rt) = window();
