@@ -32,10 +32,15 @@ pub enum ReadError {
 // Version 1 readers before W-080c skip remote addresses as unknown entries.
 /// Reads saved history; only `file://` and remote addresses are kept.
 pub fn decode(text: &str) -> Result<Recent, ReadError> {
-    let saved: SavedHistory = toml::from_str(text).map_err(|_| ReadError::Damaged)?;
-    if saved.version > VERSION {
-        return Err(ReadError::NewerVersion);
-    }
+    let decoded = crate::saved_file::decode::<SavedHistory>(Ok(Some(text.to_owned())), VERSION);
+    // A newer history is not read at all: its entries may mean otherwise.
+    let saved = match (decoded.value, decoded.issue) {
+        (_, Some(crate::saved_file::FileIssue::NewerVersion(_))) => {
+            return Err(ReadError::NewerVersion);
+        }
+        (Some(saved), None) => saved,
+        _ => return Err(ReadError::Damaged),
+    };
     Ok(RecentLocations::from_paths(
         saved
             .locations

@@ -60,28 +60,19 @@ impl FolderViews {
     pub fn read(
         saved: std::io::Result<Option<String>>,
     ) -> (Self, Option<crate::saved_file::FileIssue>) {
-        use crate::saved_file::FileIssue;
-        let text = match saved {
-            Ok(Some(text)) => text,
-            Ok(None) => return (Self::default(), None),
-            Err(error) => return (Self::default(), Some(FileIssue::Read(error))),
-        };
-        let file: File = match toml::from_str(&text) {
-            Ok(file) => file,
-            Err(error) => {
-                return (
-                    Self::default(),
-                    Some(FileIssue::Damaged(error.message().to_owned())),
-                );
-            }
-        };
-        let newer = (file.version > VERSION).then_some(FileIssue::NewerVersion(file.version));
-        (Self::parse(&text), newer)
+        let decoded = crate::saved_file::decode::<File>(saved, VERSION);
+        (
+            decoded.value.map(Self::from_file).unwrap_or_default(),
+            decoded.issue,
+        )
     }
 
     /// Reads `views.toml` text; whatever cannot be understood is left out.
     pub fn parse(text: &str) -> Self {
-        let file: File = toml::from_str(text).unwrap_or_default();
+        Self::from_file(toml::from_str(text).unwrap_or_default())
+    }
+
+    fn from_file(file: File) -> Self {
         let mut views = Self::default();
         for value in file.folders {
             if let Ok(saved) = Saved::deserialize(value)
