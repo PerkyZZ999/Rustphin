@@ -818,6 +818,40 @@ fn entry_kind(entry: &AdminEntry) -> rustphin_core::EntryKind {
     }
 }
 
+impl AdminFs {
+    /// Removes `path` once `still` agrees, checked under a private name:
+    /// KIO's delete takes a folder with all it holds, and offers no "only
+    /// if empty", so the entry is first renamed aside (what a root process
+    /// then makes at `path` is not touched), checked again there, and put
+    /// back if `still` refuses. A process holding the folder open can still
+    /// add to it between that check and the delete (ADMIN_MODE.md).
+    fn remove_aside(
+        &self,
+        path: &Path,
+        still: impl Fn(&AdminHelper, &Path) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        };
+        let mut private = std::ffi::OsString::from(".");
+        private.push(name);
+        private.push(format!(
+            ".rustphin-removing-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let aside = parent.join(private);
+        self.forget(path);
+        self.helper.rename(path, &aside, false)?;
+        if let Err(refused) = still(&self.helper, &aside) {
+            self.helper.rename(&aside, path, false)?;
+            return Err(refused);
+        }
+        Ok(self.helper.delete(&aside)?)
+    }
+}
+
 impl rustphin_core::Fs for AdminFs {
     fn read_dir(
         &self,
@@ -946,8 +980,11 @@ impl rustphin_core::Fs for AdminFs {
         if self.helper.stat(path)?.kind == AdminKind::Directory {
             return Err(std::io::ErrorKind::IsADirectory.into());
         }
-        self.forget(path);
-        Ok(self.helper.delete(path)?)
+        self.remove_aside(path, |helper, aside| {
+            (helper.stat(aside)?.kind == AdminKind::Directory)
+                .then_some(std::io::ErrorKind::IsADirectory)
+                .map_or(Ok(()), |kind| Err(kind.into()))
+        })
     }
 
     /// KIO deletes a folder with everything in it; this removes only an
@@ -959,8 +996,13 @@ impl rustphin_core::Fs for AdminFs {
         if !self.helper.list_dir(path)?.is_empty() {
             return Err(std::io::ErrorKind::DirectoryNotEmpty.into());
         }
-        self.forget(path);
-        Ok(self.helper.delete(path)?)
+        self.remove_aside(path, |helper, aside| {
+            if helper.list_dir(aside)?.is_empty() {
+                Ok(())
+            } else {
+                Err(std::io::ErrorKind::DirectoryNotEmpty.into())
+            }
+        })
     }
 
     /// Only the permission bits: the helper cannot set times.
@@ -1149,6 +1191,9 @@ mod tests {
         /// Refuses as the real helper does, answering with no object
         /// rather than an error.
         no_object: bool,
+        /// A folder renamed aside answers with entries: something was
+        /// added between the first look and the delete.
+        filled_aside: bool,
     }
 
     impl FakeHelper {
@@ -1186,7 +1231,7 @@ mod tests {
             };
             let list = ListDir {
                 command,
-                empty: self.empty,
+                empty: self.empty && !(self.filled_aside && url.contains(".rustphin-removing-")),
             };
             self.command(server, "listDir", list).await
         }
@@ -1473,6 +1518,7 @@ mod tests {
                 silent,
                 empty,
                 no_object: false,
+                filled_aside: false,
             },
             timeout,
         )
@@ -1490,6 +1536,7 @@ mod tests {
                 silent: false,
                 empty: false,
                 no_object: true,
+                filled_aside: false,
             },
             Duration::from_secs(10),
         )
@@ -1774,13 +1821,62 @@ mod tests {
 
         fs.remove_dir(Path::new("/etc/systemd")).unwrap();
 
+        // Renamed aside, looked at again there, deleted there.
+        let asked = setup.asked.lock().unwrap().clone();
+        let aside = format!(
+            "file:///etc/.systemd.rustphin-removing-{}-",
+            std::process::id()
+        );
         assert_eq!(
-            *setup.asked.lock().unwrap(),
-            [
-                "stat file:///etc/systemd",
-                "listDir file:///etc/systemd",
-                "del file:///etc/systemd"
-            ]
+            asked[..2],
+            ["stat file:///etc/systemd", "listDir file:///etc/systemd"]
+        );
+        let renamed = asked[2]
+            .strip_prefix("rename file:///etc/systemd ")
+            .and_then(|rest| rest.strip_suffix(" 0"))
+            .unwrap_or_else(|| panic!("{asked:?}"));
+        assert!(renamed.starts_with(&aside), "{renamed}");
+        assert_eq!(
+            asked[3..],
+            [format!("listDir {renamed}"), format!("del {renamed}")]
+        );
+    }
+
+    /// Something added to the folder after the first look (a root process
+    /// writing there): the folder goes back to its name, never to KIO's
+    /// delete, which would take what was added with it.
+    #[test]
+    fn a_folder_filled_after_the_first_look_is_put_back_not_deleted() {
+        use rustphin_core::Fs as _;
+        let setup = serve(
+            FakeHelper {
+                refuse: false,
+                result: 0,
+                counter: Arc::default(),
+                written: Arc::default(),
+                asked: Arc::default(),
+                silent: false,
+                empty: true,
+                no_object: false,
+                filled_aside: true,
+            },
+            Duration::from_secs(10),
+        );
+        let fs = admin_fs(&setup);
+
+        let error = fs.remove_dir(Path::new("/etc/systemd")).unwrap_err();
+
+        assert_eq!(error.kind(), std::io::ErrorKind::DirectoryNotEmpty);
+        let asked = setup.asked.lock().unwrap().clone();
+        assert!(
+            !asked.iter().any(|call| call.starts_with("del ")),
+            "{asked:?}"
+        );
+        let back = asked.last().unwrap();
+        assert!(
+            back.starts_with("rename file:///etc/.systemd.rustphin-removing-")
+                && back.ends_with(" file:///etc/systemd 0"),
+            "{asked:?}"
         );
     }
 

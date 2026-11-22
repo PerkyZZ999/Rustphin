@@ -91,7 +91,7 @@ for the password; the view is marked; the same button switches it off.
 | Malformed data from the helper | The `UDSEntry` parser is bounded (field count, string length) and rejects anything malformed; it gets unit tests from real samples and a fuzz target (a real parser, so a real target) | None expected |
 | KDE changes this private interface | Rustphin checks the helper exists and answers as expected; anything unexpected ends the mode with a message instead of guessing | The feature may need updating after a KDE upgrade |
 | The helper is missing (`kio-admin` not installed) | The shield explains how to install it | None |
-| A root process adds an entry to a folder between Rustphin's check that it is empty (or that a path is a file) and the helper's `del`, which removes folders with their contents (found in W-176) | `AdminFs::remove_dir` lists the folder and `remove_file` stats the path just before asking | The window between the check and the delete remains: KIO offers no "remove only if empty". Renaming to a private name, re-checking, then deleting would narrow it; open |
+| A root process adds an entry to a folder between Rustphin's check that it is empty (or that a path is a file) and the helper's `del`, which removes folders with their contents (found in W-176) | `AdminFs::remove_dir` lists the folder and `remove_file` stats the path; then the entry is renamed to a private name beside it, checked again there (put back if it is no longer empty, or became a folder), and only then deleted (W-176, 2026-11-22) | KIO offers no "remove only if empty": a process that holds the folder open can still add to it between the second check and the delete |
 
 ### Testing
 
