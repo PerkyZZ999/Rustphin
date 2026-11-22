@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173h (step 3) Scenarios replayed on the RUNE window
+- **Phase:** 6 Implement
+- **Result:** pass for what was replayed
+- **Evidence:** the RUNE build (`target/debug/rustphin-rune`, commit 301e50d) in an isolated kwin-mcp session with an isolated home (the mockup scene, `RUSTPHIN_OPAQUE=1`). Observed: an image's Properties (Alt+Return), Permissions tab matching PR2; Others › Forbidden, Apply: the file became mode 640 (`stat`), the window said so with Undo (PR3); F3 split both views on the same folder; Delete moved `notes.txt` into the isolated trash, both views and the notice followed, Ctrl+Z brought it back and emptied the trash; Ctrl+Shift+P, "docum", Enter took the active view to Documents; F2, "memo", Enter renamed `notes.txt` to `memo.txt` (extension kept); Shift+F5 copied it to the other view (identical bytes, `cmp`); Ctrl+Shift+, opened Settings, "New window" was written to `settings.toml` at once, Escape closed it. The app's log held no warning or error.
+- **Not replayed:** drag and drop between views and with other applications, batch rename, Compress/Extract, administrator mode with the fake helper (AD1–AD4), the trash menu, remote folders, KEYBOARD.md key by key (the command table's test covers the table), the mockup comparison, AT-SPI, R-101 in icons and compact and the ~17 ms commits (still open, entries above).
+- **Waiver:** none
+- **Follow-up:** the rest of W-173h's list before the switch; the maintainer's days on the RUNE build (W-173i).
+
 ### 2026-11-21 — W-173h (step 2) Window size, the close question, application and trash icons on RUNE
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass
