@@ -27,6 +27,8 @@ pub struct Desktop {
     pub drag_over: Option<(f64, f64)>,
     /// Files dropped on the window, waiting for the window to take them.
     pub dropped: Option<Dropped>,
+    /// The folder row or place under a drag of files, outlined.
+    pub drop_on: Option<crate::target::Target>,
     /// Where the drag rests, to open the folder under it.
     pub spring: rustphin_view::spring_load::SpringLoad,
 }

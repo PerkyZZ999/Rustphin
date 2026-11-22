@@ -614,6 +614,9 @@ pub fn view(s: &Ui) -> El {
                     line.offset(0.0, aside)
                         .offset_motion(crate::motion::settle())
                 }
+                None if s.desktop.drop_on == Some(crate::target::Target::Place(at)) => line
+                    .offset_motion(crate::motion::settle())
+                    .border(1.0, t.border_accent),
                 None => line.offset_motion(crate::motion::settle()),
             });
         }

@@ -64,6 +64,12 @@ pub fn dialog() -> Transition {
     Transition::scale(0.97).springs(pair(tokens::SETTLE))
 }
 
+/// The outline of a folder or place files are dragged over: grows from
+/// its centre.
+pub fn drop_outline() -> Transition {
+    Transition::scale(0.9).springs(pair(tokens::SNAP))
+}
+
 /// The scrim under a dialog or the palette: fades.
 pub fn scrim() -> Transition {
     Transition::opacity().springs(pair(tokens::SETTLE))

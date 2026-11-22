@@ -2340,6 +2340,23 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
             .motion(crate::motion::snap())
             .inert()
     });
+    // A folder files are dragged over: an outline grows from its centre.
+    let dropping = folder
+        && s.desktop.drop_on
+            == Some(crate::target::Target::Pane {
+                serial: pane.serial(),
+                entry: Some(id),
+            });
+    let outline = dropping.then(|| {
+        el().key("drop")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .radius(size::RADIUS)
+            .border(1.0, t.border_accent)
+            .transition(crate::motion::drop_outline())
+            .inert()
+    });
     let glyph = entry_glyph(s, at, i, layout.icon, selected);
     let cut = crate::hub::is_cut(&snapshot.entry_path(i));
     let opacity = entry_opacity(snapshot.is_hidden(i), cut, selected, pane.hidden_opacity);
@@ -2356,6 +2373,7 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
         .label(name.clone())
         .focus_selected(selected)
         .children(current)
+        .children(outline)
         // A selected entry's 2 px royal-blue edge (DESIGN.md), growing from
         // the row's middle (W-174b).
         .child(

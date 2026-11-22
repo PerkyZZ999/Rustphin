@@ -419,6 +419,16 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             crate::pane_ops::drop_at(s, picked.as_ref().map(rune::Picked::path), dropped);
         });
     }
+    // The folder row or place under a drag of files is outlined.
+    match s.desktop.drag_over {
+        Some((x, y)) => tx.element_at::<Ui>(x as f32, y as f32, |s, picked, _| {
+            let on = picked
+                .as_ref()
+                .map(|picked| crate::target::target(picked.path()));
+            s.desktop.drop_on = on.filter(|on| *on != crate::target::Target::Elsewhere);
+        }),
+        None => changed |= s.desktop.drop_on.take().is_some(),
+    }
     // A drag resting over a folder opens it.
     let resting = s
         .desktop
@@ -948,6 +958,44 @@ mod tests {
                 .location()
                 .is_some_and(|at| at.ends_with("Documents"))
         });
+    }
+
+    /// A folder row with files dragged over it takes the accent outline;
+    /// a file's row does not, and the outline leaves with the drag.
+    #[test]
+    fn a_folder_under_a_drag_is_outlined() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let centre = |rt: &Runtime<Ui>, name: &str| {
+            let [x, y, w, h] = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.role == "listitem" && e.label.as_deref() == Some(name))
+                .unwrap()
+                .rect;
+            (f64::from(x + w / 2.0), f64::from(y + h / 2.0))
+        };
+        let outlined = |rt: &Runtime<Ui>| {
+            rt.elements()
+                .into_iter()
+                .any(|e| e.key.as_deref() == Some("drop") && !e.exiting)
+        };
+        let drag = |rt: &mut Runtime<Ui>, over: Option<(f64, f64)>| {
+            rt.update(move |s, tx| {
+                s.desktop.drag_over = over;
+                poll(s, 0.0, tx);
+            });
+            rt.frame(1.0 / 60.0);
+            rt.frame(1.0 / 60.0);
+        };
+        let file = centre(&rt, "notes.txt");
+        drag(&mut rt, Some(file));
+        assert!(!outlined(&rt), "a file takes no drop of its own");
+        let folder = centre(&rt, "Documents");
+        drag(&mut rt, Some(folder));
+        assert!(outlined(&rt));
+        drag(&mut rt, None);
+        assert!(!outlined(&rt));
     }
 
     #[test]
