@@ -369,6 +369,10 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                         run_service(s, choice.id);
                         true
                     }
+                    MenuCommand::FolderProperties => {
+                        crate::pane_ops::folder_properties(s);
+                        true
+                    }
                     MenuCommand::ContextMenuSettings => {
                         crate::launch::launch(
                             s,
@@ -473,21 +477,23 @@ fn row_height(row: &DrawnRow) -> f32 {
 /// The menu over the window, when one is open.
 pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     let menu = s.menu.as_ref()?;
-    let height =
-        column_height(&menu.keys, size::MENU_ROW, SEPARATOR, CHROME).min(size::MENU_VISIBLE);
+    // As tall as its rows; it scrolls only in a window too short for them
+    // (W-193).
+    let height = column_height(&menu.keys, size::MENU_ROW, SEPARATOR, CHROME).min(window[1]);
     let (x, y) = menu.at;
-    let top = if opens_upward(height, window[1] - y, y) {
-        (y - height).max(0.0)
+    let wanted = if opens_upward(height, window[1] - y, y) {
+        y - height
     } else {
         y
     };
-    let left = x.min(window[0] - size::MENU).max(0.0);
+    let top = wanted.min(window[1] - height).max(0.0);
+    let left = x.min(window[0] - size::MENU - 2.0 * HALO).max(0.0);
     let state = menu.state;
     let rows = menu.rows.iter().enumerate().map(|(index, row)| {
         let cursor = state.is_some_and(|state| state.cursor == index);
         entry_row(s, row, cursor, Place::Top(index)).key(format!("row-{index}"))
     });
-    let card = surface(s, "menu", rows, Some(&menu.scrolled[0]))
+    let card = surface(s, "menu", rows, window[1], Some(&menu.scrolled[0]))
         .modal(true, close)
         .focusable(true)
         .autofocus()
@@ -509,9 +515,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     {
         // Level with its row, moved up as far as it must to stay in the
         // window.
-        let sub_height = (items.iter().map(row_height).sum::<f32>() + CHROME)
-            .min(size::MENU_VISIBLE)
-            + 2.0 * HALO;
+        let sub_height = (items.iter().map(row_height).sum::<f32>() + CHROME).min(window[1]);
         let row_top = (menu.rows[..state.cursor]
             .iter()
             .map(row_height)
@@ -531,7 +535,10 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         layer = layer.child(
             el().absolute(beside, row_top)
                 .w(size::MENU + 2.0 * HALO)
-                .child(surface(s, "menu/sub", sub_rows, Some(&menu.scrolled[1])).role("menu")),
+                .child(
+                    surface(s, "menu/sub", sub_rows, window[1], Some(&menu.scrolled[1]))
+                        .role("menu"),
+                ),
         );
         // A submenu of the submenu (an action's own, inside Actions):
         // onward on the same side where there is room, else back over the
@@ -547,9 +554,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
             } else {
                 0.0
             };
-            let height = (inner.iter().map(row_height).sum::<f32>() + CHROME)
-                .min(size::MENU_VISIBLE)
-                + 2.0 * HALO;
+            let height = (inner.iter().map(row_height).sum::<f32>() + CHROME).min(window[1]);
             let down = (row_top
                 + items[..state.sub_cursor]
                     .iter()
@@ -564,7 +569,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
             layer = layer.child(
                 el().absolute(across, down)
                     .w(card)
-                    .child(surface(s, "menu/nested", rows, None).role("menu")),
+                    .child(surface(s, "menu/nested", rows, window[1], None).role("menu")),
             );
         }
     }
@@ -572,18 +577,21 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
 }
 
 /// A floating surface: solid, outlined in royal blue (D-017, D-038).
-/// It scrolls past twelve rows, as the Qt menu does.
+/// It scrolls only when the window's height (`room`) cannot hold it, and
+/// then fades at the edge with rows past it, so none hides unannounced
+/// (W-193).
 fn surface(
     s: &Ui,
     key: &str,
     rows: impl IntoIterator<Item = El>,
+    room: f32,
     scrolled: Option<&std::rc::Rc<std::cell::Cell<f32>>>,
 ) -> El {
     let t = &s.theme;
     let mut card = col()
         .key(format!("{key}/rows"))
         .w_full()
-        .max_h(size::MENU_VISIBLE)
+        .max_h(room - 2.0 * HALO)
         .px(space::XS)
         .py(space::XS)
         .radius(size::RADIUS)
@@ -592,6 +600,8 @@ fn surface(
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_edge_fade(space::LG)
+        .scroll_margin(space::LG)
         .children(rows);
     if let Some(scrolled) = scrolled {
         let scrolled = scrolled.clone();

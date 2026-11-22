@@ -458,11 +458,24 @@ pub fn create_from_template(s: &mut Ui, index: usize) {
     );
 }
 
-/// Properties: the first selected entry's, in a window of its own.
+/// Properties: the first selected entry's, in a window of its own; with
+/// nothing selected the folder's that is shown, as in Dolphin.
 pub fn properties(s: &mut Ui) {
     let (paths, _) = listed_selection(s);
-    if let Some(path) = paths.into_iter().next() {
-        crate::properties::open(s, path);
+    match paths.into_iter().next() {
+        Some(path) => crate::properties::open(s, path),
+        None => folder_properties(s),
+    }
+}
+
+/// The Properties of the folder the active pane shows; a trash has none.
+pub fn folder_properties(s: &mut Ui) {
+    let pane = s.pane();
+    if pane.trash_dir().is_some() {
+        return;
+    }
+    if let Some(folder) = pane.location() {
+        crate::properties::open(s, folder);
     }
 }
 

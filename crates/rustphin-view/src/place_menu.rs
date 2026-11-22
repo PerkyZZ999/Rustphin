@@ -66,6 +66,8 @@ pub enum PlaceCommand {
     RemoveSeparator,
     /// Show the drive's Properties (W-153).
     DriveProperties,
+    /// Show the Properties of the place's folder (W-193).
+    Properties,
 }
 
 impl PlaceCommand {
@@ -95,7 +97,8 @@ impl PlaceCommand {
             | Self::Unmount
             | Self::CopyLocation
             | Self::AddSeparator
-            | Self::DriveProperties => {
+            | Self::DriveProperties
+            | Self::Properties => {
                 return None;
             }
         })
@@ -131,7 +134,7 @@ impl Command for PlaceCommand {
             Self::CopyLocation => IconName::Link,
             Self::AddSeparator => IconName::SeparatorHorizontal,
             Self::RemoveSeparator => IconName::CircleX,
-            Self::DriveProperties => IconName::Info,
+            Self::DriveProperties | Self::Properties => IconName::Info,
         })
     }
 }
@@ -154,6 +157,9 @@ pub enum Target<'a> {
         /// A separator can go below it: it is in a group or among the local
         /// places outside groups, not in the Remote section.
         separable: bool,
+        /// It leads to a folder, whose Properties can be shown: not the
+        /// trash and not an address.
+        folder: bool,
     },
     /// A group heading.
     Group {
@@ -202,6 +208,7 @@ pub fn place_menu(target: Target<'_>) -> Vec<MenuEntry<PlaceCommand>> {
             group,
             groups,
             separable,
+            folder,
         } => {
             let mut sort: Vec<MenuEntry<PlaceCommand>> = groups
                 .iter()
@@ -248,6 +255,10 @@ pub fn place_menu(target: Target<'_>) -> Vec<MenuEntry<PlaceCommand>> {
             });
             if !system {
                 entries.push(item("Remove from places", PlaceCommand::Remove, true));
+            }
+            if folder {
+                entries.push(MenuEntry::Separator);
+                entries.push(item("Properties", PlaceCommand::Properties, true));
             }
             entries
         }
@@ -334,6 +345,7 @@ mod tests {
             group,
             groups,
             separable: true,
+            folder: true,
         }
     }
 
@@ -393,6 +405,7 @@ mod tests {
             group: None,
             groups: &[],
             separable: true,
+            folder: true,
         });
         assert!(labels(&system).contains(&"Hide"));
         assert!(!labels(&system).contains(&"Remove from places"));
@@ -402,6 +415,7 @@ mod tests {
             group: None,
             groups: &[],
             separable: true,
+            folder: true,
         });
         assert!(labels(&hidden).contains(&"Show"));
         assert!(labels(&hidden).contains(&"Remove from places"));
@@ -469,6 +483,7 @@ mod tests {
             group: None,
             groups: &[],
             separable: false,
+            folder: true,
         });
         assert!(!labels(&remote).contains(&"Add separator below"));
     }

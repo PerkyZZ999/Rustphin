@@ -68,7 +68,7 @@ key handler, so they never fire while a name is being typed.
 | Cut / Copy / Paste | Ctrl+X / Ctrl+C / Ctrl+V | same | C1 |
 | Undo | Ctrl+Z | Ctrl+Z | — |
 | Redo | Ctrl+Shift+Z | not offered (no redo) | — |
-| Properties | Alt+Enter | Alt+Enter | I5 |
+| Properties | Alt+Enter | Alt+Enter (nothing selected: the folder shown, as in Dolphin) | I5 |
 | Duplicate here | Ctrl+D | Ctrl+D, context menu, palette: "name copy.ext", then "name copy (1).ext"; the copies are selected (D-021) | K18 |
 | Copy location | Ctrl+Alt+C | Ctrl+Alt+C, context menu (remote folders give their address) | K12 |
 

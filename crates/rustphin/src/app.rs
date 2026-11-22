@@ -3294,7 +3294,7 @@ mod tests {
     }
 
     #[test]
-    fn properties_opens_a_window_for_the_selected_entry_only() {
+    fn properties_opens_a_window_for_the_selected_entry_or_the_folder_shown() {
         let (dir, mut rt) = window();
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         let run = |rt: &mut Runtime<Ui>| {
@@ -3309,10 +3309,12 @@ mod tests {
             });
         };
         run(&mut rt);
-        assert!(
-            rt.state.launched.is_empty(),
-            "nothing selected, nothing opens"
+        assert_eq!(
+            rt.state.launched,
+            vec![crate::launch::Launch::Properties(dir.path().to_owned())],
+            "nothing selected: the folder shown, as in Dolphin"
         );
+        rt.state.launched.clear();
         select_named(&mut rt, "notes.txt");
         run(&mut rt);
         assert_eq!(
@@ -4427,15 +4429,73 @@ mod tests {
             .rect
     }
 
+    /// W-193: the last row of a file's and a folder's menu was past twelve
+    /// rows, out of sight with nothing saying the menu scrolled.
+    #[test]
+    fn properties_shows_without_scrolling_wherever_the_menu_opens() {
+        install_services(&[(
+            "count",
+            "MimeType=inode/directory;application/octet-stream;text/plain;",
+            &["Count"],
+        )]);
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        for name in ["Documents", "notes.txt"] {
+            select_named(&mut rt, name);
+            for pointer in [40.0, 200.0, 300.0, 590.0] {
+                rt.update(|s, _| {
+                    let at = s.tabs.active_at();
+                    crate::menu::open(s, at, 300.0, pointer, true);
+                });
+                until(&mut rt, |s| s.menu.is_some());
+                let [_, y, _, h] = menu_row(&mut rt, "Properties");
+                let [_, top, _, height] = rt
+                    .elements()
+                    .into_iter()
+                    .find(|e| e.key.as_deref() == Some("menu/rows") && !e.exiting)
+                    .unwrap()
+                    .rect;
+                assert!(
+                    y >= top && y + h <= top + height && y + h <= 600.0,
+                    "{name} at {pointer}: Properties at {y}, shown {top} to {}",
+                    top + height
+                );
+                rt.update(|s, _| s.menu = None);
+                rt.settle_all();
+                rt.frame(1.0 / 60.0);
+            }
+        }
+    }
+
+    #[test]
+    fn empty_space_offers_the_shown_folder_s_properties_whatever_is_selected() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        rt.update(|s, _| {
+            let at = s.tabs.active_at();
+            crate::menu::open(s, at, 400.0, 300.0, false);
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        click_menu_row(&mut rt, "Properties");
+        assert_eq!(
+            rt.state.launched,
+            vec![crate::launch::Launch::Properties(dir.path().to_owned())]
+        );
+    }
+
     /// A long menu's keyboard row scrolls into view (seen in W-180d: Up
     /// from Open landed on Properties, out of sight under the twelve rows
-    /// shown).
+    /// shown). Taller than the window, so it still scrolls since W-193.
     #[test]
     fn the_keyboard_s_row_in_a_long_menu_is_scrolled_into_view() {
         install_services(&[(
             "one",
             "MimeType=inode/directory;\nX-KDE-Priority=TopLevel",
-            &["One", "Two", "Three"],
+            &[
+                "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12",
+            ],
         )]);
         let (_dir, mut rt) = window();
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));
@@ -4463,11 +4523,18 @@ mod tests {
 
     #[test]
     fn a_submenu_of_a_scrolled_menu_is_level_with_its_row() {
-        install_services(&[(
-            "many",
-            "MimeType=inode/directory;\nX-KDE-Priority=TopLevel",
-            &["A1", "A2", "A3", "A4", "A5"],
-        )]);
+        // Enough to scroll in this window, and a submenu far enough from
+        // its bottom to stand level with its row.
+        install_services(&[
+            (
+                "many",
+                "MimeType=inode/directory;\nX-KDE-Priority=TopLevel",
+                &[
+                    "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12",
+                ],
+            ),
+            ("count", "MimeType=inode/directory;", &["Count"]),
+        ]);
         let (_dir, mut rt) = window();
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         select_named(&mut rt, "Documents");
@@ -4476,8 +4543,7 @@ mod tests {
             crate::menu::open(s, at, 100.0, 20.0, true);
         });
         rt.settle_all();
-        // Up to Properties, again to Compress, Right into it.
-        for key in [Key::Up, Key::Up, Key::Right] {
+        let press = |rt: &mut Runtime<Ui>, key: Key| {
             rt.key(KeyEvent {
                 key,
                 mods: Mods::default(),
@@ -4485,8 +4551,16 @@ mod tests {
             rt.frame(1.0 / 60.0);
             rt.settle_all();
             rt.frame(1.0 / 60.0);
+        };
+        // Up from the end, which scrolls the menu, to Actions, Right into it.
+        for _ in 0..40 {
+            press(&mut rt, Key::Up);
+            if rt.state.menu.as_ref().and_then(|menu| menu.highlighted()) == Some("Actions") {
+                break;
+            }
         }
-        let [_, row, _, _] = menu_row(&mut rt, "Compress");
+        press(&mut rt, Key::Right);
+        let [_, row, _, _] = menu_row(&mut rt, "Actions");
         let [_, sub, _, _] = rt
             .elements()
             .into_iter()

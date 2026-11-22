@@ -445,6 +445,7 @@ pub fn apply(ui: &mut Ui, effects: Vec<Effect>) {
                 apply(ui, effects);
             }
             Effect::DriveProperties(device) => crate::drive_view::open(ui, device),
+            Effect::Properties(path) => crate::properties::open(ui, path),
         }
     }
 }
@@ -1573,6 +1574,22 @@ places = ["2/0"]
         until(&mut rt, |rt| titles(rt).contains(&"Tunes".to_owned()));
         let saved = std::fs::read_to_string(dir.path().join("user-places.xbel")).unwrap();
         assert!(saved.contains("<title>Tunes</title>"), "{saved}");
+    }
+
+    #[test]
+    fn a_place_offers_its_folder_s_properties() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Music").is_some());
+        let at = centre(&mut rt, "Music");
+        rt.pointer_move(at.0, at.1);
+        rt.secondary_down(at.0, at.1);
+        rt.secondary_up(at.0, at.1);
+        rt.frame(1.0 / 60.0);
+        choose(&mut rt, "Properties");
+        assert_eq!(
+            rt.state.launched,
+            vec![crate::launch::Launch::Properties(dir.path().join("Music"))]
+        );
     }
 
     #[test]

@@ -1223,7 +1223,9 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   "New group…" and, for a grouped place, "Out of groups"), Move up, Move down,
   Add separator below (`separator-horizontal`; not for a place in the Remote
   section); Rename (F2), Hide or Show (H), Remove from places (Delete; not
-  offered for KDE's built-in places). On a group heading: Collapse or Expand;
+  offered for KDE's built-in places); then, where the place is a folder
+  (not the trash or an address), Properties (`info`, W-193). On a group
+  heading: Collapse or Expand;
   Move up, Move down, Add separator above; Rename group (F2), Delete group
   (Delete; its places stay). On a separator: Move up, Move down; Remove
   separator (Delete, `circle-x`). On empty space: New group (Ctrl+Shift+G),
@@ -1294,11 +1296,15 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   here; Rename, Move to trash (Restore in the trash; neither as
   administrator), Delete…; Extract › and Compress › (W-111; not in the trash
   or as administrator); Properties. On empty space: Paste; New folder, New
-  file. A row that opens a second menu has an icon like any other (W-118):
+  file; Properties of the folder shown (not in the trash; whatever is
+  selected). A row that opens a second menu has an icon like any other (W-118):
   "Open with ›" `app-window`, "Extract ›" `archive-restore`, "Compress ›"
   `archive`, the places menu's "Move to group ›" `folder-input`; its 12 px
   `chevron-right` is on the right. The menu opens below the point, or above
-  the entry when it does not fit below. Open with › lists the type's
+  the entry when it does not fit below, and moves as far as it must to stay
+  in the window. It is as tall as its rows, so Properties, the last, shows at
+  once (W-193); only a window too short for them makes it scroll, and then
+  its edge fades over the rows past it. Open with › lists the type's
   applications, then a hairline and `layout-grid` "Other application…",
   always there, even for a type no application lists (W-169).
 - **Application chooser** (`chooser`, W-169): Dolphin's "Other

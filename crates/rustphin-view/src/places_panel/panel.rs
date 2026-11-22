@@ -163,6 +163,8 @@ pub enum Effect {
     /// Measure the volume's filesystem and show its Properties (W-153,
     /// [`crate::drive_properties::drive_sheet`]).
     DriveProperties(Device),
+    /// Show the Properties of this folder (a place's).
+    Properties(PathBuf),
     /// Keep in Settings whether hidden places are shown.
     ShowHidden(bool),
     /// Tell the user something (not an error).
@@ -697,6 +699,7 @@ impl PlacesPanel {
                     group,
                     groups: &names,
                     separable: group.is_some() || !is_remote(place),
+                    folder: place.path.is_some(),
                 })
             }
             Some(Row::Separator(_)) => place_menu::place_menu(Target::Separator),
@@ -823,6 +826,10 @@ impl PlacesPanel {
             },
             PlaceCommand::DriveProperties => match device {
                 Some(device) => vec![Effect::DriveProperties(device)],
+                None => Vec::new(),
+            },
+            PlaceCommand::Properties => match place.and_then(|id| self.place(&id)?.path.clone()) {
+                Some(path) => vec![Effect::Properties(path)],
                 None => Vec::new(),
             },
             PlaceCommand::CopyLocation => match device {
@@ -2893,6 +2900,37 @@ mod tests {
         }
         for row in [Row::Group(0), sep(2), Row::Devices, Row::Remote] {
             assert!(world.panel.ends_section(&row), "{row:?}");
+        }
+    }
+
+    #[test]
+    fn properties_are_offered_for_places_that_are_folders_only() {
+        let mut world = world();
+        let mut places = world.panel.places().to_vec();
+        for (id, href) in [("bin", "trash:/"), ("nas", "smb://nas/share")] {
+            places.push(Place {
+                id: id.into(),
+                title: id.into(),
+                href: href.into(),
+                path: rustphin_platform::uri::path_from_uri(href.as_bytes()),
+                icon: None,
+                hidden: false,
+                system: false,
+                only_in_app: None,
+            });
+        }
+        let effects = world.panel.set_places(places);
+        world.carry_out(effects);
+        assert_eq!(
+            choose(&mut world, &p("a"), "Properties").last(),
+            Some(&Effect::Properties(PathBuf::from("/a")))
+        );
+        for id in ["bin", "nas"] {
+            let labels = menu_labels(&mut world, &p(id));
+            assert!(
+                !labels.contains(&"Properties".to_owned()),
+                "{id}: {labels:?}"
+            );
         }
     }
 

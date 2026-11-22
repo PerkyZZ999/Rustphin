@@ -1,5 +1,19 @@
 # Validation evidence
 
+### 2026-11-22 — W-193 Properties shows in every context menu
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Reported:** no Properties in the context menus.
+- **Cause, seen with the installed `6c29216`:** menus were capped at twelve rows (384 px) and scrolled without a sign of it; Properties is the last row, so it was out of sight for files and folders alike. Empty space and places had none, and Alt+Enter with nothing selected did nothing.
+- **Compared with Dolphin 26.08.3** (isolated session): its empty-space menu and its places' menu both offer Properties, the former with Alt+Return.
+- **Fix:** a menu is as tall as its rows within the window and fades at its edge when that is too short; Properties on empty space (the folder shown, whatever is selected) and on places that are folders; Alt+Enter with nothing selected opens the shown folder's.
+- **Tests:** four new, four changed (the two scrolling tests now overflow the window, so they still test scrolling). The four window tests failed before the fix; eight mutations on a green run, all killed.
+- **Seen** (release, isolated KWin, own home; I2, I13, PM1): Properties in view on a folder, on a file near the bottom, on empty space and on a place; the empty-space one opened the folder's with a file still selected; at 480 × 360 the menu scrolls with a faded edge; no commit over 16 ms.
+- **Gate:** `rust-tc doctor` PASS; DESIGN.md lint 0 errors.
+- **Not verified:** on screen: the menus in the trash and as administrator, a network place, Alt+Enter, and the last change (the menu 4 px further from the window's right edge, so its outline shows). Several selected entries still have Properties greyed out (a window is one entry's, D-041).
+- **Waiver:** none
+- **Follow-up:** install when the maintainer says so; combined Properties of several entries if the maintainer wants it.
+
 ### 2026-11-22 — The trial build replaced with W-192, at the maintainer's request
 - **Phase:** 6 Implement
 - **Result:** pass

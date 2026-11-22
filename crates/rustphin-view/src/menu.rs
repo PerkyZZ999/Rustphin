@@ -62,6 +62,8 @@ pub enum MenuCommand {
     Delete,
     /// Show properties for the one selected entry.
     Properties,
+    /// The Properties of the folder shown (empty space), whatever is selected.
+    FolderProperties,
     /// Extract the selected archives (W-111).
     Extract(ExtractHow),
     /// Compress the selection into a new archive (W-111).
@@ -196,7 +198,8 @@ impl MenuCommand {
             | Self::ContextMenuSettings
             | Self::ChooseApplication
             | Self::OpenTrash(_)
-            | Self::NewFromTemplate { .. } => return None,
+            | Self::NewFromTemplate { .. }
+            | Self::FolderProperties => return None,
         })
     }
 
@@ -237,7 +240,7 @@ impl MenuCommand {
             Self::Rename => I::Pencil,
             Self::MoveToTrash | Self::EmptyTrash | Self::OpenTrash(_) => I::Trash,
             Self::Delete => I::CircleX,
-            Self::Properties => I::Info,
+            Self::Properties | Self::FolderProperties => I::Info,
             Self::Extract(ExtractHow::Here) => I::PackageOpen,
             Self::Extract(ExtractHow::NewFolder) => I::FolderArchive,
             Self::Extract(ExtractHow::AndTrash) => I::ArchiveX,
@@ -720,7 +723,7 @@ fn open_with(facts: &MenuFacts) -> MenuEntry {
 }
 
 fn background_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
-    vec![
+    let mut entries = vec![
         item(
             "Paste",
             MenuCommand::Paste,
@@ -729,7 +732,12 @@ fn background_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
         MenuEntry::Separator,
         item("New folder", MenuCommand::NewFolder, !facts.in_trash),
         item("New file", MenuCommand::NewFile, !facts.in_trash),
-    ]
+    ];
+    if !facts.in_trash {
+        entries.push(MenuEntry::Separator);
+        entries.push(item("Properties", MenuCommand::FolderProperties, true));
+    }
+    entries
 }
 
 /// The New button's menu, as Dolphin's "Create New": a folder, then each
@@ -1479,7 +1487,16 @@ pub(crate) mod tests {
     #[test]
     fn empty_space_offers_paste_and_new_entries() {
         let entries = context_menu(&facts(|facts| facts.on_selection = false));
-        assert_eq!(labels(&entries), ["Paste", "", "New folder", "New file"]);
+        assert_eq!(
+            labels(&entries),
+            ["Paste", "", "New folder", "New file", "", "Properties"]
+        );
+        // A trash is no folder to show the Properties of.
+        let trash = context_menu(&facts(|facts| {
+            facts.on_selection = false;
+            facts.in_trash = true;
+        }));
+        assert!(!labels(&trash).contains(&"Properties"));
     }
 
     #[test]

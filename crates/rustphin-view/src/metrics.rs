@@ -141,7 +141,8 @@ pub mod size {
     pub const HAIRLINE: f32 = 1.;
     /// Height of a menu item.
     pub const MENU_ROW: f32 = 32.;
-    /// Tallest a context menu grows before it scrolls: twelve rows.
+    /// Tallest a menu-like list inside a dialog grows before it scrolls:
+    /// twelve rows. Context menus grow with the window (W-193).
     pub const MENU_VISIBLE: f32 = 384.;
     /// Width of a dialog.
     pub const DIALOG: f32 = 480.;

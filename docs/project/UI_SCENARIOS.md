@@ -248,7 +248,7 @@ and handler changes below are confined to this isolated home.
 | # | Steps | Expected |
 |---|---|---|
 | I1 | Launch with `<fixture>/Alpha file://<fixture>/Beta%20Space` | Two tabs, Alpha and Beta Space, in that order; Alpha lists the fixture |
-| I2 | Right-click `note space.txt` | The note is selected; the menu lists Open, Open with ›, then Cut, Copy, Paste, Copy location, Duplicate here, then Rename, Move to trash, Delete…, then Compress ›, then Properties (`menu::context_menu`); Paste is disabled without a clipboard payload |
+| I2 | Right-click `note space.txt` | The note is selected; the menu lists Open, Open with ›, then Cut, Copy, Paste, Copy location, Duplicate here, then Rename, Move to trash, Delete…, then Compress ›, then Properties (`menu::context_menu`), every row in view without scrolling (W-193; also near the window's bottom, and in a 480 × 360 window the menu scrolls with its edge faded); Paste is disabled without a clipboard payload |
 | I3 | From I2, Down, Down, Right; Down, Enter (the Qt menu opens with nothing highlighted) | Open with lists Fixture Editor first and Fixture Viewer second; Viewer receives the exact note path including the space; the menu closes |
 | I4 | With the note selected, Enter | The default Fixture Editor receives that same path without a run confirmation |
 | I5 | Alt+Enter on the note | Properties shows its name, Plain text document, 29 B, timestamps, symbolic mode and 0644; Apply is disabled |
@@ -261,7 +261,7 @@ and handler changes below are confined to this isolated home.
 | I12 | Close Rustphin. Copy `assets/rustphin.desktop` into the isolated data directory's applications folder, refresh its desktop database, and set the isolated `inode/directory` default to `rustphin.desktop`. Launch `xdg-open '<fixture>/Beta Space'` through the session with the release binary directory on PATH | Rustphin starts on Beta Space through the desktop entry; the process arguments contain that folder, with the space intact |
 | I14 | In the mockup scene, add `data.bin` (100 random bytes, an unknown type). Right-click it, Open with | The submenu holds only "Other application…"; a file of a listed type (`notes.txt`) shows its applications, a hairline, then "Other application…" (W-169) |
 | I15 | Click Other application…; type `kat`, Down; tick "Always open “Unknown” files with it", Open | The chooser lists Other applications by name with icons; the search leaves Kate, chosen; Open starts Kate on `data.bin`; the isolated `mimeapps.list` reads `application/octet-stream=org.kde.kate.desktop;`; Open with on `data.bin` then lists Kate first |
-| I13 | In Beta Space, right-click empty space, click New file; type `created.txt`, Enter. Shift+F10, click Properties | The empty-space menu offers Paste (disabled without a payload), New folder and New file. New file creates a zero-byte file and opens its inline name. The renamed file is on disk; the keyboard menu opens its properties |
+| I13 | In Beta Space, right-click empty space, click New file; type `created.txt`, Enter. Shift+F10, click Properties | The empty-space menu offers Paste (disabled without a payload), New folder, New file and Properties (of the folder shown, whatever is selected). New file creates a zero-byte file and opens its inline name. The renamed file is on disk; the keyboard menu opens its properties |
 
 ## Interrupted batch recovery (S11)
 
@@ -489,7 +489,7 @@ Isolated home with a places file holding Home (a system item) and three folders.
 
 | ID | Steps | Expected |
 |---|---|---|
-| PM1 | Look at the Places title; right-click a folder place | A "New group" button with its tooltip; a menu with Open (Enter), Open in new tab, then Move to group ›, Move up (Alt+Up), Move down (Alt+Down), then Rename (F2), Hide (H), Remove from places (Delete), in the context menu's look. A system place (Home, Trash) has no Remove; a hidden one offers Show |
+| PM1 | Look at the Places title; right-click a folder place | A "New group" button with its tooltip; a menu with Open (Enter), Open in new tab, then Move to group ›, Move up (Alt+Up), Move down (Alt+Down), then Rename (F2), Hide (H), Remove from places (Delete), then Properties (not for Trash or a network address), in the context menu's look. A system place (Home, Trash) has no Remove; a hidden one offers Show |
 | PM2 | Move to group › New group…, type a name, Return | A group with that name holds the place; `place-groups.toml` lists it; `user-places.xbel` keeps every place. For a place already in a group the submenu also offers "Out of groups" |
 | PM3 | Right-click another place, Move to group › the group | The second menu starts level with "Move to group"; the place joins the group, the group's own entry is greyed for its members |
 | PM4 | Right-click the group heading, Enter | Collapse (Expand when folded), Move up/down, Rename group, Delete group; Enter folds it to "NAME (2)" (headings are drawn in capitals) |
