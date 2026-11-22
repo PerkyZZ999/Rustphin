@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-22 — The trial build replaced, at the maintainer's request
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Installed:** `~/.local/bin/rustphin`, the release build of `c8cd6a0` (checksum equal to the build's); the build it replaces kept as `rustphin.pre-w180-backup` (checksum equal to the old one). No Rustphin was running. The desktop entry was already identical and the icons were left as they were.
+- **Seen:** the installed binary in an isolated KWin session with its own home: it listed a fixture folder, End moved to the last entry and Space previewed it in 17.9 ms, no commit over 16 ms. Its first entries took 377.4 ms, process start in a fresh home included (outside R-101, D-022).
+- **Not verified:** a launch on the maintainer's desktop. A running Dolphin owned `org.freedesktop.FileManager1` there at the time, so "Show in folder" was not going to Rustphin; nothing about it was changed.
+- **Waiver:** none
+- **Follow-up:** the trial continues on this build.
+
 ### 2026-11-22 — W-181c, W-184 The quick preview on screen; its first-open freeze
 - **Phase:** 6 Implement
 - **Result:** pass, with one criterion failing (W-185)
