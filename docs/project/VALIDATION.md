@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-22 — The trial build replaced with folder sizes and W-191, at the maintainer's request
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Installed:** `~/.local/bin/rustphin`, the release build of `3574028` (checksum equal to the build's); the build it replaces (`d66cad0`) kept as `rustphin.pre-w189-backup` (checksum equal to the old one; it has W-191's bug, as do the two earlier backups of 2026-11-22). No Rustphin was running.
+- **Before installing** (that binary, isolated KWin, own home, a settings file as older builds write it): no notice; folders' totals; AD1 with the stand-in helper: the open tab listed through it and kept the dash, the totals back on leaving; a sort by size saved. Of the 32 setting names in the saved file none would be called not understood.
+- **After installing:** the installed path showed the same over a restart, with no commit over 16 ms.
+- **Not verified:** a launch on the maintainer's desktop; kio-admin itself.
+- **Waiver:** none
+- **Follow-up:** the trial continues on this build.
+
 ### 2026-11-22 — W-189d Folder sizes on screen; R-025 met
 - **Phase:** 6 Implement
 - **Result:** pass
