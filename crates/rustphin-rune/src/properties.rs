@@ -14,9 +14,7 @@ use std::{
 };
 
 use jiff::tz::TimeZone;
-use rune::{
-    AppHandle, Color, El, Key, KeyEvent, TextEdit, Tx, Waker, col, el, icon, row, text, text_input,
-};
+use rune::{Color, El, Key, KeyEvent, TextEdit, Tx, Waker, col, el, icon, row, text, text_input};
 use rustphin_core::display_name;
 use rustphin_platform::{
     checksum,
@@ -96,6 +94,9 @@ pub struct Props {
     /// Words for the footer instead of the pending changes.
     pub note: Option<String>,
     reveal: Reveal,
+    /// KDE's helper, when the window that opened it acts as administrator:
+    /// the entry is read and changed with its rights.
+    pub admin: Option<Arc<rustphin_platform::admin::AdminHelper>>,
     inbox: Inbox<Props>,
     icons: Option<crate::types::Icons>,
     scale: std::cell::Cell<f32>,
@@ -132,6 +133,7 @@ impl Props {
             choosing: None,
             note: None,
             reveal,
+            admin: None,
             inbox: Inbox::new(None),
             icons: None,
             scale: std::cell::Cell::new(1.0),
@@ -144,10 +146,17 @@ impl Props {
     /// Starts reading the entry: in `setup` for a window, at once in tests.
     pub fn start(&mut self) {
         let path = self.path.clone();
+        let helper = self.admin.clone();
         self.poster().spawn(
             "rustphin-properties",
             move || {
-                let facts = properties::read(&path);
+                let facts = match helper {
+                    Some(helper) => helper
+                        .stat(&path)
+                        .map(|entry| properties::described_as_administrator(&entry))
+                        .map_err(std::io::Error::from),
+                    None => properties::read(&path),
+                };
                 // A link is drawn as what it points to; following it is a read.
                 let target_is_folder = facts
                     .as_ref()
@@ -310,7 +319,7 @@ impl Props {
     pub fn apply(&mut self) {
         let requests = self.change(EntryProperties::apply).unwrap_or_default();
         for request in requests {
-            crate::hub::start(request);
+            crate::hub::start(request, self.admin.is_some());
         }
     }
 
@@ -356,7 +365,11 @@ pub fn open_window(s: &mut Ui, path: PathBuf) {
     let reveal: Reveal = Arc::new(move |folder, name| {
         poster.post(move |ui| reveal_in(ui, folder, name));
     });
-    let (spec, handle) = window(format!("properties-{}", path.display()), path, reveal);
+    let mut props = Props::new(path.clone(), reveal);
+    props.admin = crate::admin::helper(s.admin_window());
+    let app = app(props);
+    let handle = app.handle();
+    let spec = rune::WindowSpec::from_app(format!("properties-{}", path.display()), app);
     rune::open_window(spec);
     s.properties.push(handle);
 }
@@ -379,17 +392,6 @@ pub fn reveal_in(s: &mut Ui, folder: PathBuf, name: Vec<u8>) {
             pane.state_mut().select_on_arrival(vec![name]);
         }
     }
-}
-
-/// The window's own app, on `path`, and its handle.
-pub fn window(
-    key: String,
-    path: PathBuf,
-    reveal: Reveal,
-) -> (rune::WindowSpec<Props>, AppHandle<Props>) {
-    let app = app(Props::new(path, reveal));
-    let handle = app.handle();
-    (rune::WindowSpec::from_app(key, app), handle)
 }
 
 /// The window's app over `props`.

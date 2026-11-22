@@ -210,7 +210,7 @@ pub fn notice_bar(s: &Ui) -> Option<El> {
                 Some(&icons::UNDO_2),
                 Style::Plain,
                 true,
-                |_: &mut Ui, _| hub::undo(),
+                |s: &mut Ui, _| hub::undo(s.admin()),
             ));
         }
         bar = bar.child(line.child(widgets::icon_button(

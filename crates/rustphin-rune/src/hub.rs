@@ -30,7 +30,9 @@ use rustphin_platform::{
 };
 use rustphin_view::{
     format::{count, plural},
-    operation_board::{Expiry, FollowUp, Launch, OperationBoard, Reply, TrashEmptying},
+    operation_board::{
+        Expiry, FollowUp, Launch, OperationBoard, Reply, TrashEmptying, admin_first_id, is_admin,
+    },
     operations::Listed,
     questions::Answer,
     transfer::SAMPLE,
@@ -56,6 +58,12 @@ enum Timer {
 /// clipboard and the trash.
 pub struct Hub {
     ops: Operations,
+    /// The runner of the windows acting as administrator (W-098), through
+    /// KDE's helper, once access was granted.
+    admin_ops: Option<Operations>,
+    admin_runs: u64,
+    /// Where the runners' events arrive, for a new runner's.
+    events_in: flume::Sender<OpEvent>,
     trash: Option<Arc<FreedesktopTrash>>,
     /// What the operations show, and what the clipboard holds.
     pub board: OperationBoard,
@@ -118,20 +126,7 @@ impl Hub {
         let (ops, engine_events) = Operations::new(Arc::new(RealFs), engine_trash, foreign);
         let wakers = Wakers::default();
         let (events_in, events) = flume::unbounded();
-        let woken = Arc::clone(&wakers);
-        let forwarded = std::thread::Builder::new()
-            .name("rustphin-ops".into())
-            .spawn(move || {
-                while let Ok(event) = engine_events.recv() {
-                    if events_in.send(event).is_err() {
-                        break;
-                    }
-                    wake(&woken);
-                }
-            });
-        if let Err(error) = forwarded {
-            eprintln!("rustphin: the operations' events cannot be followed: {error}");
-        }
+        forward(engine_events, events_in.clone(), Arc::clone(&wakers));
         let jobs = flume::unbounded::<Job>();
         let (send, woken) = (jobs.0.clone(), Arc::clone(&wakers));
         let watch = clipboard.watch(Box::new(move || {
@@ -144,6 +139,9 @@ impl Hub {
         }));
         let hub = Self {
             ops,
+            admin_ops: None,
+            admin_runs: 0,
+            events_in,
             trash,
             board: OperationBoard::new(),
             clipboard,
@@ -189,9 +187,26 @@ impl Hub {
         }
     }
 
+    /// The runner for what a window asks: the administrator's for a window
+    /// acting as one (`admin`), else the user's own.
+    fn runner(&self, admin: bool) -> &Operations {
+        match &self.admin_ops {
+            Some(runner) if admin => runner,
+            _ => &self.ops,
+        }
+    }
+
+    /// The runner that started the operation `id`.
+    fn runner_of(&self, id: OpId) -> &Operations {
+        match &self.admin_ops {
+            Some(admin) if is_admin(id) => admin,
+            _ => &self.ops,
+        }
+    }
+
     /// Starts `launch`, with its words.
     fn launch(&mut self, launch: Launch) {
-        let id = self.ops.start(launch.request);
+        let id = self.runner(launch.admin).start(launch.request);
         if let Some(words) = launch.words {
             self.board.describe(id, words);
         }
@@ -305,12 +320,45 @@ pub fn start_lasting(request: Request, words: rustphin_view::operation_board::Wo
     });
 }
 
-/// Starts a file operation in the background.
-pub fn start(request: Request) {
+/// Starts a file operation in the background, as administrator for a
+/// window acting as one (`admin`).
+pub fn start(request: Request, admin: bool) {
     with(|hub| {
-        hub.ops.start(request);
+        hub.runner(admin).start(request);
         changed(hub);
     });
+}
+
+/// Makes the runner that works through `fs`, KDE's helper (W-098), for the
+/// windows acting as administrator.
+pub fn set_admin(fs: Arc<dyn rustphin_core::Fs>) {
+    with(|hub| {
+        hub.admin_runs += 1;
+        let first = admin_first_id(hub.admin_runs);
+        // No 7-Zip: it would read the archive with the user's own rights.
+        let foreign = Arc::new(ForeignArchives::as_administrator());
+        let (ops, events) = Operations::with_first_id(fs, Arc::new(NoTrash), foreign, first);
+        forward(events, hub.events_in.clone(), Arc::clone(&hub.wakers));
+        hub.admin_ops = Some(ops);
+        changed(hub);
+    });
+}
+
+/// Hands a runner's events to the hub, waking the windows.
+fn forward(events: flume::Receiver<OpEvent>, into: flume::Sender<OpEvent>, wakers: Wakers) {
+    let forwarded = std::thread::Builder::new()
+        .name("rustphin-ops".into())
+        .spawn(move || {
+            while let Ok(event) = events.recv() {
+                if into.send(event).is_err() {
+                    break;
+                }
+                wake(&wakers);
+            }
+        });
+    if let Err(error) = forwarded {
+        eprintln!("rustphin: the operations' events cannot be followed: {error}");
+    }
 }
 
 /// Whether `path` was cut and is waiting to be pasted somewhere.
@@ -322,10 +370,11 @@ pub fn is_cut(path: &Path) -> bool {
     })
 }
 
-/// Reverts the latest operation, or says that there is none.
-pub fn undo() {
+/// Reverts the latest operation of the user's own runner, or of the
+/// administrator's for a window acting as one; or says that there is none.
+pub fn undo(admin: bool) {
     with(|hub| {
-        if hub.ops.undo().is_none() {
+        if hub.runner(admin).undo().is_none() {
             let expiry = hub.board.nothing_to_undo();
             hub.schedule(expiry);
         }
@@ -337,30 +386,32 @@ pub fn undo() {
 pub fn cancel(id: Option<OpId>) {
     with(|hub| {
         if let Some(id) = hub.board.to_cancel(id) {
-            hub.ops.cancel(id);
+            hub.runner_of(id).cancel(id);
         }
     });
 }
 
-/// Moves `paths` to the trash, asking first when Settings says so.
-pub fn trash(paths: Vec<PathBuf>, listed: Vec<Listed>) {
+/// Moves `paths` to the trash, asking first when Settings says so; as
+/// administrator (`admin`), deletes for good after asking.
+pub fn trash(paths: Vec<PathBuf>, listed: Vec<Listed>, admin: bool) {
     if paths.is_empty() {
         return;
     }
     let ask = crate::prefs::with(|store| store.settings().confirmations().trash);
     with(|hub| {
-        if let Some(launch) = hub.board.trash(paths, listed, ask, false) {
+        if let Some(launch) = hub.board.trash(paths, listed, ask, admin) {
             hub.launch(launch);
         }
         changed(hub);
     });
 }
 
-/// Asks for confirmation, then deletes `paths` for good.
-pub fn delete(paths: Vec<PathBuf>, listed: Vec<Listed>) {
+/// Asks for confirmation, then deletes `paths` for good, as administrator
+/// for a window acting as one (`admin`).
+pub fn delete(paths: Vec<PathBuf>, listed: Vec<Listed>, admin: bool) {
     if !paths.is_empty() {
         with(|hub| {
-            hub.board.delete(paths, listed, false);
+            hub.board.delete(paths, listed, admin);
             changed(hub);
         });
     }
@@ -370,9 +421,9 @@ pub fn delete(paths: Vec<PathBuf>, listed: Vec<Listed>) {
 pub fn answer(answer: Answer, apply_to_all: bool, password: Option<String>) {
     with(|hub| {
         match hub.board.answer(answer, apply_to_all, password) {
-            Some(Reply::Resolve(id, resolution)) => hub.ops.resolve(id, resolution),
-            Some(Reply::Recover(id, recovery)) => hub.ops.recover(id, recovery),
-            Some(Reply::Password(id, password)) => hub.ops.give_password(id, password),
+            Some(Reply::Resolve(id, resolution)) => hub.runner_of(id).resolve(id, resolution),
+            Some(Reply::Recover(id, recovery)) => hub.runner_of(id).recover(id, recovery),
+            Some(Reply::Password(id, password)) => hub.runner_of(id).give_password(id, password),
             Some(Reply::Start(launch)) => hub.launch(launch),
             None => {}
         }
@@ -478,7 +529,7 @@ pub fn pick_up(paths: Vec<PathBuf>, cut: bool) {
 }
 
 /// Copies or moves the files on the clipboard into `into`.
-pub fn paste(into: PathBuf) {
+pub fn paste(into: PathBuf, admin: bool) {
     with(|hub| {
         let clipboard = Arc::clone(&hub.clipboard);
         hub.spawn(
@@ -495,7 +546,7 @@ pub fn paste(into: PathBuf) {
             },
             move |hub, read| match read {
                 Ok(Some(clip)) => {
-                    let launch = hub.board.paste(clip, into, false);
+                    let launch = hub.board.paste(clip, into, admin);
                     hub.launch(launch);
                 }
                 Ok(None) => {

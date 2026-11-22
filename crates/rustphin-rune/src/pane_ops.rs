@@ -18,6 +18,7 @@ use crate::{app::Ui, hub, tabs::At};
 /// decides; false when nothing applied.
 pub fn act(s: &mut Ui, action: SelectionAction) -> bool {
     let at = s.tabs.active_at();
+    let admin = s.admin();
     let pane = s.tabs.at(at);
     let Some(snapshot) = pane.snapshot().cloned() else {
         return false;
@@ -47,7 +48,7 @@ pub fn act(s: &mut Ui, action: SelectionAction) -> bool {
         &Facts {
             folder: snapshot.path(),
             in_trash: pane.trash_dir().is_some(),
-            as_administrator: false,
+            as_administrator: admin,
             read_only: pane.read_only(),
             selected,
             listing: &*snapshot,
@@ -56,8 +57,8 @@ pub fn act(s: &mut Ui, action: SelectionAction) -> bool {
     match planned {
         Plan::Nothing => return false,
         Plan::Say(words) => hub::say(words, false),
-        Plan::Trash { paths, listed } => hub::trash(paths, listed),
-        Plan::Delete { paths, listed } => hub::delete(paths, listed),
+        Plan::Trash { paths, listed } => hub::trash(paths, listed, s.admin()),
+        Plan::Delete { paths, listed } => hub::delete(paths, listed, s.admin()),
         Plan::Start { requests, select } => {
             let pane = s.tabs.at_mut(at);
             match select {
@@ -66,7 +67,7 @@ pub fn act(s: &mut Ui, action: SelectionAction) -> bool {
                 Select::AndRename(name) => pane.state_mut().select_when_seen(name, true),
             }
             for request in requests {
-                hub::start(request);
+                hub::start(request, admin);
             }
         }
         Plan::Open(dialog) => s.dialogs.asked = Some(dialog),
@@ -125,6 +126,7 @@ pub fn rename_name(s: &mut Ui, at: At, name: Vec<u8>) {
 /// Ends renaming in the pane `at`: renames the entry when `apply` and the
 /// name changed, then selects it under its new name.
 pub fn finish_rename(s: &mut Ui, at: At, apply: bool) {
+    let admin = s.admin();
     let pane = s.tabs.at_mut(at);
     let typed = pane
         .rename
@@ -142,10 +144,13 @@ pub fn finish_rename(s: &mut Ui, at: At, apply: bool) {
     if let Some(path) = path.filter(|_| apply && !unchanged) {
         pane.state_mut()
             .select_when_seen(typed.clone().into_bytes(), false);
-        hub::start(Request::Rename {
-            path,
-            new_name: typed.into(),
-        });
+        hub::start(
+            Request::Rename {
+                path,
+                new_name: typed.into(),
+            },
+            admin,
+        );
     }
 }
 
@@ -188,7 +193,7 @@ pub fn paste(s: &mut Ui) {
         return;
     }
     if let Some(folder) = s.pane().location() {
-        hub::paste(folder);
+        hub::paste(folder, s.admin());
     }
 }
 
@@ -202,7 +207,7 @@ pub fn to_other_view(s: &mut Ui, moving: bool) {
         rustphin_view::workspace::Transfer::Copy
     };
     match s.tabs.workspace().transfer(how, selected) {
-        Ok(request) => hub::start(request),
+        Ok(request) => hub::start(request, s.admin()),
         Err(reason) => hub::say(reason.to_owned(), false),
     }
 }

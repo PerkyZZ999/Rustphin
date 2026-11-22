@@ -274,7 +274,26 @@ impl Pane {
                 self.finished_thumbs = Some(finished);
             }
         }
-        match DirectoryModel::new(Arc::new(RealFs)) {
+        self.list_through(Arc::new(RealFs), folder);
+    }
+
+    /// Lists through `fs` (the administrator's helper, or the user's own
+    /// filesystem again) from the folder shown, as the Qt pane's
+    /// `switch_filesystem`.
+    pub fn switch_filesystem(&mut self, fs: Arc<dyn rustphin_core::Fs>) {
+        let Some(folder) = self.location() else {
+            return;
+        };
+        self.state.leave_filesystem();
+        self.list_through(fs, folder);
+    }
+
+    /// Starts a model over `fs` and opens `folder` in it.
+    fn list_through(&mut self, fs: Arc<dyn rustphin_core::Fs>, folder: PathBuf) {
+        let Some(wake) = self.wake.clone() else {
+            return;
+        };
+        match DirectoryModel::new(fs) {
             Ok((mut model, events)) => {
                 let (sender, incoming) = flume::unbounded();
                 self.carried = Some(sender.clone());

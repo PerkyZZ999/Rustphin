@@ -104,7 +104,7 @@ fn extract_to(extract: ExtractTo, tx: &mut Tx) {
         move |_: &mut Ui, chosen, _: &mut Tx| match chosen {
             Ok(Some(into)) => {
                 for request in extract.requests(&into) {
-                    hub::start(request);
+                    hub::start(request, false);
                 }
             }
             Ok(None) => {}
@@ -151,7 +151,7 @@ pub fn accept(s: &mut Ui) {
         None => None,
     };
     if let Some(request) = request {
-        hub::start(request);
+        hub::start(request, false);
         s.dialogs.open = None;
     }
 }

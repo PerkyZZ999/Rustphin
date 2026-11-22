@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173f (step 10) Administrator mode on RUNE
+- **Phase:** 6 Implement (W-098, D-028, W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/admin.rs`, as the Qt `admin.rs`: the mode belongs to a window (its number from `admin::new_window`), asked for through KDE's kio-admin helper off the UI thread (the helper's own dialog asks for the password), one helper connection and one runner for every window acting as one, ended with the window. `hub.rs`: the administrator's runner (`set_admin`, ids from `admin_first_id`), `start`, `trash`, `delete`, `undo` and `paste` told whether the window acts as administrator, answers and Stop routed to the runner that started the operation (`runner_of`). The window lists through the helper's filesystem while the mode is on (`Pane::switch_filesystem`), plans with `as_administrator`, says so across the window (the red bar with Stop acting as administrator), in its title and in the toolbar's button (red, "Waiting for the password…", or what is missing), and warns when the folder shown is not root's (`pane::owner_warning`, read off the UI thread). A Properties window opened from it reads and changes the entry through the helper. Compress, batch rename and Extract to never run as administrator, as in Qt.
+- **Tests:** `rust-tc doctor` PASS, 1,233 tests; new: acting as administrator says so and runs the window's operations as one (with the core's fault-injecting filesystem standing in for the helper: the folder is listed again through it, the bar, the button and the owner warning show, Delete asks to delete for good and fails through the stand-in, and the mode ends). Proved by breaking six parts (the listing switch, the owner warning, the bar, ending the mode, granting it, the runner chosen); each failed. Two more survive as each other's cover: as administrator the planner chooses Delete, and the hub's trash also deletes as administrator; each alone keeps the behaviour, as in the Qt build.
+- **Not verified:** the real helper (never against the maintainer's password, AGENTS.md); the fake helper scenarios AD1–AD4 on RUNE (`RUSTPHIN_ADMIN_BUS=session`, at parity, W-173h).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173f (step 9) One click or a double click opens entries on RUNE, as Settings say
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass

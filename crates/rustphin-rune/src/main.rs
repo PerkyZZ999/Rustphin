@@ -5,6 +5,7 @@
 //! hand their folders to it (`service`). Arguments after `--rune` go to RUNE
 //! itself (in debug builds its headless tools: `--snap out.png`, `--tree`, …).
 
+mod admin;
 mod app;
 mod chrome;
 mod commands;

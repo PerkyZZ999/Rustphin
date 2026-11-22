@@ -63,6 +63,15 @@ pub struct Ui {
     pub dialogs: crate::op_dialogs::Dialogs,
     /// A drive's Properties, while they are open.
     pub drive: Option<rustphin_view::drive_properties::DriveSheet>,
+    /// The window's number for administrator mode (D-028).
+    admin_window: u64,
+    /// Whether the panes list as administrator now.
+    admin_shown: bool,
+    /// Whether the window's title says it acts as administrator.
+    admin_titled: bool,
+    /// As administrator: the folder whose owner was read, and the warning
+    /// when it is not root's own.
+    owner: Option<(PathBuf, Option<&'static str>)>,
     /// This window's Settings window, while it is open.
     pub settings: Option<rune::AppHandle<crate::settings_window::SettingsUi>>,
     /// The settings' revision this window last took up.
@@ -136,6 +145,10 @@ impl Ui {
             properties: Vec::new(),
             settings_revision: crate::prefs::revision(),
             settings: None,
+            admin_window: crate::admin::new_window(),
+            admin_shown: false,
+            admin_titled: false,
+            owner: None,
             drive: None,
             dialogs: crate::op_dialogs::Dialogs::default(),
         };
@@ -189,6 +202,16 @@ impl Ui {
                 .notice()
                 .map(|notice| (notice.text.clone(), notice.is_error))
         })
+    }
+
+    /// The window's number for administrator mode.
+    pub fn admin_window(&self) -> u64 {
+        self.admin_window
+    }
+
+    /// Whether the window acts as administrator.
+    pub fn admin(&self) -> bool {
+        crate::admin::active(self.admin_window)
     }
 
     /// The service that opened the window, if any.
@@ -272,6 +295,7 @@ fn recover_interrupted_renames(s: &Ui) {
 
 /// The window is closing: the service counts it.
 pub fn closing(s: &mut Ui, _: &mut Tx) {
+    crate::admin::leave(s.admin_window);
     for properties in s.properties.drain(..) {
         properties.close();
     }
@@ -293,6 +317,17 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed |= operations;
     changed |= crate::ops_view::follow_dialog(s);
     changed |= adopt_settings(s);
+    // Administrator mode began or ended: the panes list through its helper.
+    let admin = s.admin();
+    if admin != s.admin_shown {
+        s.admin_shown = admin;
+        let fs = crate::admin::filesystem(s.admin_window)
+            .unwrap_or_else(|| std::sync::Arc::new(rustphin_core::RealFs));
+        for pane in s.tabs.all_mut() {
+            pane.switch_filesystem(std::sync::Arc::clone(&fs));
+        }
+        changed = true;
+    }
     if let Some(dialog) = s.dialogs.asked.take() {
         crate::op_dialogs::open(s, dialog, tx);
         changed = true;
@@ -352,9 +387,39 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             None => path.to_string_lossy().into_owned(),
         })
         .unwrap_or_else(|| "Rustphin".to_owned());
-    if title != s.title {
-        tx.set_title(title.clone());
+    // As administrator, a folder that is not root's own says so (read off
+    // the UI thread, as the Qt pane does).
+    let shown = s.pane().location().filter(|_| admin);
+    if shown.as_ref() != s.owner.as_ref().map(|(path, _)| path) {
+        s.owner = shown.clone().map(|path| (path, None));
+        if let Some(path) = shown {
+            s.poster().spawn(
+                "rustphin-owner",
+                {
+                    let path = path.clone();
+                    move || {
+                        use std::os::unix::fs::MetadataExt as _;
+                        std::fs::metadata(&path).ok().map(|facts| facts.uid())
+                    }
+                },
+                move |ui, owner| {
+                    if let Some((seen, warning)) = &mut ui.owner
+                        && *seen == path
+                    {
+                        *warning = rustphin_view::pane::owner_warning(true, owner);
+                    }
+                },
+            );
+        }
+    }
+    if title != s.title || admin != s.admin_titled {
+        tx.set_title(if admin {
+            format!("{title} (administrator)")
+        } else {
+            title.clone()
+        });
         s.title = title;
+        s.admin_titled = admin;
         changed = true;
     }
     changed
@@ -466,6 +531,32 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     // The crumbs shown follow the window's width, as in the Qt build.
     let width = cx.layout_size("toolbar").map_or(f32::MAX, |[w, _]| w);
     window = window.child(crate::toolbar::view(s, width));
+    if let Some(bar) = crate::toolbar::admin_bar(s) {
+        window = window.child(bar);
+    }
+    if let Some((_, Some(warning))) = &s.owner {
+        window = window.child(
+            rune::row()
+                .key("owner-warning")
+                .w_full()
+                .min_h(size::CONTROL)
+                .px(space::MD)
+                .gap(space::SM)
+                .center_y()
+                .fill(t.danger_surface)
+                .border(1.0, t.danger_border)
+                .role("alert")
+                .label(*warning)
+                .child(rune::icon(&crate::icons::TRIANGLE_ALERT, size::ICON).color(t.danger))
+                .child(
+                    rune::text(*warning)
+                        .font(t.body())
+                        .color(t.danger)
+                        .wrap()
+                        .grow(1.0),
+                ),
+        );
+    }
     window = window.child(
         rune::row()
             .w_full()
@@ -2711,6 +2802,78 @@ mod tests {
         crate::settings::set("click", "single", &mut facts, None);
         click_on(&mut rt, "Documents");
         until(&mut rt, |s| s.title == "Documents");
+    }
+
+    #[test]
+    fn acting_as_administrator_says_so_and_runs_the_window_s_operations_as_one() {
+        use rustphin_core::ops::faults::{Fault, FaultFs};
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        // A stand-in for KDE's helper whose every change fails, so what runs
+        // through it shows.
+        rt.update(|s, _| {
+            crate::admin::grant(
+                s.admin_window(),
+                std::sync::Arc::new(FaultFs::failing_at(0, Fault::Crash)),
+                None,
+            );
+        });
+        until(&mut rt, |s| {
+            s.admin_shown
+                && s.pane().status().contains("3 items")
+                && s.owner.as_ref().is_some_and(|(_, w)| w.is_some())
+        });
+        assert!(
+            rt.state.pane().selected_paths().is_empty(),
+            "the folder was listed again, through the helper"
+        );
+        let words = shown_texts(&rt);
+        assert!(
+            words
+                .iter()
+                .any(|w| w.starts_with("Acting as administrator")),
+            "{words:?}"
+        );
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.label.as_deref() == Some("Stop acting as administrator"))
+        );
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some("owner-warning")),
+            "a folder root does not own says so"
+        );
+        // Delete as administrator asks to delete for good (there is no
+        // trash), through the helper, which fails here.
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Delete, Mods::default());
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.role == "dialog" && !e.exiting)
+        );
+        press_key(&mut rt, Key::Enter);
+        until(&mut rt, |_| {
+            crate::hub::with(|hub| {
+                hub.board
+                    .question(&jiff::tz::TimeZone::UTC)
+                    .is_some_and(|q| q.title.starts_with("Couldn't delete"))
+            })
+        });
+        rt.update(|s, _| crate::ops_view::answer(s, rustphin_view::questions::Answer::Cancel));
+        assert!(dir.path().join("notes.txt").exists());
+        // And back.
+        rt.update(|s, _| crate::admin::toggle(s));
+        until(&mut rt, |s| !s.admin_shown);
+        assert!(
+            !shown_texts(&rt)
+                .iter()
+                .any(|w| w.starts_with("Acting as administrator"))
+        );
     }
 
     #[test]

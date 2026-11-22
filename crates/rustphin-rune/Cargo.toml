@@ -20,3 +20,4 @@ rune.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+rustphin-core = { workspace = true, features = ["test-support"] }

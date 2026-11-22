@@ -94,7 +94,10 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
         P::Properties => pane_ops::properties(s),
         P::RecoverRenames => {
             if let Some(directory) = s.pane().location() {
-                hub::start(rustphin_core::ops::Request::RecoverRenameBatch { directory });
+                hub::start(
+                    rustphin_core::ops::Request::RecoverRenameBatch { directory },
+                    s.admin(),
+                );
             }
         }
     }
@@ -105,7 +108,7 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
     use WindowCommand as W;
     match command {
         W::EditLocation => crate::toolbar::edit_location(s),
-        W::Undo => hub::undo(),
+        W::Undo => hub::undo(s.admin()),
         W::StopOperations => hub::cancel(None),
         W::ShowOperations => crate::ops_view::show_operations(s),
         W::OpenSettings => crate::launch::launch(s, crate::launch::Launch::Settings),

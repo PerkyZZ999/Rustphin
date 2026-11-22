@@ -105,6 +105,7 @@ pub fn view(s: &Ui, width: f32) -> El {
                 continue;
             }
             Item::Location => Some(location(s, width)),
+            Item::Admin => Some(admin_button(s)),
             other => button(t, other),
         };
         if let Some(part) = part {
@@ -161,9 +162,10 @@ fn button(t: &Theme, item: &Item) -> Option<El> {
         Item::Settings => |s, tx| {
             run(s, Action::Window(WindowCommand::OpenSettings), tx);
         },
-        Item::New | Item::Admin => |s, _| {
+        Item::Admin => return None,
+        Item::New => |s, _| {
             s.say(
-                "This comes to this build with the dialogs and operations (W-173f).".to_owned(),
+                "The New menu comes to this build with W-173f's last step.".to_owned(),
                 false,
             );
         },
@@ -171,6 +173,96 @@ fn button(t: &Theme, item: &Item) -> Option<El> {
         Item::Location | Item::Separator | Item::Command(_) => return None,
     };
     Some(tool(t, item, act))
+}
+
+/// Act as administrator, or stop: red while the window acts as one;
+/// unavailable while asking or without KDE's kio-admin.
+fn admin_button(s: &Ui) -> El {
+    let t = &s.theme;
+    let (admin, pending) = (s.admin(), crate::admin::pending());
+    let installed = rustphin_platform::admin::installed();
+    let label = if admin {
+        "Stop acting as administrator"
+    } else if pending {
+        "Waiting for the password\u{2026}"
+    } else if installed {
+        "Act as administrator"
+    } else {
+        "Act as administrator (needs KDE's kio-admin package)"
+    };
+    let enabled = admin || (installed && !pending);
+    let glyph = if admin {
+        &icons::SHIELD_ALERT
+    } else {
+        &icons::SHIELD
+    };
+    let ink = if admin {
+        t.danger
+    } else if enabled {
+        t.text_muted
+    } else {
+        t.text_disabled
+    };
+    let button = el()
+        .key("toolbar/admin")
+        .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
+        .center()
+        .radius(size::RADIUS)
+        .role("button")
+        .label(label)
+        .help(label)
+        .disabled(!enabled)
+        .child(icon(glyph, size::ICON).color(ink));
+    if enabled {
+        button
+            .focusable(true)
+            .hover(t.hover)
+            .on_press(|s: &mut Ui| crate::admin::toggle(s))
+    } else {
+        button
+    }
+}
+
+/// Acting as administrator: said across the window, with the way back.
+pub fn admin_bar(s: &Ui) -> Option<El> {
+    if !s.admin() {
+        return None;
+    }
+    let t = &s.theme;
+    let words =
+        "Acting as administrator. Changes you make here can affect the whole system; be careful.";
+    Some(
+        row()
+            .key("admin-bar")
+            .w_full()
+            .h(size::ADMIN_BAR)
+            .pl(space::MD)
+            .pr(space::SM)
+            .gap(space::MD)
+            .center_y()
+            .fill(t.danger_surface)
+            .border(1.0, t.danger_border)
+            .role("alert")
+            .label(words)
+            .child(icon(&icons::SHIELD_ALERT, size::ICON).color(t.danger))
+            .child(
+                text(words)
+                    .font(t.body())
+                    .color(t.danger)
+                    .truncate()
+                    .grow(1.0)
+                    .shrink(),
+            )
+            .child(crate::widgets::button(
+                t,
+                "admin-bar/stop",
+                "Stop acting as administrator",
+                Some(&icons::SHIELD_OFF),
+                rustphin_view::questions::Style::Plain,
+                true,
+                |s: &mut Ui, _| crate::admin::toggle(s),
+            )),
+    )
 }
 
 /// A tool button for `item` that runs `act`.
