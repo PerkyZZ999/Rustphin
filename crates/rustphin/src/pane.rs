@@ -343,6 +343,8 @@ impl Pane {
                                     keys = keys_for(&keys, &snapshot);
                                     Incoming::Listing(snapshot, keys.clone())
                                 }
+                                // Nothing asks this model to count yet (W-189c).
+                                ModelEvent::FolderSizes(_) => continue,
                                 ModelEvent::Moved { generation, from } => {
                                     Incoming::Moved { generation, from }
                                 }

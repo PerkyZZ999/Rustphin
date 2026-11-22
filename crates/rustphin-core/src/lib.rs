@@ -21,7 +21,7 @@ mod sort;
 
 pub use entry::{CHUNK_LEN, Chunk, EntryKind, EntryStore, display_name};
 pub use filter::NameFilter;
-pub use folders::{FolderCount, FolderTotal, FolderWalker, Found};
+pub use folders::{FolderCount, FolderSizer, FolderTotal, FolderTotals, FolderWalker, Found};
 pub use fs::{
     COPY_STEP, FileInfo, Fs, Metadata, NewFile, RawEntry, ReadSeek, RealFs, UNKNOWN_ID,
     UNKNOWN_TIME, WatchGuard,

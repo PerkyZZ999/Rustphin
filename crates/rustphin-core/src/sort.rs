@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 
 use rayon::prelude::*;
 
-use crate::{EntryStore, ViewOptions, details::Details};
+use crate::{EntryStore, FolderCount, FolderTotals, ViewOptions, details::Details};
 
 /// What entries are ordered by. Ties always fall back to the name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -12,7 +12,8 @@ pub enum SortKey {
     /// Natural order of the file name.
     #[default]
     Name,
-    /// Size in bytes. Folders compare as equal and so stay in name order.
+    /// Size in bytes. A folder's is its counted total; until every total is
+    /// in, folders compare as equal and stay in name order, before files.
     Size,
     /// Time of last modification.
     Modified,
@@ -96,18 +97,28 @@ fn extension_cmp(a: &[u8], b: &[u8]) -> Ordering {
 ///
 /// Containers come first when requested, in either direction. A key that needs
 /// `details` falls back to the name for entries whose details are missing, and
-/// for every entry when `details` is `None`.
+/// for every entry when `details` is `None`. A folder's size is its total in
+/// `totals`, never the bytes its own listing takes.
 pub(crate) fn build_order(
     store: &EntryStore,
     details: Option<&Details>,
+    totals: Option<&FolderTotals>,
     options: ViewOptions,
 ) -> Vec<u32> {
     let detail = |index| details.and_then(|details| details.get(index));
+    let size = |index| {
+        if !store.is_container(index) {
+            return detail(index).map(|d| d.size);
+        }
+        match totals.and_then(|totals| totals.get(index)) {
+            Some(FolderCount::Counted(total)) => Some(total.bytes),
+            _ => None,
+        }
+    };
     let by_key = |a: u32, b: u32| match options.sort {
         SortKey::Name => Ordering::Equal,
         SortKey::Type => extension_cmp(store.name(a), store.name(b)),
-        SortKey::Size if store.is_container(a) && store.is_container(b) => Ordering::Equal,
-        SortKey::Size => detail(a).map(|d| d.size).cmp(&detail(b).map(|d| d.size)),
+        SortKey::Size => size(a).cmp(&size(b)),
         SortKey::Modified => detail(a)
             .map(|d| d.modified)
             .cmp(&detail(b).map(|d| d.modified)),
@@ -207,7 +218,7 @@ mod tests {
     }
 
     fn names(store: &EntryStore, details: Option<&Details>, options: ViewOptions) -> Vec<String> {
-        build_order(store, details, options)
+        build_order(store, details, None, options)
             .into_iter()
             .map(|i| String::from_utf8_lossy(store.name(i)).into_owned())
             .collect()
@@ -373,5 +384,53 @@ mod tests {
             };
             assert_eq!(names(&store, Some(&details), options), expected, "{sort:?}");
         }
+    }
+
+    #[test]
+    fn by_size_a_folder_goes_by_its_total_and_without_one_before_the_files() {
+        let mut chunk = crate::Chunk::default();
+        for (name, folder) in [("big", true), ("file", false), ("small", true)] {
+            let kind = if folder {
+                EntryKind::Directory
+            } else {
+                EntryKind::File
+            };
+            chunk.push(name.as_bytes(), kind, folder);
+        }
+        let mut store = EntryStore::default();
+        store.push_chunk(chunk);
+        // The folders' own listings take more than the file.
+        let of = |size| {
+            Some(Metadata {
+                size,
+                ..Metadata::default()
+            })
+        };
+        let details = Details::new(vec![of(8192), of(500), of(4096)]);
+        let mut totals = FolderTotals::of(1);
+        for (id, bytes) in [(0, 9000), (2, 40)] {
+            let total = crate::FolderTotal {
+                bytes,
+                ..crate::FolderTotal::default()
+            };
+            totals.set(id, FolderCount::Counted(total));
+        }
+        let mixed = ViewOptions {
+            sort: SortKey::Size,
+            folders_first: false,
+            ..ViewOptions::default()
+        };
+        let order = |totals| build_order(&store, Some(&details), totals, mixed);
+        assert_eq!(order(None), [0, 2, 1]);
+        assert_eq!(order(Some(&totals)), [2, 1, 0]);
+        let first = ViewOptions {
+            folders_first: true,
+            descending: true,
+            ..mixed
+        };
+        assert_eq!(
+            build_order(&store, Some(&details), Some(&totals), first),
+            [0, 2, 1]
+        );
     }
 }

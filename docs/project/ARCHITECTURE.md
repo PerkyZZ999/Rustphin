@@ -79,6 +79,7 @@ flowchart LR
 ### Core internals
 
 - **Entry details.** Size, the three times, mode, owner and group are read in batches of 4,096, top of the list first; the snapshots published meanwhile share the batches read (`details`, W-188).
+- **Folder totals.** Once a listing is finished its folders are counted by one thread for each visit (`model/counting`), through a `FolderWalker` (the platform's `tree_size`) given in a `FolderSizer` the process shares, which remembers up to 100,000 totals for the run. Totals reach the view in the snapshot and then as `ModelEvent::FolderSizes`; a sort by size republishes only once all are in (W-189, R-025).
 - **Entry store.** One store per open directory. Names live in a single byte arena (names are bytes, not assumed UTF-8); per-entry fields (kind, size, modified time, name offset) are kept in parallel columns. Details are filled lazily (`details`).
 - **Lister.** Reads the directory in batches on its own thread and publishes the first batch immediately. Details are fetched in priority order: visible rows first, then the rest in the background; all of them up front only when the active sort key needs them.
 - **Sorter.** Produces an index (a vector of entry indices) on the core's CPU pool (rayon). Natural, case-insensitive comparison; folders first as an option.

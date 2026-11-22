@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-22 — W-189b Folder totals in the model
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** 13 tests through the model and a walker the test steps (rows moving only once all totals are in, remembered totals at once, what is in view first, leaving and closing stop within the 50 ms, re-reads neither restarting nor repeating a count, the rest between recounts, hidden folders and links, switching off) and tests of the store, its bound and the sort. They passed 70 repeats, and 30 more with every core busy. 18 hand mutations all fail a test.
+- **Fixed on the way:** a sort by size with folders not first compared folders as equal to each other but by their listings' own bytes to files, which is no total order; without totals they now come before the files.
+- **Not verified:** on screen and at 500,000 entries (W-189d).
+- **Waiver:** none
+- **Follow-up:** W-189c.
+
 ### 2026-11-22 — W-189a The walk behind folders' sizes
 - **Phase:** 6 Implement
 - **Result:** pass

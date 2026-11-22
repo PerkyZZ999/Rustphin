@@ -17,9 +17,13 @@ use std::{
 use rayon::prelude::*;
 
 use crate::{
-    CHUNK_LEN, Chunk, EntryKind, EntryStore, Fs, Metadata, NameFilter, Selection, SortKey,
-    WatchGuard, details::Details, sort,
+    CHUNK_LEN, Chunk, EntryKind, EntryStore, FolderCount, FolderSizer, FolderTotals, Fs, Metadata,
+    NameFilter, Selection, SortKey, WatchGuard, details::Details, sort,
 };
+
+mod counting;
+
+use counting::{Counted, Counting};
 
 /// Entries whose details are read at a time, and the count after which the
 /// first partial result is published; later ones follow at doubling counts.
@@ -106,6 +110,8 @@ pub struct Snapshot {
     listing: u64,
     store: EntryStore,
     details: Option<Arc<Details>>,
+    /// The folders' totals as they were when this was published.
+    totals: Option<Arc<FolderTotals>>,
     order: Vec<u32>,
     /// The name filter applied, and how many rows there were before it.
     filter: Option<Arc<NameFilter>>,
@@ -160,6 +166,16 @@ impl Snapshot {
     /// when they could not be read.
     pub fn metadata(&self, row: usize) -> Option<Metadata> {
         self.details.as_ref()?.get(self.order[row])
+    }
+
+    /// The total of the folder shown in `row` as it was when this was
+    /// published. `newer` ([`ModelEvent::FolderSizes`]) is believed instead
+    /// when it is of the same listing.
+    pub fn folder_count(&self, row: usize, newer: Option<&FolderTotals>) -> Option<FolderCount> {
+        newer
+            .filter(|totals| totals.listing() == self.listing)
+            .or(self.totals.as_deref())?
+            .get(self.order[row])
     }
 
     /// The directory this snapshot shows.
@@ -280,6 +296,10 @@ impl Snapshot {
 pub enum ModelEvent {
     /// A new view of the directory being shown.
     Snapshot(Arc<Snapshot>),
+    /// More folders' totals of the listing they name
+    /// ([`DirectoryModel::set_folder_sizes`]). Rows do not move with these:
+    /// a sort by size gets a snapshot of its own once all are in.
+    FolderSizes(Arc<FolderTotals>),
     /// The directory being shown no longer exists; the model has moved to its
     /// nearest existing ancestor, whose snapshots follow.
     Moved {
@@ -345,6 +365,8 @@ struct Shared {
     changed: flume::Sender<()>,
     /// A change arrived while no finished listing could be refreshed.
     dirty: AtomicBool,
+    /// The counting of the folders shown.
+    counting: Counting,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -357,11 +379,16 @@ impl Shared {
         self.generation.load(Ordering::Acquire) == generation
     }
 
-    fn publish(&self, request: &Request, listing: &Listing, loading: bool) {
+    fn publish(&self, request: &Request, listing: &Listing, counted: &Counted, loading: bool) {
         let order = self.pool.install(|| {
-            sort::build_order(&listing.store, listing.details.as_deref(), request.options)
+            sort::build_order(
+                &listing.store,
+                listing.details.as_deref(),
+                counted.settled.as_deref(),
+                request.options,
+            )
         });
-        self.publish_rows(request, listing, loading, order);
+        self.publish_rows(request, listing, counted.totals.clone(), loading, order);
     }
 
     /// Publishes a snapshot showing `order`, which may differ from what the
@@ -370,6 +397,7 @@ impl Shared {
         &self,
         request: &Request,
         listing: &Listing,
+        totals: Option<Arc<FolderTotals>>,
         loading: bool,
         mut order: Vec<u32>,
     ) {
@@ -393,6 +421,7 @@ impl Shared {
             listing: listing.id,
             store: listing.store.clone(),
             details: listing.details.clone(),
+            totals,
             order,
             filter: request.filter.clone(),
             unfiltered,
@@ -423,7 +452,7 @@ impl Shared {
                 show_hidden: true,
                 ..interim
             };
-            sort::build_order(&store, None, everything)
+            sort::build_order(&store, None, None, everything)
         });
 
         // The rows shown while loading never change order: they are the reading
@@ -435,7 +464,7 @@ impl Shared {
             .collect();
         // Show the entries at once, before any of their details are known.
         if !request.quiet {
-            self.publish_rows(request, listing, true, interim_rows.clone());
+            self.publish_rows(request, listing, None, true, interim_rows.clone());
         }
 
         let mut details = Details::reading(&reading_order);
@@ -460,7 +489,7 @@ impl Shared {
             let done = (batch_number + 1) * DETAILS_BATCH;
             if done >= publish_at && done < reading_order.len() && !request.quiet {
                 listing.details = Some(Arc::new(details.clone()));
-                self.publish_rows(request, listing, true, interim_rows.clone());
+                self.publish_rows(request, listing, None, true, interim_rows.clone());
                 publish_at *= 2;
             }
         }
@@ -468,7 +497,7 @@ impl Shared {
         true
     }
 
-    fn fail(&self, request: Request, error: LoadError) {
+    fn fail(self: &Arc<Self>, request: Request, error: LoadError) {
         if request.background {
             // A re-read the user did not ask for. If the directory is gone,
             // move out of it; any other failure leaves the last listing shown.
@@ -511,7 +540,7 @@ impl Shared {
     /// Re-reads the current directory after a change, if its listing is
     /// finished and still current. Otherwise the change is remembered and the
     /// listing in progress triggers the re-read when it finishes.
-    fn refresh(&self) {
+    fn refresh(self: &Arc<Self>) {
         let current = self.generation.load(Ordering::Acquire);
         let path = lock(&self.complete)
             .as_ref()
@@ -543,8 +572,45 @@ impl Shared {
         self.list(request);
     }
 
+    /// Publishes the finished listing again, where the totals changed what it
+    /// shows, unless a request is on its way: that one will show them.
+    fn show_again(self: &Arc<Self>) {
+        let current = self.generation.load(Ordering::Acquire);
+        let listed = lock(&self.complete)
+            .as_ref()
+            .filter(|complete| complete.generation == current)
+            .map(|complete| {
+                let listing = Listing {
+                    id: complete.listing,
+                    store: complete.store.clone(),
+                    details: complete.details.clone(),
+                };
+                (complete.path.clone(), listing)
+            });
+        let Some((path, listing)) = listed else {
+            return;
+        };
+        let generation = current + 1;
+        if self
+            .generation
+            .compare_exchange(current, generation, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        let request = Request {
+            path,
+            generation,
+            options: *lock(&self.options),
+            filter: lock(&self.filter).clone(),
+            quiet: true,
+            background: true,
+        };
+        self.finish(request, listing);
+    }
+
     /// The directory of a re-read has gone: show its nearest existing ancestor.
-    fn leave_vanished(&self, request: Request) {
+    fn leave_vanished(self: &Arc<Self>, request: Request) {
         let Some(ancestor) = request
             .path
             .ancestors()
@@ -578,7 +644,7 @@ impl Shared {
         });
     }
 
-    fn list(&self, request: Request) {
+    fn list(self: &Arc<Self>, request: Request) {
         if !request.quiet {
             // Watch before reading, so a change during the read is not missed.
             self.watch_path(&request.path);
@@ -621,7 +687,7 @@ impl Shared {
                         store: store.clone(),
                         details: None,
                     };
-                    self.publish(&request, &partial, true);
+                    self.publish(&request, &partial, &Counted::default(), true);
                     publish_at *= 2;
                 }
             }
@@ -645,7 +711,7 @@ impl Shared {
     ///
     /// The record is stored before the final snapshot is published: a consumer
     /// reacting to the snapshot must already find the listing reusable.
-    fn finish(&self, request: Request, mut listing: Listing) {
+    fn finish(self: &Arc<Self>, request: Request, mut listing: Listing) {
         let missing_details = request.options.needs_details() && listing.details.is_none();
         if missing_details && !self.load_details(&request, &mut listing) {
             return;
@@ -653,6 +719,8 @@ impl Shared {
         if !self.is_current(request.generation) {
             return;
         }
+        let changes = self.counting.changes();
+        let counted = self.ready_totals(&request, &listing);
         *lock(&self.complete) = Some(Complete {
             generation: request.generation,
             path: request.path.clone(),
@@ -660,7 +728,12 @@ impl Shared {
             store: listing.store.clone(),
             details: listing.details.clone(),
         });
-        self.publish(&request, &listing, false);
+        self.publish(&request, &listing, &counted, false);
+        self.start_counting();
+        // What came in while this was being published had nothing to show it.
+        if changes != self.counting.changes() && self.is_current(request.generation) {
+            self.show_again();
+        }
         if self.dirty.swap(false, Ordering::AcqRel) {
             let _ = self.changed.try_send(());
         }
@@ -694,6 +767,12 @@ struct Request {
     /// Watcher refreshes leave the previous view on failure; explicit requests
     /// report errors to the user even when publication is quiet.
     background: bool,
+}
+
+impl Drop for DirectoryModel {
+    fn drop(&mut self) {
+        self.shared.counting.leave();
+    }
 }
 
 /// Navigation and listing for one view of the filesystem.
@@ -742,6 +821,7 @@ impl DirectoryModel {
             watch: Mutex::default(),
             changed,
             dirty: AtomicBool::new(false),
+            counting: Counting::default(),
         });
         let watcher = Arc::downgrade(&shared);
         if let Err(error) = thread::Builder::new()
@@ -854,6 +934,33 @@ impl DirectoryModel {
         self.republish()
     }
 
+    /// Counts the folders shown through `sizer` from now on, or, with
+    /// `None`, no longer. Totals come with the snapshots and as
+    /// [`ModelEvent::FolderSizes`]. Returns the generation that shows the
+    /// change, when a finished listing can.
+    pub fn set_folder_sizes(&mut self, sizer: Option<Arc<FolderSizer>>) -> Option<u64> {
+        if !self.shared.counting.set_sizer(sizer) {
+            return None;
+        }
+        let current = self.shared.generation.load(Ordering::Acquire);
+        // One on its way takes the change up as it finishes.
+        let finished = lock(&self.shared.complete)
+            .as_ref()
+            .is_some_and(|complete| complete.generation == current);
+        if finished { self.republish() } else { None }
+    }
+
+    /// Counts every folder shown again: something may have changed deeper
+    /// than the folder's watch sees, as Rustphin's own operations do.
+    pub fn recount_folders(&self) {
+        self.shared.recount_folders();
+    }
+
+    /// Says which entries of `listing` are in view, to be counted first.
+    pub fn show_in_view(&self, listing: u64, entries: Vec<u32>) {
+        self.shared.counting.show_in_view(listing, entries);
+    }
+
     /// The filter-bar filter now applied, if any.
     pub fn filter(&self) -> Option<&NameFilter> {
         self.filter.as_deref()
@@ -923,6 +1030,9 @@ impl DirectoryModel {
             let mut history = lock(&self.shared.history);
             change(&mut history);
             let generation = self.shared.generation.fetch_add(1, Ordering::AcqRel) + 1;
+            if !quiet {
+                self.shared.counting.leave();
+            }
             let path = history.current().cloned().unwrap_or_default();
             (
                 Request {
@@ -1281,7 +1391,9 @@ mod tests {
             store: EntryStore::default(),
             details: None,
         };
-        model.shared.publish(&request, &listing, false);
+        model
+            .shared
+            .publish(&request, &listing, &Counted::default(), false);
 
         assert!(matches!(events.try_recv(), Err(flume::TryRecvError::Empty)));
     }
