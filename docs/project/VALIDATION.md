@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-22 — W-194 to W-204 installed for the trial
+- **Phase:** 7 Validate
+- **Result:** pass
+- **Installed** at the maintainer's standing request: the release build of `c1f2273`, sha256 `3293fba79fffe30e`, checked at the installed path; the build before is kept as a backup.
+- **Smoke, that exact binary first** (isolated KWin, own home): opened in Icons; "Delete for good?", Tab, Enter kept the file; Settings opened.
+- **Not verified:** that build on the real desktop.
+- **Waiver:** none
+- **Follow-up:** the trial.
+
 ### 2026-11-22 — W-204 A long folder in Icons or Compact; R-101 and the transfer dialog replayed
 - **Phase:** 6 Implement, 7 Validate
 - **Result:** pass for W-204, the 60 fps and first-entries criteria; R-101's 16 ms stays open
