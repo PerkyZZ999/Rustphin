@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-22 — The trial build replaced twice: W-198, then W-199 and W-197
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Installed, under the standing instruction:** first the release build of `f7df82c` (W-198; the build it replaces, `f4c22d7`, kept as `rustphin.pre-w198-backup`; the running Rustphin was idle for ten seconds and quit with `--quit`), then that of `31da198` (W-199 and the shine's trial; `f7df82c` kept as `rustphin.pre-w197-backup`; none was running). Each checksum equal to its build's and each backup to what it replaced.
+- **Checked:** each binary before installing in an isolated session (Minimise; for the second, no shine under Reduced), and the last installed path after (the shine frame by frame, Minimise, no commit over 16 ms).
+- **Not verified:** a launch on the maintainer's desktop.
+- **Waiver:** none
+- **Follow-up:** the maintainer's word on the shine.
+
 ### 2026-11-22 — W-197 A selection shine, on trial
 - **Phase:** 6 Implement
 - **Result:** pass; the look is the maintainer's to judge
