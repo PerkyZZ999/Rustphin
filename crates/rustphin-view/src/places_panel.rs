@@ -211,14 +211,6 @@ pub fn device_name(device: &Device) -> String {
     }
 }
 
-/// The listed volume mounted at `mount`, if one is: a folder on a
-/// filesystem that is not a listed volume (tmpfs, a network mount) has none.
-pub fn volume_at<'a>(devices: &'a [Device], mount: &Path) -> Option<&'a Device> {
-    devices
-        .iter()
-        .find(|device| device.mount_point.as_deref() == Some(mount))
-}
-
 /// From this many percent used, a volume's usage bar warns (W-148).
 pub const NEARLY_FULL_PERCENT: u64 = 90;
 
@@ -602,18 +594,6 @@ mod tests {
             encrypted: false,
             details: Default::default(),
         }
-    }
-
-    #[test]
-    fn only_a_listed_volume_mounted_exactly_there_names_a_folders_filesystem() {
-        let mut data = device(Some("/mnt/data"), true, false);
-        data.label = Some("Data".into());
-        let devices = vec![device(Some("/"), false, false), data];
-        let name = |mount: &str| volume_at(&devices, Path::new(mount)).map(device_name);
-        assert_eq!(name("/mnt/data").as_deref(), Some("Data"));
-        assert_eq!(name("/").as_deref(), Some("System"));
-        // tmpfs under the root volume is not the root volume.
-        assert_eq!(name("/tmp"), None);
     }
 
     #[test]

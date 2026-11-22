@@ -492,16 +492,6 @@ pub fn select_names(selection: &mut Selection, snapshot: &Snapshot, names: &[Vec
     }
 }
 
-/// The size to ask the icon theme for, given the size drawn. Themes ship a
-/// fixed set of sizes; asking for one of them avoids scaling a neighbour.
-pub fn theme_icon_size(drawn: f32) -> u32 {
-    const SIZES: [u32; 9] = [16, 22, 24, 32, 48, 64, 96, 128, 256];
-    SIZES
-        .into_iter()
-        .find(|&size| size as f32 >= drawn)
-        .unwrap_or(256)
-}
-
 /// Thumbnails are not drawn for icons smaller than this: a picture that
 /// small says less than the type's icon.
 pub const MIN_THUMBNAIL_EDGE: f32 = 24.;
@@ -780,13 +770,6 @@ mod tests {
         assert_eq!(type_ahead_query("fi"), ("fi", false));
         assert_eq!(type_ahead_query("\u{e9}\u{e9}"), ("\u{e9}", true));
         assert_eq!(type_ahead_query(""), ("", false));
-    }
-
-    #[test]
-    fn icons_are_requested_at_the_theme_size_at_or_above_the_drawn_size() {
-        assert_eq!(theme_icon_size(16.), 16);
-        assert_eq!(theme_icon_size(20.), 22);
-        assert_eq!(theme_icon_size(192.), 256);
     }
 
     #[test]

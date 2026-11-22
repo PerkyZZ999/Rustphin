@@ -46,9 +46,6 @@ pub const EXIT: f32 = 0.75;
 pub const STAGGER_GAP: f32 = 0.012;
 /// At most this many items stagger; the rest appear at once.
 pub const STAGGER_MAX: usize = 8;
-/// Rows travel to new places only when at most this many on screen move;
-/// more cross-fade in one step (R-101).
-pub const MOVE_LIMIT: usize = 200;
 /// How far a folder's list slides when the folder changes, in points.
 pub const PUSH: f32 = 8.0;
 
@@ -64,12 +61,6 @@ pub fn exit(entry: Spring) -> Spring {
 /// [`STAGGER_MAX`] enter with the last one.
 pub fn stagger_delay(index: usize) -> f32 {
     index.min(STAGGER_MAX - 1) as f32 * STAGGER_GAP
-}
-
-/// Whether `moved` rows on screen travel to their new places, rather than
-/// the list cross-fading in one step.
-pub fn rows_travel(moved: usize) -> bool {
-    moved <= MOVE_LIMIT
 }
 
 /// Settings › Appearance › Animations.
@@ -189,12 +180,6 @@ mod tests {
         assert_eq!(stagger_delay(0), 0.0);
         assert!((stagger_delay(3) - 0.036).abs() < 1e-6);
         assert_eq!(stagger_delay(7), stagger_delay(500));
-    }
-
-    #[test]
-    fn rows_travel_up_to_two_hundred_then_cross_fade() {
-        assert!(rows_travel(200));
-        assert!(!rows_travel(201));
     }
 
     #[test]

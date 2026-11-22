@@ -237,30 +237,6 @@ impl Grid {
         }
     }
 
-    /// The bottom-left corner of entry `index`'s row or cell. A
-    /// keyboard-opened context menu appears there, at the entry, as Dolphin
-    /// places it.
-    pub fn cell_bottom_left(&self, index: usize) -> (f32, f32) {
-        let (row, column) = self.cell(index);
-        (
-            column as f32 * self.pitch(),
-            (row + 1) as f32 * self.layout.row_height,
-        )
-    }
-
-    /// The columns of a view that fills down that show between `left` and
-    /// `right`, in list coordinates.
-    pub fn columns_between(&self, left: f32, right: f32) -> std::ops::Range<usize> {
-        let pitch = self.pitch();
-        if pitch <= 0. || right <= left {
-            return 0..0;
-        }
-        let lines = self.lines();
-        let first = ((left.max(0.) / pitch).floor() as usize).min(lines);
-        let end = ((right.max(0.) / pitch).ceil() as usize).min(lines);
-        first..end.max(first)
-    }
-
     /// The entries a rubber band touches. In a full-width list every row the
     /// band's height crosses counts, whatever its horizontal position.
     pub fn rows_in(&self, band: Rect) -> Vec<usize> {
@@ -337,20 +313,6 @@ impl Grid {
     }
 }
 
-/// The scroll offset that brings the span from `start` to `end` into a
-/// viewport `viewport` long, moving as little as possible. Offsets are zero
-/// or negative: how far the content has moved back.
-pub fn nearest_offset(offset: f32, start: f32, end: f32, viewport: f32) -> f32 {
-    let shown = -offset;
-    if start < shown || end - start > viewport {
-        -start
-    } else if end > shown + viewport {
-        -(end - viewport)
-    } else {
-        offset
-    }
-}
-
 /// A keyboard movement of the focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Motion {
@@ -379,20 +341,6 @@ pub fn target_row(current: Option<usize>, len: usize, motion: Motion) -> Option<
 /// The zoom level after stepping `delta` levels from `zoom`, kept in range.
 pub fn step_zoom(zoom: usize, delta: isize) -> usize {
     zoom.saturating_add_signed(delta).min(ZOOM_LEVELS - 1)
-}
-
-/// Scroll a content offset by one line, visible page or to an edge; ignore other keys.
-pub fn scroll_offset(key: &str, offset: f32, maximum: f32, page: f32) -> Option<f32> {
-    let next = match key {
-        "up" => offset + crate::metrics::text::LINE,
-        "down" => offset - crate::metrics::text::LINE,
-        "pageup" => offset + page,
-        "pagedown" => offset - page,
-        "home" => 0.,
-        "end" => -maximum,
-        _ => return None,
-    };
-    Some(next.clamp(-maximum, 0.))
 }
 
 #[cfg(test)]
@@ -466,31 +414,6 @@ mod tests {
             let layout = ViewMode::Details.layout(zoom);
             assert!(layout.name_line <= layout.row_height);
         }
-    }
-
-    #[test]
-    fn a_cell_corner_follows_its_line_and_column() {
-        let list = Layout {
-            icon: 16.,
-            row_height: 28.,
-            cell_width: None,
-            name_text: 12.,
-            name_line: 16.,
-            data_text: 11.,
-        };
-        assert_eq!(across(list, 1, 1000).cell_bottom_left(0), (0., 28.));
-        assert_eq!(across(list, 1, 1000).cell_bottom_left(3), (0., 112.));
-        let grid = Layout {
-            icon: 64.,
-            row_height: 100.,
-            cell_width: Some(90.),
-            name_text: 12.,
-            name_line: 16.,
-            data_text: 11.,
-        };
-        assert_eq!(across(grid, 4, 1000).cell_bottom_left(0), (0., 100.));
-        assert_eq!(across(grid, 4, 1000).cell_bottom_left(6), (180., 200.));
-        assert_eq!(across(grid, 0, 1000).cell_bottom_left(6), (0., 700.));
     }
 
     #[test]
@@ -613,7 +536,6 @@ mod tests {
         assert_eq!(grid.cell(6), (0, 2));
         assert_eq!(grid.lines(), 3);
         assert_eq!(grid.width(), 3. * 248.);
-        assert_eq!(grid.cell_bottom_left(4), (248., 2. * compact_row()));
     }
 
     #[test]
@@ -707,27 +629,6 @@ mod tests {
     }
 
     #[test]
-    fn only_the_columns_in_view_are_drawn() {
-        let grid = down(10, 1000); // 100 columns of 248 pixels
-        assert_eq!(grid.columns_between(0., 800.), 0..4);
-        assert_eq!(grid.columns_between(500., 1000.), 2..5);
-        assert_eq!(grid.columns_between(24_700., 30_000.), 99..100);
-        assert_eq!(grid.columns_between(0., 0.), 0..0);
-    }
-
-    #[test]
-    fn revealing_a_span_scrolls_as_little_as_possible() {
-        // Already in view: no change.
-        assert_eq!(nearest_offset(-100., 200., 400., 500.), -100.);
-        // Before the view: its start comes to the leading edge.
-        assert_eq!(nearest_offset(-300., 200., 400., 500.), -200.);
-        // After the view: its end comes to the trailing edge.
-        assert_eq!(nearest_offset(0., 600., 800., 500.), -300.);
-        // Longer than the view: its start shows.
-        assert_eq!(nearest_offset(0., 600., 1200., 500.), -600.);
-    }
-
-    #[test]
     fn end_selects_the_last_row_even_with_nothing_selected() {
         assert_eq!(target_row(None, 500_000, Motion::Last), Some(499_999));
         assert_eq!(target_row(Some(3), 10, Motion::Last), Some(9));
@@ -769,24 +670,5 @@ mod tests {
             ViewMode::Details.layout(99),
             ViewMode::Details.layout(ZOOM_LEVELS - 1)
         );
-    }
-
-    #[test]
-    fn scroll_keys_reach_and_respect_content_edges() {
-        assert_eq!(scroll_offset("home", -100., 300., 120.), Some(0.));
-        assert_eq!(scroll_offset("end", 0., 300., 120.), Some(-300.));
-        assert_eq!(scroll_offset("up", 0., 300., 120.), Some(0.));
-        assert_eq!(scroll_offset("down", -295., 300., 120.), Some(-300.));
-    }
-
-    #[test]
-    fn scroll_keys_move_by_line_or_visible_page() {
-        let line = crate::metrics::text::LINE;
-        assert_eq!(scroll_offset("down", 0., 300., 120.), Some(-line));
-        assert_eq!(scroll_offset("up", -100., 300., 120.), Some(-100. + line));
-        assert_eq!(scroll_offset("pagedown", 0., 300., 120.), Some(-120.));
-        assert_eq!(scroll_offset("pageup", -200., 300., 120.), Some(-80.));
-        assert_eq!(scroll_offset("pagedown", 0., 0., 120.), Some(0.));
-        assert_eq!(scroll_offset("enter", -100., 300., 120.), None);
     }
 }

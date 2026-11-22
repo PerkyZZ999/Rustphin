@@ -38,16 +38,7 @@ pub enum Shown {
     Other,
 }
 
-impl Shown {
-    /// Qt's `QWindow::Visibility` number.
-    pub fn from_visibility(number: i32) -> Self {
-        match number {
-            2 => Self::Windowed,
-            4 => Self::Maximised,
-            _ => Self::Other,
-        }
-    }
-}
+impl Shown {}
 
 /// The size a new window opens at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -227,9 +218,5 @@ mod tests {
             maximised: false,
         };
         assert_eq!(was.after(2560, 1440, Shown::Other), was);
-        assert_eq!(Shown::from_visibility(5), Shown::Other);
-        assert_eq!(Shown::from_visibility(3), Shown::Other);
-        assert_eq!(Shown::from_visibility(2), Shown::Windowed);
-        assert_eq!(Shown::from_visibility(4), Shown::Maximised);
     }
 }

@@ -239,6 +239,7 @@ impl Store {
     }
 
     /// Where the folders' views are saved; `None` when they are not.
+    #[cfg(test)]
     pub fn folder_views_path(&self) -> Option<&Path> {
         self.folder_writer
             .as_ref()
@@ -340,6 +341,7 @@ impl Store {
     }
 
     /// Where the window size is saved; `None` when it is not.
+    #[cfg(test)]
     pub fn window_size_path(&self) -> Option<&Path> {
         self.window_writer
             .as_ref()

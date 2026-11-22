@@ -104,13 +104,6 @@ impl<T> Tabs<T> {
             self.active
         };
     }
-
-    /// Moves the active tab one place left (`-1`) or right (`+1`), stopping at the ends.
-    pub fn shift_active(&mut self, step: isize) {
-        if let Some(to) = self.active.checked_add_signed(step) {
-            self.move_tab(self.active, to);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -186,19 +179,6 @@ mod tests {
         assert_eq!(state(&list), (vec!["d", "b", "c", "a"], "b"));
         list.move_tab(1, 9);
         assert_eq!(state(&list), (vec!["d", "b", "c", "a"], "b"));
-    }
-
-    #[test]
-    fn shifting_the_active_tab_stops_at_the_ends() {
-        let mut list = tabs(&["a", "b", "c"], 1);
-        list.shift_active(-1);
-        assert_eq!(state(&list), (vec!["b", "a", "c"], "b"));
-        list.shift_active(-1);
-        assert_eq!(state(&list), (vec!["b", "a", "c"], "b"));
-        list.shift_active(1);
-        list.shift_active(1);
-        list.shift_active(1);
-        assert_eq!(state(&list), (vec!["a", "c", "b"], "b"));
     }
 
     #[test]
