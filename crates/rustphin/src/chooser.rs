@@ -360,32 +360,23 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                     |s: &mut Ui, _| accept(s),
                 )),
         );
-    let card = widgets::surface(t, "chooser", content)
-        .w(size::DIALOG.min(window[0] - 2.0 * space::LG) + 2.0 * widgets::HALO)
-        .role("dialog")
-        .label(shown.title)
-        .description("Type to search, choose an application, then Open; Escape cancels.")
-        .transition(crate::motion::dialog())
-        .modal(false, |s: &mut Ui| s.chooser = None)
-        .on_key(|s: &mut Ui, ev: &KeyEvent, _: &mut Tx| match ev.key {
-            Key::Enter => {
-                accept(s);
-                true
-            }
-            _ => false,
-        });
-    Some(
-        col()
-            .key("chooser/scrim")
-            .transition(crate::motion::scrim())
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .fill(t.scrim)
-            .items_center()
-            .justify_center()
-            .child(card),
+    let card = widgets::dialog_card(
+        t,
+        "chooser",
+        size::DIALOG.min(window[0] - 2.0 * space::LG),
+        shown.title,
+        content,
     )
+    .description("Type to search, choose an application, then Open; Escape cancels.")
+    .modal(false, |s: &mut Ui| s.chooser = None)
+    .on_key(|s: &mut Ui, ev: &KeyEvent, _: &mut Tx| match ev.key {
+        Key::Enter => {
+            accept(s);
+            true
+        }
+        _ => false,
+    });
+    Some(widgets::on_scrim(t, "chooser/scrim", card))
 }
 
 /// Up or Down from the search: the application before or after the one

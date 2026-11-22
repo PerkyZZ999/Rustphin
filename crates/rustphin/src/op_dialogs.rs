@@ -326,12 +326,8 @@ fn frame(s: &Ui, frame: Frame<'_>, body: El) -> El {
                     |s: &mut Ui, _| accept(s),
                 )),
         );
-    let card = widgets::surface(t, key, content)
-        .w(width + 2.0 * widgets::HALO)
-        .role("dialog")
-        .label(title.to_owned())
+    let card = widgets::dialog_card(t, key, width, title.to_owned(), content)
         .description(description.to_owned())
-        .transition(crate::motion::dialog())
         .modal(false, |s: &mut Ui| cancel(s))
         .on_key(|s: &mut Ui, ev: &KeyEvent, _: &mut Tx| match ev.key {
             Key::Enter => {
@@ -340,16 +336,7 @@ fn frame(s: &Ui, frame: Frame<'_>, body: El) -> El {
             }
             _ => false,
         });
-    col()
-        .key(format!("{key}/scrim"))
-        .transition(crate::motion::scrim())
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .fill(t.scrim)
-        .items_center()
-        .justify_center()
-        .child(card)
+    widgets::on_scrim(t, format!("{key}/scrim"), card)
 }
 
 /// The dialog open, over a window `window` points across and high.

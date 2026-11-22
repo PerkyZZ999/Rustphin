@@ -434,28 +434,13 @@ pub fn question(s: &Ui) -> Option<El> {
             .children(buttons),
     );
     let width = size::DIALOG;
-    let card = widgets::surface(t, "question", content)
-        .w(width + 2.0 * widgets::HALO)
-        .role("dialog")
-        .label(shown.title.clone())
+    let card = widgets::dialog_card(t, "question", width, shown.title.clone(), content)
         .description(shown.description.clone())
-        .transition(crate::motion::dialog())
         .modal(false, |_: &mut Ui| {})
         .focusable(true)
         .autofocus()
         .on_key(move |s: &mut Ui, ev: &KeyEvent, _: &mut Tx| question_key(s, ev));
-    Some(
-        col()
-            .key("question/scrim")
-            .transition(crate::motion::scrim())
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .fill(t.scrim)
-            .items_center()
-            .justify_center()
-            .child(card),
-    )
+    Some(widgets::on_scrim(t, "question/scrim", card))
 }
 
 /// The dialog shown, the transfer or the problems dialog, over a window of
@@ -495,26 +480,11 @@ pub fn dialog(s: &Ui, window: [f32; 2]) -> Option<El> {
             true,
             |s: &mut Ui, _| s.ops_dialog = None,
         )));
-    let card = widgets::surface(t, key, content)
-        .w(width + 2.0 * widgets::HALO)
-        .role("dialog")
-        .label(title)
-        .transition(crate::motion::dialog())
+    let card = widgets::dialog_card(t, key, width, title, content)
         .modal(true, |s: &mut Ui| s.ops_dialog = None)
         .focusable(true)
         .autofocus();
-    Some(
-        col()
-            .key(format!("{key}/scrim"))
-            .transition(crate::motion::scrim())
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .fill(t.scrim)
-            .items_center()
-            .justify_center()
-            .child(card),
-    )
+    Some(widgets::on_scrim(t, format!("{key}/scrim"), card))
 }
 
 /// The transfer dialog's key.

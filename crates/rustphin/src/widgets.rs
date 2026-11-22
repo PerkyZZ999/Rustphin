@@ -89,6 +89,37 @@ pub fn icon_button<S: 'static>(
         .child(icon(glyph, size::ICON).color(t.text))
 }
 
+/// A dialog's card: a floating surface around `content`, `width` wide
+/// inside its halo, announced as a dialog named `label`, scaling in as it
+/// opens (W-174f). Callers add `.modal()` and their keys.
+pub fn dialog_card(
+    t: &Theme,
+    key: impl Into<String>,
+    width: f32,
+    label: impl Into<String>,
+    content: El,
+) -> El {
+    surface(t, key, content)
+        .w(width + 2.0 * HALO)
+        .role("dialog")
+        .label(label.into())
+        .transition(crate::motion::dialog())
+}
+
+/// `card` centred over the window on a scrim that fades in and out.
+pub fn on_scrim(t: &Theme, key: impl Into<String>, card: El) -> El {
+    col()
+        .key(key.into())
+        .transition(crate::motion::scrim())
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(t.scrim)
+        .items_center()
+        .justify_center()
+        .child(card)
+}
+
 /// A floating surface around `content`: solid, outlined in royal blue,
 /// with a soft halo just outside (D-017, D-038).
 pub fn surface(t: &Theme, key: impl Into<String>, content: El) -> El {

@@ -214,33 +214,24 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         .usage
         .as_ref()
         .map_or_else(|| sheet.note.clone(), |usage| usage.description.clone());
-    let card = widgets::surface(t, KEY, content)
-        .w(width + 2.0 * widgets::HALO)
-        .role("dialog")
-        .label(format!("Properties: {}", sheet.title))
-        .description(description)
-        .transition(crate::motion::dialog())
-        .modal(true, |s: &mut Ui| s.drive = None)
-        .focusable(true)
-        .autofocus()
-        .on_key(|s: &mut Ui, ev: &KeyEvent, _: &mut Tx| {
-            // Enter closes too, as in the Qt dialog.
-            if ev.key == Key::Enter {
-                s.drive = None;
-                return true;
-            }
-            false
-        });
-    Some(
-        col()
-            .key("drive/scrim")
-            .transition(crate::motion::scrim())
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .fill(t.scrim)
-            .items_center()
-            .justify_center()
-            .child(card),
+    let card = widgets::dialog_card(
+        t,
+        KEY,
+        width,
+        format!("Properties: {}", sheet.title),
+        content,
     )
+    .description(description)
+    .modal(true, |s: &mut Ui| s.drive = None)
+    .focusable(true)
+    .autofocus()
+    .on_key(|s: &mut Ui, ev: &KeyEvent, _: &mut Tx| {
+        // Enter closes too, as in the Qt dialog.
+        if ev.key == Key::Enter {
+            s.drive = None;
+            return true;
+        }
+        false
+    });
+    Some(widgets::on_scrim(t, "drive/scrim", card))
 }
