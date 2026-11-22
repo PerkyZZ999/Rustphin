@@ -34,7 +34,7 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 - [x] W-188 — Details columns chosen in Settings, Views: add, remove, reorder; Created, Accessed, Permissions, Owner and Group added (R-024, the maintainer's request of 2026-11-22: "go for it"). With it: cells line up with their headings; detail batches are shared between snapshots; freed large blocks go back to the system (R-102).
 - [x] W-190 — A settings file from before W-188 raised "Some settings were not understood" for the three column switches (found installing it, 2026-11-22): they are always written.
 - [ ] W-189 — Folder sizes in the Size column: FOLDER_SIZES_PLAN.md, R-025, approved as D-046 on 2026-11-22:
-  - [ ] W-189a — the walk, with Properties on it.
+  - [x] W-189a — the walk, with Properties on it (2026-11-22).
   - [ ] W-189b — totals in the model, remembered, and the sort by them.
   - [ ] W-189c — the column and the setting.
   - [ ] W-189d — scenarios FS1–FS4 and the measurements.

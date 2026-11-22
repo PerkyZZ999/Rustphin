@@ -8,6 +8,7 @@ pub mod archive;
 mod details;
 mod entry;
 mod filter;
+mod folders;
 mod fs;
 mod mode;
 mod model;
@@ -20,6 +21,7 @@ mod sort;
 
 pub use entry::{CHUNK_LEN, Chunk, EntryKind, EntryStore, display_name};
 pub use filter::NameFilter;
+pub use folders::{FolderCount, FolderTotal, FolderWalker, Found};
 pub use fs::{
     COPY_STEP, FileInfo, Fs, Metadata, NewFile, RawEntry, ReadSeek, RealFs, UNKNOWN_ID,
     UNKNOWN_TIME, WatchGuard,

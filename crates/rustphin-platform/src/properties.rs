@@ -1,8 +1,9 @@
 //! Facts shown for one entry, and the size of a folder.
 //!
 //! Reading does not follow a symbolic link in the last component. A folder's
-//! size walks its contents without following links, so a link cycle cannot
-//! make the walk endless. The walk stops when `cancel` is set.
+//! size walks its contents without following links or entering another
+//! mount, so no cycle can make the walk endless. It stops when `cancel` is
+//! set.
 
 use std::{
     fs, io,
@@ -11,6 +12,10 @@ use std::{
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::SystemTime,
 };
+
+use rustphin_core::{FolderCount, FolderTotal, FolderWalker as _};
+
+use crate::tree_size::TreeWalker;
 
 /// What an entry is, without following a symbolic link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,8 +123,9 @@ pub struct Group {
 /// The size of everything inside a folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FolderSize {
-    /// Bytes in files that could be read. Symbolic links are not followed
-    /// and are not counted.
+    /// Bytes in files that could be read, a file with several hard links
+    /// once. A symbolic link is not followed and adds its own length, as
+    /// `du --apparent-size` has it.
     pub bytes: u64,
     /// Entries that could not be read.
     pub unreadable: u64,
@@ -322,63 +328,48 @@ fn account(line: &str) -> Option<(u32, &str)> {
     Some((fields.nth(1)?.parse().ok()?, name))
 }
 
-/// Sums the sizes of files under `path`. Does not follow symbolic links.
+/// Sums the sizes of what is inside `path`, by the walk the Size column
+/// counts with ([`crate::tree_size`]), so both give the same number.
 ///
 /// The first directory must be readable. A later directory or file that cannot
 /// be read counts in [`FolderSize::unreadable`] and the walk continues. `seen`
 /// counts the entries found so far, for a view to show while it waits.
 pub fn folder_size(path: &Path, cancel: &AtomicBool, seen: &AtomicU64) -> io::Result<FolderSize> {
-    let mut stack = vec![path.to_owned()];
-    let mut bytes = 0;
-    let mut unreadable = 0;
-    let mut items = 0;
-    let mut started = false;
-    while let Some(dir) = stack.pop() {
-        if cancel.load(Ordering::Relaxed) {
-            return Ok(FolderSize {
-                bytes,
-                unreadable,
-                items,
-                cancelled: true,
-            });
-        }
-        let entries = match fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(error) if !started => return Err(error),
-            Err(_) => {
-                unreadable += 1;
-                continue;
-            }
-        };
-        started = true;
-        for entry in entries {
-            let Ok(entry) = entry else {
-                unreadable += 1;
-                continue;
-            };
-            let path = entry.path();
-            items += 1;
-            seen.store(items, Ordering::Relaxed);
-            let Ok(metadata) = fs::symlink_metadata(&path) else {
-                unreadable += 1;
-                continue;
-            };
-            let file_type = metadata.file_type();
-            if file_type.is_symlink() {
-                continue;
-            }
-            if file_type.is_dir() {
-                stack.push(path);
-            } else {
-                bytes += metadata.len();
-            }
-        }
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(FolderSize {
+            bytes: 0,
+            unreadable: 0,
+            items: 0,
+            cancelled: true,
+        });
     }
+    // For the system's own words when the folder cannot be read at all.
+    drop(fs::read_dir(path)?);
+    let given = AtomicBool::new(false);
+    let next = || (!given.swap(true, Ordering::Relaxed)).then(|| (0, path.to_owned()));
+    let mut counted = None;
+    let mut so_far = FolderTotal::default();
+    TreeWalker::for_properties().count(&next, &|| cancel.load(Ordering::Relaxed), &mut |found| {
+        for &(_, count) in found {
+            if let FolderCount::Counting(total) | FolderCount::Counted(total) = count {
+                so_far = total;
+                seen.store(total.items, Ordering::Relaxed);
+            }
+            if let FolderCount::Counted(total) = count {
+                counted = Some(total);
+            }
+        }
+    });
+    let cancelled = counted.is_none();
+    if cancelled && !cancel.load(Ordering::Relaxed) {
+        return Err(io::Error::other("the folder changed while it was measured"));
+    }
+    let total = counted.unwrap_or(so_far);
     Ok(FolderSize {
-        bytes,
-        unreadable,
-        items,
-        cancelled: false,
+        bytes: total.bytes,
+        unreadable: total.unreadable,
+        items: total.items,
+        cancelled,
     })
 }
 
@@ -578,7 +569,8 @@ mod tests {
         // Root reads the closed folder anyway.
         let as_root = rustix::process::geteuid().is_root();
         let hidden = if as_root { 13 } else { 0 };
-        assert_eq!(size.bytes, 3 + 2 + 100 + hidden);
+        let link = dir.join("big").as_os_str().len() as u64;
+        assert_eq!(size.bytes, 3 + 2 + 100 + link + hidden);
         assert_eq!(size.unreadable, u64::from(!as_root));
         // Every entry listed counts, as the dialog says while it waits:
         // a, nested, nested/b, big, link and blocked (and blocked/hidden).
@@ -610,7 +602,8 @@ mod tests {
             folder_size(root.path(), &AtomicBool::new(false), &AtomicU64::new(0))
                 .unwrap()
                 .bytes,
-            5
+            5 + file.as_os_str().len() as u64,
+            "the link's own length, not the file's again"
         );
     }
 

@@ -1,5 +1,16 @@
 # Validation evidence
 
+### 2026-11-22 — W-189a The walk behind folders' sizes
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** 9 walk tests (many folders at once, batches of a flat folder, hard links, links, names that are not UTF-8, a tree deeper than `PATH_MAX`, closed folders, what is left alone, mounts and links not entered, cancelling) and Properties' own on the new walk. 13 hand mutations: 12 fail a test; the survivor was a needless condition, removed. `rust-tc doctor` PASS.
+- **Against du** (coreutils 9.12, each folder by itself): the same bytes for every folder counted, 697 in `/usr/share`, `/usr/lib` and the repository's `crates`.
+- **Measured** (release, warm, idle priority, every child folder): `/usr` 128–137 ms, `/usr/share` 60–65, `/usr/lib` 59–61, the build folder with 500,000 files in one 71–82, `crates` 10.6; half the folders within 0.5–4.0 ms. A first pass over a partly cold `/usr` took 695 ms.
+- **Changed for Properties:** a file with several links counts once, a symbolic link adds its own length, and what is mounted below is left out.
+- **Not verified:** ext4, a cold cache, filesystems whose listing tells no types, the kernel refusing `openat2`; Miri (its nightly is older than the minimum).
+- **Waiver:** none
+- **Follow-up:** W-189b.
+
 ### 2026-11-22 — The trial build replaced with the details columns, at the maintainer's request
 - **Phase:** 6 Implement
 - **Result:** pass

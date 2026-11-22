@@ -29,6 +29,7 @@ pub mod templates;
 pub mod terminal;
 pub mod thumbnails;
 pub mod trash;
+pub mod tree_size;
 pub mod uri;
 pub mod wayland;
 pub mod window_menu;
