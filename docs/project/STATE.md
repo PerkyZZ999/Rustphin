@@ -15,10 +15,11 @@
 
 ## Current evidence
 - Latest passed gate: 5 Architecture (2026-10-12)
-- Latest validation entry: VALIDATION.md, 2026-11-22 — W-199 a selected row's data readable
+- Latest validation entry: VALIDATION.md, 2026-11-22 — W-197 the selection shine, on trial
 - Acceptance: ACCEPTANCE.md lists every open criterion and who can close it (re-mapped 2026-11-14 for the Qt interface; since W-173i its interface rows need a replay on RUNE).
 
 ## Open loops
+- Product: W-197: the selection shine is on trial; the maintainer says keep or drop (dropping is reverting its one commit).
 - Task: W-194: the last two trial runs' units peaked at 4.5–5.8 GiB, one with heavy CPU, since folder sizes; not investigated (a later run was mostly kernel caches: 19.6 MiB of its own, a 337 MB peak for the unit).
 - Task: W-185: a symbol in a file name or previewed text stops the UI thread 266–308 ms once per process (RUNE's font loading); R-101's 16 ms criterion and R-023's fourth are open on it.
 - Task: W-186: five labelled text roles may have no accessible name (not yet read over AT-SPI).

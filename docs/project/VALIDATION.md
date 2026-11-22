@@ -1,5 +1,18 @@
 # Validation evidence
 
+### 2026-11-22 — W-197 A selection shine, on trial
+- **Phase:** 6 Implement
+- **Result:** pass; the look is the maintainer's to judge
+- **Asked for:** "a effect of like a shine going from left to right on the row that gets selected", to try before keeping it. D-043 allows such effects (never under reduced motion); nothing is locked by the trial.
+- **Built:** one gradient element under the text of the row that is selected and focused, in details only, entering once by RUNE's transition; nothing is added to other rows.
+- **Contrast:** `on-selection` on the brightest point is checked at AA with the other pairs (W-199 made the row's data that colour).
+- **Tests:** three new (left to right once and one row only; no replay when scrolled back; none under reduced motion) and one pair in the contrast test. Four mutations, killed.
+- **Seen** (release, isolated KWin, own home; SE3 but Reduced): frame by frame the band is on the row from about 150 to 450 ms after the click and gone by 520; Down shines the next row; Ctrl+A does not; no commit over 16 ms.
+- **Gate:** `rust-tc doctor` PASS; DESIGN.md lint 0 errors.
+- **Not verified:** the scroll and motion benchmarks, key repeat held down, the blurred theme, the feel on a physical display.
+- **Waiver:** none
+- **Follow-up:** the maintainer keeps or drops it.
+
 ### 2026-11-22 — W-199 A selected row's data in the selection's text colour
 - **Phase:** 6 Implement
 - **Result:** pass

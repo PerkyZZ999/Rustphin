@@ -32,6 +32,8 @@ colors:
   # Neutral states: selection, the current entry, pressed controls.
   selection: "#3B3D42"
   selection-hover: "#45474D"
+  # The selection shine at its brightest (W-197, on trial).
+  selection-shine: "#62646A"
   on-selection: "#F5F5F6"
   current: "#2A2C30"
   hover: "rgba(255, 255, 255, 0.06)"
@@ -99,6 +101,7 @@ motion:
   settle: "300ms"
   reflow: "400ms"
   confirm: "250ms bounce 0.15"
+  shine: "800ms"
   stagger: "12ms, at most 8 items"
   exit: "0.75 of the entry"
 spacing:
@@ -328,6 +331,9 @@ components:
     textColor: "{colors.on-selection}"
   entry-row-selected-hover:
     backgroundColor: "{colors.selection-hover}"
+    textColor: "{colors.on-selection}"
+  entry-row-selected-shine:
+    backgroundColor: "{colors.selection-shine}"
     textColor: "{colors.on-selection}"
   entry-row-current:
     backgroundColor: "{colors.current}"
@@ -659,6 +665,7 @@ Token names in code differ from the names here; the mapping is:
 | `selection-hover` | `selection_hover` | `destructive-hover` | `button_destructive_hover` |
 | `on-selection` | `on_selection` | `error` | `danger` |
 | `current` | `current` | `error-surface` | `danger_surface` |
+| `selection-shine` | `selection_shine` | | |
 | `tertiary` | `success` | `error-border` | `danger_border` |
 | `border-strong` | `border_strong` | `text-disabled` | `text_disabled` |
 | `border-accent` | `border_accent` | `glow` | `glow` |
@@ -1122,6 +1129,7 @@ its entrance's time.
 | `snap` (0.20 s) | toggles, the keyboard's current row, the current place's edge; the default for every colour and layout change |
 | `settle` (0.30 s) | menus, dialogs, the palette, the activity line, the filter bar, tabs, the places panel's rows, Settings and Properties pages, thumbnails |
 | `reflow` (0.40 s) | a folder's list replacing another (8 pt toward the side its depth says), view switches, the second view of a split |
+| `shine` (0.80 s) | the light crossing a row as it gets selected (on trial) |
 | `confirm` (0.25 s, bounce 0.15) | a finished operation's check |
 | `stagger` | the first 8 rows of a folder, transfer cards |
 
@@ -1134,6 +1142,13 @@ play an entrance.
 Selecting moves nothing (D-047): the highlight fades in where the entry is,
 edge and fill together, and out the same way. The edge is always the row's
 height and only its colour changes.
+
+On trial (W-197, until the maintainer keeps or drops it): in the details
+view a band of light crosses a row once, left to right, as it becomes the
+selected row with the focus, and is gone after about half a second. It is
+`selection-shine` at its brightest, under the text and clipped to the row.
+One row shines however many are selected; scrolling a row back into view
+does not replay it; *Reduced* and *Off* have none.
 
 A section of the places panel (a group, Remote, Devices) unfolds in place: its
 rows do not travel, they are uncovered from the heading down, with a fade, as

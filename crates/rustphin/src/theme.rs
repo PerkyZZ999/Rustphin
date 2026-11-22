@@ -64,6 +64,8 @@ pub struct Theme {
     pub selection: Color,
     /// The selection under the pointer.
     pub selection_hover: Color,
+    /// The shine crossing a row as it gets selected, at its brightest.
+    pub selection_shine: Color,
     /// Text on the selection.
     pub on_selection: Color,
     /// Dividers between regions.
@@ -133,6 +135,7 @@ impl Theme {
             accent: color(c.accent),
             selection: color(c.selection),
             selection_hover: color(c.selection_hover),
+            selection_shine: color(c.selection_shine),
             on_selection: color(c.on_selection),
             border: color(c.border),
             border_strong: color(c.border_strong),

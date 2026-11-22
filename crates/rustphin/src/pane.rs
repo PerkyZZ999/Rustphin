@@ -2544,6 +2544,10 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
             .transition(crate::motion::drop_outline())
             .inert()
     });
+    // One row at most shines: the selected one with the focus, as it gets
+    // both; never under reduced motion (D-043).
+    let shine = (selected && focused && !crate::prefs::with(|store| store.motion()).reduced)
+        .then(|| shine(t));
     let glyph = entry_glyph(s, at, i, layout.icon, selected);
     let cut = crate::hub::is_cut(&snapshot.entry_path(i));
     let opacity = entry_opacity(snapshot.is_hidden(i), cut, selected, pane.hidden_opacity);
@@ -2602,12 +2606,43 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
     if !columns.shown().is_empty() {
         line = line.child(cells);
     }
-    let line = entry_handlers(line.children(current).children(outline), at, id);
+    let line = entry_handlers(
+        line.children(current).children(shine).children(outline),
+        at,
+        id,
+    );
     if opacity < 1.0 {
         line.dim(opacity)
     } else {
         line
     }
+}
+
+/// The light that crosses a row once, left to right, as it gets selected
+/// (W-197), under its text and clipped to it. RUNE plays an entrance only
+/// for an input, and never for a row scrolling into view.
+fn shine(t: &Theme) -> El {
+    let peak = t.selection_shine;
+    let clear = Color { a: 0.0, ..peak };
+    el().key("sheen")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .paint_order(-1)
+        .clip_rounded(size::RADIUS)
+        .inert()
+        .child(
+            // Twice the row: the band rests in the half past its right edge.
+            el().key("shine")
+                .absolute(0.0, 0.0)
+                .w_frac(2.0)
+                .h_full()
+                .linear_gradient(
+                    std::f32::consts::FRAC_PI_2,
+                    [(0.56, clear), (0.7, peak), (0.8, clear)],
+                )
+                .transition(crate::motion::shine()),
+        )
 }
 
 /// One entry's cell in `column`.

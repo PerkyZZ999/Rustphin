@@ -40,6 +40,7 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 - [x] W-196 — Empty trash… in the Trash place's menu (the maintainer, 2026-11-22): the home trash, after the usual question.
 - [x] W-198 — Minimise did nothing since the RUNE switch (the maintainer's report of 2026-11-22): RUNE ignores it in a borderless window; KWin is asked instead.
 - [x] W-199 — A selected row's size, date and type take `on-selection`, as DESIGN.md says; muted, they were 4.3:1 under the pointer (found 2026-11-22 checking contrast for the shine).
+- [ ] W-197 — A shine crossing the selected row in details (the maintainer, 2026-11-22: "try doing that and then let me try it to see if we keep it or not"): built as a trial in one commit, installed. Open: keep it (then record the decision beside D-047) or revert that commit.
 - [ ] W-194 — Find what the trial's 4.5–5.8 GiB unit peaks and 4.5 min of CPU in 10.5 min are (the journal, 2026-11-22, the first runs with folder sizes): folders counted again and again, kernel caches or started programs (R-101, R-102).
 - [x] W-189 — Folder sizes in the Size column: FOLDER_SIZES_PLAN.md, R-025, approved as D-046 on 2026-11-22:
   - [x] W-189a — the walk, with Properties on it (2026-11-22).

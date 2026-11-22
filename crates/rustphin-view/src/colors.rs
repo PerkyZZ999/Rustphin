@@ -103,6 +103,9 @@ pub struct Colors {
     pub selection: Color,
     /// [`Self::selection`] under the pointer.
     pub selection_hover: Color,
+    /// The brightest of the light crossing a row as it gets selected
+    /// (W-197), under its text.
+    pub selection_shine: Color,
     /// Text and icons on [`Self::selection`].
     pub on_selection: Color,
     /// Quiet fill of the focused entry when it is not selected.
@@ -130,7 +133,7 @@ pub struct Colors {
 impl Colors {
     /// Every colour with its token name in code (`text_muted`), for
     /// interfaces that look colours up by name, such as QML.
-    pub fn named(&self) -> [(&'static str, Color); 31] {
+    pub fn named(&self) -> [(&'static str, Color); 32] {
         [
             ("window", self.window),
             ("chrome", self.chrome),
@@ -152,6 +155,7 @@ impl Colors {
             ("accent", self.accent),
             ("selection", self.selection),
             ("selection_hover", self.selection_hover),
+            ("selection_shine", self.selection_shine),
             ("on_selection", self.on_selection),
             ("current", self.current),
             ("hover", self.hover),
@@ -197,6 +201,7 @@ impl Colors {
             accent: Color::rgb(0x7b98f2),
             selection: Color::rgb(0x3b3d42),
             selection_hover: Color::rgb(0x45474d),
+            selection_shine: Color::rgb(0x62646a),
             on_selection: Color::rgb(0xf5f5f6),
             current: Color::rgb(0x2a2c30),
             hover: Color::rgba(0xffffff0f),
@@ -313,6 +318,11 @@ mod tests {
                 "text on a selection under the pointer",
                 theme.on_selection,
                 theme.selection_hover,
+            ),
+            (
+                "text where the shine is brightest",
+                theme.on_selection,
+                theme.selection_shine,
             ),
             (
                 "words on the default button",

@@ -1411,6 +1411,107 @@ mod tests {
         assert_eq!(rt.state.launched, vec![crate::launch::Launch::Minimise]);
     }
 
+    /// The shines drawn now, leaving ones aside.
+    fn shines(rt: &Runtime<Ui>) -> Vec<rune::ElementInfo> {
+        rt.elements()
+            .into_iter()
+            .filter(|e| !e.exiting && e.key.as_deref() == Some("shine"))
+            .collect()
+    }
+
+    fn click_entry(rt: &mut Runtime<Ui>, name: &str) {
+        let [x, y, _, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.text.as_deref() == Some(name) && e.path.contains("/list") && !e.exiting)
+            .unwrap_or_else(|| panic!("no entry {name}"))
+            .rect;
+        rt.pointer_move(x + 4.0, y + h / 2.0);
+        rt.pointer_down(x + 4.0, y + h / 2.0);
+        rt.pointer_up(x + 4.0, y + h / 2.0);
+        rt.frame(1.0 / 60.0);
+    }
+
+    /// W-197: light crosses a row once as it gets selected.
+    #[test]
+    fn a_row_just_selected_shines_once_from_left_to_right() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(shines(&rt).is_empty(), "nothing is selected");
+        click_entry(&mut rt, "Documents");
+        let first = shines(&rt).pop().unwrap();
+        assert!(first.rect[0] < first.target[0] - 100.0, "from the left");
+        let mut at = first.rect[0];
+        for _ in 0..120 {
+            rt.frame(1.0 / 60.0);
+            let now = shines(&rt).pop().unwrap().rect[0];
+            assert!(now >= at - 0.1, "never back: {at} to {now}");
+            at = now;
+        }
+        assert!((at - first.target[0]).abs() < 1.0, "it ends, past the row");
+        // The same row again: nothing new happens.
+        click_entry(&mut rt, "Documents");
+        let again = shines(&rt).pop().unwrap();
+        assert!((again.rect[0] - again.target[0]).abs() < 1.0, "only once");
+        // Another row: that one shines, alone.
+        click_entry(&mut rt, "notes.txt");
+        let other = shines(&rt);
+        assert_eq!(other.len(), 1);
+        assert_ne!(other[0].rect[1], first.rect[1]);
+        assert!(other[0].rect[0] < other[0].target[0] - 100.0);
+        // However many are selected, one shines.
+        rt.update(|s, tx| {
+            tx.animated();
+            s.pane_mut().select_all();
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(shines(&rt).len(), 1);
+    }
+
+    #[test]
+    fn a_selected_row_scrolled_back_into_view_does_not_shine_again() {
+        let (_dir, mut rt) = big_window(300, (900.0, 600.0));
+        until(&mut rt, |s| s.pane().status().starts_with("300 items"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        click_entry(&mut rt, "file0000.txt");
+        assert_eq!(shines(&rt).len(), 1);
+        let wheel = |rt: &mut Runtime<Ui>, by: f32| {
+            rt.wheel_event(rune::WheelEvent::new(0.0, by).at(600.0, 300.0));
+            for _ in 0..120 {
+                rt.frame(1.0 / 60.0);
+                if let Some(shine) = shines(rt).pop() {
+                    assert!(
+                        by < 0.0 || (shine.rect[0] - shine.target[0]).abs() < 1.0,
+                        "it shines again at {:?}",
+                        shine.rect
+                    );
+                }
+            }
+        };
+        wheel(&mut rt, -4000.0);
+        assert!(shines(&rt).is_empty(), "scrolled out of what is mounted");
+        wheel(&mut rt, 8000.0);
+        assert_eq!(shines(&rt).len(), 1, "back in view");
+    }
+
+    #[test]
+    fn under_reduced_motion_no_row_shines() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        crate::prefs::with(|store| {
+            store.update(|settings| {
+                settings.set_animations(rustphin_view::motion::Animations::Reduced, 100);
+            });
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        click_entry(&mut rt, "Documents");
+        assert!(shines(&rt).is_empty());
+    }
+
     /// F5 gives a sign it worked (W-168): the status line says the folder
     /// was reloaded, and the toolbar's Reload icon turns once.
     #[test]

@@ -34,6 +34,12 @@ pub const REFLOW: Spring = Spring {
     duration: 0.40,
     bounce: 0.0,
 };
+/// The light crossing a row as it gets selected (W-197): it is off the row
+/// after about half a second.
+pub const SHINE: Spring = Spring {
+    duration: 0.80,
+    bounce: 0.0,
+};
 /// Success marks only: a finished operation.
 pub const CONFIRM: Spring = Spring {
     duration: 0.25,

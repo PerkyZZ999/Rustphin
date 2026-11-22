@@ -161,6 +161,14 @@ pub fn unfold(reduced: bool) -> Transition {
         .springs(springs)
 }
 
+/// The shine's crossing (W-197): an element two rows wide, its band in the
+/// right half, comes from its own width to the left and rests where the
+/// row's clip hides the band. Leaving, it only fades, quickly.
+pub fn shine() -> Transition {
+    Transition::asymmetric(Transition::move_edge(Edge::Leading), Transition::opacity())
+        .springs(SpringPair::new(spring(tokens::SHINE), instant()))
+}
+
 /// A drive's usage bar the first time it shows: it fills from the leading
 /// edge.
 pub fn fill_in() -> Transition {
