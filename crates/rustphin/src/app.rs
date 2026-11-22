@@ -43,6 +43,9 @@ pub struct Ui {
     pub keyboard_in_places: bool,
     /// Whether the places panel is shown (F9).
     pub places_shown: bool,
+    /// Administrator operations finished, as the board counts them, last
+    /// seen: KDE's helper cannot watch folders, so the panes re-read.
+    admin_changes_seen: u64,
     /// The serial of what operations created that the panes have selected.
     created_serial: u64,
     /// What a test window would have started (`launch`).
@@ -174,6 +177,7 @@ impl Ui {
             places_shown: true,
             clip_text: None,
             launched: Vec::new(),
+            admin_changes_seen: 0,
             created_serial: 0,
             history: false,
             inbox: crate::post::Inbox::new(None),
@@ -424,6 +428,18 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     }
     if let Some(next) = next {
         tx.wake_after(crate::hub::until(next));
+    }
+    // An administrator operation finished: nothing watches the folders the
+    // helper lists, so this window's panes read them again (as the Qt
+    // build did).
+    let admin_changes = crate::hub::with(|hub| hub.board.admin_changes());
+    if admin_changes != s.admin_changes_seen {
+        s.admin_changes_seen = admin_changes;
+        if admin {
+            for pane in s.tabs.all_mut() {
+                changed |= pane.reload();
+            }
+        }
     }
     // What an operation made in a pane's folder is selected once it shows.
     let (serial, made) = crate::hub::with(|hub| {
@@ -3083,6 +3099,64 @@ mod tests {
         crate::settings::set("click", "single", &mut facts, None);
         click_on(&mut rt, "Documents");
         until(&mut rt, |s| s.title == "Documents");
+    }
+
+    /// A stand-in for KDE's helper: lists as the user does, makes folders,
+    /// and, as the helper, cannot watch a folder.
+    struct Unwatched;
+
+    use std::path::Path;
+
+    impl rustphin_core::Fs for Unwatched {
+        fn read_dir(
+            &self,
+            path: &Path,
+        ) -> std::io::Result<Box<dyn Iterator<Item = std::io::Result<rustphin_core::RawEntry>> + '_>>
+        {
+            rustphin_core::RealFs.read_dir(path)
+        }
+        fn is_dir(&self, path: &Path) -> bool {
+            rustphin_core::RealFs.is_dir(path)
+        }
+        fn metadata(&self, path: &Path) -> std::io::Result<rustphin_core::Metadata> {
+            rustphin_core::RealFs.metadata(path)
+        }
+        fn watch(
+            &self,
+            _: &Path,
+            _: Box<dyn Fn() + Send + Sync>,
+        ) -> std::io::Result<rustphin_core::WatchGuard> {
+            Err(std::io::ErrorKind::Unsupported.into())
+        }
+        fn info(&self, path: &Path) -> std::io::Result<rustphin_core::FileInfo> {
+            rustphin_core::RealFs.info(path)
+        }
+        fn create_dir(&self, path: &Path, mode: u32) -> std::io::Result<()> {
+            rustphin_core::RealFs.create_dir(path, mode)
+        }
+    }
+
+    /// KDE's helper cannot watch folders: after an administrator operation
+    /// the window's panes read their folders again.
+    #[test]
+    fn an_administrator_operation_reads_the_window_s_folders_again() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|s, _| {
+            crate::admin::grant(s.admin_window(), std::sync::Arc::new(Unwatched), None);
+        });
+        until(&mut rt, |s| {
+            s.admin_shown && s.pane().loaded_rows() == Some(3)
+        });
+        crate::hub::start(
+            rustphin_core::ops::Request::CreateDir {
+                parent: dir.path().to_owned(),
+                name: "Made".into(),
+            },
+            true,
+        );
+        until(&mut rt, |_| dir.path().join("Made").exists());
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(4));
     }
 
     #[test]
