@@ -1,5 +1,16 @@
 # Validation evidence
 
+### 2026-11-22 — W-199 A selected row's data in the selection's text colour
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Found:** checking contrast for the selection shine: DESIGN.md gives a selected entry `on-selection` text and data, but the details view drew the data `text-muted`, 5.06:1 on the selection and 4.32:1 under the pointer (below AA).
+- **Fix:** the cells of a selected row take `on-selection` (9.98:1 and 8.52:1).
+- **Tests:** one new, failed before.
+- **Gate:** `rust-tc doctor` PASS.
+- **Not verified:** on screen on its own (seen with W-197 next).
+- **Waiver:** none
+- **Follow-up:** W-197.
+
 ### 2026-11-22 — W-198 Minimise works
 - **Phase:** 6 Implement
 - **Result:** pass

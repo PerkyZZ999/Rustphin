@@ -2582,7 +2582,6 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
                 .grow(1.0)
                 .shrink()
         }));
-    let data = rune::TextStyle::new(layout.data_text * t.text_scale, 400.0).mono();
     // Edge to edge as the headings are, so without the row's gap between.
     let mut cells = row().center_y();
     for &column in columns.shown() {
@@ -2593,7 +2592,11 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
             i,
             column,
             layout.data_text,
-            data,
+            if selected {
+                t.on_selection
+            } else {
+                t.text_muted
+            },
         ));
     }
     if !columns.shown().is_empty() {
@@ -2615,7 +2618,7 @@ fn column_cell(
     i: usize,
     column: Column,
     data_size: f32,
-    data: rune::TextStyle,
+    ink: Color,
 ) -> El {
     let folder = snapshot.is_container(i);
     let metadata = snapshot.metadata(i);
@@ -2640,12 +2643,13 @@ fn column_cell(
     }
     .unwrap_or_default();
     // Words take the body face at the data size; figures the data face.
+    let style = rune::TextStyle::new(data_size * t.text_scale, 400.0);
     let font = if column == Column::Type {
-        rune::TextStyle::new(data_size * t.text_scale, 400.0)
+        style
     } else {
-        data
+        style.mono()
     };
-    let shown = text(words).font(font).color(t.text_muted);
+    let shown = text(words).font(font).color(ink);
     if column == Column::Size {
         let cell = row()
             .w(column.width())

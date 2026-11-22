@@ -2561,6 +2561,35 @@ mod tests {
         assert_eq!(rt.state.launched, vec![crate::launch::Launch::Settings]);
     }
 
+    /// W-199: DESIGN.md gives a selected entry's data the selection's text
+    /// colour; muted, it was 4.3:1 under the pointer.
+    #[test]
+    fn a_selected_row_s_data_takes_the_selection_s_text_colour() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        until(&mut rt, |_| crate::types::get().is_some());
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        select_named(&mut rt, "Documents");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let ink = rt.state.theme.on_selection;
+        let drawn = rt.elements();
+        let row = drawn
+            .iter()
+            .find(|e| e.role == "listitem" && e.item_selected && e.path.contains("/rows/"))
+            .unwrap();
+        let words: Vec<_> = drawn
+            .iter()
+            .filter(|e| e.path.starts_with(&format!("{}/", row.path)))
+            .filter(|e| e.text.as_deref().is_some_and(|words| !words.is_empty()))
+            .collect();
+        assert!(words.len() >= 3, "the name and its data");
+        for word in words {
+            assert_eq!(word.text_color, Some(ink), "{:?}", word.text);
+        }
+    }
+
     #[test]
     fn clearing_the_recent_folders_keeps_the_palette_open_to_say_so() {
         let (_dir, mut rt) = window();
