@@ -1,5 +1,17 @@
 # Validation evidence
 
+### 2026-11-22 — W-206 to W-209 replayed and installed
+- **Phase:** 7 Validate
+- **Result:** pass
+- **W-206, before and after** (release, isolated KWin, own home: open, copy files, close the window, launch again): the installed build of `c1f2273` died with the reported message and left an empty screen; the build of `440c53c` kept one process through four windows with no such line, and a file dragged onto a folder in the fourth was copied.
+- **W-207:** a click elsewhere, Enter on a typed path and another tab each bring the crumbs back.
+- **W-208, W-209:** as their entries say.
+- **Installed** at the maintainer's standing request: the release build of `440c53c`, sha256 `81c4a283d9f3b11d`, checked at the installed path; the build before is kept as a backup. One from before W-209 will not change the place groups' file once it holds icons (format 3).
+- **Gate:** `rust-tc validate` PASS.
+- **Not verified:** that build on the maintainer's desktop.
+- **Waiver:** none
+- **Follow-up:** the trial.
+
 ### 2026-11-22 — W-209 Change icon for places and drives
 - **Phase:** 6 Implement
 - **Result:** pass
