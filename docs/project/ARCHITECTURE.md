@@ -66,6 +66,7 @@ flowchart LR
 | `places_panel`, `groups`, `place_menu` | The places panel's state and decisions (W-127): rows, focus, hide or remove, reorder, drops, folds, rename, headings; place groups and the panel's separators (W-152) in Rustphin's own file (D-008); the panel's menus. |
 | `drive_properties` | A drive's Properties (W-153): the ring's figures, its legend and the facts the device service told, from a listed volume and its filesystem's size and free space. |
 | `menu`, `archives` | The context menu for the selection, and `OpenMenu`, which numbers the open menu's paths so a stale or disabled choice never runs (W-131); which Extract and Compress entries apply. |
+| `service_menus` | Where service menus' actions go in the context menu and the palette, and the kinds of entries a selection holds for matching them (S15, D-045) |
 | `palette`, `history` | The palette's results and their selection; the recent folders, read and written on their own thread. |
 | `settings`, `settings_form`, `preferences`, `folder_views`, `window_size`, `saved_file` | The settings (D-029) and Settings pages as data; one store for every window, written in the background; each folder's own view; the size new windows open at (W-160); the policy for a saved file that cannot be used (W-140, W-143). |
 | `properties_window` | The Properties window's decisions (W-170): tabs, Dolphin's access choices, what waits for Apply, which checksum a pasted value is and its verdict, the Details rows. |

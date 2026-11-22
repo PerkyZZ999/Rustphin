@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-22 — W-180b Service menus in the context menu and the palette
+- **Phase:** 6 Implement
+- **Result:** pass, headlessly
+- **Evidence:** view tests of the placement, the third level's keys, the trash and administrator mode; window tests of an action clicked in Actions, in a submenu of Actions (kept inside the window), an extensionless script looked into before its menu opens, a waiting menu dropped when the selection moves or a newer one is asked for, and a palette row run. 21 hand mutations: each fails a test (one test was strengthened when its mutation survived: it had opened the menu where every placement fitted).
+- **Not verified:** on screen, with real service menus and a program really started (W-180d).
+- **Waiver:** none
+- **Follow-up:** W-180c.
+
 ### 2026-11-22 — W-180a (step 2) Service menus: finding, parsing, matching
 - **Phase:** 6 Implement
 - **Result:** pass

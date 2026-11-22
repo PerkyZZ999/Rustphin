@@ -37,6 +37,7 @@ pub mod questions;
 pub mod remote;
 pub mod saved_file;
 pub mod selection_actions;
+pub mod service_menus;
 pub mod session;
 pub mod settings;
 pub mod settings_form;

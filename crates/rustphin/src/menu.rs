@@ -52,6 +52,7 @@ impl Menu {
                 cursor,
                 submenu: true,
                 sub_cursor: 0,
+                nested: None,
             });
         }
     }
@@ -99,13 +100,82 @@ impl Menu {
 /// its selection when `on_selection`, else for the folder (empty space).
 /// Nothing opens when nothing in it could be chosen.
 pub fn open(s: &mut Ui, pane: At, x: f32, y: f32, on_selection: bool) {
-    let facts = facts(s, pane, on_selection);
+    s.services_asked += 1;
+    let asked = s.services_asked;
+    let query = on_selection
+        .then(|| crate::services::query(s, pane))
+        .flatten();
+    crate::services::refresh();
+    let Some(query) = query else {
+        return show(s, pane, (x, y), on_selection, Default::default());
+    };
+    if let Some(rows) = query.at_once() {
+        return show(s, pane, (x, y), on_selection, rows);
+    }
+    // The files are looked into first, then the whole menu opens: rows put
+    // in afterwards would move the others under the pointer.
+    s.tabs.focus(pane);
+    let asked = Asked::now(s, pane, asked);
+    s.poster().spawn(
+        "rustphin-menu",
+        move || query.answer(),
+        move |s, rows| {
+            if asked.holds(s) {
+                show(s, pane, (x, y), on_selection, rows);
+            }
+        },
+    );
+}
+
+/// What a menu waiting for its answer was asked for.
+pub struct Asked {
+    number: u64,
+    pane: At,
+    location: Option<std::path::PathBuf>,
+    selected: Vec<usize>,
+}
+
+impl Asked {
+    /// The question numbered `number`, for the pane's selection now.
+    pub fn now(s: &Ui, pane: At, number: u64) -> Self {
+        let shown = s.tabs.at(pane);
+        Self {
+            number,
+            pane,
+            location: shown.location(),
+            selected: shown.selected_rows(),
+        }
+    }
+
+    /// Whether the menu may still open: nothing newer was asked, nothing
+    /// covers the window, and the selection is the one asked for.
+    pub fn holds(&self, s: &Ui) -> bool {
+        s.services_asked == self.number
+            && !crate::app::dialog_open(s)
+            && s.tabs.active_at() == self.pane
+            && s.pane().location() == self.location
+            && s.pane().selected_rows() == self.selected
+    }
+}
+
+/// Shows the menu with what the service menus offer in it.
+fn show(
+    s: &mut Ui,
+    pane: At,
+    at: (f32, f32),
+    on_selection: bool,
+    services: rustphin_view::service_menus::ServiceRows,
+) {
+    let facts = MenuFacts {
+        services,
+        ..facts(s, pane, on_selection)
+    };
     let mut open = OpenMenu::default();
     if !open.open(context_menu(&facts), ()) {
         return;
     }
     let rows = open.rows().unwrap_or_default();
-    s.menu = Some(Menu::new(rows, (x, y), Owner::Pane(pane, open)));
+    s.menu = Some(Menu::new(rows, at, Owner::Pane(pane, open)));
 }
 
 /// The trash's own menu for the pane `at`, showing a trash's contents:
@@ -243,6 +313,7 @@ fn facts(s: &Ui, pane: At, on_selection: bool) -> MenuFacts {
         all_archives,
         extract_folder,
         compress_names,
+        services: Default::default(),
     }
 }
 
@@ -290,6 +361,10 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                         }
                         true
                     }
+                    MenuCommand::Service(choice) => {
+                        run_service(s, choice.id);
+                        true
+                    }
                     MenuCommand::ChooseApplication => {
                         if let [path] = crate::pane_ops::selected_paths(s).as_slice() {
                             crate::chooser::open(s, path.clone(), false);
@@ -314,6 +389,14 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                 );
             }
         }
+    }
+}
+
+/// Runs the service menus' action `id` on the active pane's selection.
+pub fn run_service(s: &mut Ui, id: String) {
+    let files = crate::pane_ops::selected_paths(s);
+    if !files.is_empty() {
+        crate::launch::launch(s, crate::launch::Launch::Service { id, files });
     }
 }
 
@@ -425,6 +508,40 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .w(size::MENU + 2.0 * HALO)
                 .child(surface(s, "menu/sub", sub_rows).role("menu")),
         );
+        // A submenu of the submenu (an action's own, inside Actions):
+        // onward on the same side where there is room, else back over the
+        // menu, and never out of the window.
+        if let (Some(at), Some(DrawnKind::Submenu(inner))) = (
+            state.nested,
+            items.get(state.sub_cursor).map(|row| &row.kind),
+        ) {
+            let card = size::MENU + 2.0 * HALO;
+            let onward = left + 2.0 * beside;
+            let across = if onward >= 0.0 && onward + card <= window[0] {
+                2.0 * beside
+            } else {
+                0.0
+            };
+            let height = (inner.iter().map(row_height).sum::<f32>() + CHROME)
+                .min(size::MENU_VISIBLE)
+                + 2.0 * HALO;
+            let down = (row_top
+                + items[..state.sub_cursor]
+                    .iter()
+                    .map(row_height)
+                    .sum::<f32>())
+            .min(window[1] - height - top)
+            .max(-top);
+            let rows = inner
+                .iter()
+                .enumerate()
+                .map(|(index, row)| entry_row(s, row, at == index, Place::Nested(index)));
+            layer = layer.child(
+                el().absolute(across, down)
+                    .w(card)
+                    .child(surface(s, "menu/nested", rows).role("menu")),
+            );
+        }
     }
     Some(layer)
 }
@@ -456,11 +573,12 @@ fn surface(s: &Ui, key: &str, rows: impl IntoIterator<Item = El>) -> El {
         .child(card)
 }
 
-/// Which row: of the menu, or of its open submenu.
+/// Which row: of the menu, of its open submenu, or of that one's.
 #[derive(Clone, Copy)]
 enum Place {
     Top(usize),
     Sub(usize),
+    Nested(usize),
 }
 
 /// One row: icon, words, key; a chevron for a submenu; a hairline for a
@@ -562,10 +680,13 @@ fn point_at(s: &mut Ui, place: Place, submenu: bool) {
             state.cursor = index;
             state.submenu = submenu;
             state.sub_cursor = 0;
+            state.nested = None;
         }
         Place::Sub(index) => {
             state.submenu = true;
             state.sub_cursor = index;
+            state.nested = submenu.then_some(0);
         }
+        Place::Nested(index) => state.nested = Some(index),
     }
 }

@@ -1620,6 +1620,7 @@ mod tests {
             all_archives: false,
             extract_folder: None,
             compress_names: ["a.zip".to_owned(), "a.tar.gz".to_owned()],
+            services: Default::default(),
         };
         vec![
             base.clone(),

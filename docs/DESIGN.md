@@ -1615,6 +1615,12 @@ drag, which draws its own); the outline in the icons and compact views (their
 cells are not keyed by entry, so a drop there goes into the folder shown);
 the spring-loaded folder's fill progress.
 
+Service menus (S15, mockup 41) are built in the context menu: top-level
+actions after Open with, the others in an Actions submenu, whose own submenus
+open as a third level on the same side, or back over the menu where the
+window has no room. An action shows its own icon, else the application
+outline; a submenu shows the menu outline.
+
 Where the build differs from this document today:
 
 - **Since the switch to RUNE (W-173i):** tooltips and scrollbars are RUNE's

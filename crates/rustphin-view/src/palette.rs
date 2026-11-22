@@ -19,6 +19,8 @@ pub enum Target {
     Folder(PathBuf),
     /// A remote folder, opened again through kio-fuse.
     Remote(rustphin_platform::remote::RemoteAddress),
+    /// Run this service menu's action on the selection (S15).
+    Service(String),
     /// Switch to the tab at this index.
     Tab(usize),
 }
@@ -127,6 +129,22 @@ pub fn candidates(
     candidates
 }
 
+/// The rows of the service menus that match the selection: "Actions: Rotate
+/// Right" (S15).
+pub fn service_candidates(choices: &[crate::service_menus::ServiceChoice]) -> Vec<Candidate> {
+    choices
+        .iter()
+        .map(|choice| {
+            Candidate::new(
+                format!("Actions: {}", choice.name),
+                "Service menu, on the selection".to_owned(),
+                String::new(),
+                Target::Service(choice.id.clone()),
+            )
+        })
+        .collect()
+}
+
 /// A result's label split into its category and its name: "View: Show
 /// hidden files" gives ("View", "Show hidden files").
 pub fn split_label(label: &str) -> (&str, &str) {
@@ -138,6 +156,7 @@ pub fn category_icon(category: &str) -> crate::icons::Icon {
     use crate::icons::Icon as I;
     match category {
         "Files" => I::File,
+        "Actions" => I::Menu,
         "Navigation" => I::Compass,
         "Places" => I::Bookmark,
         "Selection" => I::SquareCheck,

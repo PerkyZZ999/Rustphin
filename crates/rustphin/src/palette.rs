@@ -13,7 +13,9 @@ use rustphin_core::SearchQuery;
 use rustphin_view::{
     commands::COMMANDS,
     metrics::{size, space},
-    palette::{Candidate, Results, Target, candidates, result_icon, split_label},
+    palette::{
+        Candidate, Results, Target, candidates, result_icon, service_candidates, split_label,
+    },
     places_panel::is_shown,
 };
 
@@ -84,11 +86,36 @@ pub fn open(s: &mut Ui) {
         .filter(|place| is_shown(place, false))
         .filter_map(|place| Some((place.title.clone(), place.path.clone()?)))
         .collect();
+    let mut offered = candidates(&tabs, &places, recent.paths());
+    s.services_asked += 1;
+    let asked = s.services_asked;
+    if let Some(query) = crate::services::query(s, s.tabs.active_at()) {
+        match query.at_once() {
+            Some(rows) => offered.extend(service_candidates(&rows.choices())),
+            // A long selection, or files to look into: they join the list
+            // when known.
+            None => s.poster().spawn(
+                "rustphin-palette-actions",
+                move || query.answer(),
+                move |ui, rows| {
+                    if ui.services_asked != asked {
+                        return;
+                    }
+                    if let Some(palette) = ui.palette.as_mut() {
+                        Arc::make_mut(&mut palette.candidates)
+                            .extend(service_candidates(&rows.choices()));
+                        search(ui);
+                    }
+                },
+            ),
+        }
+    }
+    crate::services::refresh();
     let mut field = TextEdit::new(String::new());
     field.focused = true;
     s.palette = Some(Palette {
         field,
-        candidates: Arc::new(candidates(&tabs, &places, recent.paths())),
+        candidates: Arc::new(offered),
         results: Results::default(),
         status,
     });
@@ -156,6 +183,7 @@ pub fn confirm(s: &mut Ui, tx: &mut Tx) {
             }
         }
         Target::Tab(row) => s.tabs.activate(row),
+        Target::Service(id) => crate::menu::run_service(s, id),
         Target::Folder(path) => s.pane_mut().open(path),
         Target::Remote(address) => crate::launch::launch(
             s,

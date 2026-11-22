@@ -35,6 +35,8 @@ pub enum MenuCommand {
     Open,
     /// Open the file with this application.
     OpenWith(AppChoice),
+    /// Run this service menu's action on the selection (S15).
+    Service(crate::service_menus::ServiceChoice),
     /// Choose any installed application to open the file with (Dolphin's
     /// "Other Application…", W-169).
     ChooseApplication,
@@ -188,6 +190,7 @@ impl MenuCommand {
             Self::Restore => P::RestoreTrash,
             Self::EmptyTrash => P::EmptyTrash,
             Self::OpenWith(_)
+            | Self::Service(_)
             | Self::ChooseApplication
             | Self::OpenTrash(_)
             | Self::NewFromTemplate { .. } => return None,
@@ -207,6 +210,9 @@ impl MenuCommand {
         match self {
             Self::OpenWith(AppChoice {
                 icon: Some(icon), ..
+            })
+            | Self::Service(crate::service_menus::ServiceChoice {
+                icon: Some(icon), ..
             }) => RowIcon::Image(Arc::clone(icon)),
             _ => RowIcon::Symbol(self.icon()),
         }
@@ -217,7 +223,7 @@ impl MenuCommand {
         use crate::icons::Icon as I;
         match self {
             Self::Open => I::SquareArrowOutUpRight,
-            Self::OpenWith(_) => I::AppWindow,
+            Self::OpenWith(_) | Self::Service(_) => I::AppWindow,
             Self::ChooseApplication => I::LayoutGrid,
             Self::Cut => I::Scissors,
             Self::Copy => I::Copy,
@@ -472,6 +478,8 @@ pub struct MenuFacts {
     pub extract_folder: Option<String>,
     /// The files Compress's two quick entries make, ZIP then TAR.GZ.
     pub compress_names: [String; 2],
+    /// What service menus offer for the selection (S15).
+    pub services: crate::service_menus::ServiceRows,
 }
 
 /// The menu for these facts. Empty when nothing in it can be chosen.
@@ -543,6 +551,17 @@ fn selection_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
     let mut entries = vec![item("Open", MenuCommand::Open, one)];
     if one && !facts.single_container {
         entries.push(open_with(facts));
+    }
+    // Neither runs on trashed files, nor as the user on what may be root's.
+    if !facts.in_trash && !facts.as_administrator {
+        entries.extend(facts.services.top.iter().cloned());
+        if !facts.services.actions.is_empty() {
+            entries.push(MenuEntry::Submenu {
+                label: "Actions".to_owned(),
+                icon: crate::icons::Icon::Menu,
+                items: facts.services.actions.clone(),
+            });
+        }
     }
     entries.push(MenuEntry::Separator);
     entries.push(item("Cut", MenuCommand::Cut, !facts.in_trash));
@@ -728,6 +747,8 @@ pub struct MenuState {
     pub submenu: bool,
     /// Index into that list.
     pub sub_cursor: usize,
+    /// The row highlighted in a submenu's own submenu, while one is open.
+    pub nested: Option<usize>,
 }
 
 /// A key pressed while the menu has focus.
@@ -764,6 +785,7 @@ pub fn initial<C>(entries: &[MenuEntry<C>]) -> Option<MenuState> {
         cursor: first_selectable(entries)?,
         submenu: false,
         sub_cursor: 0,
+        nested: None,
     })
 }
 
@@ -779,8 +801,40 @@ pub fn on_key<C: Clone>(
     if state.submenu {
         let MenuEntry::Submenu { items, .. } = entry else {
             state.submenu = false;
+            state.nested = None;
             return MenuEffect::Stay;
         };
+        let inner = match items.get(state.sub_cursor) {
+            Some(MenuEntry::Submenu { items, .. }) => Some(items),
+            _ => None,
+        };
+        if let (Some(at), Some(inner)) = (state.nested, inner) {
+            return match key {
+                MenuKey::Up => {
+                    state.nested = Some(step(inner, at, false));
+                    MenuEffect::Stay
+                }
+                MenuKey::Down => {
+                    state.nested = Some(step(inner, at, true));
+                    MenuEffect::Stay
+                }
+                MenuKey::Left => {
+                    state.nested = None;
+                    MenuEffect::Stay
+                }
+                MenuKey::Right => MenuEffect::Stay,
+                MenuKey::Close => MenuEffect::Close,
+                MenuKey::Accept => inner
+                    .get(at)
+                    .and_then(MenuEntry::command)
+                    .cloned()
+                    .map_or(MenuEffect::Stay, MenuEffect::Run),
+            };
+        }
+        if let (MenuKey::Right | MenuKey::Accept, Some(inner)) = (key, inner) {
+            state.nested = first_selectable(inner);
+            return MenuEffect::Stay;
+        }
         return match key {
             MenuKey::Up => {
                 state.sub_cursor = step(items, state.sub_cursor, false);
@@ -907,9 +961,78 @@ pub(crate) mod tests {
             all_archives: false,
             extract_folder: None,
             compress_names: ["notes.zip".into(), "notes.tar.gz".into()],
+            services: Default::default(),
         };
         change(&mut facts);
         facts
+    }
+
+    fn service(name: &str) -> MenuEntry {
+        MenuEntry::Item {
+            label: name.to_owned(),
+            command: MenuCommand::Service(crate::service_menus::ServiceChoice {
+                id: format!("{name}.desktop:go"),
+                name: name.to_owned(),
+                icon: None,
+            }),
+            enabled: true,
+        }
+    }
+
+    /// S15 (mockup 41): top-level service actions follow Open with, then
+    /// Actions, both before Cut.
+    #[test]
+    fn service_actions_follow_open_with() {
+        let menu = context_menu(&facts(|f| {
+            f.services.top = vec![service("Rotate")];
+            f.services.actions = vec![service("Count")];
+        }));
+        assert_eq!(
+            labels(&menu)[..6],
+            ["Open", "Open with", "Rotate", "Actions", "", "Cut"]
+        );
+    }
+
+    #[test]
+    fn the_trash_and_administrator_mode_offer_no_service_actions() {
+        for (in_trash, as_administrator) in [(true, false), (false, true)] {
+            let menu = context_menu(&facts(|f| {
+                f.in_trash = in_trash;
+                f.as_administrator = as_administrator;
+                f.services.top = vec![service("Rotate")];
+                f.services.actions = vec![service("Count")];
+            }));
+            let shown = labels(&menu);
+            assert!(
+                !shown.contains(&"Rotate") && !shown.contains(&"Actions"),
+                "{shown:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_keys_reach_a_submenu_inside_actions_and_back() {
+        let menu = vec![MenuEntry::Submenu {
+            label: "Actions".to_owned(),
+            icon: crate::icons::Icon::Menu,
+            items: vec![MenuEntry::Submenu {
+                label: "Send to".to_owned(),
+                icon: crate::icons::Icon::Menu,
+                items: vec![service("Email"), service("Phone")],
+            }],
+        }];
+        let mut state = initial(&menu).unwrap();
+        for key in [MenuKey::Right, MenuKey::Right] {
+            assert_eq!(on_key(&menu, &mut state, key), MenuEffect::Stay);
+        }
+        assert_eq!(state.nested, Some(0));
+        on_key(&menu, &mut state, MenuKey::Down);
+        assert!(matches!(
+            on_key(&menu, &mut state, MenuKey::Accept),
+            MenuEffect::Run(MenuCommand::Service(choice)) if choice.name == "Phone"
+        ));
+        on_key(&menu, &mut state, MenuKey::Left);
+        assert!(state.submenu && state.nested.is_none(), "back in Actions");
     }
 
     /// The labels inside the submenu called `name`.

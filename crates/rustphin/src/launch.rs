@@ -49,6 +49,13 @@ pub enum Launch {
         /// The application's desktop id.
         app: String,
     },
+    /// A service menu's action run on the files (S15).
+    Service {
+        /// The action's id.
+        id: String,
+        /// The files.
+        files: Vec<PathBuf>,
+    },
     /// A program or an application shortcut run, after asking.
     Run {
         /// The file.
@@ -92,6 +99,18 @@ pub fn launch(s: &mut Ui, what: Launch) {
                     );
                 }
             },
+        ),
+        Launch::Service { id, files } => s.poster().spawn(
+            "rustphin-service-action",
+            move || match crate::services::get()
+                .and_then(|found| found.menus.action(&id).cloned())
+            {
+                Some(action) => action.launch(&files),
+                None => Err(rustphin_platform::apps::LaunchError::Message(
+                    "That action is no longer installed. Open the menu again.".to_owned(),
+                )),
+            },
+            said,
         ),
         Launch::Run { path, program } => s.poster().spawn(
             "rustphin-run",

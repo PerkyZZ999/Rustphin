@@ -14,8 +14,8 @@ guarantees secure erasure or the absence of network activity on every
 execution path.
 
 Rustphin serves its single-instance name, `org.rustphin.Rustphin`, and
-`org.freedesktop.FileManager1` on the session bus. Its headless tests read
-and write none of the user's files.
+`org.freedesktop.FileManager1` on the session bus. Its tests run in a
+throwaway home with no session bus (`.config/nextest.toml`, W-182).
 
 ## Connections and external applications
 
@@ -38,7 +38,10 @@ in administrator mode, KDE's kio-admin helper. Bus addresses come from the
 desktop environment; Rustphin does not enforce Unix-only D-Bus addresses.
 Opening a file hands its path to the chosen desktop application; "Open
 Terminal Here" starts the configured terminal in the folder; explicitly
-approved programs and shortcuts can run; archives libarchive cannot read are
+approved programs and shortcuts can run; a service menu's action, chosen in
+the context menu or the palette, starts that program on the selected files
+(never through a shell, and never one from a file that is neither executable
+nor owned by root); archives libarchive cannot read are
 handed by path to an installed 7-Zip or unrar. Those programs' own
 connections and history, and filesystem access to an already mounted remote
 filesystem, are outside Rustphin's application-owned connection contract.
@@ -106,8 +109,10 @@ W-077g). A missing file is created on the first save.
 ### Read but never written
 
 KDE's `kdeglobals` (terminal, click behaviour, icon theme), `mimeapps.list`
-and the applications' `.desktop` files, icon themes, the shared MIME
-database, `user-dirs.dirs` and the templates folders, network-folder
+and the applications' `.desktop` files, KDE service menus
+(`kio/servicemenus` and `kservices5` in the data folders, W-180), the first
+4 KiB of a selected file whose name tells no type (to match service menus as
+its menu opens; at most 64 files), icon themes, the shared MIME database, `user-dirs.dirs` and the templates folders, network-folder
 entries in `$XDG_DATA_HOME/remoteview/`, the mount table, and `/proc` (other
 running Rustphin copies, own memory).
 

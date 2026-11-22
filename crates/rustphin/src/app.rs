@@ -50,6 +50,9 @@ pub struct Ui {
     created_serial: u64,
     /// What a test window would have started (`launch`).
     pub launched: Vec<crate::launch::Launch>,
+    /// The newest question asked of the service menus: an answer to an
+    /// older one is dropped.
+    pub services_asked: u64,
     /// Text to put on the clipboard in the next frame.
     pub clip_text: Option<String>,
     /// The menu open, the pane's or the places panel's.
@@ -179,6 +182,7 @@ impl Ui {
             places_shown: true,
             clip_text: None,
             launched: Vec::new(),
+            services_asked: 0,
             admin_changes_seen: 0,
             created_serial: 0,
             history: false,
@@ -307,6 +311,7 @@ impl Ui {
 /// Starts the pane once RUNE gives the window its waker.
 pub fn setup(s: &mut Ui, waker: Waker) {
     crate::types::load(waker.clone());
+    crate::services::refresh();
     s.inbox = crate::post::Inbox::new(Some(waker.clone()));
     let poster = s.poster();
     crate::places::start(s, &poster);
@@ -639,7 +644,7 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// Whether one of the window's dialogs, menus or questions is open.
-fn dialog_open(s: &Ui) -> bool {
+pub(crate) fn dialog_open(s: &Ui) -> bool {
     s.menu.is_some()
         || s.palette.is_some()
         || s.ops_dialog.is_some()
@@ -3911,6 +3916,188 @@ mod tests {
             poll(s, 0.0, tx);
         });
         assert_eq!(rt.shell_request, Some(rune::Shell::Close));
+    }
+
+    /// Installs service menus from fixture files: `(name, entry keys,
+    /// action names)`, each action running `run %F`.
+    fn install_services(menus: &[(&str, &str, &[&str])]) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let data = tempfile::tempdir().unwrap();
+        let folder = data.path().join("kio/servicemenus");
+        fs::create_dir_all(&folder).unwrap();
+        for (name, entry, actions) in menus {
+            let mut text = format!("[Desktop Entry]\n{entry}\nActions={}\n", actions.join(";"));
+            for action in *actions {
+                text.push_str(&format!(
+                    "[Desktop Action {action}]\nName={action}\nExec=run %F\n"
+                ));
+            }
+            let path = folder.join(format!("{name}.desktop"));
+            fs::write(&path, text).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // As the system's database has it.
+        fs::create_dir_all(data.path().join("mime")).unwrap();
+        fs::write(
+            data.path().join("mime/subclasses"),
+            "text/x-shellscript application/x-executable\n",
+        )
+        .unwrap();
+        crate::services::install(rustphin_platform::service_menus::ServiceMenus::load(&[
+            data.path().to_owned(),
+        ]));
+    }
+
+    #[test]
+    fn a_service_action_in_actions_runs_on_the_selection() {
+        install_services(&[
+            ("count", "MimeType=inode/directory;", &["Count"]),
+            (
+                "top",
+                "MimeType=inode/directory;\nX-KDE-Priority=TopLevel",
+                &["Here"],
+            ),
+            ("picture", "MimeType=image/png;", &["Rotate"]),
+        ]);
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let at = entry_at(&mut rt, "Documents");
+        right_click(&mut rt, at);
+        assert_eq!(menu_labels(&rt)[..4], ["Open", "Here", "Actions", ""]);
+        rt.update(|s, _| s.menu.as_mut().unwrap().open_submenu("Actions"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        click_menu_row(&mut rt, "Count");
+        assert_eq!(
+            rt.state.launched,
+            vec![crate::launch::Launch::Service {
+                id: "count.desktop:Count".into(),
+                files: vec![dir.path().join("Documents")],
+            }]
+        );
+    }
+
+    fn click_menu_row(rt: &mut Runtime<Ui>, name: &str) {
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "menuitem" && !e.exiting && e.label.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("no menu row {name}"))
+            .rect;
+        rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[test]
+    fn a_submenu_inside_actions_opens_in_the_window_and_runs() {
+        install_services(&[(
+            "send",
+            "MimeType=inode/directory;\nX-KDE-Submenu=Send to",
+            &["Phone"],
+        )]);
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "Documents");
+        rt.update(|s, _| {
+            let at = s.tabs.active_at();
+            // Where Actions fits beside the menu and a third level does not.
+            crate::menu::open(s, at, 300.0, 100.0, true);
+            s.menu.as_mut().unwrap().open_submenu("Actions");
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        click_menu_row(&mut rt, "Send to");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("menu/nested"))
+            .unwrap()
+            .rect;
+        assert!(
+            x >= 0.0 && x + w <= 900.0 && y >= 0.0 && y + h <= 600.0,
+            "{:?}",
+            [x, y, w, h]
+        );
+        click_menu_row(&mut rt, "Phone");
+        assert_eq!(
+            rt.state.launched,
+            vec![crate::launch::Launch::Service {
+                id: "send.desktop:Phone".into(),
+                files: vec![dir.path().join("Documents")],
+            }]
+        );
+    }
+
+    #[test]
+    fn a_file_whose_name_tells_nothing_is_looked_into_before_its_menu_opens() {
+        install_services(&[(
+            "konsole",
+            "MimeType=application/x-executable;",
+            &["Run In Konsole"],
+        )]);
+        let (dir, mut rt) = window();
+        fs::write(dir.path().join("runme"), "#!/bin/sh\n").unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("4 items"));
+        select_named(&mut rt, "runme");
+        rt.update(|s, _| {
+            let at = s.tabs.active_at();
+            crate::menu::open(s, at, 100.0, 100.0, true);
+            assert!(s.menu.is_none(), "no rows arrive under the pointer later");
+        });
+        until(&mut rt, |s| s.menu.is_some());
+        assert!(menu_labels(&rt).iter().any(|label| label == "Actions"));
+    }
+
+    #[test]
+    fn a_waiting_menu_is_dropped_once_the_selection_moves() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        let asked = crate::menu::Asked::now(&rt.state, rt.state.tabs.active_at(), 0);
+        assert!(asked.holds(&rt.state));
+        select_named(&mut rt, "Documents");
+        assert!(!asked.holds(&rt.state), "another entry is selected");
+    }
+
+    #[test]
+    fn a_waiting_menu_is_dropped_once_another_is_asked_for() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        let asked = crate::menu::Asked::now(&rt.state, rt.state.tabs.active_at(), 0);
+        rt.update(|s, _| s.services_asked += 1);
+        assert!(!asked.holds(&rt.state));
+    }
+
+    #[test]
+    fn the_palette_runs_a_matching_service_action() {
+        install_services(&[("count", "MimeType=inode/directory;", &["Count"])]);
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "Documents");
+        open_palette(&mut rt);
+        type_text(&mut rt, "actions count");
+        until(&mut rt, |s| {
+            s.palette
+                .as_ref()
+                .is_some_and(|p| p.chosen_label() == Some("Actions: Count"))
+        });
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.launched,
+            vec![crate::launch::Launch::Service {
+                id: "count.desktop:Count".into(),
+                files: vec![dir.path().join("Documents")],
+            }]
+        );
     }
 
     #[test]

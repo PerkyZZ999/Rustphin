@@ -56,6 +56,11 @@ Top-level actions follow the "Open with" group; every other action goes into
 one **Actions** submenu however few there are (D-045; Dolphin does that only
 past four): Important ones first, then the rest, submenus before single
 actions, each group sorted by name. Empty submenus are never shown.
+A selection of more than 256 entries, or one with a file whose name tells no
+type, is matched on a worker before the menu opens, waiting at most 150 ms
+for the files' content (at most 64 are looked into): rows put in afterwards
+would move the others under the pointer.
+
 The trash and administrator mode offer none (an
 action would run as the user on files the user may not own). The palette
 lists them as commands ("Actions: Rotate Right") when the selection matches.

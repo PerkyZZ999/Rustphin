@@ -79,6 +79,8 @@ pub fn load(wake: Waker) {
                 chosen_defaults: std::sync::Mutex::default(),
             };
             let _ = TYPES.set(Arc::new(types));
+            #[cfg(not(test))]
+            crate::services::read();
             wake();
         });
     if let Err(error) = spawned {
@@ -117,6 +119,13 @@ impl Types {
     /// An application's icon file.
     pub fn app_icon(&self, id: &str) -> Option<&Path> {
         self.app_icons.get(id).map(PathBuf::as_path)
+    }
+
+    /// The file of the icon `name` (a theme's name or a path), at a menu's
+    /// size. Looks in the theme's folders: call it off the UI thread.
+    #[cfg(not(test))]
+    pub fn named_icon(&self, name: &str) -> Option<PathBuf> {
+        self.theme.find_app_icon(name, APP_ICON_SIZE)
     }
 
     /// The type of an entry named `name`.
