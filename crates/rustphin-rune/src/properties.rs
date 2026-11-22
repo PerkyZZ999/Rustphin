@@ -483,6 +483,9 @@ pub fn view(s: &Props, cx: &mut rune::Cx<Props>) -> El {
         .h_full()
         .fill(t.raised)
         .border(if s.own_title_bar { 1.0 } else { 0.0 }, t.border_accent)
+        // The frame stays visible round what the window holds.
+        .px(if s.own_title_bar { size::HAIRLINE } else { 0.0 })
+        .py(if s.own_title_bar { size::HAIRLINE } else { 0.0 })
         .role("dialog")
         .label(format!("{} \u{2014} Properties", s.title));
     if s.own_title_bar {
@@ -560,7 +563,7 @@ fn title_row(s: &Props) -> El {
         .window_drag()
         .child(icon(glyph, size::ICON).color(t.text_muted))
         .child(
-            text(s.title.clone())
+            text(format!("{} \u{2014} Properties", s.title))
                 .font(t.title())
                 .color(t.text)
                 .truncate_middle()

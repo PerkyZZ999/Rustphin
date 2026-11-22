@@ -365,6 +365,9 @@ pub fn view(s: &SettingsUi, cx: &mut rune::Cx<SettingsUi>) -> El {
         .h_full()
         .fill(t.raised)
         .border(if s.own_title_bar { 1.0 } else { 0.0 }, t.border_accent)
+        // The frame stays visible round what the window holds.
+        .px(if s.own_title_bar { size::HAIRLINE } else { 0.0 })
+        .py(if s.own_title_bar { size::HAIRLINE } else { 0.0 })
         .role("dialog")
         .label("Settings")
         .child(title_row(s, narrow))
