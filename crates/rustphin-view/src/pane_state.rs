@@ -9,12 +9,7 @@
 //! that text: a folder whose name is not UTF-8 would come back as another
 //! path.
 
-use std::{
-    ffi::OsStr,
-    os::unix::ffi::OsStrExt as _,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{ffi::OsStr, os::unix::ffi::OsStrExt as _, path::PathBuf, sync::Arc};
 
 use rustphin_core::{Selection, Snapshot};
 
@@ -23,9 +18,6 @@ use crate::pane::{Failure, select_names};
 /// The state of one pane.
 #[derive(Debug, Default)]
 pub struct PaneState {
-    /// The folder asked for or shown; `None` before the first and while
-    /// the pane changes filesystem.
-    folder: Option<PathBuf>,
     /// The listing shown; it may belong to another folder while the next
     /// one is asked for.
     snapshot: Option<Arc<Snapshot>>,
@@ -86,23 +78,10 @@ pub struct Carry {
 }
 
 impl PaneState {
-    /// The folder the pane is in: the one asked for, or shown.
-    pub fn folder(&self) -> Option<&Path> {
-        self.folder.as_deref()
-    }
-
-    /// Makes `path` the pane's folder; false when it already was.
-    pub fn set_folder(&mut self, path: &Path) -> bool {
-        if self.folder.as_deref() == Some(path) {
-            return false;
-        }
-        self.folder = Some(path.to_owned());
-        true
-    }
-
-    /// The path of the entry called `name` in the pane's folder.
+    /// The path of the entry called `name` in the folder shown, its name's
+    /// bytes kept.
     pub fn entry_path(&self, name: &[u8]) -> Option<PathBuf> {
-        Some(self.folder.as_deref()?.join(OsStr::from_bytes(name)))
+        Some(self.snapshot.as_ref()?.path().join(OsStr::from_bytes(name)))
     }
 
     /// The listing shown.
@@ -348,7 +327,6 @@ impl PaneState {
     /// Forgets the folder and its listing, as when the pane starts listing
     /// through another filesystem; what comes next is a new folder.
     pub fn leave_filesystem(&mut self) {
-        self.folder = None;
         self.generation = 0;
         self.snapshot = None;
         self.visited = None;
@@ -361,6 +339,7 @@ impl PaneState {
 // Test helpers outside `#[test]` functions unwrap what a test cannot go on without.
 #[allow(clippy::unwrap_used)]
 mod tests {
+    use std::path::Path;
     use std::{
         collections::HashMap,
         io,
@@ -470,7 +449,6 @@ mod tests {
         /// Opens `folder` and lets its listing arrive.
         fn open(&mut self, folder: &Path) -> Arrival {
             let generation = self.model.open(folder);
-            self.pane.set_folder(folder);
             self.pane.asked(generation);
             let snapshot = self.listed(generation);
             self.pane.arrive(snapshot, None).unwrap()
@@ -517,25 +495,24 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_whose_name_is_not_utf8_is_kept_byte_for_byte() {
-        let mut pane = PaneState::default();
-        pane.set_folder(&latin1_folder());
-        assert_eq!(pane.folder(), Some(latin1_folder().as_path()));
-        // Renaming "old" in it acts on the folder itself, not a look-alike.
+    fn an_entry_s_path_keeps_its_folder_s_and_its_own_bytes() {
+        let mut harness = Harness::new();
+        harness.fs.put(&latin1_folder(), &[b"old\xff"]);
+        // Nothing shown, nothing to name.
+        assert_eq!(harness.pane.entry_path(b"old\xff"), None);
+        harness.open(&latin1_folder());
+        // Renaming it acts on the entry itself, not a look-alike.
         assert_eq!(
-            pane.entry_path(b"old").map(PathBuf::into_os_string),
-            Some(latin1_folder().join("old").into_os_string()),
+            harness
+                .pane
+                .entry_path(b"old\xff")
+                .map(PathBuf::into_os_string),
+            Some(
+                latin1_folder()
+                    .join(OsStr::from_bytes(b"old\xff"))
+                    .into_os_string()
+            ),
         );
-    }
-
-    #[test]
-    fn two_folders_that_display_alike_are_different_folders() {
-        let mut pane = PaneState::default();
-        assert!(pane.set_folder(&latin1_folder()));
-        // Shown as text, both read "caf\u{fffd}"; they are still two.
-        let other = Path::new("/home/user").join(OsStr::from_bytes(b"caf\xff"));
-        assert!(pane.set_folder(&other));
-        assert!(!pane.set_folder(&other));
     }
 
     #[test]
@@ -619,7 +596,6 @@ mod tests {
         harness.fs.put(Path::new("/a"), &[b"x"]);
         harness.open(Path::new("/a"));
         harness.pane.leave_filesystem();
-        assert_eq!(harness.pane.folder(), None);
         assert_eq!(harness.pane.entry_path(b"x"), None);
         assert!(harness.pane.snapshot().is_none());
         // Coming back to the same folder is arriving in it, and visiting it.
