@@ -101,6 +101,12 @@ Learned in W-202:
 - A focused field that goes away passes the keyboard to the next control:
   `Tx::blur` when the list should have it.
 
+Learned in W-208:
+
+- What leaves a scroll viewport is drawn at the viewport's current offset, and
+  `Runtime::elements()` does not list it: an exit is judged on screen. Content
+  replaced together with its scroll position takes an exit of `Spring::NONE`.
+
 Learned in W-206:
 
 - Dropping a wayland-client backend made from RUNE's display destroys its

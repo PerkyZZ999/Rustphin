@@ -1634,13 +1634,17 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
             // Read whole, though its digits are elements of their own.
             .label(pane.status())
             .child({
-                // Its figures roll as they change (W-174c).
+                // Its figures roll as they change (W-174c), within one folder:
+                // another's words replace these, never mix with them (W-208).
+                let folder = pane.snapshot().map(|snapshot| snapshot.path());
                 let words = crate::widgets::rolling(
                     &pane.part("status/words"),
                     &pane.status(),
                     t.small_data(),
                     t.text_muted,
-                );
+                )
+                .key(pane.part(&format!("status-of-{:x}", folder_key(folder))))
+                .transition(crate::motion::swapped());
                 // Still loading after 0.4 s: a calm pulse, never a spinner.
                 if pane
                     .snapshot()

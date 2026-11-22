@@ -1,5 +1,16 @@
 # Validation evidence
 
+### 2026-11-22 — W-208 Opening a folder shows no other
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Reproduced** (release, isolated KWin, own home, 60 folders, scrolled to the end): a double-click on parent-56 showed parent-10 to parent-15 for about 300 ms, with the status words of both folders mixed.
+- **Fix:** D-049: what is left goes at once.
+- **Seen after, the same steps** (frames at 55, 110 and 170 ms, and Back at 56, 111 and 900 ms): only the folder arrived at, sliding and fading in, with its own status words.
+- **Gate:** `rust-tc doctor` PASS.
+- **Test:** one on the transitions' springs; two mutations, killed. The headless runtime does not list what leaves, so what is drawn is judged by the frames above.
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-22 — W-207 The path bar shows crumbs again once left
 - **Phase:** 6 Implement
 - **Result:** pass

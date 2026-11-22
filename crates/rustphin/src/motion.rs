@@ -118,14 +118,29 @@ pub fn grow() -> Transition {
         .springs(pair(tokens::SETTLE))
 }
 
-/// A folder's list replacing another: the old one slides 8 points toward
-/// the leading edge and fades, the new one comes from the trailing side;
-/// going back mirrors it, so the direction tells depth.
+/// A folder's list replacing another: the new one comes 8 points from the
+/// trailing side (from the leading one going back, so the direction tells
+/// depth). The old one leaves at once: it is drawn at the new one's scroll
+/// position, so fading it showed other entries than were there (W-208).
 pub fn push(deeper: bool) -> Transition {
     let way = if deeper { 1.0 } else { -1.0 };
-    let slide = |x: f32| Transition::offset(x, 0.0).combined(Transition::opacity());
-    Transition::asymmetric(slide(way * tokens::PUSH), slide(-way * tokens::PUSH))
-        .springs(pair(tokens::REFLOW))
+    Transition::offset(way * tokens::PUSH, 0.0)
+        .combined(Transition::opacity())
+        .springs(SpringPair::new(spring(tokens::REFLOW), Spring::NONE))
+}
+
+/// What another takes the place of on a folder change (a crumb): fades in,
+/// and leaves at once, so two are never read mixed (W-208).
+pub fn replaced() -> Transition {
+    Transition::opacity()
+        .hold_layout()
+        .springs(SpringPair::new(spring(tokens::SETTLE), Spring::NONE))
+}
+
+/// The status words of another folder: both ways at once. Fading in, they
+/// would also hold back their digits' rolling while they did.
+pub fn swapped() -> Transition {
+    Transition::opacity().springs(SpringPair::NONE)
 }
 
 /// A page or tab of Settings or Properties: content cross-fades with a
@@ -217,8 +232,17 @@ mod tests {
     fn going_back_mirrors_going_deeper() {
         let (deeper, back) = (push(true), push(false));
         assert_eq!(deeper.insertion.offset.x, tokens::PUSH);
-        assert_eq!(deeper.removal.offset.x, -tokens::PUSH);
         assert_eq!(back.insertion.offset.x, -tokens::PUSH);
-        assert_eq!(back.removal.offset.x, tokens::PUSH);
+    }
+
+    /// D-049: fading, the list left showed other folders at the new one's
+    /// scroll position, and the words of both folders read mixed.
+    #[test]
+    fn what_a_folder_change_replaces_is_gone_at_once() {
+        for leaving in [push(true), push(false), replaced()] {
+            assert!(leaving.springs.exit.duration < 0.001, "{leaving:?}");
+            assert!(leaving.springs.enter.duration > 0.1, "what comes moves");
+        }
+        assert!(swapped().springs.exit.duration < 0.001, "the status words");
     }
 }

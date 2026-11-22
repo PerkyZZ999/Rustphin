@@ -400,8 +400,8 @@ fn location(s: &Ui, width: f32) -> El {
         crumbs = crumbs.child(
             el().key(format!("toolbar/crumb-{at}"))
                 // Crumbs that stay slide to their places; new ones come
-                // in at the end, dropped ones fade (W-174c).
-                .transition(crate::motion::grow())
+                // in at the end (W-174c), dropped ones are gone at once.
+                .transition(crate::motion::replaced())
                 .px(space::XS)
                 .h(size::PATH_BAR - 2.0 * space::XS)
                 .center()
@@ -419,7 +419,7 @@ fn location(s: &Ui, width: f32) -> El {
         if !current {
             crumbs = crumbs.child(
                 el().key(format!("toolbar/chevron-{at}"))
-                    .transition(crate::motion::grow())
+                    .transition(crate::motion::replaced())
                     .child(icon(&icons::CHEVRON_RIGHT, size::ICON_SMALL).color(t.text_muted)),
             );
         }

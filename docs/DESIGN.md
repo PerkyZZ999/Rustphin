@@ -1147,6 +1147,10 @@ to 2×), *Reduced* (travel lands at once, presence fades in 0.15 s) and *Off*
 (every change lands at once). Rows a virtual list builds while scrolling never
 play an entrance.
 
+Changing folder never shows two at once (D-049): the list, the status words
+and the crumbs left are gone at once, and only what arrives moves (the list 8
+pt from the side its depth says, with its fade).
+
 Selecting moves nothing (D-047): the highlight fades in where the entry is,
 edge and fill together, and out the same way. The edge is always the row's
 height and only its colour changes.

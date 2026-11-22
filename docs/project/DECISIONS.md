@@ -484,3 +484,16 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Reopen criteria:** it hurts legibility or the frame budget, or tires in daily use.
 - **Confirmed by / date:** The maintainer, 2026-11-22
 - **Supersedes / superseded by:** adds to D-047
+
+## D-049 — A folder change never shows two folders at once
+- **Status:** locked
+- **Date:** 2026-11-22
+- **Context:** MOTION_PLAN.md, approved as D-043, has the list left slide 8 pt and fade while the new one comes. On RUNE the one leaving is drawn at the new one's scroll position, so for 0.3 s other entries showed than the one double-clicked; the status words and crumbs of both were also read mixed.
+- **Decision:** what is left (list, status words, crumbs) goes at once; what arrives keeps its 8 pt directional slide and fade.
+- **Rationale:** the direction still tells depth, and nothing on screen is of a folder one is not in.
+- **Evidence:** the maintainer: "whenever I double-click on a folder to get into it, for a quick second it seems like I can see another folder or something else and then the transition to the right folder happens ... investigate that and fix it please"; VALIDATION.md, W-208.
+- **Consequences:** MOTION_PLAN.md's folder push holds for the arriving list only; DESIGN.md says so.
+- **Alternatives:** a scroll viewport for each folder, so the old list fades in place (still two folders overlapped).
+- **Reopen criteria:** the maintainer wants more or less of it.
+- **Confirmed by / date:** asked for by the maintainer on 2026-11-22 as a fix; the result awaits their look in the trial
+- **Supersedes / superseded by:** amends D-043 (the folder push of MOTION_PLAN.md only)
