@@ -1,5 +1,16 @@
 # Validation evidence
 
+### 2026-11-22 — The trial build replaced with W-193; installs no longer wait for a yes
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Authority:** the maintainer, 2026-11-22: "Dont wait for my install it or not, always go ahead and install and update my Rustphin". It covers installing committed builds and quitting the running Rustphin, nothing else.
+- **Installed:** `~/.local/bin/rustphin`, the release build of `0655884` (checksum equal to the build's); the build it replaces (`6c29216`) kept as `rustphin.pre-w193-backup` (checksum equal to the old one). The running Rustphin had exited by itself or by the maintainer's hand before it could be quit (no core dump, no error in the journal), so none was quit.
+- **Before and after installing** (that binary, then the installed path; isolated KWin, own homes): Properties in view in a file's menu at the window's edge (with its outline) and in a folder's; Alt+Enter opened the file's; no commit over 16 ms.
+- **Found in the journal, not investigated (W-194):** the systemd units of the maintainer's last two runs, both with folder sizes on (W-189), peaked at 5.8 GiB and 4.5 GiB of memory, the last with 4 min 35 s of CPU in 10 min 31 s; the run before W-189 peaked at 59.8 MiB with 23 s of CPU in 2 h 12 min. A unit's figure also counts kernel caches and any program started from Rustphin, so it is not yet known to be Rustphin's own.
+- **Not verified:** a launch on the maintainer's desktop.
+- **Waiver:** none
+- **Follow-up:** W-194.
+
 ### 2026-11-22 — W-193 Properties shows in every context menu
 - **Phase:** 6 Implement
 - **Result:** pass
