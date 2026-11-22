@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use rune::{Cx, El, Key, KeyEvent, Tx, Waker, col, el, row, text};
+use rune::{Cx, El, Key, KeyEvent, Tx, Waker, col, row, text};
 use rustphin_view::{
     commands::Focus,
     metrics::{size, space},
@@ -26,6 +26,8 @@ pub struct Ui {
     pub measure: Measure,
     /// The theme's file-type icons, once RUNE gives the window its waker.
     pub icons: Option<crate::types::Icons>,
+    /// The blur line was dismissed, until blur changes (DESIGN.md).
+    blur_note_dismissed: bool,
     /// The view was built with the desktop's types read.
     types_drawn: bool,
     /// Device pixels per point, as the last view saw them.
@@ -177,6 +179,7 @@ impl Ui {
             desktop: Desktop::default(),
             measure: Measure::from_env(),
             icons: None,
+            blur_note_dismissed: false,
             types_drawn: false,
             scale: std::cell::Cell::new(1.0),
             forced_opaque,
@@ -316,6 +319,8 @@ impl Ui {
         let (look, text_size) =
             crate::prefs::with(|store| (store.settings().look(), store.settings().text_size()));
         let look = look.theme(self.forced_opaque, self.desktop.blur_offered);
+        // Forgotten once the line has no reason to show.
+        self.blur_note_dismissed &= look.blur_missing;
         self.theme = Theme::new(look, text_size);
     }
 }
@@ -736,17 +741,33 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                     .truncate(),
             )
     });
-    let blur_note = (t.blur_missing).then(|| {
-        el().key("blur-missing")
+    let blur_note = (t.blur_missing && !s.blur_note_dismissed).then(|| {
+        rune::row()
+            .key("blur-missing")
             .w_full()
-            .px(space::MD)
-            .py(space::XS)
+            .h(size::BLUR_STATUS)
+            .pl(space::MD)
+            .pr(space::XS)
+            .gap(space::SM)
+            .center_y()
             .fill(t.chrome)
+            .child(rune::icon(&crate::icons::INFO, size::ICON).color(t.text_muted))
             .child(
-                text("KWin offers no blur now, so the window is solid.")
+                text("Background blur unavailable; using the opaque theme.")
                     .font(t.body())
-                    .color(t.text_muted),
+                    .color(t.text_muted)
+                    .truncate()
+                    .grow(1.0)
+                    .shrink(),
             )
+            .child(crate::widgets::icon_button(
+                t,
+                "blur-missing/dismiss",
+                &crate::icons::X,
+                "Dismiss",
+                "Dismiss this message",
+                |s: &mut Ui, _| s.blur_note_dismissed = true,
+            ))
     });
     // The crumbs shown follow the window's width, as in the Qt build.
     let width = cx.layout_size("toolbar").map_or(f32::MAX, |[w, _]| w);
@@ -971,6 +992,27 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.find("blur-missing").is_none());
         assert!(rt.state.theme.window.a < 1.0, "glass once KWin blurs");
+    }
+
+    /// W-201: DESIGN.md's Blur status.
+    #[test]
+    fn the_blur_line_says_why_and_stays_dismissed_until_blur_changes() {
+        let (_dir, mut rt) = window();
+        rt.frame(1.0 / 60.0);
+        let announced = rt.accessibility_json().to_string();
+        assert!(announced.contains("Background blur unavailable; using the opaque theme."));
+        click(&mut rt, "blur-missing/dismiss");
+        rt.update(|s, _| s.follow_desktop());
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("blur-missing").is_none(), "dismissed");
+        for offered in [true, false] {
+            rt.update(|s, _| {
+                s.desktop.blur_offered = offered;
+                s.follow_desktop();
+            });
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.find("blur-missing").is_some(), "back once blur changed");
     }
 
     #[test]

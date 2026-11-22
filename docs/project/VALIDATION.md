@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-22 — W-201 The blur status line as designed
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Changed:** the line has DESIGN.md's words, the info icon and "Dismiss this message", at 32 px. Dismissing holds for that window until the line has no reason to show.
+- **Test:** one, failing before; two mutations, killed.
+- **Seen** (release, isolated KWin, own home): blur off, the line with icon and button, named "Dismiss" over AT-SPI; a click hides it; blur on and off again brings it back.
+- **Gate:** `rust-tc doctor` PASS.
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-22 — All seven fuzz targets run again; W-185 planned
 - **Phase:** 7 Validate
 - **Result:** pass
