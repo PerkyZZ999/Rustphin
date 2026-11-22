@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-22 — W-183 The keyboard's row scrolls into view again
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Found:** replaying W-180d, Up in a long context menu highlighted a row out of sight. The cause was general: RUNE's `scroll_into_view_in` takes a scope of one path segment, and every scope Rustphin passed had slashes, so it matched nothing. Since W-173e the file list (details and icons: arrows, Home, End, Page Up and Down, type-ahead) and the palette never scrolled to the keyboard's row; menus never had any scrolling.
+- **Evidence:** regression tests for the list, the icons view, the palette and a long menu, each failing before the fix, and one for a submenu level with its row in a scrolled menu, failing without the offset. No scoped scroll call is left. Corrects the W-173d and W-173h entries in so far as they took these keys as working: their tests and replays looked at the selection, not at what was in view.
+- **Waiver:** none
+- **Follow-up:** replayed on screen in W-180d.
+
 ### 2026-11-22 — W-180c Settings › Context menu
 - **Phase:** 6 Implement
 - **Result:** pass, headlessly

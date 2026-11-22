@@ -152,7 +152,9 @@ fn search(s: &mut Ui) {
 fn move_by(s: &mut Ui, delta: isize, tx: &mut Tx) {
     if let Some(palette) = s.palette.as_mut() {
         palette.results.move_by(delta);
-        tx.scroll_into_view_in(LIST, palette.results.selected.to_string());
+        // By key path: RUNE's scope is one segment, and these keys have
+        // slashes.
+        tx.scroll_into_view(format!("palette/rows/{}", palette.results.selected));
     }
 }
 

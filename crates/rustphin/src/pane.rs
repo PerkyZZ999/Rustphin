@@ -1124,8 +1124,20 @@ impl Pane {
         if self.mode == ViewMode::Compact {
             self.reveal_column(row, tx);
         } else if let Some(key) = self.line_key(row) {
-            tx.scroll_into_view_in(self.list.clone(), key.to_owned());
+            // By key path: RUNE's scope is one segment, and these keys have
+            // slashes (found in W-180d: the list never scrolled).
+            tx.scroll_into_view(format!("{}/{key}", self.rows_key()));
         }
+    }
+
+    /// The key of the folder's rows: one list per folder, so a folder
+    /// change slides the old one out.
+    fn rows_key(&self) -> String {
+        let folder = self
+            .state
+            .snapshot()
+            .map(|snapshot| snapshot.path().to_owned());
+        self.part(&format!("list-{:x}/rows", folder_key(folder.as_deref())))
     }
 
     /// Selects every entry (Ctrl+A).
@@ -1879,7 +1891,7 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     let folder = pane.state.snapshot().map(|s| s.path().to_owned());
     let deeper = folder.as_deref().is_some_and(|folder| pane.deeper(folder));
     let rows = col()
-        .key(pane.part(&format!("list-{:x}/rows", folder_key(folder.as_deref()))))
+        .key(pane.rows_key())
         .transition(crate::motion::push(deeper))
         .w_full()
         .px(space::XS)

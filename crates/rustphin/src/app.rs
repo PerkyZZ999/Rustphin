@@ -4103,6 +4103,174 @@ mod tests {
         );
     }
 
+    /// A menu row's rectangle, once still.
+    fn menu_row(rt: &mut Runtime<Ui>, name: &str) -> [f32; 4] {
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.elements()
+            .into_iter()
+            .find(|e| {
+                e.role == "menuitem"
+                    && !e.exiting
+                    && e.label
+                        .as_deref()
+                        .is_some_and(|label| label.starts_with(name))
+            })
+            .unwrap_or_else(|| panic!("no menu row {name}"))
+            .rect
+    }
+
+    /// A long menu's keyboard row scrolls into view (seen in W-180d: Up
+    /// from Open landed on Properties, out of sight under the twelve rows
+    /// shown).
+    #[test]
+    fn the_keyboard_s_row_in_a_long_menu_is_scrolled_into_view() {
+        install_services(&[(
+            "one",
+            "MimeType=inode/directory;\nX-KDE-Priority=TopLevel",
+            &["One", "Two", "Three"],
+        )]);
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let at = entry_at(&mut rt, "Documents");
+        right_click(&mut rt, at);
+        rt.settle_all();
+        rt.key(KeyEvent {
+            key: Key::Up,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        let [_, y, _, h] = menu_row(&mut rt, "Properties");
+        let [_, top, _, height] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("menu/rows"))
+            .unwrap()
+            .rect;
+        assert!(
+            y >= top - 1.0 && y + h <= top + height + 1.0,
+            "Properties at {y}, shown {top} to {}",
+            top + height
+        );
+    }
+
+    #[test]
+    fn a_submenu_of_a_scrolled_menu_is_level_with_its_row() {
+        install_services(&[(
+            "many",
+            "MimeType=inode/directory;\nX-KDE-Priority=TopLevel",
+            &["A1", "A2", "A3", "A4", "A5"],
+        )]);
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "Documents");
+        rt.update(|s, _| {
+            let at = s.tabs.active_at();
+            crate::menu::open(s, at, 100.0, 20.0, true);
+        });
+        rt.settle_all();
+        // Up to Properties, again to Compress, Right into it.
+        for key in [Key::Up, Key::Up, Key::Right] {
+            rt.key(KeyEvent {
+                key,
+                mods: Mods::default(),
+            });
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+        }
+        let [_, row, _, _] = menu_row(&mut rt, "Compress");
+        let [_, sub, _, _] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("menu/sub"))
+            .unwrap()
+            .rect;
+        assert!(
+            (sub - row).abs() < 24.0,
+            "submenu at {sub}, its row at {row}"
+        );
+    }
+
+    #[test]
+    fn the_keyboard_s_row_in_a_long_list_is_scrolled_into_view() {
+        let (_dir, mut rt) = big_window(100, (900.0, 600.0));
+        until(&mut rt, |s| s.pane().status().starts_with("100 items"));
+        rt.settle_all();
+        key(&mut rt, Key::End, Mods::default());
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let shown = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "listitem" && e.label.as_deref() == Some("file0099.txt"));
+        assert!(
+            shown.is_some_and(|row| row.rect[1] + row.rect[3] <= 600.0),
+            "the last file is in view"
+        );
+    }
+
+    #[test]
+    fn the_keyboard_s_icon_in_a_long_folder_is_scrolled_into_view_and_back() {
+        let (_dir, mut rt) = big_window(300, (900.0, 600.0));
+        until(&mut rt, |s| s.pane().status().starts_with("300 items"));
+        rt.update(|s, _| {
+            s.pane_mut()
+                .set_mode(rustphin_view::layout::ViewMode::Icons)
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        for (pressed, name) in [(Key::End, "file0299.txt"), (Key::Home, "file0000.txt")] {
+            key(&mut rt, pressed, Mods::default());
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let shown = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.role == "listitem" && e.label.as_deref() == Some(name));
+            assert!(
+                shown.is_some_and(|cell| cell.rect[1] >= 0.0 && cell.rect[1] < 600.0),
+                "{name} is in view"
+            );
+        }
+    }
+
+    #[test]
+    fn the_keyboard_s_row_in_the_palette_is_scrolled_into_view() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        open_palette(&mut rt);
+        until(&mut rt, |s| {
+            s.palette.as_ref().is_some_and(|p| !p.results().is_empty())
+        });
+        rt.settle_all();
+        for _ in 0..12 {
+            rt.key(KeyEvent {
+                key: Key::Down,
+                mods: Mods::default(),
+            });
+            rt.frame(1.0 / 60.0);
+        }
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [_, top, _, height] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("palette/list"))
+            .unwrap()
+            .rect;
+        let row = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("12"))
+            .map(|e| e.rect);
+        assert!(
+            row.is_some_and(|[_, y, _, h]| y >= top - 1.0 && y + h <= top + height + 1.0),
+            "row 12 at {row:?}, shown {top} to {}",
+            top + height
+        );
+    }
+
     #[test]
     fn the_palette_runs_a_matching_service_action() {
         install_services(&[("count", "MimeType=inode/directory;", &["Count"])]);

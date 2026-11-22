@@ -41,6 +41,9 @@ pub struct Menu {
     state: Option<MenuState>,
     at: (f32, f32),
     owner: Owner,
+    /// How far the menu and its submenu are scrolled: what opens beside a
+    /// row stands level with it.
+    scrolled: [std::rc::Rc<std::cell::Cell<f32>>; 2],
 }
 
 impl Menu {
@@ -74,6 +77,7 @@ impl Menu {
             rows,
             at,
             owner,
+            scrolled: Default::default(),
         }
     }
 
@@ -440,7 +444,18 @@ fn key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     };
     match on_key(&menu.keys, state, key) {
-        MenuEffect::Stay => {}
+        MenuEffect::Stay => {
+            // The keyboard's row stays in view, at each level shown.
+            // (By key path: RUNE's scope is one segment, and these keys
+            // have slashes.)
+            tx.scroll_into_view(format!("menu/rows/row-{}", state.cursor));
+            if state.submenu {
+                tx.scroll_into_view(format!("menu/sub/rows/row-{}", state.sub_cursor));
+                if let Some(at) = state.nested {
+                    tx.scroll_into_view(format!("menu/nested/rows/row-{at}"));
+                }
+            }
+        }
         MenuEffect::Close => close(s),
         MenuEffect::Run(path) => run(s, &path, tx),
     }
@@ -470,9 +485,9 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     let state = menu.state;
     let rows = menu.rows.iter().enumerate().map(|(index, row)| {
         let cursor = state.is_some_and(|state| state.cursor == index);
-        entry_row(s, row, cursor, Place::Top(index))
+        entry_row(s, row, cursor, Place::Top(index)).key(format!("row-{index}"))
     });
-    let card = surface(s, "menu", rows)
+    let card = surface(s, "menu", rows, Some(&menu.scrolled[0]))
         .modal(true, close)
         .focusable(true)
         .autofocus()
@@ -497,25 +512,26 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         let sub_height = (items.iter().map(row_height).sum::<f32>() + CHROME)
             .min(size::MENU_VISIBLE)
             + 2.0 * HALO;
-        let row_top = menu.rows[..state.cursor]
+        let row_top = (menu.rows[..state.cursor]
             .iter()
             .map(row_height)
             .sum::<f32>()
-            .min(window[1] - sub_height - top)
-            .max(-top);
+            - menu.scrolled[0].get())
+        .min(window[1] - sub_height - top)
+        .max(-top);
         let beside = if left + 2.0 * size::MENU <= window[0] {
             size::MENU
         } else {
             -size::MENU
         };
-        let sub_rows = items
-            .iter()
-            .enumerate()
-            .map(|(index, row)| entry_row(s, row, state.sub_cursor == index, Place::Sub(index)));
+        let sub_rows = items.iter().enumerate().map(|(index, row)| {
+            entry_row(s, row, state.sub_cursor == index, Place::Sub(index))
+                .key(format!("row-{index}"))
+        });
         layer = layer.child(
             el().absolute(beside, row_top)
                 .w(size::MENU + 2.0 * HALO)
-                .child(surface(s, "menu/sub", sub_rows).role("menu")),
+                .child(surface(s, "menu/sub", sub_rows, Some(&menu.scrolled[1])).role("menu")),
         );
         // A submenu of the submenu (an action's own, inside Actions):
         // onward on the same side where there is room, else back over the
@@ -538,17 +554,17 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 + items[..state.sub_cursor]
                     .iter()
                     .map(row_height)
-                    .sum::<f32>())
+                    .sum::<f32>()
+                - menu.scrolled[1].get())
             .min(window[1] - height - top)
             .max(-top);
-            let rows = inner
-                .iter()
-                .enumerate()
-                .map(|(index, row)| entry_row(s, row, at == index, Place::Nested(index)));
+            let rows = inner.iter().enumerate().map(|(index, row)| {
+                entry_row(s, row, at == index, Place::Nested(index)).key(format!("row-{index}"))
+            });
             layer = layer.child(
                 el().absolute(across, down)
                     .w(card)
-                    .child(surface(s, "menu/nested", rows).role("menu")),
+                    .child(surface(s, "menu/nested", rows, None).role("menu")),
             );
         }
     }
@@ -557,9 +573,14 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
 
 /// A floating surface: solid, outlined in royal blue (D-017, D-038).
 /// It scrolls past twelve rows, as the Qt menu does.
-fn surface(s: &Ui, key: &str, rows: impl IntoIterator<Item = El>) -> El {
+fn surface(
+    s: &Ui,
+    key: &str,
+    rows: impl IntoIterator<Item = El>,
+    scrolled: Option<&std::rc::Rc<std::cell::Cell<f32>>>,
+) -> El {
     let t = &s.theme;
-    let card = col()
+    let mut card = col()
         .key(format!("{key}/rows"))
         .w_full()
         .max_h(size::MENU_VISIBLE)
@@ -572,6 +593,10 @@ fn surface(s: &Ui, key: &str, rows: impl IntoIterator<Item = El>) -> El {
             stick_bottom: false,
         })
         .children(rows);
+    if let Some(scrolled) = scrolled {
+        let scrolled = scrolled.clone();
+        card = card.on_scroll_offset(move |at| scrolled.set(at.offset[1]));
+    }
     el().key(key.to_owned())
         .transition(crate::motion::menu())
         .w_full()
