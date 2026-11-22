@@ -1601,14 +1601,19 @@ segments, sliders, chips and look tiles; the mockup's 6–8 px corners, larger
 type and drop shadow were not taken, by the maintainer's choice, so the
 dialog keeps this document's 2 px corners, type scale and flat depth.
 
-Motion (W-174, MOTION_PLAN.md) is built as "Motion" above says, with these
-parts of the plan not built yet: rows travelling to new places on a sort,
+Motion (W-174, MOTION_PLAN.md) is built as "Motion" above says, the rest of
+the plan following on 2026-11-22: the refused name's shake with the reason
+beside the field, Ctrl+wheel zoom keeping the line under the pointer, rolling
+digits in the status line, the loading pulse, spring-loaded folders (a drag
+resting 0.8 s on a folder row opens it), the outline of the folder or place
+under a drag, places lifting while reordered, drive bars filling, the look
+tiles' gliding outline, and the motion benchmark on 500,000 entries
+(`RUSTPHIN_MOTION_BENCH`). Not built: rows travelling to new places on a sort,
 rename or live change (RUNE lays a virtual list's rows out at once, so they
-land), the rename field's shake, zoom keeping the row under the pointer,
-rolling digits for counts and sizes, the loading pulse, a drag chip and
-spring-loaded folders (drags leave through the desktop's own drag), places
-lifting while reordered, drive bars filling, the look tiles' gliding outline,
-and the motion benchmark on 500,000 entries.
+land); a drag chip inside the window (drags leave through the desktop's own
+drag, which draws its own); the outline in the icons and compact views (their
+cells are not keyed by entry, so a drop there goes into the folder shown);
+the spring-loaded folder's fill progress.
 
 Where the build differs from this document today:
 

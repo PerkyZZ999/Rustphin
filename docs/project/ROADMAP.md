@@ -261,9 +261,11 @@ on a sound base:
 
 **Slice S14 — Packaging (L-012).** A `PKGBUILD` in the repository, built with
 `makepkg`, installs Rustphin to `/usr` with its desktop file, icon, D-Bus service
-file, licence and the run-time dependencies named (Qt 6, KF6 WindowSystem,
-libarchive; kio-fuse, kio-admin, 7-Zip and unrar optional). Publishing it to the
-AUR stays the maintainer's step. Flatpak is not in v0.2.0.
+file, licence and the run-time dependencies named (libarchive; Wayland,
+xkbcommon and Vulkan, which the RUNE build opens at run time; kio-fuse,
+kio-admin, 7-Zip and unrar optional). Publishing it to the AUR stays the
+maintainer's step. Flatpak is not in v0.2.0. Written 2026-11-22
+(`packaging/arch/PKGBUILD`, `rustphin-git`).
 
 **Slice S15 — KDE service menus (L-003).** The actions other applications
 install as service menus (`kio/servicemenus/*.desktop`) appear in the context
@@ -280,7 +282,9 @@ threads, bounded in size and time, like thumbnails (R-014, R-104).
 
 **Order:** S13 first, then S14, S15 and S16. Each slice gets its requirements with
 acceptance criteria and, for S15 and S16, a plan and mockup for the maintainer to
-approve before it is built.
+approve before it is built: SERVICE_MENUS_PLAN.md with mockup 41 and
+QUICK_PREVIEW_PLAN.md with mockup 42, proposed 2026-11-22 and waiting for the
+maintainer.
 
 **Later (v0.3.0 and after, as suggested on 2026-11-15, not yet planned):** search
 by name then by content through Baloo and the information panel (v0.3.0; tags,

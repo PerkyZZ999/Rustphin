@@ -17,8 +17,13 @@ both ways with the first rows staggered; breadcrumbs and the location field;
 thumbnails; view switches; the filter bar; tabs and split view; menus, the
 palette, dialogs and scrims; the activity line, a finished operation's check,
 transfer cards; Settings and Properties pages; empty states; the checksum
-verdict; the sort arrow. Not built, and why, in DESIGN.md's "Implementation
-status". The review strip is in VALIDATION.md (W-174h).
+verdict; the sort arrow. **Built 2026-11-22:** the reload icon's turn and
+"Reloaded" line, rolling status digits, the loading pulse, drive bars filling,
+the look tiles' gliding outline, the refused name's shake, spring-loaded
+folders, the drop target's outline, places lifting while reordered, Ctrl+wheel
+zoom around the pointer, and the motion benchmark (1.83% dropped on 500,000
+entries). Not built, and why, in DESIGN.md's "Implementation status". The
+review strip is in VALIDATION.md (W-174h).
 
 ## The idea: motion that explains
 

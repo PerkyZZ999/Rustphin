@@ -1,0 +1,84 @@
+# Plan: quick preview (S16, L-007)
+
+Roadmap slice S16 (D-040): "Space shows a large preview of the focused entry
+without opening an application." ROADMAP.md asks for a plan and mockup the
+maintainer approves before it is built.
+
+**Status: proposed, 2026-11-22. Not approved; nothing is built.** The mockup
+is `docs/mockup/42-quick-preview.html` (four scenes). The questions at the
+end need the maintainer's answers.
+
+## What it does
+
+- **Space** on the focused entry opens the preview; **Space** or **Escape**
+  closes it; **←/→** (and **↑/↓**) move the focus through the folder in the
+  view's order and the preview follows; **Enter** opens the file with its
+  application and closes the preview. Space is free today (KEYBOARD.md);
+  type-ahead keeps Space when a name is being typed (a Space within the
+  type-ahead interval goes to the name, as in Dolphin's type-ahead).
+- The preview is a card over the window, as dialogs are: solid, accent
+  outline and halo, on the scrim (D-017; never blurred). It fills about 80%
+  of the window and follows its size. Its header names the entry with its type
+  icon, then type, size and, for pictures, the dimensions; on the right, "Open
+  with <application>" and a close button. Its footer gives the keys and "3 of
+  24".
+- Motion (MOTION_PLAN.md): the entry's icon flies into the card (shared
+  element, `reflow`) and back on close; moving through the folder crossfades
+  the body (`settle`); reduced motion fades only.
+
+## What it shows
+
+| Entry | Preview | Bound |
+|---|---|---|
+| Pictures the thumbnailer reads (PNG, JPEG, WebP, GIF's first frame, SVG, …) | the picture fitted, never upscaled past 2× | decoded off the UI thread through the platform's `images` (already fuzzed), up to Settings' thumbnail size limit; larger: the 1024 px freedesktop thumbnail |
+| Text and source (`text/*`, and types whose parent is `text/plain`) | the first 256 KiB in the data font, with line numbers; "Showing the first 256 KiB" when cut | bytes decoded lossily for display; no syntax colouring in v1 |
+| PDF, video, audio with a cover, office documents | the largest freedesktop thumbnail the system's thumbnailers make (`x-large`, 512 px) | the thumbnail cache Rustphin already uses (R-014) |
+| Folders | the number of entries and the first 20 names | the existing listing, bounded |
+| Anything else | the type icon, Type, Size, Modified, Location, "No preview for this type." | — |
+
+While a preview is read the body shows a calm skeleton block and "Reading the
+picture…" (no spinner, DESIGN.md); a read that fails says what happened
+("This picture could not be read: …") with the facts beneath.
+
+Every read runs on a worker thread, is cancelled when the focus moves on, and
+is bounded in size and time (2 s, then the facts view with "Taking too long to
+preview"). Nothing is written but the shared thumbnail cache, as thumbnails
+already do; PRIVACY.md is unchanged but for saying so.
+
+## Requirement R-023 (proposed)
+
+- **Priority:** should (v0.2.0, D-040).
+- **Acceptance:**
+  - [ ] Space on a picture shows it within 200 ms for a 12-megapixel JPEG on
+    the maintainer's machine; Space or Escape closes it and the focus is where
+    it was.
+  - [ ] ←/→ move through the folder in the view's order, the preview following;
+    Enter opens the file with its default application.
+  - [ ] Text shows its first 256 KiB; a 1 GiB text file previews as fast as a
+    small one.
+  - [ ] A file that cannot be previewed shows its facts and says so; a
+    damaged picture says it could not be read; no read blocks the UI thread
+    over 16 ms (R-101's rule).
+  - [ ] The card is announced as a dialog named for the entry; every control
+    has a name and the keys work without a pointer (R-107).
+- **Validation:** headless window tests (opening, moving, closing, the
+  states), bounded-read unit tests, the frame log while moving through a
+  folder of pictures, an isolated-session scenario (UI_SCENARIOS.md, new
+  QP1–QP4).
+
+## Where the code goes
+
+- `rustphin-view::preview`: what an entry previews as (picture, text,
+  thumbnail, folder, facts), the bounds, the header's words, the footer's
+  position, moving through the folder.
+- `rustphin-platform`: reading the text head and the large thumbnail (both
+  exist in part: `images`, `thumbnails`).
+- `rustphin::preview`: the card, the keys (through the command table), the
+  motion.
+
+## Questions for the maintainer
+
+1. **Space** as the key (Dolphin has none; GNOME Files and macOS use Space)?
+2. Should **↑/↓** move too, or only **←/→** (↑/↓ could scroll a long text)?
+3. Syntax colouring for source files: later, or wanted in v0.2.0?
+4. Is 80% of the window the right size, or a full-window view?

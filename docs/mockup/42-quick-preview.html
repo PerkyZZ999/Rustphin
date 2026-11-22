@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<title>42 · Quick preview with Space (proposal, S16) · Rustphin mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/rp.css">
+<style>
+/* ds-allow-hardcode:start. S16 proposal. Sizes follow D-026 and mockup 35's
+   density; colours are the rp.css tokens. The window is copied from
+   mockup 35; the preview card is a dialog card (float, accent outline, halo). */
+body { margin: 0; background: #05080f; color: #E6E9F2; font: 400 14px/20px Inter, system-ui, sans-serif; }
+.page { width: 1280px; margin: 0 auto; padding: 32px 0 64px; }
+.page > h1 { font: 600 24px/32px "Space Grotesk", sans-serif; margin: 0 0 8px; }
+.page > p, .scene-note { color: #AEB8CC; max-width: 860px; margin: 0 0 16px; }
+.scene-title { font: 600 17px/24px "Space Grotesk", sans-serif; margin: 40px 0 4px; }
+.notes { margin-top: 40px; max-width: 900px; }
+.notes h2 { font: 600 17px/24px "Space Grotesk", sans-serif; margin: 24px 0 8px; }
+.notes li { margin: 4px 0; color: #C9D0DE; }
+.notes code { font: 12px "JetBrains Mono", monospace; color: #8FA8FF; }
+
+/* icons (Lucide outlines) not in rp.css */
+.i-shield { --m: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'/></svg>"); }
+.i-minus { --m: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M5 12h14'/></svg>"); }
+.i-maximize { --m: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect width='18' height='18' x='3' y='3' rx='2'/></svg>"); }
+.i-split { --m: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect width='18' height='18' x='3' y='3' rx='2'/><path d='M12 3v18'/></svg>"); }
+.i-sq-terminal { --m: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m7 11 2-2-2-2'/><path d='M11 13h4'/><rect width='18' height='18' x='3' y='3' rx='2' ry='2'/></svg>"); }
+
+/* the window, as mockup 35 */
+.v2 { font: 400 12px/16px var(--f-ui); }
+.v2 .titlebar { height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding-left: 12px; background: var(--s-chrome); border-bottom: 1px solid var(--border); }
+.v2 .titlebar .logo { width: 16px; height: 16px; flex: none; }
+.v2 .titlebar .wtitle { flex: 1; min-width: 0; text-align: center; font: 500 12px/16px var(--f-ui); color: var(--text-muted); padding-left: 96px; }
+.v2 .wbtn { width: 44px; height: 35px; flex: none; display: grid; place-items: center; color: var(--text-muted); }
+.v2 .tb2 { height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; background: var(--s-chrome); border-bottom: 1px solid var(--border); }
+.v2 .ib { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 2px; color: var(--text); }
+.v2 .ib.wide { width: 44px; grid-template-columns: auto auto; gap: 2px; justify-content: center; }
+.v2 .vsep { width: 1px; height: 20px; flex: none; background: var(--border-strong); margin: 0 4px; }
+.v2 .loc { height: 32px; font: 400 11px/16px var(--f-mono); padding: 0 10px; margin: 0 4px; }
+.v2 .actions { height: 32px; font: 400 12px/16px var(--f-ui); padding: 0 10px; }
+.v2 .act-key { font: 400 11px/16px var(--f-mono); color: var(--text-muted); padding-left: 8px; border-left: 1px solid var(--border-strong); }
+.v2 .places-title { height: 36px; padding: 0 12px; }
+.v2 .t-hsm { font: 600 15px/20px var(--f-head); }
+.v2 .pl { height: 28px; gap: 10px; padding: 0 10px; font: 400 12px/16px var(--f-ui); }
+.v2 .pl .ic20 { width: 16px; height: 16px; }
+.v2 .right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.v2 .tabstrip { height: 36px; }
+.v2 .tab { width: 160px; font: 400 12px/16px var(--f-ui); }
+.v2 .tab-add { width: 36px; height: 35px; }
+.v2 .cols { height: 28px; }
+.v2 .ch { font: 400 12px/16px var(--f-ui); }
+.v2 .row { height: 32px; }
+.v2 .row > .c-name { gap: 10px; font: 400 12px/16px var(--f-ui); }
+.v2 .row .ft, .v2 .row .th { transform: scale(0.84); }
+.v2 .cell-d { font: 400 11px/16px var(--f-mono); }
+.v2 .status { height: 28px; font: 400 11px/16px var(--f-mono); }
+
+/* the preview card: a solid dialog card, 80 % of the window */
+.qp { position: relative; width: 1024px; height: 640px; display: flex; flex-direction: column; }
+.qp-head { height: 48px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border); }
+.qp-head h2 { min-width: 0; margin: 0; font: 600 15px/20px var(--f-head); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qp-head .facts-line { flex: 1; min-width: 0; font: 400 11px/16px var(--f-mono); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qp-head .btn { height: 28px; padding: 0 12px; font: 400 12px/16px var(--f-ui); }
+.qp-head .ibtn { width: 32px; height: 32px; color: var(--text-muted); }
+.qp-body { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--content-solid); }
+.qp-foot { height: 32px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border-top: 1px solid var(--border); font: 400 11px/16px var(--f-ui); color: var(--text-muted); }
+.qp-foot .count { font: 400 11px/16px var(--f-mono); }
+.qp .tip { font: 400 11px/16px var(--f-ui); padding: 4px 8px; }
+/* a picture fitted into the body (4:3 in 991 × 558 less 16 px margins) */
+.qp-pic { width: 704px; height: 528px; background: var(--content-solid) url("assets/wallpaper.jpg") center / cover no-repeat; }
+/* source text */
+.qp-code { align-self: stretch; flex: 1; margin: 0; padding: 12px 16px; font: 400 11px/20px var(--f-mono); color: var(--text); white-space: pre; overflow: hidden; }
+.qp-code .ln { display: inline-block; width: 32px; margin-right: 16px; color: var(--text-disabled); text-align: right; user-select: none; }
+.qp-code .cm { color: var(--text-muted); }
+/* no preview */
+.qp-none { display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; }
+.qp-none h3 { margin: 0; font: 600 15px/20px var(--f-head); }
+.qp-none .facts { text-align: left; font: 400 12px/16px var(--f-ui); }
+.qp-none .facts dt { color: var(--text-muted); }
+.qp-none .facts dd { margin: 0; }
+.qp-none .facts .mono { font: 400 11px/16px var(--f-mono); }
+.qp-none .btn { height: 28px; padding: 0 12px; font: 400 12px/16px var(--f-ui); }
+.qp-none p { margin: 0; font: 400 12px/16px var(--f-ui); color: var(--text-muted); }
+/* loading: a calm block where the picture will be, no spinner */
+.qp-wait { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.qp-skel { width: 704px; height: 470px; border-radius: 2px; background: var(--hover); border: 1px solid var(--border); }
+.qp-wait p { margin: 0; font: 400 12px/16px var(--f-ui); color: var(--text-muted); }
+</style>
+</head>
+<body>
+<!-- "&#x2014;" is app text: the separator in the window title, as DESIGN.md. -->
+<div class="page">
+<h1>42 · Quick preview with Space (proposal, S16)</h1>
+<p>Space on a file shows it over the window without opening another application, as Dolphin&#x2019;s and Finder&#x2019;s quick look. The window dims behind the scrim, as for a dialog; the card is solid with the accent outline and halo. Left and Right show the previous and next file of the folder, Enter opens the file with its default application, Space or Escape closes. Four scenes at 1280 × 800.</p>
+
+<!-- ============================ 42a ============================ -->
+<h2 class="scene-title">42a · A picture</h2>
+<p class="scene-note">The picture is fitted into the card, never enlarged past its own size. The pointer rests on Close, which shows its tooltip.</p>
+<div class="rp v2 desk" style="width: 1280px; height: 800px;">
+<div class="rp win glass">
+  <div class="titlebar">
+    <img class="logo" src="../../assets/rustphin-small.svg" alt="">
+    <div class="wtitle">Pictures &#x2014; Rustphin</div>
+    <button class="wbtn" aria-label="Minimise"><span class="ic i-minus"></span></button>
+    <button class="wbtn" aria-label="Maximise"><span class="ic ic12 i-maximize"></span></button>
+    <button class="wbtn" aria-label="Close window"><span class="ic i-x"></span></button>
+  </div>
+  <div class="tb2">
+    <button class="ib" aria-label="Act as administrator"><span class="ic i-shield"></span></button>
+    <span class="vsep"></span>
+    <button class="ib" aria-label="Back (Alt+Left)"><span class="ic i-left"></span></button>
+    <button class="ib" aria-label="Forward (Alt+Right)"><span class="ic i-right"></span></button>
+    <button class="ib" aria-label="Up one folder (Alt+Up)"><span class="ic i-up"></span></button>
+    <button class="ib" aria-label="Reload (F5)"><span class="ic i-refresh"></span></button>
+    <div aria-label="Folder location" class="loc"><span class="ic i-folder"></span><span class="segs"><span class="seg-sep">/</span><span class="seg">home</span><span class="seg-sep">/</span><span class="seg">alex</span><span class="seg-sep">/</span><span class="seg seg-last">Pictures</span></span></div>
+    <button class="ib wide" aria-label="New folder or file"><span class="ic i-plus"></span><span class="ic ic12 i-chev-down"></span></button>
+    <button class="ib" aria-label="Open terminal here (Shift+F4)"><span class="ic i-sq-terminal"></span></button>
+    <span class="vsep"></span>
+    <button class="ib wide" aria-label="View: Details and size"><span class="ic i-list"></span><span class="ic ic12 i-chev-down"></span></button>
+    <button class="ib" aria-label="Split view (F3)"><span class="ic i-split"></span></button>
+    <button class="ib" aria-label="Show hidden files (Ctrl+H)"><span class="ic i-eye"></span></button>
+    <button class="ib" aria-label="Filter (Ctrl+I)"><span class="ic i-filter"></span></button>
+    <span class="vsep"></span>
+    <button class="actions">Actions<span class="ic i-chev-down"></span><span class="act-key">Ctrl+Shift+P</span></button>
+  </div>
+  <div class="wbody">
+    <nav aria-label="Places" class="places">
+      <div class="places-title"><h2 class="t-hsm">Places</h2></div>
+      <div class="places-scroll">
+        <button class="pl"><span class="ic ic20 i-home"></span><span class="nm">Home</span></button>
+        <button class="pl"><span class="ic ic20 i-file-text"></span><span class="nm">Documents</span></button>
+        <button class="pl"><span class="ic ic20 i-download"></span><span class="nm">Downloads</span></button>
+        <button class="pl is-current"><span class="ic ic20 i-image"></span><span class="nm">Pictures</span></button>
+        <button class="pl"><span class="ic ic20 i-trash"></span><span class="nm">Trash</span></button>
+      </div>
+    </nav>
+    <div class="right">
+      <div class="tabstrip">
+        <div class="tab is-active"><button class="tab-btn"><span class="ic i-image"></span><span class="tab-label">Pictures</span></button><button aria-label="Close tab (Ctrl+W)" class="tab-close"><span class="ic ic12 i-x"></span></button></div>
+        <div class="tab-fill"><button aria-label="New tab (Ctrl+T)" class="tab-add"><span class="ic i-plus"></span></button></div>
+      </div>
+      <section aria-label="Files in /home/alex/Pictures" class="pane">
+        <div class="content">
+          <div class="cols"><button class="ch c-name is-sorted">Name<span aria-label="Sorted ascending">↑</span></button><button class="ch c-size">Size</button><button class="ch c-mod">Modified</button><button class="ch c-type">Type</button></div>
+          <div class="rows">
+            <div class="row"><span class="c-name"><span class="th th1"></span><span class="nm">IMG_4819.jpg</span></span><span class="cell-d c-size">4.8 MiB</span><span class="cell-d c-mod">2026-10-27 16:41</span><span class="cell-d c-type">JPEG image</span></div>
+            <div class="row"><span class="c-name"><span class="th th2"></span><span class="nm">IMG_4820.jpg</span></span><span class="cell-d c-size">5.1 MiB</span><span class="cell-d c-mod">2026-10-27 16:42</span><span class="cell-d c-type">JPEG image</span></div>
+            <div class="row is-sel"><span class="c-name"><span class="th th3"></span><span class="nm">IMG_4821.jpg</span></span><span class="cell-d c-size">4.2 MiB</span><span class="cell-d c-mod">2026-10-27 16:43</span><span class="cell-d c-type">JPEG image</span></div>
+            <div class="row"><span class="c-name"><span class="th th4"></span><span class="nm">IMG_4822.jpg</span></span><span class="cell-d c-size">4.9 MiB</span><span class="cell-d c-mod">2026-10-27 16:44</span><span class="cell-d c-type">JPEG image</span></div>
+          </div>
+        </div>
+        <div class="status"><span class="st-part">1 item selected (4.2 MiB)</span><span class="st-part">24 items (118.4 MiB)</span><span style="margin-left: auto;">Free: 1.8 TiB of 3.6 TiB (Data)</span></div>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="modal">
+<div class="float qp" role="dialog" aria-modal="true" aria-label="Preview of IMG_4821.jpg">
+  <div class="qp-head">
+    <span class="ft ft-image"></span>
+    <h2>IMG_4821.jpg</h2>
+    <span class="facts-line">JPEG image &#xB7; 4.2 MiB &#xB7; 4032 &#xD7; 3024</span>
+    <button class="btn btn-outline">Open with Image Viewer</button>
+    <button class="ibtn" aria-label="Close (Space)"><span class="ic i-x"></span></button>
+  </div>
+  <div class="tip float" style="right: 4px; top: 44px;">Close (Space)</div>
+  <div class="qp-body"><div class="qp-pic" role="img" aria-label="IMG_4821.jpg"></div></div>
+  <div class="qp-foot"><span>&#x2190; &#x2192; previous / next &#xB7; Enter opens &#xB7; Space or Escape closes</span><span class="count">3 of 24</span></div>
+</div>
+</div>
+</div>
+
+<!-- ============================ 42b ============================ -->
+<h2 class="scene-title">42b · A source file</h2>
+<p class="scene-note">Text is shown in the data font with muted line numbers, from the top, without colouring the syntax. A long file shows its first 256 KiB and says so at the end; this one is small, so nothing is said.</p>
+<div class="rp v2 desk" style="width: 1280px; height: 800px;">
+<div class="rp win glass">
+  <div class="titlebar">
+    <img class="logo" src="../../assets/rustphin-small.svg" alt="">
+    <div class="wtitle">src &#x2014; Rustphin</div>
+    <button class="wbtn" aria-label="Minimise"><span class="ic i-minus"></span></button>
+    <button class="wbtn" aria-label="Maximise"><span class="ic ic12 i-maximize"></span></button>
+    <button class="wbtn" aria-label="Close window"><span class="ic i-x"></span></button>
+  </div>
+  <div class="tb2">
+    <button class="ib" aria-label="Act as administrator"><span class="ic i-shield"></span></button>
+    <span class="vsep"></span>
+    <button class="ib" aria-label="Back (Alt+Left)"><span class="ic i-left"></span></button>
+    <button class="ib" aria-label="Forward (Alt+Right)"><span class="ic i-right"></span></button>
+    <button class="ib" aria-label="Up one folder (Alt+Up)"><span class="ic i-up"></span></button>
+    <button class="ib" aria-label="Reload (F5)"><span class="ic i-refresh"></span></button>
+    <div aria-label="Folder location" class="loc"><span class="ic i-folder"></span><span class="segs"><span class="seg-sep">/</span><span class="seg">home</span><span class="seg-sep">/</span><span class="seg">alex</span><span class="seg-sep">/</span><span class="seg">Projects</span><span class="seg-sep">/</span><span class="seg">tally</span><span class="seg-sep">/</span><span class="seg seg-last">src</span></span></div>
+    <button class="ib wide" aria-label="New folder or file"><span class="ic i-plus"></span><span class="ic ic12 i-chev-down"></span></button>
+    <button class="ib" aria-label="Open terminal here (Shift+F4)"><span class="ic i-sq-terminal"></span></button>
+    <span class="vsep"></span>
+    <button class="ib wide" aria-label="View: Details and size"><span class="ic i-list"></span><span class="ic ic12 i-chev-down"></span></button>
+    <button class="ib" aria-label="Split view (F3)"><span class="ic i-split"></span></button>
+    <button class="ib" aria-label="Show hidden files (Ctrl+H)"><span class="ic i-eye"></span></button>
+    <button class="ib" aria-label="Filter (Ctrl+I)"><span class="ic i-filter"></span></button>
+    <span class="vsep"></span>
+    <button class="actions">Actions<span class="ic i-chev-down"></span><span class="act-key">Ctrl+Shift+P</span></button>
+  </div>
+  <div class="wbody">
+    <nav aria-label="Places" class="places">
+      <div class="places-title"><h2 class="t-hsm">Places</h2></div>
+      <div class="places-scroll">
+        <button class="pl"><span class="ic ic20 i-home"></span><span class="nm">Home</span></button>
+        <button class="pl"><span class="ic ic20 i-file-text"></span><span class="nm">Documents</span></button>
+        <button class="pl"><span class="ic ic20 i-download"></span><span class="nm">Downloads</span></button>
+        <button class="pl"><span class="ic ic20 i-image"></span><span class="nm">Pictures</span></button>
+        <button class="pl"><span class="ic ic20 i-trash"></span><span class="nm">Trash</span></button>
+      </div>
+    </nav>
+    <div class="right">
+      <div class="tabstrip">
+        <div class="tab is-active"><button class="tab-btn"><span class="ic i-folder"></span><span class="tab-label">src</span></button><button aria-label="Close tab (Ctrl+W)" class="tab-close"><span class="ic ic12 i-x"></span></button></div>
+        <div class="tab-fill"><button aria-label="New tab (Ctrl+T)" class="tab-add"><span class="ic i-plus"></span></button></div>
+      </div>
+      <section aria-label="Files in /home/alex/Projects/tally/src" class="pane">
+        <div class="content">
+          <div class="cols"><button class="ch c-name is-sorted">Name<span aria-label="Sorted ascending">↑</span></button><button class="ch c-size">Size</button><button class="ch c-mod">Modified</button><button class="ch c-type">Type</button></div>
+          <div class="rows">
+            <div class="row"><span class="c-name"><span class="ft ft-text"></span><span class="nm">cli.rs</span></span><span class="cell-d c-size">6.1 KiB</span><span class="cell-d c-mod">2026-11-20 18:02</span><span class="cell-d c-type">Rust source</span></div>
+            <div class="row is-sel"><span class="c-name"><span class="ft ft-text"></span><span class="nm">count.rs</span></span><span class="cell-d c-size">12.8 KiB</span><span class="cell-d c-mod">2026-11-21 22:47</span><span class="cell-d c-type">Rust source</span></div>
+            <div class="row"><span class="c-name"><span class="ft ft-text"></span><span class="nm">main.rs</span></span><span class="cell-d c-size">1.9 KiB</span><span class="cell-d c-mod">2026-11-18 09:30</span><span class="cell-d c-type">Rust source</span></div>
+          </div>
+        </div>
+        <div class="status"><span class="st-part">1 item selected (12.8 KiB)</span><span class="st-part">3 items (20.8 KiB)</span><span style="margin-left: auto;">Free: 120.6 GiB of 476.9 GiB (System)</span></div>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="modal">
+<div class="float qp" role="dialog" aria-modal="true" aria-label="Preview of count.rs">
+  <div class="qp-head">
+    <span class="ft ft-text"></span>
+    <h2>count.rs</h2>
+    <span class="facts-line">Rust source &#xB7; 12.8 KiB</span>
+    <button class="btn btn-outline">Open with Kate</button>
+    <button class="ibtn" aria-label="Close (Space)"><span class="ic i-x"></span></button>
+  </div>
+  <div class="qp-body" style="align-items: stretch; justify-content: flex-start;">
+<pre class="qp-code"><span class="ln">1</span><span class="cm">//! Counts the lines of code in a folder, by language.</span>
+<span class="ln">2</span>
+<span class="ln">3</span>use std::collections::BTreeMap;
+<span class="ln">4</span>use std::fs;
+<span class="ln">5</span>use std::io::{self, BufRead, BufReader};
+<span class="ln">6</span>use std::path::Path;
+<span class="ln">7</span>
+<span class="ln">8</span><span class="cm">/// Lines of one language: code, comments and blank ones.</span>
+<span class="ln">9</span>#[derive(Debug, Default, Clone, Copy)]
+<span class="ln">10</span>pub struct Tally {
+<span class="ln">11</span>    pub code: u64,
+<span class="ln">12</span>    pub comments: u64,
+<span class="ln">13</span>    pub blank: u64,
+<span class="ln">14</span>}
+<span class="ln">15</span>
+<span class="ln">16</span><span class="cm">/// Counts every file under `root`, keyed by its extension.</span>
+<span class="ln">17</span>pub fn count(root: &amp;Path) -&gt; io::Result&lt;BTreeMap&lt;String, Tally&gt;&gt; {
+<span class="ln">18</span>    let mut totals = BTreeMap::new();
+<span class="ln">19</span>    for entry in fs::read_dir(root)? {
+<span class="ln">20</span>        let path = entry?.path();
+<span class="ln">21</span>        if path.is_dir() {
+<span class="ln">22</span>            for (lang, t) in count(&amp;path)? {
+<span class="ln">23</span>                add(totals.entry(lang).or_default(), t);
+<span class="ln">24</span>            }
+<span class="ln">25</span>        } else if let Some(ext) = path.extension() {
+<span class="ln">26</span>            let t = tally_file(&amp;path)?;</pre>
+  </div>
+  <div class="qp-foot"><span>&#x2190; &#x2192; previous / next &#xB7; Enter opens &#xB7; Space or Escape closes</span><span class="count">2 of 3</span></div>
+</div>
+</div>
+</div>
+
+<!-- ============================ 42c ============================ -->
+<h2 class="scene-title">42c · A file with no preview</h2>
+<p class="scene-note">For a type Rustphin cannot show (a disk image here), the card says so and gives what it knows: the type icon from the icon theme, the name and four facts, with the default application&#x2019;s button. The keys still move to the next file.</p>
+<div class="rp v2 desk" style="width: 1280px; height: 800px;">
+<div class="rp win glass">
+  <div class="titlebar">
+    <img class="logo" src="../../assets/rustphin-small.svg" alt="">
+    <div class="wtitle">Downloads &#x2014; Rustphin</div>
+    <button class="wbtn" aria-label="Minimise"><span class="ic i-minus"></span></button>
+    <button class="wbtn" aria-label="Maximise"><span class="ic ic12 i-maximize"></span></button>
+    <button class="wbtn" aria-label="Close window"><span class="ic i-x"></span></button>
+  </div>
+  <div class="tb2">
+    <button class="ib" aria-label="Act as administrator"><span class="ic i-shield"></span></button>
+    <span class="vsep"></span>
+    <button class="ib" aria-label="Back (Alt+Left)"><span class="ic i-left"></span></button>
+    <button class="ib" aria-label="Forward (Alt+Right)"><span class="ic i-right"></span></button>
+    <button class="ib" aria-label="Up one folder (Alt+Up)"><span class="ic i-up"></span></button>
+    <button class="ib" aria-label="Reload (F5)"><span class="ic i-refresh"></span></button>
+    <div aria-label="Folder location" class="loc"><span class="ic i-folder"></span><span class="segs"><span class="seg-sep">/</span><span class="seg">home</span><span class="seg-sep">/</span><span class="seg">alex</span><span class="seg-sep">/</span><span class="seg seg-last">Downloads</span></span></div>
+    <button class="ib wide" aria-label="New folder or file"><span class="ic i-plus"></span><span class="ic ic12 i-chev-down"></span></button>
+    <button class="ib" aria-label="Open terminal here (Shift+F4)"><span class="ic i-sq-terminal"></span></button>
+    <span class="vsep"></span>
+    <button class="ib wide" aria-label="View: Details and size"><span class="ic i-list"></span><span class="ic ic12 i-chev-down"></span></button>
+    <button class="ib" aria-label="Split view (F3)"><span class="ic i-split"></span></button>
+    <button class="ib" aria-label="Show hidden files (Ctrl+H)"><span class="ic i-eye"></span></button>
+    <button class="ib" aria-label="Filter (Ctrl+I)"><span class="ic i-filter"></span></button>
+    <span class="vsep"></span>
+    <button class="actions">Actions<span class="ic i-chev-down"></span><span class="act-key">Ctrl+Shift+P</span></button>
+  </div>
+  <div class="wbody">
+    <nav aria-label="Places" class="places">
+      <div class="places-title"><h2 class="t-hsm">Places</h2></div>
+      <div class="places-scroll">
+        <button class="pl"><span class="ic ic20 i-home"></span><span class="nm">Home</span></button>
+        <button class="pl"><span class="ic ic20 i-file-text"></span><span class="nm">Documents</span></button>
+        <button class="pl is-current"><span class="ic ic20 i-download"></span><span class="nm">Downloads</span></button>
+        <button class="pl"><span class="ic ic20 i-image"></span><span class="nm">Pictures</span></button>
+        <button class="pl"><span class="ic ic20 i-trash"></span><span class="nm">Trash</span></button>
+      </div>
+    </nav>
+    <div class="right">
+      <div class="tabstrip">
+        <div class="tab is-active"><button class="tab-btn"><span class="ic i-download"></span><span class="tab-label">Downloads</span></button><button aria-label="Close tab (Ctrl+W)" class="tab-close"><span class="ic ic12 i-x"></span></button></div>
+        <div class="tab-fill"><button aria-label="New tab (Ctrl+T)" class="tab-add"><span class="ic i-plus"></span></button></div>
+      </div>
+      <section aria-label="Files in /home/alex/Downloads" class="pane">
+        <div class="content">
+          <div class="cols"><button class="ch c-name is-sorted">Name<span aria-label="Sorted ascending">↑</span></button><button class="ch c-size">Size</button><button class="ch c-mod">Modified</button><button class="ch c-type">Type</button></div>
+          <div class="rows">
+            <div class="row is-sel"><span class="c-name"><span class="ft ft-disk"></span><span class="nm">archlinux-2026.11.01-x86_64.iso</span></span><span class="cell-d c-size">1.4 GiB</span><span class="cell-d c-mod">2026-11-12 21:04</span><span class="cell-d c-type">Raw CD image</span></div>
+            <div class="row"><span class="c-name"><span class="ft ft-pdf"></span><span class="nm">manual.pdf</span></span><span class="cell-d c-size">2.3 MiB</span><span class="cell-d c-mod">2026-11-10 14:22</span><span class="cell-d c-type">PDF document</span></div>
+            <div class="row"><span class="c-name"><span class="ft ft-zip"></span><span class="nm">fonts.zip</span></span><span class="cell-d c-size">18.0 MiB</span><span class="cell-d c-mod">2026-11-02 08:11</span><span class="cell-d c-type">Zip archive</span></div>
+          </div>
+        </div>
+        <div class="status"><span class="st-part">1 item selected (1.4 GiB)</span><span class="st-part">3 items (1.4 GiB)</span><span style="margin-left: auto;">Free: 120.6 GiB of 476.9 GiB (System)</span></div>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="modal">
+<div class="float qp" role="dialog" aria-modal="true" aria-label="Preview of archlinux-2026.11.01-x86_64.iso">
+  <div class="qp-head">
+    <span class="ft ft-disk"></span>
+    <h2>archlinux-2026.11.01-x86_64.iso</h2>
+    <span class="facts-line">Raw CD image &#xB7; 1.4 GiB</span>
+    <button class="ibtn" aria-label="Close (Space)"><span class="ic i-x"></span></button>
+  </div>
+  <div class="qp-body">
+    <div class="qp-none">
+      <span class="ft ft96 ft-disk"></span>
+      <h3>archlinux-2026.11.01-x86_64.iso</h3>
+      <dl class="facts narrow" style="margin: 0;">
+        <dt>Type</dt><dd>Raw CD image</dd>
+        <dt>Size</dt><dd>1.4 GiB <span class="mono mut">(1,503,657,984 bytes)</span></dd>
+        <dt>Modified</dt><dd class="mono">2026-11-12 21:04</dd>
+        <dt>Location</dt><dd class="mono">~/Downloads</dd>
+      </dl>
+      <button class="btn btn-outline">Open with Ark</button>
+      <p>No preview for this type.</p>
+    </div>
+  </div>
+  <div class="qp-foot"><span>&#x2190; &#x2192; previous / next &#xB7; Enter opens &#xB7; Space or Escape closes</span><span class="count">1 of 3</span></div>
+</div>
+</div>
+</div>
+
+<!-- ============================ 42d ============================ -->
+<h2 class="scene-title">42d · Loading</h2>
+<p class="scene-note">A large picture still being read on a worker thread. The header is filled at once from the listing and the file&#x2019;s header; the body holds a still block the size the picture will take, with words, and no spinner. Left and Right still work while it loads.</p>
+<div class="rp v2 desk" style="width: 1280px; height: 800px;">
+<div class="rp win glass">
+  <div class="titlebar">
+    <img class="logo" src="../../assets/rustphin-small.svg" alt="">
+    <div class="wtitle">Pictures &#x2014; Rustphin</div>
+    <button class="wbtn" aria-label="Minimise"><span class="ic i-minus"></span></button>
+    <button class="wbtn" aria-label="Maximise"><span class="ic ic12 i-maximize"></span></button>
+    <button class="wbtn" aria-label="Close window"><span class="ic i-x"></span></button>
+  </div>
+  <div class="tb2">
+    <button class="ib" aria-label="Act as administrator"><span class="ic i-shield"></span></button>
+    <span class="vsep"></span>
+    <button class="ib" aria-label="Back (Alt+Left)"><span class="ic i-left"></span></button>
+    <button class="ib" aria-label="Forward (Alt+Right)"><span class="ic i-right"></span></button>
+    <button class="ib" aria-label="Up one folder (Alt+Up)"><span class="ic i-up"></span></button>
+    <button class="ib" aria-label="Reload (F5)"><span class="ic i-refresh"></span></button>
+    <div aria-label="Folder location" class="loc"><span class="ic i-folder"></span><span class="segs"><span class="seg-sep">/</span><span class="seg">home</span><span class="seg-sep">/</span><span class="seg">alex</span><span class="seg-sep">/</span><span class="seg seg-last">Pictures</span></span></div>
+    <button class="ib wide" aria-label="New folder or file"><span class="ic i-plus"></span><span class="ic ic12 i-chev-down"></span></button>
+    <button class="ib" aria-label="Open terminal here (Shift+F4)"><span class="ic i-sq-terminal"></span></button>
+    <span class="vsep"></span>
+    <button class="ib wide" aria-label="View: Details and size"><span class="ic i-list"></span><span class="ic ic12 i-chev-down"></span></button>
+    <button class="ib" aria-label="Split view (F3)"><span class="ic i-split"></span></button>
+    <button class="ib" aria-label="Show hidden files (Ctrl+H)"><span class="ic i-eye"></span></button>
+    <button class="ib" aria-label="Filter (Ctrl+I)"><span class="ic i-filter"></span></button>
+    <span class="vsep"></span>
+    <button class="actions">Actions<span class="ic i-chev-down"></span><span class="act-key">Ctrl+Shift+P</span></button>
+  </div>
+  <div class="wbody">
+    <nav aria-label="Places" class="places">
+      <div class="places-title"><h2 class="t-hsm">Places</h2></div>
+      <div class="places-scroll">
+        <button class="pl"><span class="ic ic20 i-home"></span><span class="nm">Home</span></button>
+        <button class="pl"><span class="ic ic20 i-file-text"></span><span class="nm">Documents</span></button>
+        <button class="pl"><span class="ic ic20 i-download"></span><span class="nm">Downloads</span></button>
+        <button class="pl is-current"><span class="ic ic20 i-image"></span><span class="nm">Pictures</span></button>
+        <button class="pl"><span class="ic ic20 i-trash"></span><span class="nm">Trash</span></button>
+      </div>
+    </nav>
+    <div class="right">
+      <div class="tabstrip">
+        <div class="tab is-active"><button class="tab-btn"><span class="ic i-image"></span><span class="tab-label">Pictures</span></button><button aria-label="Close tab (Ctrl+W)" class="tab-close"><span class="ic ic12 i-x"></span></button></div>
+        <div class="tab-fill"><button aria-label="New tab (Ctrl+T)" class="tab-add"><span class="ic i-plus"></span></button></div>
+      </div>
+      <section aria-label="Files in /home/alex/Pictures" class="pane">
+        <div class="content">
+          <div class="cols"><button class="ch c-name is-sorted">Name<span aria-label="Sorted ascending">↑</span></button><button class="ch c-size">Size</button><button class="ch c-mod">Modified</button><button class="ch c-type">Type</button></div>
+          <div class="rows">
+            <div class="row"><span class="c-name"><span class="th th3"></span><span class="nm">IMG_4821.jpg</span></span><span class="cell-d c-size">4.2 MiB</span><span class="cell-d c-mod">2026-10-27 16:43</span><span class="cell-d c-type">JPEG image</span></div>
+            <div class="row is-sel"><span class="c-name"><span class="th th6"></span><span class="nm">IMG_5102.jpg</span></span><span class="cell-d c-size">18.6 MiB</span><span class="cell-d c-mod">2026-11-14 11:20</span><span class="cell-d c-type">JPEG image</span></div>
+            <div class="row"><span class="c-name"><span class="th th7"></span><span class="nm">IMG_5103.jpg</span></span><span class="cell-d c-size">17.9 MiB</span><span class="cell-d c-mod">2026-11-14 11:21</span><span class="cell-d c-type">JPEG image</span></div>
+          </div>
+        </div>
+        <div class="status"><span class="st-part">1 item selected (18.6 MiB)</span><span class="st-part">24 items (118.4 MiB)</span><span style="margin-left: auto;">Free: 1.8 TiB of 3.6 TiB (Data)</span></div>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="modal">
+<div class="float qp" role="dialog" aria-modal="true" aria-label="Preview of IMG_5102.jpg" aria-busy="true">
+  <div class="qp-head">
+    <span class="ft ft-image"></span>
+    <h2>IMG_5102.jpg</h2>
+    <span class="facts-line">JPEG image &#xB7; 18.6 MiB &#xB7; 8192 &#xD7; 5464</span>
+    <button class="btn btn-outline">Open with Image Viewer</button>
+    <button class="ibtn" aria-label="Close (Space)"><span class="ic i-x"></span></button>
+  </div>
+  <div class="qp-body">
+    <div class="qp-wait">
+      <div class="qp-skel" aria-hidden="true"></div>
+      <p role="status">Reading the picture&#x2026;</p>
+    </div>
+  </div>
+  <div class="qp-foot"><span>&#x2190; &#x2192; previous / next &#xB7; Enter opens &#xB7; Space or Escape closes</span><span class="count">5 of 24</span></div>
+</div>
+</div>
+</div>
+
+<div class="notes">
+<h2>Behaviour</h2>
+<ul>
+<li>Pictures are decoded on a worker thread at the card&#x2019;s size, never on the UI thread; text files are read up to 256 KiB as bytes and shown lossily, with &#x201C;Showing the first 256 KiB&#x201D; at the end when cut.</li>
+<li>The card is 80 % of the window (at most the window less 16 px a side), <code>surface-raised</code> with the accent outline and halo, as dialogs; the body is <code>content-solid</code>.</li>
+<li>&#x201C;Open with &#x2026;&#x201D; names the default application, as Properties does; Enter does the same.</li>
+</ul>
+</div>
+</div>
+</body>
+</html>
