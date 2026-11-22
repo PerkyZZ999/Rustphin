@@ -41,22 +41,19 @@ pub fn title_bar(t: &Theme, title: &str) -> El {
             row()
                 .w(size::WINDOW_BUTTON * 3.0)
                 .h_full()
-                .child(window_button(
-                    t,
-                    "minimise",
-                    &icons::MINUS,
-                    "Minimise",
-                    |tx| tx.minimize(),
-                ))
-                .child(window_button(
-                    t,
-                    "maximise",
-                    &icons::SQUARE,
-                    "Maximise or restore",
-                    |tx| tx.toggle_maximized(),
-                ))
                 .child(
-                    window_button(t, "close", &icons::X, "Close", |_| {})
+                    // Not `Tx::minimize`: RUNE ignores it in a borderless
+                    // window, which this is (W-198).
+                    window_button(t, "minimise", &icons::MINUS, "Minimise").on_press(
+                        |s: &mut Ui| crate::launch::launch(s, crate::launch::Launch::Minimise),
+                    ),
+                )
+                .child(
+                    window_button(t, "maximise", &icons::SQUARE, "Maximise or restore")
+                        .on_press_tx(|_: &mut Ui, tx: &mut Tx| tx.toggle_maximized()),
+                )
+                .child(
+                    window_button(t, "close", &icons::X, "Close")
                         .on_press_tx(|s: &mut Ui, tx: &mut Tx| close(s, tx)),
                 ),
         )
@@ -78,7 +75,6 @@ fn window_button(
     key: &'static str,
     glyph: &'static rune::Icon,
     label: &'static str,
-    act: fn(&mut Tx),
 ) -> El {
     el().key(format!("chrome/{key}"))
         .w(size::WINDOW_BUTTON)
@@ -89,7 +85,6 @@ fn window_button(
         .help(label)
         .focusable(true)
         .hover(t.hover)
-        .on_press_tx(move |_: &mut Ui, tx: &mut Tx| act(tx))
         .child(icon(glyph, size::ICON).color(t.text_muted))
 }
 

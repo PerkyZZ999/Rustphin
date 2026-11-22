@@ -12,6 +12,9 @@ use crate::app::Ui;
 /// Something to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Launch {
+    /// The active window minimised, by KWin: RUNE leaves a borderless one
+    /// as it is (W-198).
+    Minimise,
     /// The terminal Settings or KDE name, in this folder.
     Terminal(PathBuf),
     /// A remote folder, mounted by kio-fuse, opened in the active pane or
@@ -74,6 +77,15 @@ pub fn launch(s: &mut Ui, what: Launch) {
         return;
     }
     match what {
+        Launch::Minimise => s.poster().spawn(
+            "rustphin-minimise",
+            rustphin_platform::window_menu::minimise,
+            |_, asked| {
+                if let Err(error) = asked {
+                    crate::hub::say(format!("The window could not be minimised: {error}."), true);
+                }
+            },
+        ),
         Launch::Remote { address, new_tab } => crate::remote::open(s, address, new_tab),
         Launch::RemotePane { at, address } => crate::remote::open_in(s, at, address),
         Launch::Properties(path) => crate::properties::open_window(s, path),

@@ -1,5 +1,18 @@
 # Validation evidence
 
+### 2026-11-22 — W-198 Minimise works
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Reported:** the title bar's Minimise did nothing.
+- **Cause:** RUNE's `Tx::minimize` ignores borderless windows, and a window with Rustphin's own title bar is one. Broken since W-173i; seen with the installed `f4c22d7`. The button had never been replayed.
+- **Fix:** the button asks KWin's "Window Minimize" off the UI thread, as the window menu and resizing already ask KWin; a failure is said in the window. RUNE and its pin are untouched.
+- **Tests:** two new: the button asks (failed before), and the platform names the shortcut over a private bus.
+- **Seen** (release, isolated KWin; T5a): the window leaves the screen from its normal size and maximised; Alt+Tab brought it back; Maximise still works; no commit over 16 ms.
+- **Gate:** `rust-tc doctor` PASS.
+- **Not verified:** the taskbar; another compositor (the button then says why it could not). A launch handed over to a minimised window left it minimised in the test session, also through `kstart`, which has no input to make a valid activation token from there: it needs the real desktop (STATE.md's manual checks).
+- **Waiver:** none
+- **Follow-up:** that check.
+
 ### 2026-11-22 — The trial build replaced with W-195 and W-196
 - **Phase:** 6 Implement
 - **Result:** pass

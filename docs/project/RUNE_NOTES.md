@@ -90,6 +90,12 @@ out. The spike (W-173a) checks both.
 
 ## Motion vocabulary (for MOTION_PLAN.md)
 
+Learned in W-198:
+
+- `Tx::minimize` does nothing in a `borderless` window (logged only by a debug
+  build). Rustphin's own title bar asks KWin ("Window Minimize") instead;
+  look again at a RUNE upgrade.
+
 Learned in W-195:
 
 - A row of a growth or virtual list slides its whole content by its first

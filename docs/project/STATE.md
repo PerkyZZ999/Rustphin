@@ -15,7 +15,7 @@
 
 ## Current evidence
 - Latest passed gate: 5 Architecture (2026-10-12)
-- Latest validation entry: VALIDATION.md, 2026-11-22 — the trial build replaced with W-195 and W-196
+- Latest validation entry: VALIDATION.md, 2026-11-22 — W-198 Minimise works
 - Acceptance: ACCEPTANCE.md lists every open criterion and who can close it (re-mapped 2026-11-14 for the Qt interface; since W-173i its interface rows need a replay on RUNE).
 
 ## Open loops
@@ -32,7 +32,7 @@
 - Task: Properties' folder measurement cancelled on screen not seen (a warm cache measures too fast to cancel by hand; unit-tested); another volume's trash never exercised (real volumes are not test data).
 - Task: data safety beyond the tests: physical power loss, partial source-tree deletion after a cross-filesystem move, and restart cleanup remain unproved (W-070, W-072).
 - Product: Ctrl+F3 is bound but KWin takes it by default, as for Dolphin; redo is not offered (KEYBOARD.md).
-- Manual (the maintainer): blur look of the current build and contrast over a white window (R-105); a real USB drive mounted, unmounted, safely removed and kept busy (R-013); focus from a real activation token, from the panel and from Chrome's "Show in folder" (R-020, W-120); "Also start it when you log in" after a real login; KDE's portal folder dialog for Extract to…; administrator mode with the real helper (W-098e).
+- Manual (the maintainer): blur look of the current build and contrast over a white window (R-105); a real USB drive mounted, unmounted, safely removed and kept busy (R-013); focus (and, since W-198, the return from minimised) from a real activation token, from the panel and from Chrome's "Show in folder" (R-020, W-120); "Also start it when you log in" after a real login; KDE's portal folder dialog for Extract to…; administrator mode with the real helper (W-098e).
 - Open items carried forward from Discovery are listed in DISCOVERY.md.
 
 ## Blockers

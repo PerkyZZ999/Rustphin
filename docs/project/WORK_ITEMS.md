@@ -38,6 +38,7 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 - [x] W-193 — Properties out of sight (the maintainer's report of 2026-11-22): context menus stopped at twelve rows and hid it, their last row; they now grow with the window. Empty space, places and Alt+Enter with nothing selected offer the folder's, as Dolphin does.
 - [x] W-195 — Selecting slid the row up from half a row below (the maintainer's report of 2026-11-22): the edge grew from no height and RUNE carried the row with it. The highlight now fades in place (D-047).
 - [x] W-196 — Empty trash… in the Trash place's menu (the maintainer, 2026-11-22): the home trash, after the usual question.
+- [x] W-198 — Minimise did nothing since the RUNE switch (the maintainer's report of 2026-11-22): RUNE ignores it in a borderless window; KWin is asked instead.
 - [ ] W-194 — Find what the trial's 4.5–5.8 GiB unit peaks and 4.5 min of CPU in 10.5 min are (the journal, 2026-11-22, the first runs with folder sizes): folders counted again and again, kernel caches or started programs (R-101, R-102).
 - [x] W-189 — Folder sizes in the Size column: FOLDER_SIZES_PLAN.md, R-025, approved as D-046 on 2026-11-22:
   - [x] W-189a — the walk, with Properties on it (2026-11-22).

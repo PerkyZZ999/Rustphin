@@ -8,7 +8,9 @@
 //!
 //! RUNE cannot resize a window that draws its own title bar from its edges
 //! (W-173, D-042), so [`resize`] asks KWin's "Window Resize" shortcut the
-//! same way: KWin then resizes the active window interactively.
+//! same way: KWin then resizes the active window interactively. Nor does it
+//! minimise a borderless window, so [`minimise`] asks "Window Minimize"
+//! (W-198).
 
 use zbus::blocking::{Connection, Proxy};
 
@@ -22,12 +24,15 @@ pub const SHORTCUT: &str = "Window Operations Menu";
 /// The name KWin gives the shortcut that resizes the active window.
 pub const RESIZE: &str = "Window Resize";
 
-/// Why the window menu could not be asked for.
+/// The name KWin gives the shortcut that minimises the active window.
+pub const MINIMISE: &str = "Window Minimize";
+
+/// Why KWin could not be asked.
 #[derive(Debug, thiserror::Error)]
 pub enum WindowMenuError {
     /// The session bus or the shortcut service could not be reached, or the
     /// service refused the call.
-    #[error("KWin's window menu is not available: {0}")]
+    #[error("KWin's window shortcuts are not available: {0}")]
     Bus(#[from] zbus::Error),
 }
 
@@ -45,6 +50,16 @@ pub fn open_over(connection: &Connection, service: &str) -> Result<(), WindowMen
 /// interactively.
 pub fn resize() -> Result<(), WindowMenuError> {
     invoke_over(&Connection::session()?, SERVICE, RESIZE)
+}
+
+/// Asks KWin, over the session bus, to minimise the active window.
+pub fn minimise() -> Result<(), WindowMenuError> {
+    minimise_over(&Connection::session()?, SERVICE)
+}
+
+/// [`minimise`] over `connection`, asking the owner of `service`.
+pub fn minimise_over(connection: &Connection, service: &str) -> Result<(), WindowMenuError> {
+    invoke_over(connection, service, MINIMISE)
 }
 
 /// Runs KWin's shortcut `name` over `connection`, asking the owner of
@@ -121,6 +136,16 @@ mod tests {
         assert_eq!(
             incoming.recv_timeout(Duration::from_secs(2)).unwrap(),
             "Window Resize"
+        );
+    }
+
+    #[test]
+    fn minimise_asks_kwin_to_minimise_the_window() {
+        let (_server, client, incoming) = pair(PATH);
+        minimise_over(&client, SERVICE).unwrap();
+        assert_eq!(
+            incoming.recv_timeout(Duration::from_secs(2)).unwrap(),
+            "Window Minimize"
         );
     }
 

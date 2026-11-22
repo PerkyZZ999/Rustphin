@@ -1391,6 +1391,26 @@ mod tests {
         }
     }
 
+    /// W-198: RUNE ignores `Tx::minimize` in a borderless window, which a
+    /// window with Rustphin's own title bar is, so KWin is asked instead.
+    #[test]
+    fn minimise_asks_kwin_as_the_window_is_borderless() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("chrome/minimise"))
+            .unwrap()
+            .rect;
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.launched, vec![crate::launch::Launch::Minimise]);
+    }
+
     /// F5 gives a sign it worked (W-168): the status line says the folder
     /// was reloaded, and the toolbar's Reload icon turns once.
     #[test]
