@@ -22,7 +22,7 @@ mod panel;
 pub use panel::{Effect, Opening, PlacesEdit, PlacesPanel, RowKind, RowView};
 
 /// One line of the panel.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Row {
     /// A place, by its identifier in the shared file.
     Place(String),

@@ -577,7 +577,8 @@ pub fn view(s: &Ui) -> El {
     let side = &s.places;
     let mut list = col()
         .key("places/rows")
-        // Groups unfold and rows make room on `settle` (W-174e).
+        // Rows make room on `settle` (W-174e); a section is uncovered in
+        // place meanwhile (W-192).
         .motion(crate::motion::settle())
         .w_full()
         .py(space::XS)
@@ -594,10 +595,17 @@ pub fn view(s: &Ui) -> El {
             .map_or(0.0, |view| row_height(&view));
         (from, dy, row_at(s, from, dy), height)
     });
+    let mut section: Option<El> = None;
+    let reduced = crate::prefs::with(|store| store.motion()).reduced;
     for (at, row) in side.panel.rows().iter().enumerate() {
+        let ends = side.panel.ends_section(row);
+        if ends && let Some(done) = section.take() {
+            list = list.child(done);
+        }
         if let Some(view) = side.panel.view(row) {
-            let line = place_row(s, at, &view);
-            list = list.child(match lifted {
+            let key = crate::target::place(row);
+            let line = place_row(s, at, &view).key(key);
+            let line = match lifted {
                 Some((from, dy, _, _)) if from == at => line
                     .offset(0.0, dy)
                     .offset_motion(rune::Spring::NONE)
@@ -614,16 +622,34 @@ pub fn view(s: &Ui) -> El {
                     line.offset(0.0, aside)
                         .offset_motion(crate::motion::settle())
                 }
-                None if s.desktop.drop_on == Some(crate::target::Target::Place(at)) => line
-                    .offset_motion(crate::motion::settle())
-                    .border(1.0, t.border_accent),
+                None if s.desktop.drop_on
+                    == Some(crate::target::Target::Place(crate::target::place_id(row))) =>
+                {
+                    line.offset_motion(crate::motion::settle())
+                        .border(1.0, t.border_accent)
+                }
                 None => line.offset_motion(crate::motion::settle()),
-            });
+            };
+            match section.take() {
+                Some(open) => section = Some(open.child(line)),
+                None => list = list.child(line),
+            }
+            if ends && view.kind != RowKind::Separator && !view.collapsed {
+                section = Some(
+                    col()
+                        .key(format!("unfolded-{:x}", crate::target::place_id(row)))
+                        .w_full()
+                        .transition(crate::motion::unfold(reduced)),
+                );
+            }
         }
+    }
+    if let Some(done) = section {
+        list = list.child(done);
     }
     if !side.panel.has_places() {
         list = list.child(
-            el().px(space::MD).py(space::SM).child(
+            el().key("no-devices").px(space::MD).py(space::SM).child(
                 text(side.panel.devices_note())
                     .font(t.body())
                     .color(t.text_muted),
@@ -674,7 +700,6 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
                 &icons::CHEVRON_DOWN
             };
             let mut heading = row()
-                .key(crate::target::place(at))
                 .w_full()
                 .h(size::PLACE_ROW)
                 .px(space::MD)
@@ -742,7 +767,6 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
     }
     let tall = view.usage >= 0.0 || !view.figures.is_empty();
     let mut line = row()
-        .key(crate::target::place(at))
         .w_full()
         .h(if tall {
             size::DEVICE_CARD
@@ -791,7 +815,7 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
         .child(name);
     if view.ejectable {
         line = line.child(
-            el().key(format!("places/{at}/eject"))
+            el().key("eject")
                 .size(size::DRIVE_BUTTON, size::DRIVE_BUTTON)
                 .center()
                 .role("button")
@@ -1073,7 +1097,6 @@ fn drive_row(s: &Ui, at: usize, view: &RowView) -> El {
         }
     };
     let card = row()
-        .key(crate::target::place(at))
         .w_full()
         .h(drive_height(view, style))
         .px(space::SM)
@@ -1119,7 +1142,7 @@ fn drive_buttons(s: &Ui, at: usize, view: &RowView) -> Option<El> {
     if view.mountable {
         return Some(
             row()
-                .key(format!("places/{at}/mount"))
+                .key("mount")
                 .h(size::DRIVE_BUTTON)
                 .px(space::SM)
                 .center_y()
@@ -1134,7 +1157,7 @@ fn drive_buttons(s: &Ui, at: usize, view: &RowView) -> Option<El> {
         );
     }
     view.ejectable.then(|| {
-        el().key(format!("places/{at}/eject"))
+        el().key("eject")
             .size(size::DRIVE_BUTTON, size::DRIVE_BUTTON)
             .center()
             .radius(size::RADIUS)
@@ -1296,7 +1319,7 @@ mod tests {
 
     fn place(rt: &Runtime<Ui>, title: &str) -> Option<rune::ElementInfo> {
         rt.elements().into_iter().find(|e| {
-            e.path.contains("places/")
+            e.path.contains("/place/")
                 && e.role == "listitem"
                 && !e.exiting
                 && e.label.as_deref() == Some(title)
@@ -1374,6 +1397,155 @@ mod tests {
         rt.pointer_down(x + 30.0, y + h / 2.0);
         rt.pointer_up(x + 30.0, y + h / 2.0);
         rt.frame(1.0 / 60.0);
+    }
+
+    /// A window with Music in the folded group Work, over the group Later
+    /// with Projects.
+    fn grouped() -> (tempfile::TempDir, Runtime<Ui>) {
+        let (dir, mut rt) = window();
+        let groups = dir.path().join("place-groups.toml");
+        std::fs::write(
+            &groups,
+            r#"version = 2
+[[groups]]
+name = "Work"
+collapsed = true
+places = ["1/0"]
+[[groups]]
+name = "Later"
+collapsed = false
+places = ["2/0"]
+"#,
+        )
+        .unwrap();
+        rt.state.places = PlacesSide::over(dir.path().join("user-places.xbel"), groups);
+        rt.update(|s, _| app::setup(s, std::sync::Arc::new(|| {})));
+        until(&mut rt, |rt| {
+            heading(rt, "Work").is_some() && place(rt, "Projects").is_some()
+        });
+        for _ in 0..120 {
+            rt.frame(1.0 / 60.0);
+        }
+        (dir, rt)
+    }
+
+    fn heading(rt: &Runtime<Ui>, title: &str) -> Option<rune::ElementInfo> {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.role == "button" && !e.exiting && e.label.as_deref() == Some(title))
+    }
+
+    #[test]
+    fn a_group_unfolds_in_place_and_only_what_is_below_moves_down() {
+        let (_dir, mut rt) = grouped();
+        // Left edges of every name drawn in the panel, those leaving too.
+        let drawn = |rt: &Runtime<Ui>| -> Vec<(String, [f32; 4], f32)> {
+            rt.elements()
+                .into_iter()
+                .filter(|e| e.path.contains("places"))
+                .filter_map(|e| Some((e.text?, e.rect, e.opacity)))
+                .collect()
+        };
+        // Opening, then closing.
+        for opening in [true, false] {
+            let before = drawn(&rt);
+            let [x, y, w, h] = heading(&rt, "Work").unwrap().rect;
+            rt.pointer_down(x + w / 2.0, y + h / 2.0);
+            rt.pointer_up(x + w / 2.0, y + h / 2.0);
+            let mut frames = Vec::new();
+            for _ in 0..120 {
+                rt.frame(1.0 / 60.0);
+                frames.push(drawn(&rt));
+            }
+            let after = frames.last().unwrap().clone();
+            for (title, [x, y, ..], opacity) in frames.iter().flatten() {
+                let ends = || {
+                    after
+                        .iter()
+                        .chain(&before)
+                        .filter(|(other, ..)| other == title)
+                };
+                assert!(
+                    ends().any(|(_, at, _)| (at[0] - x).abs() < 1.0),
+                    "{title} travels sideways, to {x}"
+                );
+                match title.as_str() {
+                    "Music" => assert!(
+                        ends().any(|(_, at, _)| (at[1] - y).abs() < 1.0),
+                        "Music travels to {y} instead of appearing in place"
+                    ),
+                    "Projects" => assert!(*opacity > 0.99, "Projects is drawn anew"),
+                    _ => {}
+                }
+            }
+            let height = |drawn: &[(String, [f32; 4], f32)]| {
+                drawn.iter().find(|(t, ..)| t == "LATER").unwrap().1[1]
+            };
+            let (from, to) = (height(&before), height(&after));
+            assert_eq!(
+                to - from,
+                if opening { 1.0 } else { -1.0 } * size::PLACE_ROW
+            );
+            assert!(
+                frames
+                    .iter()
+                    .any(|frame| (height(frame) - from).abs() > 1.0
+                        && (height(frame) - to).abs() > 1.0),
+                "what is below jumps"
+            );
+        }
+    }
+
+    #[test]
+    fn under_reduced_motion_a_folded_section_is_gone_before_what_is_below_takes_its_room() {
+        let (_dir, mut rt) = grouped();
+        crate::prefs::with(|store| {
+            store.update(|settings| {
+                settings.set_animations(rustphin_view::motion::Animations::Reduced, 100);
+            })
+        });
+        for folding in [false, true] {
+            let [x, y, w, h] = heading(&rt, "Work").unwrap().rect;
+            rt.pointer_down(x + w / 2.0, y + h / 2.0);
+            rt.pointer_up(x + w / 2.0, y + h / 2.0);
+            // Open, let it land, then fold.
+            for _ in 0..if folding { 2 } else { 120 } {
+                rt.frame(1.0 / 60.0);
+            }
+        }
+        let over = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.text.as_deref() == Some("Music") && e.path.contains("places"))
+            .map_or(0.0, |e| e.opacity);
+        assert!(over < 0.01, "Music is drawn over Later at {over}");
+    }
+
+    #[test]
+    fn a_folder_dropped_on_a_place_joins_its_group() {
+        let (dir, mut rt) = grouped();
+        let art = dir.path().join("Art");
+        std::fs::create_dir(&art).unwrap();
+        let (x, y) = centre(&mut rt, "Projects");
+        let picked = rt.element_at(x, y).unwrap().path().to_owned();
+        rt.update(|s, _| {
+            let dropped = crate::desktop::Dropped {
+                paths: vec![art.clone()],
+                at: (x, y),
+                action: None,
+            };
+            crate::pane_ops::drop_at(s, Some(&picked), dropped);
+        });
+        until(&mut rt, |rt| place(rt, "Art").is_some());
+        let side = &rt.state.places.panel;
+        let names: Vec<String> = side
+            .rows()
+            .iter()
+            .filter_map(|row| side.view(row))
+            .map(|view| view.title)
+            .filter(|title| ["Work", "Later", "Projects", "Art"].contains(&title.as_str()))
+            .collect();
+        assert_eq!(names, ["Work", "Later", "Projects", "Art"]);
     }
 
     #[test]

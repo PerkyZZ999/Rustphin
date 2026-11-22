@@ -1,5 +1,19 @@
 # Validation evidence
 
+### 2026-11-22 — W-192 A places group unfolds in place; drops on places work
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Reported:** opening a group moved its places from right to left and down.
+- **Cause:** the panel's rows were keyed by index, so RUNE animated the heading after a group into the place that took its index: the name slid from x 215 to 46, the rows below faded in anew and the leaving last row overlapped the heading. Seen in a headless trace and on screen with the installed `3574028`.
+- **Found with it:** `target::target` never recognised a picked place: the real path holds `places/places/rows/…` and its parser read the number after the first `places`; its test used a made-up path. So since the RUNE switch drops on places did nothing and were not outlined.
+- **Fix:** rows keyed by what they are; a section (group, Remote, Devices) is one element revealed from its heading down; a drop names its row and resolves the index when it lands.
+- **Tests:** four new, one corrected. The motion, drop and Reduced tests failed before their fix (the first with "Music travels sideways, to 215"). Mutations: index keys, no spring on the list, a drop without its row, a separator between groups not ending a section, all killed; removing the reveal survives, as it only paints (seen on screen instead).
+- **Seen** (release, isolated KWin, own home, GF1–GF4): opening, closing, the current place's group, three quick clicks, a place reordered by a drag and saved, a folder dragged from the list onto a place (outlined, then in that group); no commit over 16 ms in that run. Reduced first showed the leaving places over the next heading; fixed (the folded section leaves at once) and seen again without overlap.
+- **Gate:** `rust-tc doctor` PASS; DESIGN.md lint 0 errors.
+- **Not verified:** Devices and Remote on screen (the same code; the test homes hid them), a drop from another application, the blurred theme, a physical display.
+- **Waiver:** none
+- **Follow-up:** install when the maintainer says so.
+
 ### 2026-11-22 — The trial build replaced with folder sizes and W-191, at the maintainer's request
 - **Phase:** 6 Implement
 - **Result:** pass

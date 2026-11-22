@@ -304,6 +304,21 @@ impl PlacesPanel {
         &self.rows
     }
 
+    /// Whether `row` stands outside every section that folds: a heading, or
+    /// a separator between groups. A section is what follows its heading up
+    /// to the next of these, and folds and unfolds as one (W-192).
+    pub fn ends_section(&self, row: &Row) -> bool {
+        match row {
+            Row::Group(_) | Row::Devices | Row::Remote => true,
+            Row::Separator(id) => self
+                .groups
+                .groups
+                .iter()
+                .any(|entry| entry.separator.as_ref() == Some(id)),
+            Row::Place(_) | Row::Device(_) => false,
+        }
+    }
+
     /// The places of the shared file, in its order.
     pub fn places(&self) -> &[Place] {
         &self.places
@@ -2868,6 +2883,17 @@ mod tests {
         world.command(PlacesCommand::Remove);
         assert_eq!(world.panel.rows()[..3], [p("home"), sep(1), p("c")]);
         assert!(!world.panel.rows().contains(&sep(4)));
+    }
+
+    #[test]
+    fn a_section_folds_its_own_separator_but_not_the_one_after_the_group() {
+        let world = separated();
+        for row in [p("x"), sep(3), p("y")] {
+            assert!(!world.panel.ends_section(&row), "{row:?}");
+        }
+        for row in [Row::Group(0), sep(2), Row::Devices, Row::Remote] {
+            assert!(world.panel.ends_section(&row), "{row:?}");
+        }
     }
 
     #[test]

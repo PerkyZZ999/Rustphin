@@ -233,7 +233,7 @@ pub fn to_other_view(s: &mut Ui, moving: bool) {
 pub fn drop_at(s: &mut Ui, picked: Option<&str>, dropped: crate::desktop::Dropped) {
     use crate::target::{Target, target};
     let (serial, entry) = match picked.map_or(Target::Elsewhere, target) {
-        Target::Place(at) => {
+        Target::Place(id) => {
             // Which are folders is asked off the UI thread: a path on a
             // network mount can take long to answer.
             let paths = dropped.paths;
@@ -246,7 +246,12 @@ pub fn drop_at(s: &mut Ui, picked: Option<&str>, dropped: crate::desktop::Droppe
                         .collect::<Vec<_>>()
                 },
                 move |ui, folders| {
-                    let effects = ui.places.panel.drop_folders(folders, Some(at));
+                    let panel = &mut ui.places.panel;
+                    let at = panel
+                        .rows()
+                        .iter()
+                        .position(|row| crate::target::place_id(row) == id);
+                    let effects = panel.drop_folders(folders, at);
                     crate::places::apply(ui, effects);
                 },
             );

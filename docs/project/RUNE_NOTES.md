@@ -90,6 +90,19 @@ out. The spike (W-173a) checks both.
 
 ## Motion vocabulary (for MOTION_PLAN.md)
 
+Learned in W-192:
+
+- An element's identity is its key path. A key made from an index makes RUNE
+  animate one item into the one that takes its index (children slide to the
+  other's layout). Key by what the item is.
+- A picked element's path joins every key from the window down, and a key may
+  itself hold slashes (`places/rows` under `places`): a parser of paths needs
+  a segment of its own, tested on a path the runtime picked, not a made-up one.
+- `Transition::reveal` paints only: rects and opacity do not show it, so it is
+  checked on screen. Under reduced motion layout lands at once while an exit
+  still fades 0.15 s over it, unless the exit spring is `Spring::NONE`.
+
+
 - Springs: `Spring::new(duration, bounce)`; tokens in `rune_core::tok::motion`
   as (duration s, bounce), enter/exit: INSTANT .1/.1, SNAP .25/.2, SETTLE
   .3/.24, REFLOW .4/.32, GLIDE .32/.26, MORPH .3+.16/.27+.08, POP .25+.15/.2+.05,

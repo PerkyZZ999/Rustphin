@@ -1131,6 +1131,13 @@ to 2×), *Reduced* (travel lands at once, presence fades in 0.15 s) and *Off*
 (every change lands at once). Rows a virtual list builds while scrolling never
 play an entrance.
 
+A section of the places panel (a group, Remote, Devices) unfolds in place: its
+rows do not travel, they are uncovered from the heading down, with a fade, as
+what is below makes room on `settle`; folding covers them again upward, a
+little faster, so two rows never overlap. Under *Reduced* what is below lands
+at once, so a folded section leaves at once. A row keeps its identity whatever
+its position: none ever turns into another.
+
 ## Shapes
 
 One radius: `rounded.sm`, 2 pixels (`size::RADIUS`), on rows, cells, buttons,
@@ -1649,7 +1656,9 @@ rename or live change (RUNE lays a virtual list's rows out at once, so they
 land); a drag chip inside the window (drags leave through the desktop's own
 drag, which draws its own); the outline in the icons and compact views (their
 cells are not keyed by entry, so a drop there goes into the folder shown);
-the spring-loaded folder's fill progress.
+the spring-loaded folder's fill progress. Sections of the places panel
+unfold in place, and places are outlined under and take drops, since W-192
+(until then both places' drops and their outline did nothing on RUNE).
 
 Service menus (S15, mockup 41) are built in the context menu: top-level
 actions after Open with, the others in an Actions submenu, whose own submenus

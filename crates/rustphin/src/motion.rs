@@ -146,6 +146,21 @@ pub fn confirm() -> Transition {
     ))
 }
 
+/// A places section unfolding: uncovered from its heading down while what is
+/// below makes room on the same spring, and covered again as it folds, a
+/// little faster, so the two never overlap. Nothing in it travels (W-192).
+/// Under `reduced` motion what is below lands at once, so what folds leaves
+/// at once too.
+pub fn unfold(reduced: bool) -> Transition {
+    let mut springs = pair(tokens::SETTLE);
+    if reduced {
+        springs.exit = Spring::NONE;
+    }
+    Transition::reveal(Edge::Top)
+        .combined(Transition::opacity())
+        .springs(springs)
+}
+
 /// A drive's usage bar the first time it shows: it fills from the leading
 /// edge.
 pub fn fill_in() -> Transition {

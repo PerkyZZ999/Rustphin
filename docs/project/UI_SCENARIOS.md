@@ -591,6 +591,18 @@ Isolated home with Home and three folders (A, B, C) outside groups, and two grou
 | SP6 | Collapse Work | Its separators fold away with its places; the heading says "WORK (2)" |
 | SP7 | Click Pictures in the places panel, then the empty space below the drives; Down | After the click on empty space no row has the focus outline (Pictures keeps only its current-place fill); Down puts the focus on the first row, Home. In the list, a click on empty space after a selected row leaves no entry outlined and Down selects the first entry (W-167) |
 
+## Folding groups (W-192)
+
+Isolated home with two groups of three places, the first folded, the current
+place in the second; capture frames after each click (`screenshot_after_ms`).
+
+| ID | Steps | Expected |
+|---|---|---|
+| GF1 | Click the folded heading | Its places appear where they will stay, uncovered from the heading down; no name moves sideways; the rows below, the current one's fill and edge included, slide down without fading and nothing overlaps |
+| GF2 | Click it again; then fold the group holding the current place; click a heading three times quickly | The places are covered upward before the rows below reach them; the end state follows the last click |
+| GF3 | Settings, Animations: Reduced; fold a group | The rows below land at once and nothing of the folded group is drawn over them |
+| GF4 | Drag a folder from the list onto a place in a group (waypoints with pauses) | The place is outlined while the drag is over it; the folder becomes a place in that group and its count goes up |
+
 ## Reordering groups (W-105)
 
 Isolated home with three places, each in its own group: Work, Music, Photos.
