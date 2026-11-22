@@ -417,9 +417,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         s.admin_shown = admin;
         let fs = crate::admin::filesystem(s.admin_window)
             .unwrap_or_else(|| std::sync::Arc::new(rustphin_core::RealFs));
-        for pane in s.tabs.all_mut() {
-            pane.switch_filesystem(std::sync::Arc::clone(&fs));
-        }
+        s.tabs.set_filesystem(fs);
         changed = true;
     }
     if let Some(dialog) = s.dialogs.asked.take() {
@@ -3101,9 +3099,12 @@ mod tests {
         until(&mut rt, |s| s.title == "Documents");
     }
 
-    /// A stand-in for KDE's helper: lists as the user does, makes folders,
-    /// and, as the helper, cannot watch a folder.
+    /// A stand-in for KDE's helper: lists as the user does (counting its
+    /// listings in `HELPER_LISTED`), makes folders, and, as the helper,
+    /// cannot watch a folder.
     struct Unwatched;
+
+    static HELPER_LISTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     use std::path::Path;
 
@@ -3113,6 +3114,7 @@ mod tests {
             path: &Path,
         ) -> std::io::Result<Box<dyn Iterator<Item = std::io::Result<rustphin_core::RawEntry>> + '_>>
         {
+            HELPER_LISTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             rustphin_core::RealFs.read_dir(path)
         }
         fn is_dir(&self, path: &Path) -> bool {
@@ -3157,6 +3159,30 @@ mod tests {
         );
         until(&mut rt, |_| dir.path().join("Made").exists());
         until(&mut rt, |s| s.pane().loaded_rows() == Some(4));
+    }
+
+    /// A tab opened while the window acts as administrator lists through
+    /// the helper too, as the tabs already open do.
+    #[test]
+    fn a_new_tab_of_an_administrator_window_lists_through_the_helper() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|s, _| {
+            crate::admin::grant(s.admin_window(), std::sync::Arc::new(Unwatched), None);
+        });
+        until(&mut rt, |s| {
+            s.admin_shown && s.pane().loaded_rows() == Some(3)
+        });
+        let before = HELPER_LISTED.load(Relaxed);
+        run_window(&mut rt, WindowCommand::NewTab);
+        until(&mut rt, |s| {
+            s.tabs.workspace().tabs().count() == 2 && s.pane().loaded_rows().is_some()
+        });
+        assert!(
+            HELPER_LISTED.load(Relaxed) > before,
+            "the new tab listed as the user"
+        );
     }
 
     #[test]

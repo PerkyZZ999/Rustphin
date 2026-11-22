@@ -33,9 +33,20 @@ pub struct Tabs {
     gone: Pane,
     waker: Option<Waker>,
     serial: u32,
+    /// What the window's panes list through: the user's own filesystem, or
+    /// KDE's helper while the window acts as administrator.
+    fs: std::sync::Arc<dyn rustphin_core::Fs>,
 }
 
 impl Tabs {
+    /// Lists every pane, and those to come, through `fs` (W-098).
+    pub fn set_filesystem(&mut self, fs: std::sync::Arc<dyn rustphin_core::Fs>) {
+        self.fs = std::sync::Arc::clone(&fs);
+        for pane in self.all_mut() {
+            pane.switch_filesystem(std::sync::Arc::clone(&fs));
+        }
+    }
+
     /// One tab on `start`; its pane starts with [`Tabs::start`].
     pub fn new(start: PathBuf) -> Self {
         let workspace = Workspace::new(
@@ -50,6 +61,7 @@ impl Tabs {
             gone: Pane::new(0),
             waker: None,
             serial: 0,
+            fs: std::sync::Arc::new(rustphin_core::RealFs),
         };
         tabs.sync();
         tabs
@@ -67,7 +79,7 @@ impl Tabs {
                         && !pane.started()
                         && let Some(folder) = start_folder(slot.start())
                     {
-                        pane.start(folder, waker.clone());
+                        pane.start(folder, waker.clone(), std::sync::Arc::clone(&self.fs));
                     }
                 }
             }
@@ -128,7 +140,7 @@ impl Tabs {
                 .and_then(|panes| panes.get_mut(at.side))
             && !pane.started()
         {
-            pane.start(folder, waker);
+            pane.start(folder, waker, std::sync::Arc::clone(&self.fs));
         }
     }
 
@@ -304,7 +316,7 @@ impl Tabs {
                 if let Some(waker) = &self.waker
                     && let Some(folder) = start_folder(slot.start())
                 {
-                    pane.start(folder, waker.clone());
+                    pane.start(folder, waker.clone(), std::sync::Arc::clone(&self.fs));
                 }
                 panes.push(pane);
             }

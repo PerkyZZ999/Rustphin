@@ -259,7 +259,7 @@ impl Pane {
 
     /// Starts the pane's model and opens `folder`. `wake` is called from the
     /// model's thread whenever a snapshot is ready.
-    pub fn start(&mut self, folder: PathBuf, wake: rune::Waker) {
+    pub fn start(&mut self, folder: PathBuf, wake: rune::Waker, fs: Arc<dyn rustphin_core::Fs>) {
         self.wake = Some(wake.clone());
         if let Some(results) = self.thumbs.get_mut().start() {
             let (sender, finished) = flume::unbounded();
@@ -278,7 +278,7 @@ impl Pane {
                 self.finished_thumbs = Some(finished);
             }
         }
-        self.list_through(Arc::new(RealFs), folder);
+        self.list_through(fs, folder);
     }
 
     /// Lists through `fs` (the administrator's helper, or the user's own
@@ -289,7 +289,8 @@ impl Pane {
             return;
         };
         self.state.leave_filesystem();
-        self.list_through(fs, folder);
+        let _ = fs;
+        self.list_through(Arc::new(RealFs), folder);
     }
 
     /// Starts a model over `fs` and opens `folder` in it.
