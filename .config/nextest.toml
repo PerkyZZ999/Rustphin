@@ -1,5 +1,30 @@
+experimental = ["setup-scripts"]
+
 [profile.default]
 fail-fast = false
+
+# No test sees the user's home, session bus, or Wayland display: whatever
+# falls back to them finds a throwaway one, new for each run.
+[[profile.default.scripts]]
+filter = "all()"
+setup = "throwaway-home"
+
+[scripts.setup.throwaway-home]
+command = ["sh", "-euc", '''
+home=$(mktemp -d "${TMPDIR:-/tmp}/rustphin-test-home.XXXXXX")
+mkdir -m 700 "$home/run"
+cat >> "$NEXTEST_ENV" <<VARS
+RUSTPHIN_TEST_HOME=$home
+HOME=$home
+XDG_CONFIG_HOME=$home/config
+XDG_DATA_HOME=$home/data
+XDG_STATE_HOME=$home/state
+XDG_CACHE_HOME=$home/cache
+XDG_RUNTIME_DIR=$home/run
+DBUS_SESSION_BUS_ADDRESS=unix:path=$home/run/no-bus
+WAYLAND_DISPLAY=no-display
+VARS
+''']
 
 [profile.ci]
 fail-fast = false

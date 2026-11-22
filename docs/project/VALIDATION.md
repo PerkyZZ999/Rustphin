@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-22 — W-182 Tests get a throwaway home; corrections to the W-177 to W-181 entry
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Correction:** the entry of W-177 to W-181 took the settings fallback for the only way tests reached the real home. It was not: the suite run in a throwaway home wrote 4 thumbnail failure markers per run, and the real `~/.cache/thumbnails/fail/rustphin-*` holds 180 such markers (84 of 2026-11-21, 96 of 2026-11-22), all naming tests' `/tmp/.tmp…` folders. They were left in place for the maintainer to decide.
+- **Correction:** that entry's package version cites `da2b6f5`; the unpushed commits were rewritten afterwards to add co-author lines (same trees), and that commit is `cd43186` on main.
+- **Evidence:** the runner's setup script gives every test its own home, XDG folders, runtime folder, bus address and no Wayland display. The guard test `tests_get_a_throwaway_home_and_session` failed before the script and passes with it, under the default and `ci` profiles. Full suite afterwards: 1,245 passed, 3 skipped; the real home's Rustphin config, state and cache, trash records and thumbnail failure folder listed before and after: unchanged; the 4 markers landed in the throwaway home.
+- **Not verified:** what the tests only read (no strace on this machine); Miri, which does not use nextest.
+- **Waiver:** none
+- **Follow-up:** the maintainer's word on deleting the 180 markers.
+
 ### 2026-11-22 — W-177 to W-181: the rest of the motion plan, undo, W-176 follow-ups, packaging, S15/S16 plans
 - **Phase:** 6 Implement
 - **Result:** pass, with open items listed

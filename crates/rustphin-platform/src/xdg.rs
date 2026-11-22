@@ -134,6 +134,33 @@ mod tests {
         list.iter().map(PathBuf::from).collect()
     }
 
+    /// The test runner gives every test a throwaway home
+    /// (`.config/nextest.toml`): a code path that falls back to the user's
+    /// own folders or session bus must find that one. Test runs had written
+    /// settings and thumbnail markers into the maintainer's home.
+    #[test]
+    #[cfg_attr(miri, ignore = "Miri sees no environment")]
+    #[allow(clippy::unwrap_used, clippy::expect_used)] // a test
+    fn tests_get_a_throwaway_home_and_session() {
+        let throwaway = PathBuf::from(
+            std::env::var_os("RUSTPHIN_TEST_HOME")
+                .expect("run the tests through rust-tc or cargo nextest"),
+        );
+        for folder in [
+            super::home(),
+            super::config_home(),
+            super::data_home(),
+            super::state_home(),
+            super::cache_home(),
+            std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from),
+        ] {
+            let folder = folder.unwrap();
+            assert!(folder.starts_with(&throwaway), "{folder:?}");
+        }
+        let bus = std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap();
+        assert!(bus.contains(&*throwaway.to_string_lossy()), "{bus}");
+    }
+
     #[test]
     fn the_users_folders_default_to_the_home_directory() {
         let xdg = with(&[("HOME", "/home/u")]);

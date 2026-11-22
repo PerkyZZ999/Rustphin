@@ -1,0 +1,2 @@
+# Through nextest, whose setup gives tests a throwaway home (.config/nextest.toml).
+test_tool = "nextest"

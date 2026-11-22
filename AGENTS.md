@@ -138,6 +138,7 @@ Hard rules:
 
 Follow the testing-suite skill. Layout and tools:
 
+- Every test gets a throwaway home, runtime folder and bus address from the runner (`.config/nextest.toml`, W-182), because code paths fall back to the user's own. So run tests through `rust-tc` or `cargo nextest`, never plain `cargo test` (the doctests and the package's core-only `check()` are the exceptions; they touch no home).
 - Unit tests live in `#[cfg(test)] mod tests` beside the code (or a `tests.rs` beside a large module); runner is `cargo-nextest` through `rust-tc` (`.config/nextest.toml`).
 - Core: behaviour through the public model and engine APIs where possible; fakes of the `Fs` trait instead of mocks; fault injection through `ops/faults.rs` (the real filesystem failing at chosen steps; other crates' tests get it with the `test-support` feature) for every file operation; kill tests run a child process of the test binary; property tests with `proptest` (failures kept in `proptest-regressions/`); no sleeps (wait on model or engine events).
 - Platform: fixture and contract tests (`tests/fixtures/`, temporary homes through injectable XDG locations); D-Bus services against a private peer-to-peer bus; stand-in scripts for 7-Zip and unrar.
