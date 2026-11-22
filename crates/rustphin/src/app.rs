@@ -1000,6 +1000,29 @@ mod tests {
         rt.frame(1.0 / 60.0);
     }
 
+    /// Ctrl+wheel over the list zooms; the wheel alone scrolls.
+    #[test]
+    fn ctrl_wheel_over_the_list_zooms() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let height = rt.state.pane().layout().row_height;
+        let (x, y) = rt.find(rt.state.pane().list_key()).unwrap();
+        rt.wheel_event(rune::WheelEvent::new(0.0, 120.0).at(x, y));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.pane().layout().row_height, height);
+        // A pause ends that scroll's gesture.
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        let ctrl = Mods {
+            ctrl: true,
+            ..Mods::default()
+        };
+        rt.wheel_event(rune::WheelEvent::new(0.0, 120.0).at(x, y).mods(ctrl));
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.pane().layout().row_height > height);
+    }
+
     #[test]
     fn a_click_on_a_row_selects_it_alone() {
         let (_dir, mut rt) = window();

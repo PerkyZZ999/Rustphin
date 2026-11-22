@@ -49,6 +49,7 @@ key handler, so they never fire while a name is being typed.
 | Icons / Compact / Details | Ctrl+1 / Ctrl+2 / Ctrl+3 | same | V1 |
 | Columns view | Ctrl+4 | not offered (no columns view) | — |
 | Zoom in / out / reset | Ctrl++ / Ctrl+- / Ctrl+0 | same (Ctrl+= too) | V3 |
+| Zoom with the wheel | Ctrl+wheel | Ctrl+wheel, the line under the pointer staying put | — |
 | Show hidden files | Ctrl+H, Alt+. | Ctrl+H, Alt+. | — |
 | Filter by name | Ctrl+I, / | Ctrl+I (toggles), / | K17 |
 | Context menu | Menu key, Shift+F10 | Menu key, Shift+F10 | J16, K12 |

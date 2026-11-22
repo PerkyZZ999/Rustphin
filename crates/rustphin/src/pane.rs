@@ -130,6 +130,8 @@ pub struct Pane {
     asked: Cell<Option<(Instant, u64)>>,
     /// The zoom level, `0..ZOOM_LEVELS`.
     zoom: usize,
+    /// Ctrl+wheel travel not yet turned into a zoom step.
+    wheel_zoom: f32,
     /// Details or icons (compact: W-173d's next step).
     mode: ViewMode,
     /// Entries to a line of the grid (a column in compact), as the last view
@@ -231,6 +233,7 @@ impl Pane {
             shown_size: std::cell::RefCell::new(None),
             asked: Cell::new(None),
             zoom: DEFAULT_ZOOM,
+            wheel_zoom: 0.0,
             mode: ViewMode::Details,
             lanes: Cell::new(1),
             compact_seen: Rc::default(),
@@ -710,6 +713,46 @@ impl Pane {
             _ => rustphin_view::layout::step_zoom(self.zoom, step),
         };
         self.save_view();
+    }
+
+    /// Ctrl+wheel over the list, as in Dolphin: a notch (or as much
+    /// trackpad travel) up zooms in, down zooms out. Gives where the list
+    /// scrolls to so the line under the pointer (`y`, in the list's
+    /// points) stays under it, when the zoom changed.
+    pub fn zoom_wheel(&mut self, dy: f32, y: f32) -> Option<f32> {
+        // A Linux wheel notch, in points (RUNE's line step).
+        const NOTCH: f32 = 120.0;
+        self.wheel_zoom += dy;
+        let step = (self.wheel_zoom / NOTCH).trunc();
+        if step == 0.0 {
+            return None;
+        }
+        self.wheel_zoom -= step * NOTCH;
+        let before = self.layout();
+        let width = self.list_rect.get()[2] - 2.0 * space::XS;
+        let icons = self.mode == ViewMode::Icons;
+        let lanes = move |layout: &Layout| {
+            if icons {
+                layout.columns(width.max(0.0))
+            } else {
+                1
+            }
+        };
+        let old_lanes = lanes(&before);
+        let zoom = self.zoom;
+        self.zoom_by(step as isize);
+        if self.zoom == zoom {
+            return None;
+        }
+        let after = self.layout();
+        // The entry starting the line under the pointer, and how far down
+        // that line the pointer is: both the same after the zoom.
+        let content = self.scrolled.get()[1] + y;
+        let line = (content / before.row_height).floor().max(0.0);
+        let within = content / before.row_height - line;
+        let entry = line as usize * old_lanes;
+        let new_line = (entry / lanes(&after)) as f32;
+        Some(((new_line + within) * after.row_height - y).max(0.0))
     }
 
     /// The number that keys this pane's elements apart from other panes'.
@@ -1871,6 +1914,17 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
             stick_bottom: false,
         })
         .on_scroll_offset(move |at| scrolled.set(at.offset))
+        .on_wheel(move |s: &mut Ui, wheel: rune::WheelEvent, tx: &mut Tx| {
+            if !wheel.mods.ctrl {
+                return false;
+            }
+            let pane = s.tabs.at_mut(at);
+            if let Some(y) = pane.zoom_wheel(wheel.dy, wheel.y) {
+                let [x, _] = pane.scrolled.get();
+                tx.scroll_to_instant(pane.list_key().to_owned(), x, y);
+            }
+            true
+        })
         .child(rows);
     shown.child(with_band(s, at, list))
 }
@@ -2370,6 +2424,46 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    /// Ctrl+wheel zooms one step a notch, half notches adding up, and keeps
+    /// the line under the pointer under it.
+    #[test]
+    fn ctrl_wheel_zooms_by_notches_around_the_line_under_the_pointer() {
+        let mut pane = Pane::new(1);
+        pane.mode = ViewMode::Details;
+        let zoom = pane.zoom;
+        assert_eq!(pane.zoom_wheel(60.0, 0.0), None, "half a notch");
+        let before = pane.layout().row_height;
+        pane.scrolled.set([0.0, 1000.0]);
+        // Line 1150 / before, a share of the way down it.
+        let under = 1150.0 / before;
+        let to = pane.zoom_wheel(60.0, 150.0).unwrap();
+        assert_eq!(pane.zoom, zoom + 1);
+        let after = pane.layout().row_height;
+        assert!(after > before);
+        assert!(((to + 150.0) / after - under).abs() < 1e-3, "{to}");
+        pane.zoom_wheel(-120.0, 0.0);
+        assert_eq!(pane.zoom, zoom, "a notch down zooms back out");
+    }
+
+    /// In the icons view a zoom changes how many icons a line holds: the
+    /// line that starts with the same entry comes under the pointer.
+    #[test]
+    fn ctrl_wheel_in_icons_keeps_the_entry_under_the_pointer() {
+        let mut pane = Pane::new(1);
+        pane.mode = ViewMode::Icons;
+        pane.list_rect.set([0.0, 0.0, 1000.0, 600.0]);
+        let width = 1000.0 - 2.0 * space::XS;
+        let before = pane.layout();
+        let lanes = before.columns(width);
+        pane.scrolled.set([0.0, before.row_height * 10.0]);
+        let to = pane.zoom_wheel(120.0, 0.0).unwrap();
+        let after = pane.layout();
+        let entry = 10 * lanes;
+        let line = (to / after.row_height).round() as usize;
+        assert_eq!(line, entry / after.columns(width));
+        assert_ne!(lanes, after.columns(width), "the zoom changed the lanes");
+    }
 
     /// A complete snapshot of a folder holding `names`.
     fn listed(names: &[&str]) -> (tempfile::TempDir, Arc<Snapshot>) {
