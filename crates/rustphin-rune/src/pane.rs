@@ -1872,27 +1872,39 @@ fn line_key(s: &Ui, at: At, line: usize) -> Cow<'_, str> {
     Cow::Borrowed(key.map_or("", |key| &**key))
 }
 
+/// Whether one click opens entries (Settings, or KDE's choice).
+fn one_click() -> bool {
+    crate::prefs::with(|store| store.opens_with_one_click())
+}
+
 /// What every entry, in any view, does with the pointer: select on a press,
-/// drag the selection out, open on a double press.
+/// drag the selection out, open on a double press (or one click).
 fn entry_handlers(entry: El, at: At, id: u32) -> El {
     entry
         .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
             s.focus_pane(at);
             s.tabs.at_mut(at).press(id, tx.mods());
         })
-        .on_drag(move |s: &mut Ui, drag, _| {
+        .on_drag(move |s: &mut Ui, drag, tx| {
             // The first move past the threshold hands the drag to the desktop.
             if drag.phase == rune::Phase::Move && drag.data == 0.0 {
                 drag.data = 1.0;
                 let paths = dragged_paths(s.tabs.at(at), id);
                 s.desktop.drag_out(&paths);
             }
-        })
-        .on_double_press(move |s: &mut Ui| {
-            s.focus_pane(at);
-            let pane = s.tabs.at_mut(at);
-            pane.press(id, rune::Mods::default());
-            pane.open_focused();
+            // A double click opens, or one click when Settings or KDE say
+            // so; never the release that ends a drag.
+            if drag.phase == rune::Phase::Up
+                && drag.data == 0.0
+                && !drag.cancelled()
+                && tx.mods() == rune::Mods::default()
+                && (one_click() || drag.clicks == 2)
+            {
+                s.focus_pane(at);
+                let pane = s.tabs.at_mut(at);
+                pane.press(id, rune::Mods::default());
+                pane.open_focused();
+            }
         })
         .on_secondary_press(move |s: &mut Ui, p: rune::PointerPress, _| {
             s.focus_pane(at);

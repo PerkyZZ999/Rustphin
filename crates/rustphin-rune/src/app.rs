@@ -2672,6 +2672,48 @@ mod tests {
     }
 
     #[test]
+    fn one_click_opens_a_folder_only_when_settings_say_so() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let click_on = |rt: &mut Runtime<Ui>, name: &str| {
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let [x, y, w, h] = rect_of(rt, name);
+            rt.pointer_down(x + w / 4.0, y + h / 2.0);
+            rt.pointer_up(x + w / 4.0, y + h / 2.0);
+            rt.frame(1.0 / 60.0);
+        };
+        click_on(&mut rt, "Documents");
+        // Long enough for an opened folder to arrive.
+        for _ in 0..40 {
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_ne!(rt.state.title, "Documents", "a click only selects");
+        // A double click opens.
+        let [x, y, w, h] = rect_of(&rt, "Documents");
+        rt.pointer_move(x + w / 4.0, y + h / 2.0);
+        for _ in 0..2 {
+            rt.pointer_down(x + w / 4.0, y + h / 2.0);
+            rt.pointer_up(x + w / 4.0, y + h / 2.0);
+            rt.frame(1.0 / 60.0);
+        }
+        until(&mut rt, |s| s.title == "Documents");
+        rt.update(|s, _| {
+            s.pane_mut().up();
+        });
+        until(&mut rt, |s| {
+            s.pane().location().as_deref() == Some(dir.path()) && s.pane().loaded_rows().is_some()
+        });
+        let mut facts = rustphin_view::settings_form::Facts::default();
+        crate::settings::set("click", "single", &mut facts, None);
+        click_on(&mut rt, "Documents");
+        until(&mut rt, |s| s.title == "Documents");
+    }
+
+    #[test]
     fn duplicate_and_a_new_folder_named_in_place() {
         let (dir, mut rt) = window();
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));

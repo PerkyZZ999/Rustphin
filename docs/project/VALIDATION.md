@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173f (step 9) One click or a double click opens entries on RUNE, as Settings say
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/pane.rs`: an entry opens at the release of a click that did not drag and had no modifier: every click when Settings (or KDE's own choice) open with one click, else the second click of a pair, as the Qt pane's `onClicked` and `onDoubleClicked`. The choice is read from the store at the click, so a change in Settings takes effect at once. The separate double-press handler is gone: the drag handler already counts the clicks.
+- **Tests:** `rust-tc doctor` PASS, 1,232 tests; new: one click opens a folder only when Settings say so (a click selects, a double click opens, then with one click a click opens). Proved by breaking the choice three ways (never one click, always open, the guard); each failed.
+- **Not verified:** a live window (kwin-mcp at parity, W-173h).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173f (step 8) Settings' toolbar editor, groups, Shortcuts and About on RUNE
 - **Phase:** 6 Implement (W-106, W-173, D-042)
 - **Result:** pass
