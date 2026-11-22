@@ -106,7 +106,7 @@ pub fn view(s: &Ui, width: f32) -> El {
             }
             Item::Location => Some(location(s, width)),
             Item::Admin => Some(admin_button(s)),
-            other => button(t, other),
+            other => button(t, other, s.pane().reload_turns),
         };
         if let Some(part) = part {
             if pending_separator {
@@ -124,11 +124,11 @@ pub fn view(s: &Ui, width: f32) -> El {
 }
 
 /// A tool button for `item`, when this build carries it out.
-fn button(t: &Theme, item: &Item) -> Option<El> {
+fn button(t: &Theme, item: &Item, reload_turns: u32) -> Option<El> {
     // A button the user added for any command of the table.
     if let Item::Command(id) = item {
         let action = rustphin_view::commands::parse(id)?;
-        return Some(tool(t, item, move |s: &mut Ui, tx: &mut Tx| {
+        return Some(tool(t, item, 0.0, move |s: &mut Ui, tx: &mut Tx| {
             run(s, action, tx);
         }));
     }
@@ -172,7 +172,13 @@ fn button(t: &Theme, item: &Item) -> Option<El> {
         Item::Palette => |s, _| crate::palette::open(s),
         Item::Location | Item::Separator | Item::Command(_) => return None,
     };
-    Some(tool(t, item, act))
+    // Reload's icon turns once round for each reload (W-168).
+    let turn = if *item == Item::Reload {
+        (reload_turns % 1024) as f32 * std::f32::consts::TAU
+    } else {
+        0.0
+    };
+    Some(tool(t, item, turn, act))
 }
 
 /// Act as administrator, or stop: red while the window acts as one;
@@ -266,7 +272,7 @@ pub fn admin_bar(s: &Ui) -> Option<El> {
 }
 
 /// A tool button for `item` that runs `act`.
-fn tool(t: &Theme, item: &Item, act: impl Fn(&mut Ui, &mut Tx) + 'static) -> El {
+fn tool(t: &Theme, item: &Item, turn: f32, act: impl Fn(&mut Ui, &mut Tx) + 'static) -> El {
     let glyph = icons::by_name(&item.icon().lucide_name()).unwrap_or(&icons::FOLDER);
     let label = item.name();
     let tip = match item.keys() {
@@ -283,7 +289,11 @@ fn tool(t: &Theme, item: &Item, act: impl Fn(&mut Ui, &mut Tx) + 'static) -> El 
         .focusable(true)
         .hover(t.hover)
         .on_press_tx(move |s: &mut Ui, tx: &mut Tx| act(s, tx))
-        .child(icon(glyph, size::ICON).color(t.text_muted))
+        .child(
+            el().rotate(turn)
+                .motion(crate::motion::reflow())
+                .child(icon(glyph, size::ICON).color(t.text_muted)),
+        )
 }
 
 /// The location bar: the crumbs, or the field.

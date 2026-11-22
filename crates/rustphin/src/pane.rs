@@ -76,7 +76,10 @@ enum Incoming {
 
 /// What the status line depends on: the snapshot's generation, its rows,
 /// whether it is still loading, and the selection's revision.
-type StatusKey = (u64, usize, bool, u64);
+type StatusKey = (u64, usize, bool, u64, bool);
+
+/// How long the status line says a reload happened (W-168).
+const RELOADED_FOR: std::time::Duration = std::time::Duration::from_millis(2500);
 
 /// A pane: the model it asks, the snapshot it shows, and what is selected.
 pub struct Pane {
@@ -154,6 +157,12 @@ pub struct Pane {
     /// A band just ended: RUNE runs the press of the same release after the
     /// drag's end, which must not clear what the band selected.
     band_ended: bool,
+    /// Reloads asked by the user: the toolbar's Reload icon turns once for
+    /// each (W-168).
+    pub(crate) reload_turns: u32,
+    /// When a reload the user asked for was listed in full: the status line
+    /// says so for a moment (W-168).
+    reloaded_at: Option<Instant>,
     /// The folder the list last showed, and whether reaching it went deeper:
     /// which way the next folder's list slides in (W-174c).
     shown: std::cell::RefCell<Option<(PathBuf, bool)>>,
@@ -228,6 +237,8 @@ impl Pane {
             band: None,
             band_kept: Selection::default(),
             band_ended: false,
+            reload_turns: 0,
+            reloaded_at: None,
             shown: std::cell::RefCell::default(),
             thumbs: std::cell::RefCell::default(),
             finished_thumbs: None,
@@ -510,6 +521,9 @@ impl Pane {
         if arrival.visited {
             self.visited = Some(path);
         }
+        if arrival.reloaded {
+            self.reloaded_at = Some(Instant::now());
+        }
         true
     }
 
@@ -630,8 +644,24 @@ impl Pane {
         let generation = self.model.as_mut().and_then(DirectoryModel::reload);
         if let Some(generation) = generation {
             self.state.reload_asked(generation);
+            self.reload_turns = self.reload_turns.wrapping_add(1);
         }
         self.ask(generation)
+    }
+
+    /// Reads the folder again without saying so: for a change nothing
+    /// watched (an administrator operation), not the user's F5.
+    pub fn reread(&mut self) -> bool {
+        let generation = self.model.as_mut().and_then(DirectoryModel::reload);
+        self.ask(generation)
+    }
+
+    /// When the status line stops saying the folder was reloaded, while it
+    /// says so.
+    pub fn reloaded_until(&self) -> Option<Instant> {
+        self.reloaded_at
+            .map(|at| at + RELOADED_FOR)
+            .filter(|end| *end > Instant::now())
     }
 
     /// The sizes the entries are drawn at, for the zoom level.
@@ -1159,6 +1189,7 @@ impl Pane {
             snapshot.len(),
             snapshot.is_loading(),
             self.state.selection().revision(),
+            self.reloaded_until().is_some(),
         );
         if let Some((cached, words)) = &*self.status.borrow()
             && *cached == key
@@ -1195,6 +1226,7 @@ impl Pane {
             loading: snapshot.is_loading(),
             shown_size: self.shown_size(snapshot),
             selected_size: total_size(snapshot, selected.iter().copied()),
+            reloaded: self.reloaded_until().is_some(),
             ..StatusFacts::default()
         });
         match parts.selection {

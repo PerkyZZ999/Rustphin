@@ -432,7 +432,14 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         crate::op_dialogs::open(s, dialog, tx);
         changed = true;
     }
-    if let Some(next) = next {
+    // The earliest of the operations' timers and the end of a
+    // "Reloaded" status line.
+    let reloaded = s
+        .tabs
+        .all()
+        .filter_map(crate::pane::Pane::reloaded_until)
+        .min();
+    if let Some(next) = next.into_iter().chain(reloaded).min() {
         tx.wake_after(crate::hub::until(next));
     }
     // An administrator operation finished: nothing watches the folders the
@@ -443,7 +450,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         s.admin_changes_seen = admin_changes;
         if admin {
             for pane in s.tabs.all_mut() {
-                changed |= pane.reload();
+                changed |= pane.reread();
             }
         }
     }
@@ -1158,6 +1165,25 @@ mod tests {
             first < between && between < second,
             "{first} {between} {second}"
         );
+    }
+
+    /// F5 gives a sign it worked (W-168): the status line says the folder
+    /// was reloaded, and the toolbar's Reload icon turns once.
+    #[test]
+    fn a_reload_says_so_and_turns_the_reload_icon() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Function(5), Mods::default());
+        until(&mut rt, |s| {
+            s.pane().status().starts_with("Reloaded: 3 items")
+        });
+        assert_eq!(rt.state.pane().reload_turns, 1);
+        // A re-read nobody asked for (an administrator operation's) says
+        // nothing.
+        rt.update(|s, _| {
+            s.pane_mut().reread();
+        });
+        assert_eq!(rt.state.pane().reload_turns, 1);
     }
 
     #[test]

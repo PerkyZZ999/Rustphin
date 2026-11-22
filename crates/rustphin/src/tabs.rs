@@ -189,6 +189,11 @@ impl Tabs {
     }
 
     /// Every pane of every tab.
+    pub fn all(&self) -> impl Iterator<Item = &Pane> {
+        self.panes.values().flatten()
+    }
+
+    /// Every pane of every tab, to change.
     pub fn all_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
         self.panes.values_mut().flatten()
     }
