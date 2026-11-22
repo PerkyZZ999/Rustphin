@@ -61,7 +61,8 @@ allow-wildcard-paths = true
 highlight = "all"
 workspace-default-features = "allow"
 external-default-features = "allow"
-# The GPUI toolkit was replaced by Qt (W-114i, D-034): it must not return
+# The GPUI toolkit was replaced by Qt (W-114i, D-034), and Qt by RUNE
+# (W-173i, D-042): GPUI must not return
 # by way of a dependency.
 deny = [
     { crate = "gpui-kit" },

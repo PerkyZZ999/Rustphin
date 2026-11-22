@@ -1,22 +1,21 @@
 # Privacy and local data
 
-This describes what the Qt interface (since W-114i, 2026-11-14) reads,
-writes and connects to, checked against the source on 2026-11-14. The
-privacy audit W-077a–h (2026-11-06 to 2026-11-08) was made on the earlier
-GPUI interface; its dated evidence is in VALIDATION.md. R-108 is accepted
-under decision D-018. Neither this inventory nor the earlier replay
+This describes what Rustphin on RUNE (since W-173i, 2026-11-21) reads,
+writes and connects to. The inventory was checked against the source of the
+Qt interface on 2026-11-14 (W-114i); the RUNE interface reads and writes the
+same files through the same `rustphin-view` and `rustphin-platform` code
+(the settings and each folder's view, the place groups and KDE's shared
+places, the thumbnail cache, the user's trash, the session's file clipboard,
+the recent folders and the saved tabs), as W-173b–h built and replayed it.
+The privacy audit W-077a–h (2026-11-06 to 2026-11-08) was made on the
+earlier GPUI interface; its dated evidence is in VALIDATION.md. R-108 is
+accepted under decision D-018. Neither this inventory nor the earlier replay
 guarantees secure erasure or the absence of network activity on every
 execution path.
 
-The RUNE interface being built beside the Qt one (W-173, D-042;
-`rustphin-rune`, not installed or shipped until the switch, W-173i) reads
-and writes the same files as the Qt interface, never files of its own: the
-settings and each folder's view, the place groups and KDE's shared places,
-the shared thumbnail cache, the user's trash and the session's file clipboard (as the Qt build uses them), and since 2026-11-21 the recent folders
-(`recent-locations.toml`, its visits recorded as the Qt build records
-them; the palette's **History: Clear recent folders** clears them). Since W-173h its start window also restores and saves the open tabs (`session.toml`), as the Qt build does; at its first window it reads that file and the recent folders to find batch renames left unfinished (their journals in those folders). Since W-173i it serves Rustphin's own
-single-instance name, `org.rustphin.Rustphin`, and `org.freedesktop.FileManager1` on the session bus. Its headless tests read and
-write none of these files.
+Rustphin serves its single-instance name, `org.rustphin.Rustphin`, and
+`org.freedesktop.FileManager1` on the session bus. Its headless tests read
+and write none of the user's files.
 
 ## Connections and external applications
 
@@ -29,9 +28,7 @@ enforces it: `async-net`, `http`, `reqwest`, `hyper`, `ureq`, `isahc`,
 network crates, which D-018 accepted as an exception, left with GPUI at
 W-114i; none of the banned crates is in `Cargo.lock`. Two indirect paths
 remain and are reviewed, not banned: `async-io` (through zbus) can open a
-TCP transport if the environment's D-Bus address names one, and Qt's QML
-module links Qt Network, although Rustphin's QML is loaded only from its own
-compiled resources. These are source and dependency findings, not proof
+TCP transport if the environment's D-Bus address names one,. These are source and dependency findings, not proof
 about every execution path.
 
 Local IPC is required: Wayland for display and the file clipboard; the
@@ -57,7 +54,7 @@ password.
 
 The W-077d traces (five application lifetimes, 60 socket calls, all
 AF_UNIX) were made on the GPUI build. No trace has been repeated on the Qt
-build: that its sockets are local only is not verified.
+or RUNE builds: that their sockets are local only is not verified.
 
 ## Data inventory and clearing
 
@@ -88,7 +85,7 @@ W-077g). A missing file is created on the first save.
 | `.rustphin-rename-journal` in a batch rename's folder | Original, staged and final names plus the file identity needed for recovery (W-071) | Removed after a successful rename or recovery. After an interruption it is kept, with the staged `.rustphin-part-rename-<n>` entries, and recovered at the next start (D-020) or with **Files: Recover original names after interruption**. Never delete recovery material as a privacy-cleanup shortcut. |
 | `.rustphin-part-…` entries in a destination folder | A copy, extraction or new file being written under its temporary name | Removed or renamed into place when the operation ends, fails or is stopped. One can remain after a crash or power loss; it holds a partial copy of the source. |
 | `$XDG_CACHE_HOME/rustphin/.extract-<pid>-<n>/` (default `~/.cache/…`) | Only while 7-Zip or unrar reads an archive libarchive cannot: the archive's unpacked content, in a private 0700 folder | Removed when the read ends, whether it succeeded or not. A crash during the read can leave it; remove it with Rustphin closed. |
-| stderr and any launcher capture | `tracing` diagnostics; warnings and errors can include paths even at the default `info` filter. Qt's own warnings go to the journal unless `QT_FORCE_STDERR_LOGGING=1` | Rustphin creates no log file. `RUSTPHIN_LOG` sets the filter. Captured stderr and the journal belong to the terminal, launcher or systemd; clear them there. Opt-in `RUSTPHIN_FRAME_LOG` and `RUSTPHIN_SCROLL_BENCH` lines contain timings and memory only. |
+| stderr and any launcher capture | `tracing` diagnostics; warnings and errors can include paths even at the default `info` filter.; RUNE's own warnings go to stderr too | Rustphin creates no log file. `RUSTPHIN_LOG` sets the filter. Captured stderr and the journal belong to the terminal, launcher or systemd; clear them there. Opt-in `RUSTPHIN_FRAME_LOG` and `RUSTPHIN_SCROLL_BENCH` lines contain timings and memory only. |
 
 ### Shared files Rustphin writes
 
@@ -132,11 +129,11 @@ saved.
   retry, protection of damaged and newer history files, and offline removal
   of the history and session files in a private home; W-077e–g verified
   ordered session saves, byte-safe session paths and protection of damaged
-  session files. The Qt interface reuses the same `rustphin-view` code for
-  history and sessions, but these replays have not been repeated on it.
+  session files. The Qt and RUNE interfaces reuse the same `rustphin-view` code for
+  history and sessions, but these replays have not been repeated on them.
 - Cross-process merging of saved files and flushing on immediate shutdown
   are not proved.
-- No connection trace has been made on the Qt build (see above).
+- No connection trace has been made on the Qt or RUNE builds (see above).
 - The protection of damaged settings and place-groups files was seen on
   screen (W-140); that of `views.toml` (W-143) and `window.toml` (W-160) is
   unit-tested only.

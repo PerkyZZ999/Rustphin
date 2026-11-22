@@ -1,7 +1,14 @@
-//! The recent folders the palette offers (W-114e): one history for the
-//! process, read and saved on its own thread (`rustphin_view::history`).
+//! The recent folders the palette offers (W-114e, W-173e): one history for
+//! the process, read, changed and saved on its own thread by
+//! `rustphin_view::history`, the same file the Qt build keeps (PRIVACY.md).
+//! Nothing is read or written until [`start`]; headless tests never call it,
+//! so they never touch the user's history.
 
-use std::{cell::RefCell, path::Path, sync::Arc};
+use std::{
+    cell::RefCell,
+    path::Path,
+    sync::{Arc, Mutex},
+};
 
 use rustphin_platform::remote::RemoteAddress;
 use rustphin_view::{
@@ -9,93 +16,70 @@ use rustphin_view::{
     location::Location,
 };
 
-use crate::post;
+/// What the worker last said: the folders and the palette's note.
+type Latest = Arc<Mutex<(Arc<Recent>, Option<String>)>>;
 
 struct State {
     commands: flume::Sender<HistoryCommand>,
-    locations: Arc<Recent>,
-    status: Option<String>,
+    latest: Latest,
 }
 
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
-fn with<R>(look: impl FnOnce(&mut State) -> R) -> R {
+/// Starts the worker, which reads the saved folders.
+pub fn start() {
     STATE.with(|state| {
         let mut state = state.borrow_mut();
-        let state = state.get_or_insert_with(|| State {
-            commands: history::spawn(|locations, status| {
-                post::on_qt(move || {
-                    STATE.with(|state| {
-                        if let Some(state) = state.borrow_mut().as_mut() {
-                            state.locations = locations;
-                            state.status = status;
-                        }
-                    });
-                });
-            }),
-            locations: Arc::default(),
-            status: None,
-        });
-        look(state)
-    })
-}
-
-/// Starts reading the history, so it is ready when the palette opens.
-pub fn start() {
-    with(|_| ());
-}
-
-/// Records a visit to the folder at `path` (a remote one by its address).
-pub fn visit(path: &Path) {
-    let location =
-        match crate::remote::address_of(path).and_then(|text| RemoteAddress::parse(&text)) {
-            Some(address) => Location::Remote(address),
-            None => Location::Folder(path.to_owned()),
-        };
-    with(|state| {
-        if let Err(error) = state.commands.send(HistoryCommand::Visit(location)) {
-            tracing::error!(%error, "recent-folder worker stopped");
+        if state.is_none() {
+            let latest = Latest::default();
+            let written = Arc::clone(&latest);
+            let commands = history::spawn(move |folders, status| {
+                if let Ok(mut latest) = written.lock() {
+                    *latest = (folders, status);
+                }
+            });
+            *state = Some(State { commands, latest });
         }
     });
+}
+
+/// Sends `command` to the worker, if it was started.
+fn send(command: HistoryCommand) {
+    STATE.with(|state| {
+        if let Some(state) = state.borrow().as_ref()
+            && state.commands.send(command).is_err()
+        {
+            eprintln!("rustphin: the recent-folder worker stopped");
+        }
+    });
+}
+
+/// Records a visit to `folder`; a folder under a remote mount by its
+/// address, as the Qt build records it.
+pub fn visit(folder: &Path) {
+    let location =
+        match crate::remote::address_of(folder).and_then(|text| RemoteAddress::parse(&text)) {
+            Some(address) => Location::Remote(address),
+            None => Location::Folder(folder.to_owned()),
+        };
+    send(HistoryCommand::Visit(location));
 }
 
 /// Forgets every recent folder.
 pub fn clear() {
-    with(|state| {
-        if let Err(error) = state.commands.send(HistoryCommand::Clear) {
-            tracing::error!(%error, "recent-folder worker stopped");
-        }
-    });
+    send(HistoryCommand::Clear);
 }
 
-/// The recent folders, newest first, and what the palette says about them.
+/// The recent folders, newest first, and what the palette says about them;
+/// none before [`start`].
 pub fn snapshot() -> (Arc<Recent>, Option<String>) {
-    with(|state| (Arc::clone(&state.locations), state.status.clone()))
-}
-
-/// Looks for batch renames a killed Rustphin left unfinished, in the
-/// saved tabs and recent folders, and restores their original names
-/// (D-020). Nothing is recovered while another Rustphin runs.
-pub fn recover_interrupted_renames() {
-    std::thread::spawn(|| {
-        let program = std::env::current_exe()
-            .ok()
-            .and_then(|path| {
-                path.file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-            })
-            .unwrap_or_else(|| "rustphin".to_owned());
-        let found = history::interrupted_renames(&program);
-        if found.is_empty() {
-            return;
-        }
-        post::on_qt(move || {
-            for directory in found {
-                let (request, words) = history::recovery(directory);
-                crate::hub::start_lasting(request, words.label, words.done);
-            }
-        });
-    });
+    STATE.with(|state| {
+        state
+            .borrow()
+            .as_ref()
+            .and_then(|state| state.latest.lock().ok().map(|latest| latest.clone()))
+            .unwrap_or_default()
+    })
 }

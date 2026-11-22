@@ -1,291 +1,153 @@
-//! The Settings dialog's object (W-106, W-114f): the pages come from
-//! `rustphin_view::settings_form` as JSON; each change goes through the
-//! shared store and every window takes it up.
+//! Settings on RUNE (W-106, W-114f, W-173f): a change made in the Settings
+//! window goes through the shared store (`prefs`), as the Qt app's
+//! `settings.rs` sends it: a change to the default view through the store's
+//! view epoch, starting at login through the autostart entry, keep-running
+//! to the service; then every window takes it up (`prefs::changed`). The
+//! pages and what a change means are `rustphin_view::settings_form`'s.
 
-// cxx-qt generates the unsafe FFI glue for the object; the bridge file
-// holds declarations only (AGENTS.md, D-034).
-#[allow(unsafe_code)]
-#[path = "settings_bridge.rs"]
-mod bridge;
+use rustphin_view::settings_form::{self, Applied, Facts, Page};
 
-pub use bridge::qobject;
+use crate::service::Service;
 
-use std::pin::Pin;
-
-use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::QString;
-use rustphin_view::{
-    location::Location,
-    settings_form::{self, Applied, Facts, Page, read_facts},
-    toolbar_items::available,
-};
-
-use crate::{preferences, prefs};
-
-/// Rustphin's licence, shown on the About page.
-const LICENCE: &str = include_str!("../../../LICENSE");
-
-/// The Rust side of `SettingsModel`.
-#[derive(Default)]
-pub struct SettingsModelRust {
-    page: i32,
-    pages: QString,
-    groups: QString,
-    toolbar: QString,
-    about: QString,
-    revision: i32,
-    facts: Facts,
+/// What the window does after a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum After {
+    /// Draw the page again.
+    Redraw,
+    /// Make Rustphin the default file manager, off the UI thread.
+    MakeDefault,
+    /// Change starting at login (`true`: start), off the UI thread.
+    Login(bool),
 }
 
-fn text(words: &str) -> QString {
-    QString::from(words)
+/// Changes row `key` to `value`; `facts` are the window's, the service is
+/// told when keep-running may have changed.
+pub fn set(
+    key: &str,
+    value: &str,
+    facts: &mut Facts,
+    service: Option<&rune::AppHandle<Service>>,
+) -> After {
+    match key {
+        "terminal-other" => {
+            facts.editing_terminal = true;
+            return After::Redraw;
+        }
+        "terminal-kde" => facts.editing_terminal = false,
+        "make-default" => return After::MakeDefault,
+        _ => {}
+    }
+    let applied = crate::prefs::with(|store| {
+        let mut applied = Applied::Nothing;
+        let change = |settings: &mut rustphin_view::settings::Settings| {
+            applied = settings_form::apply(settings, key, value, facts);
+        };
+        if settings_form::changes_default_view(key) {
+            store.update_default_view(change);
+        } else {
+            store.update(change);
+        }
+        applied
+    });
+    settled(applied, service)
 }
 
-impl qobject::SettingsModel {
-    fn start(mut self: Pin<&mut Self>, shown: &QString) {
-        self.as_mut().rust_mut().facts.shown_folder =
-            crate::qml_path::from_qml(shown).map(|shown| Location::Folder(shown).to_saved());
-        let pages: Vec<serde_json::Value> = Page::ALL
-            .iter()
-            .map(|page| {
-                serde_json::json!({
-                    "title": page.title(),
-                    "description": page.description(),
-                    "icon": page.icon(),
-                    "section": page.section(),
-                    "resettable": page.resettable(),
-                })
-            })
-            .collect();
-        self.as_mut()
-            .set_pages(text(&serde_json::Value::Array(pages).to_string()));
-        let about = serde_json::json!({
-            "version": env!("CARGO_PKG_VERSION"),
-            "settings": prefs::with(|store| store.saving()),
-        });
-        self.as_mut().set_about(text(&about.to_string()));
-        self.as_mut().refresh();
-        let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let facts = read_facts();
-            let _ = thread.queue(move |mut model| {
-                let shown = model.rust().facts.shown_folder.clone();
-                model.as_mut().rust_mut().facts = Facts {
-                    shown_folder: shown,
-                    ..facts
-                };
-                model.refresh();
-            });
-        });
-    }
-
-    /// Builds the page shown and the toolbar's list again.
-    fn refresh(mut self: Pin<&mut Self>) {
-        let page = Page::from_number(*self.page()).unwrap_or(Page::General);
-        let settings = prefs::settings();
-        let groups = settings_form::page(page, &settings, &self.rust().facts);
-        self.as_mut()
-            .set_groups(text(&serde_json::to_string(&groups).unwrap_or_default()));
-        let toolbar = settings.toolbar();
-        let items: Vec<serde_json::Value> = toolbar
-            .items
-            .iter()
-            .map(|(item, words)| {
-                serde_json::json!({
-                    "id": item.id(),
-                    "name": item.name(),
-                    "icon": item.icon().lucide_name(),
-                    "fixed": item.is_fixed(),
-                    "words": words,
-                    "canShowWords": item.can_show_words(),
-                })
-            })
-            .collect();
-        self.as_mut()
-            .set_toolbar(text(&serde_json::Value::Array(items).to_string()));
-        let next = self.revision().wrapping_add(1);
-        self.as_mut().set_revision(next);
-    }
-
-    fn choose_page(mut self: Pin<&mut Self>, page: i32) {
-        if Page::from_number(page).is_some() {
-            self.as_mut().set_page(page);
-            self.refresh();
-        }
-    }
-
-    fn set(mut self: Pin<&mut Self>, key: &QString, value: &QString) {
-        let (key, value) = (key.to_string(), value.to_string());
-        match key.as_str() {
-            "terminal-other" => {
-                self.as_mut().rust_mut().facts.editing_terminal = true;
-                return self.refresh();
-            }
-            "terminal-kde" => self.as_mut().rust_mut().facts.editing_terminal = false,
-            "make-default" => return self.make_default(),
-            _ => {}
-        }
-        let facts = self.rust().facts.clone();
+/// Reset `page` to its defaults.
+pub fn reset(page: Page, service: Option<&rune::AppHandle<Service>>) -> After {
+    let applied = crate::prefs::with(|store| {
         let mut applied = Applied::Nothing;
-        prefs::with(|store| {
-            let change = |settings: &mut rustphin_view::settings::Settings| {
-                applied = settings_form::apply(settings, &key, &value, &facts);
-            };
-            if settings_form::changes_default_view(&key) {
-                store.update_default_view(change);
-            } else {
-                store.update(change);
-            }
-        });
-        self.settled(applied);
-    }
-
-    /// Tells the windows, and the login entry when it changed.
-    fn settled(self: Pin<&mut Self>, applied: Applied) {
-        if let Applied::Login(on) = applied {
-            std::thread::spawn(move || {
-                if let Err(error) = rustphin_platform::autostart::set_for_this_program(on) {
-                    crate::hub::say(
-                        format!(
-                            "Could not change starting at login: {error}. Check ~/.config/autostart."
-                        ),
-                        true,
-                    );
-                }
-            });
+        let change = |settings: &mut rustphin_view::settings::Settings| {
+            applied = settings_form::reset(settings, page);
+        };
+        if page == Page::Views {
+            store.update_default_view(change);
+        } else {
+            store.update(change);
         }
-        if applied != Applied::Nothing {
-            preferences::changed();
-            crate::follow_keep_running();
-        }
-        self.refresh();
-    }
+        applied
+    });
+    settled(applied, service)
+}
 
-    fn make_default(mut self: Pin<&mut Self>) {
-        self.as_mut().rust_mut().facts.make_default = Some(String::new());
-        self.as_mut().refresh();
-        let shown = self.rust().facts.shown_folder.clone();
-        let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let facts = settings_form::make_default(shown);
-            let _ = thread.queue(move |mut model| {
-                model.as_mut().rust_mut().facts = facts;
-                model.refresh();
-            });
-        });
-    }
-
-    fn reset(self: Pin<&mut Self>) {
-        let page = Page::from_number(*self.page()).unwrap_or(Page::General);
-        let mut applied = Applied::Nothing;
-        prefs::with(|store| {
-            let change = |settings: &mut rustphin_view::settings::Settings| {
-                applied = settings_form::reset(settings, page);
-            };
-            if page == Page::Views {
-                store.update_default_view(change);
-            } else {
-                store.update(change);
-            }
-        });
-        self.settled(applied);
-    }
-
-    fn shortcuts(&self, search: &QString) -> QString {
-        let groups: Vec<serde_json::Value> = settings_form::shortcut_groups(&search.to_string())
-            .into_iter()
-            .map(|(category, list)| serde_json::json!({ "category": category, "shortcuts": list }))
-            .collect();
-        text(&serde_json::Value::Array(groups).to_string())
-    }
-
-    fn matching(&self, query: &QString) -> QString {
-        text(
-            &serde_json::to_string(&settings_form::matching_pages(&query.to_string()))
-                .unwrap_or_default(),
-        )
-    }
-
-    fn available(&self, search: &QString) -> QString {
-        let toolbar = prefs::settings().toolbar();
-        let items: Vec<serde_json::Value> = available(&toolbar, &search.to_string())
-            .iter()
-            .map(|item| serde_json::json!({ "name": item.name(), "icon": item.icon().lucide_name() }))
-            .collect();
-        text(&serde_json::Value::Array(items).to_string())
-    }
-
-    /// Changes the toolbar and saves it.
-    fn change_toolbar(
-        self: Pin<&mut Self>,
-        edit: impl FnOnce(&mut rustphin_view::toolbar_items::Toolbar),
-    ) {
-        let changed = prefs::update(|settings| {
+/// Changes the toolbar's items with `edit` and saves them.
+pub fn change_toolbar(
+    edit: impl FnOnce(&mut rustphin_view::toolbar_items::Toolbar),
+    service: Option<&rune::AppHandle<Service>>,
+) {
+    let changed = crate::prefs::with(|store| {
+        store.update(|settings| {
             let mut toolbar = settings.toolbar();
             edit(&mut toolbar);
             settings.set_toolbar(&toolbar);
-        });
-        self.settled(if changed.any {
+        })
+    });
+    settled(
+        if changed.any {
             Applied::Changed
         } else {
             Applied::Nothing
-        });
-    }
+        },
+        service,
+    );
+}
 
-    fn add_item(self: Pin<&mut Self>, search: &QString, index: i32, after: i32) -> i32 {
-        let toolbar = prefs::settings().toolbar();
-        let Some(item) = usize::try_from(index).ok().and_then(|index| {
-            available(&toolbar, &search.to_string())
-                .into_iter()
-                .nth(index)
-        }) else {
-            return -1;
-        };
-        let mut placed = None;
-        self.change_toolbar(|toolbar| placed = toolbar.add(item, usize::try_from(after).ok()));
-        placed.and_then(|at| i32::try_from(at).ok()).unwrap_or(-1)
-    }
-
-    fn remove_item(self: Pin<&mut Self>, index: i32) {
-        if let Ok(index) = usize::try_from(index) {
-            self.change_toolbar(|toolbar| {
-                toolbar.remove(index);
-            });
+/// Tells every window and the service of a change.
+fn settled(applied: Applied, service: Option<&rune::AppHandle<Service>>) -> After {
+    if applied != Applied::Nothing {
+        crate::prefs::changed();
+        if let Some(service) = service {
+            service.update(|service: &mut Service, _| service.follow_keep_running());
         }
     }
-
-    fn shift_item(self: Pin<&mut Self>, index: i32, delta: i32) -> i32 {
-        let Ok(index) = usize::try_from(index) else {
-            return -1;
-        };
-        let mut to = index;
-        self.change_toolbar(|toolbar| to = toolbar.shift(index, delta as isize));
-        i32::try_from(to).unwrap_or(-1)
+    match applied {
+        Applied::Login(on) => After::Login(on),
+        _ => After::Redraw,
     }
+}
 
-    fn set_words(self: Pin<&mut Self>, index: i32, words: bool) {
-        if let Ok(index) = usize::try_from(index) {
-            self.change_toolbar(|toolbar| toolbar.set_words(index, words));
-        }
-    }
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
 
-    fn licence(&self) -> QString {
-        text(LICENCE)
-    }
+    use rustphin_view::preferences::{Loaded, Store};
 
-    fn open_folder(&self) {
-        let folder = prefs::with(|store| {
-            store
-                .path()
-                .and_then(|path| path.parent().map(ToOwned::to_owned))
-        });
-        if let Some(folder) = folder {
-            std::thread::spawn(move || {
-                let _ = std::fs::create_dir_all(&folder);
-                if let Err(error) = rustphin_platform::apps::open_with_default(&folder) {
-                    crate::hub::say(error.to_string(), true);
-                }
-            });
-        }
+    use super::*;
+
+    #[test]
+    fn a_change_is_saved_bumps_the_revision_and_the_buttons_ask() {
+        crate::prefs::install(Store::new(Loaded::default()));
+        let mut facts = Facts::default();
+        let before = crate::prefs::revision();
+        assert_eq!(set("ask-trash", "true", &mut facts, None), After::Redraw);
+        assert!(crate::prefs::with(|store| store
+            .settings()
+            .confirmations()
+            .trash));
+        assert_ne!(crate::prefs::revision(), before, "the windows are told");
+        let now = crate::prefs::revision();
+        set("ask-trash", "true", &mut facts, None);
+        assert_eq!(crate::prefs::revision(), now, "no change, nothing told");
+        assert_eq!(
+            set("make-default", "", &mut facts, None),
+            After::MakeDefault
+        );
+        assert_eq!(set("terminal-other", "", &mut facts, None), After::Redraw);
+        assert!(facts.editing_terminal);
+        assert_eq!(
+            set("start-at-login", "true", &mut facts, None),
+            After::Login(true)
+        );
+        let epoch = crate::prefs::with(|store| store.view_epoch());
+        set("view-mode", "icons", &mut facts, None);
+        assert_ne!(
+            crate::prefs::with(|store| store.view_epoch()),
+            epoch,
+            "the default view's change goes through its epoch"
+        );
+        reset(Page::Confirmations, None);
+        assert!(
+            !crate::prefs::with(|store| store.settings().confirmations().trash),
+            "back to Dolphin's default: no question"
+        );
     }
 }

@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: Rustphin Charcoal
-description: Charcoal glass with a royal-blue accent on default buttons and glows for the Rustphin file manager on KDE Plasma Wayland (Qt 6 and QML). Adopted by the W-079 design pass from the HTML mockups in docs/mockup/; the tokens equal crates/rustphin-view/src/colors.rs and metrics.rs.
+description: Charcoal glass with a royal-blue accent on default buttons and glows for the Rustphin file manager on KDE Plasma Wayland (RUNE). Adopted by the W-079 design pass from the HTML mockups in docs/mockup/; the tokens equal crates/rustphin-view/src/colors.rs and metrics.rs.
 colors:
   # Surfaces over the compositor-blurred desktop (glass mode). Stacked: window, then chrome or content.
   window-glass: "rgba(20, 21, 22, 0.80)"
@@ -625,14 +625,14 @@ components:
 This is the design reference for Rustphin (D-017; its colours D-038). The tokens in the front
 matter are authoritative. `crates/rustphin-view/src/colors.rs` implements the
 colours (with the contrast tests) and `metrics.rs` the spacing, sizes and type
-scale; `crates/rustphin/src/tokens.rs` hands both to QML as the `Tokens`
-singleton (`Tokens.colors.<name>`, `Tokens.metrics.<name>`), and the screens in
-`crates/rustphin/qml/` draw with nothing else. Change this document first,
+scale; `crates/rustphin/src/theme.rs` hands both to RUNE (decoding the colours to
+RUNE's linear light), and the screens in `crates/rustphin/src/` draw with
+nothing else. Change this document first,
 then the tokens, and keep "Implementation status" true.
 
 Token names in code differ from the names here; the mapping is:
 
-| Here | `colors.rs` / QML | Here | `colors.rs` / QML |
+| Here | `colors.rs` / `theme.rs` | Here | `colors.rs` / `theme.rs` |
 |---|---|---|---|
 | `window-*` | `window` | `primary` | `button_primary` |
 | `chrome-*` | `chrome` | `primary-hover` | `button_primary_hover` |
@@ -943,7 +943,7 @@ Everything sits on a 4-pixel grid; use only the `spacing` tokens.
   at most (Settings). A question with many buttons grows to fit them.
 - **Settings (W-106, D-029, W-155; the maintainer's refined mockup of
   2026-11-15, kept to this document's 2 px corners, type scale and flat
-  depth):** a window of its own (`SettingsWindow.qml`, W-157), opened by
+  depth):** a window of its own (`settings_window`, W-157), opened by
   Ctrl+Shift+, and the palette's "Workspace: Settings…"; opening it again
   brings it forward. It belongs to the window that opened it (kept above
   it, closed with it) but does not block it, so a change is seen in the
@@ -1090,11 +1090,11 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   under the pointer; the active tab on `content` in `text`, with a 2 px
   `primary-bright` line along its top. A hairline after each tab. Close
   tooltip "Close tab (Ctrl+W)", "+" tooltip "New tab (Ctrl+T)".
-- **Icon buttons** (`IconButton.qml`): a 16 px Lucide icon in `text`
+- **Icon buttons** (`widgets::icon_button`): a 16 px Lucide icon in `text`
   (`text-disabled` when unavailable) on a 32 px square by default; `hover`
   under the pointer, `selection` while pressed or checked, a 2 px
   `primary-bright` ring on keyboard focus. Every one has a tooltip.
-- **Outlined buttons** (`OutlinedButton.qml`): 32 px, 12 px side padding,
+- **Outlined buttons** (`widgets::button`): 32 px, 12 px side padding,
   `body-md` in `text`, a 1 px `border-strong` outline; `hover` under the
   pointer, `selection` while pressed, a 2 px `primary-bright` ring on keyboard
   focus. An optional 16 px icon goes 8 px
@@ -1223,7 +1223,7 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   96 × 64 px in an icon cell and in Properties). Until ready, or if it cannot
   be made, the type icon stays. Settings, Views turns them off or limits the
   picture size.
-- **Context menu** (`JsonMenu.qml`, built from `menu::to_json`): 240 px,
+- **Context menu** (`menu`, built from `rustphin_view::menu`): 240 px,
   4 px inner padding. Items 32 px: a
   16 px Lucide icon (`text-muted`) or an application's own icon, the label in
   `body-md`, the key right-aligned in `data-sm` `text-muted`. The row under
@@ -1240,7 +1240,7 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   the entry when it does not fit below. Open with › lists the type's
   applications, then a hairline and `layout-grid` "Other application…",
   always there, even for a type no application lists (W-169).
-- **Application chooser** (`AppChooserDialog.qml`, W-169): Dolphin's "Other
+- **Application chooser** (`chooser`, W-169): Dolphin's "Other
   Application…". 640 px like batch rename, title row with `app-window`
   ("Open “name” with"); a 32 px search field with a `search` icon, which has
   the keyboard (Up and Down move the choice, Enter opens); the list on
@@ -1268,7 +1268,7 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   be; Cancel (Esc) and Compress (Enter), unavailable while the note is an
   error. A password question has a masked field focused at once and
   "Extract (Enter)".
-- **Actions palette** (`Palette.qml`): up to 640 px wide, 8 px padding, its
+- **Actions palette** (`palette`): up to 640 px wide, 8 px padding, its
   top edge under the toolbar, over the scrim. A 40 px search field on
   `content` with a 2 px `primary-bright` focus ring, a `search` icon and the
   placeholder "Search actions, places, tabs and recent folders…". Results
@@ -1284,7 +1284,7 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   button; questions and the problems list start with their title. The body
   scrolls between title and actions; the action row is on `chrome`. Text fields (`input`) are 32 px on `content` with a
   `border-strong` outline, `primary-bright` while focused.
-- **Drive Properties** (`DriveDialog.qml`, W-153): title "<name> —
+- **Drive Properties** (`drive_view`, W-153): title "<name> —
   Properties" with the drive's `usb` or `hard-drive` icon and a Close icon
   button. Header: the 48 px icon, the name in `body-md-strong` and the
   card's traits ("exFAT · Removable", or "Not mounted") in `body-sm`
@@ -1301,7 +1301,7 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   ("Read and write" or "Read only"), Encrypted, Drive (maker and model),
   Kind ("Solid-state drive" or "Hard disk"), Connection ("USB", "SD card
   reader"…), Removable. Close (Esc), the primary button; Enter closes too.
-- **Properties** (`PropertiesWindow.qml`, mockup 40, W-170, D-041): a
+- **Properties** (`properties`, mockup 40, W-170, D-041): a
   window of its own like Settings, one per entry, opening at 560 × 680 and
   resizable to 440 × 480, kept above the window that opened it, with
   Rustphin's title row ("<name> — Properties", the entry's outline icon,
@@ -1342,7 +1342,7 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   modified, a link's target). Never tags, rating or comment (D-041). The
   footer on `chrome`: the waiting changes, Close (Esc) and Apply (Enter),
   primary, available only while something waits.
-- **Batch rename** (`BatchDialog.qml`, mockups 15–16): 640 px, title row with
+- **Batch rename** (`op_dialogs`, mockups 15–16): 640 px, title row with
   `pencil`. Three modes (Replace, Pattern, Case) as a segmented row, the
   chosen one in `selection` with its `primary-bright` edge; the rule fields (Text to find and Replace with,
   Regular expression; Pattern with labelled Start and Step fields and "# is the
@@ -1352,7 +1352,7 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   one problem note above the preview. "Nothing would change. Edit the rule to
   give the files new names." is a neutral note. Rename (Enter) stays
   unavailable while there is a problem or nothing would change.
-- **Question dialogs** (`QuestionDialog.qml`, wording from
+- **Question dialogs** (`ops_view`, wording from
   `rustphin_view::questions`): an icon and the title, which states the
   question or the fact ("“IMG_4821.jpg” already exists", "Couldn't copy
   “IMG_4821.jpg”", "Run “setup.sh”?", "Move or copy?", "Delete for good?",
@@ -1366,19 +1366,19 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   Cancel is the Enter default (Dolphin focuses Cancel), Open (O) and Run (R);
   all three are outlined, since a filled button would claim Enter.
   Move or copy: Cancel (Esc), Copy here (C), Move here (Enter).
-- **Problems dialog** (`ProblemsDialog.qml`): opened by Details on the
+- **Problems dialog** (`ops_view`): opened by Details on the
   notice line after an operation left entries out, or from the keyboard by
   the palette's "Files: Show what the last operation left out" (which says
   "The last operation left nothing out." when that is so): "<operation>: what was
   left out" in `headline-sm`; one row per entry with its path in `data-md`
   and the reason in `body-sm` `text-muted`, scrolling past 384 px; an
   outlined Close.
-- **Checkboxes:** the Qt Quick Controls Basic indicator (`Check.qml`) in
+- **Checkboxes:** a box drawn by Rustphin in
   the design's colours, never the desktop colour scheme's: `content` fill,
   `border-strong` edge, `text` check, and a 2 px `primary-bright` outline on
   keyboard focus; the label is clickable. Selected text in any field takes
   `selection` and `on-selection` the same way.
-- **Activity line** (`NoticeBar.qml`): on `chrome-raised`: the operation's
+- **Activity line** (`ops_view`): on `chrome-raised`: the operation's
   icon in `text-muted` (`copy`, `move`, `trash`, `undo-2` for restoring,
   `pencil`, `package-open`, `file-archive`, `loader` otherwise), the sentence
   ("Copying 12 items to “Pictures”…", "(and N more)" while several run) in
@@ -1398,7 +1398,7 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
     only once three whole seconds were measured, the totals are known and
     the speed is not zero: "about 2 s left" (exact below 10 s, then in steps
     of 5 s), "about 3 min left", "about 1 h 20 min left" (steps of 5 min).
-- **Transfer dialog** (`TransferDialog.qml`, W-149): opened by Details on
+- **Transfer dialog** (`ops_view`, W-149): opened by Details on
   the activity line, or from the keyboard by the palette's "Files: Show
   running operations" (no key of its own); a dialog (480 px) titled "Running
   operations" over the dimmed window, with one card per operation shown
@@ -1419,8 +1419,8 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
     the highest second on the right in `text-muted` ("Peak 52.0 MiB/s");
   - under them the speed graph, 48 px high: one point per second for the
     last 60 seconds, newest on the right, drawn as a 1 px `progress` line
-    over a `track` baseline, scaled to its highest second. Drawn with Qt
-    Quick Shapes, with no chart library. The speed is always also written
+    over a `track` baseline, scaled to its highest second. Rasterized by `graph`
+    (RUNE draws no lines), with no chart library. The speed is always also written
     in figures, so the graph is never the only place it is shown.
 
   A card leaves when its operation ends; the dialog closes itself when the
@@ -1440,7 +1440,7 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   reports a problem or is waiting on something: a problem uses
   `error-surface` with an `error-border` outline and `triangle-alert` in
   `error`, and stays until dismissed.
-- **Blur status** (Main.qml): a 32 px `chrome` line over the activity and
+- **Blur status** (`app`): a 32 px `chrome` line over the activity and
   notice lines, shown only when the Look is Glass, `RUSTPHIN_OPAQUE` is not
   set and KWin offers no blur: an `info` icon in `text-muted`, "Background
   blur unavailable; using the opaque theme." in `body-md` `text-muted`, and
@@ -1466,7 +1466,7 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   `primary-bright` outline, the name in its list size, the stem selected
   (`selection` with `on-selection`). Enter or leaving the field keeps the name; Escape
   cancels.
-- **Tooltips** (`Tip.qml`): after 600 ms of hover, the label then the key in
+- **Tooltips** (RUNE's `help`): after 600 ms of hover, the label then the key in
   parentheses, in `body-md` `text` on `surface-raised` with a 1 px
   `border-strong` outline and 8 px padding; a long one wraps at 440 px. It
   opens 4 px below its control, centred under it, and is kept inside the
@@ -1477,7 +1477,7 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   A drop asks "Move or copy?" unless Ctrl (copy) or Shift (move) is held.
   Places are dragged as a `drag-chip` with the place's name.
 - **Rubber band:** a 1 px `primary-bright` outline over `hover`.
-- **Scrollbars** (`Scroller.qml`): a thumb 8 px thick, 2 px from the edge
+- **Scrollbars** (RUNE's scroll views): a thumb 8 px thick, 2 px from the edge
   it runs along, in `text-muted` at half opacity (65 % under the pointer,
   80 % while dragged), with no track; shown whenever there is more than
   fits: vertical in the details and icons views and in every list that
@@ -1548,9 +1548,9 @@ rules, the keyboard model and solid floating surfaces did not change.
 
 ## Implementation status
 
-The interface is Qt 6 and QML through cxx-qt (D-034, W-114, switched
-2026-11-14); `crates/rustphin/qml/` draws every screen above with the
-`Tokens` singleton, and the colours and sizes in the front matter are the
+The interface is RUNE (D-042, W-173, switched 2026-11-21 from Qt 6 and
+QML, D-034); `crates/rustphin/src/` draws every screen above with the tokens
+through `theme`, and the colours and sizes in the front matter are the
 values in `colors.rs` and `metrics.rs`. Built as described: the title bar
 and resize bands, the toolbar with Settings' items and `Toolbar::fit`, the
 location crumbs, the tab strip, split view with path bars, the places panel
@@ -1571,6 +1571,13 @@ dialog keeps this document's 2 px corners, type scale and flat depth.
 
 Where the build differs from this document today:
 
+- **Since the switch to RUNE (W-173i):** tooltips and scrollbars are RUNE's
+  own (`help`, its scroll views); their delay, size and colours were not
+  checked against this document. The screens were compared with the Qt
+  build while it was built (W-173b–h) but not yet with the mockups
+  (UI_SCENARIOS.md, "Mockup comparison"). Menus are drawn inside the window,
+  so a menu near an edge stays within it.
+
 - **Settings in a narrow window:** below 720 px (`size::SETTINGS_NARROW`)
   the page list is a row of tabs over the page (icon and name, the chosen
   one with the accent edge under it); Left and Right move between them and
@@ -1585,7 +1592,7 @@ Where the build differs from this document today:
 - **Title bar menu:** right-clicking Rustphin's own title bar opens KWin's
   window menu by asking KWin for its "Window Operations Menu" shortcut over
   D-Bus (the maintainer's choice, 2026-11-15). KWin places that menu at the
-  window's top-left corner, not under the pointer; Qt has no public call
+  window's top-left corner, not under the pointer; KWin offers no public call
   that would place it there.
 
 Carried over and implemented: the palette's **Recover original names after

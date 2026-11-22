@@ -1,144 +1,38 @@
-//! The places panel as a QML list model (W-114e): KDE's shared places
-//! (`user-places.xbel`) with Rustphin's own groups (D-008, W-105), the
-//! Remote section, and the storage volumes from UDisks2 with their usage.
-//! Files are read and written on other threads; the rows, what they show
-//! and what every key, menu entry, drop and rename does are decided by
-//! `rustphin_view::places_panel::PlacesPanel` (W-127), whose effects this
-//! adapter carries out.
-
-// cxx-qt generates the unsafe FFI glue for the model; the bridge file
-// holds declarations only (AGENTS.md, D-034).
-#[allow(unsafe_code)]
-#[path = "places_bridge.rs"]
-mod bridge;
-
-pub use bridge::qobject;
+//! The places panel on RUNE (W-173e): KDE's shared places, Rustphin's own
+//! groups (D-008) and the volumes, drawn from `rustphin_view::places_panel`.
+//! The panel decides everything and returns `Effect`s; this adapter reads and
+//! writes the files and asks UDisks2 on worker threads, posting the answers
+//! back to the window (`post`), as the Qt app's `places.rs` does.
 
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    pin::Pin,
     sync::Arc,
     time::Duration,
 };
 
-use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
+use rune::{Color, El, col, el, icon, row, text};
 use rustphin_core::{Fs as _, RealFs, WatchGuard};
 use rustphin_platform::{
     config,
     devices::{self, Device, Devices, NoDevices, UDisks2},
     places::{EMPTY, Place, Places},
-    remote::network_folder_address,
     xdg,
 };
 use rustphin_view::{
-    commands::{self, Action},
-    drive_properties,
+    commands::PlacesCommand,
     groups::GroupsFile,
-    places_panel::{
-        Effect, Opening, PlacesEdit, PlacesPanel, Row, device_name, icon_for, is_shown,
-    },
+    metrics::{size, space, text as type_size},
+    places_panel::{Effect, Opening, PlacesEdit, PlacesPanel, RowKind, RowView, device_name},
     saved_file::SavedFile,
-    settings::PlacesChoice,
+    settings::DriveStyle,
 };
 
-use crate::{hub, prefs, qml_path};
+use crate::{app::Ui, icons, post::Poster};
 
-/// How long a burst of changes to the places file or the volumes settles.
+/// How long the places file and the volumes settle before they are read
+/// again after a change.
 const RELOAD_DELAY: Duration = Duration::from_millis(300);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Role {
-    Kind = 0x100,
-    Title,
-    Icon,
-    Current,
-    Hidden,
-    Collapsed,
-    Detail,
-    Usage,
-    Busy,
-    Focused,
-    Renaming,
-    Grouped,
-    Figures,
-    Percent,
-    NearlyFull,
-    Description,
-    Facts,
-    Ejectable,
-    Mountable,
-    Subheading,
-}
-
-thread_local! {
-    /// The volumes last listed, for naming the one a folder is on.
-    static VOLUMES: std::cell::RefCell<Vec<Device>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// The name of the listed volume mounted at `mount`, as the places panel
-/// shows it; none for a filesystem that is not a listed volume.
-pub fn volume_name(mount: &std::path::Path) -> Option<String> {
-    VOLUMES.with(|volumes| {
-        rustphin_view::places_panel::volume_at(&volumes.borrow(), mount)
-            .map(rustphin_view::places_panel::device_name)
-    })
-}
-
-impl Role {
-    const ALL: [Role; 20] = [
-        Role::Kind,
-        Role::Title,
-        Role::Icon,
-        Role::Current,
-        Role::Hidden,
-        Role::Collapsed,
-        Role::Detail,
-        Role::Usage,
-        Role::Busy,
-        Role::Focused,
-        Role::Renaming,
-        Role::Grouped,
-        Role::Figures,
-        Role::Percent,
-        Role::NearlyFull,
-        Role::Description,
-        Role::Facts,
-        Role::Ejectable,
-        Role::Mountable,
-        Role::Subheading,
-    ];
-
-    fn from_number(number: i32) -> Option<Role> {
-        Role::ALL.into_iter().find(|role| *role as i32 == number)
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Role::Kind => "kind",
-            Role::Title => "title",
-            Role::Icon => "icon",
-            Role::Current => "current",
-            Role::Hidden => "placeHidden",
-            Role::Collapsed => "collapsed",
-            Role::Detail => "detail",
-            Role::Usage => "usage",
-            Role::Busy => "busy",
-            Role::Focused => "focused",
-            Role::Renaming => "renaming",
-            Role::Grouped => "grouped",
-            Role::Figures => "figures",
-            Role::Percent => "percent",
-            Role::NearlyFull => "nearlyFull",
-            Role::Description => "description",
-            Role::Facts => "facts",
-            Role::Ejectable => "ejectable",
-            Role::Mountable => "mountable",
-            Role::Subheading => "subheading",
-        }
-    }
-}
 
 /// The time now, in seconds since the Unix epoch; KDE builds identifiers from it.
 fn now() -> u64 {
@@ -147,49 +41,38 @@ fn now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-/// The Rust side of `PlacesModel`.
-pub struct PlacesModelRust {
-    count: i32,
-    has_places: bool,
-    focus_row: i32,
-    renaming_row: i32,
-    rename_text: QString,
-    devices_note: QString,
-    menu: QString,
-    width: i32,
-    /// A drive's Properties shown, as JSON; empty when none (W-153).
-    drive: QString,
-    /// How each drive is drawn: `bars`, `compact` or `rings` (W-159).
-    drive_style: QString,
-
-    started: bool,
+/// The places panel's adapter state.
+pub struct PlacesSide {
+    /// The panel: places, groups, volumes and what is going on.
+    pub panel: PlacesPanel,
     places_path: Option<PathBuf>,
     groups_path: Option<PathBuf>,
     groups_file: GroupsFile,
     places_load: u64,
-    places_notice: Option<String>,
-    panel: PlacesPanel,
-    /// The rows the view was last told of; the panel's rows once laid out.
-    shown: Vec<Row>,
-    device_service: Arc<dyn Devices>,
+    devices: Arc<dyn Devices>,
     _watch: Option<WatchGuard>,
+    /// The panel's width, from Settings.
+    pub width: f32,
+    /// The name being edited in place (F2, Rename…, a new group).
+    pub rename: Option<rune::TextEdit>,
+    /// What the name field edits in the frame it closes in.
+    rename_spare: rune::TextEdit,
+    /// Where the menu the panel is opening goes, in window points.
+    menu_at: (f32, f32),
+    /// Reads the places and groups files and watches them; off in tests
+    /// unless they give their own files.
+    live: bool,
+    /// Asks UDisks2 for the volumes; never in tests (the user's own drives).
+    with_devices: bool,
 }
 
-impl Default for PlacesModelRust {
-    fn default() -> Self {
-        let choice = prefs::settings().places();
+impl PlacesSide {
+    /// The panel as Settings chooses it; nothing is read until [`start`].
+    pub fn new() -> Self {
+        let choice = crate::prefs::with(|store| store.settings().places());
+        let width = choice.width as f32;
         Self {
-            count: 0,
-            has_places: false,
-            focus_row: -1,
-            renaming_row: -1,
-            rename_text: QString::default(),
-            devices_note: QString::default(),
-            menu: QString::default(),
-            width: i32::try_from(choice.width).unwrap_or(240),
-            drive: QString::default(),
-            drive_style: QString::from(choice.drive_style.id()),
-            started: false,
+            panel: PlacesPanel::new(choice, xdg::home()),
             places_path: xdg::data_dirs()
                 .into_iter()
                 .next()
@@ -197,388 +80,195 @@ impl Default for PlacesModelRust {
             groups_path: config::config_dir().map(|dir| dir.join("place-groups.toml")),
             groups_file: GroupsFile::default(),
             places_load: 0,
-            places_notice: None,
-            panel: {
-                let mut panel = PlacesPanel::new(choice, xdg::home());
-                // The units the cards are first written in, so a change
-                // in Settings is seen as one.
-                let _ = panel.set_units(prefs::settings().formats().1);
-                // The Trash place is marked while its folder is shown.
-                panel.set_trash_folder(
-                    crate::hub::with(|hub| hub.trash())
-                        .map(|trash| trash.home_trash().join("files")),
-                );
-                panel
-            },
-            shown: Vec::new(),
-            device_service: Arc::new(NoDevices),
+            devices: Arc::new(NoDevices),
             _watch: None,
+            width,
+            rename: None,
+            rename_spare: rune::TextEdit::new(String::new()),
+            menu_at: (0.0, 0.0),
+            live: true,
+            with_devices: true,
+        }
+    }
+
+    /// The panel over the places and groups files at these paths, with no
+    /// device service: what tests use for the places panel itself.
+    #[cfg(test)]
+    pub fn over(places: PathBuf, groups: PathBuf) -> Self {
+        Self {
+            places_path: Some(places),
+            groups_path: Some(groups),
+            with_devices: false,
+            ..Self::new()
+        }
+    }
+
+    /// The panel with no files read and no device service: what tests use.
+    #[cfg(test)]
+    pub fn detached() -> Self {
+        Self {
+            places_path: None,
+            groups_path: None,
+            live: false,
+            with_devices: false,
+            ..Self::new()
         }
     }
 }
 
-impl PlacesModelRust {
-    /// Where `row` is shown, or -1.
-    fn position(&self, row: Option<&Row>) -> i32 {
-        row.and_then(|row| self.shown.iter().position(|shown| shown == row))
-            .and_then(|at| i32::try_from(at).ok())
-            .unwrap_or(-1)
+/// Reads the places, the groups and the volumes, and watches the places file
+/// and UDisks2 for changes.
+pub fn start(ui: &mut Ui, poster: &Poster) {
+    if !ui.places.live {
+        return;
     }
-}
-
-fn text(words: &str) -> QString {
-    QString::from(words)
-}
-
-/// The places the palette offers, as JSON: each shown folder's title,
-/// `file://` URI (which keeps every byte) and icon.
-pub fn palette_entries(places: &[Place]) -> serde_json::Value {
-    places
-        .iter()
-        .filter(|place| is_shown(place, false))
-        .filter_map(|place| {
-            Some(serde_json::json!({
-                "title": place.title,
-                "uri": rustphin_platform::uri::file_uri(place.path.as_ref()?),
-                "icon": icon_for(place),
-            }))
-        })
-        .collect()
-}
-
-/// A row number from QML; none when negative.
-fn at(row: i32) -> Option<usize> {
-    usize::try_from(row).ok()
-}
-
-impl qobject::PlacesModel {
-    fn row_count(&self, _parent: &QModelIndex) -> i32 {
-        *self.count()
-    }
-
-    fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let rust = self.rust();
-        let view = at(index.row())
-            .and_then(|at| rust.shown.get(at))
-            .and_then(|row| rust.panel.view(row));
-        let (Some(view), Some(role)) = (view, Role::from_number(role)) else {
-            return QVariant::default();
-        };
-        let words = |words: &str| QVariant::from(&QString::from(words));
-        match role {
-            Role::Kind => words(view.kind.name()),
-            Role::Title => words(&view.title),
-            Role::Icon => words(view.icon),
-            Role::Current => QVariant::from(&view.current),
-            Role::Hidden => QVariant::from(&view.hidden),
-            Role::Collapsed => QVariant::from(&view.collapsed),
-            Role::Detail => words(&view.detail),
-            Role::Usage => QVariant::from(&view.usage),
-            Role::Busy => QVariant::from(&view.busy),
-            Role::Focused => QVariant::from(&view.focused),
-            Role::Renaming => QVariant::from(&view.renaming),
-            Role::Grouped => QVariant::from(&view.grouped),
-            Role::Figures => words(&view.figures),
-            Role::Percent => words(&view.percent),
-            Role::NearlyFull => QVariant::from(&view.nearly_full),
-            Role::Description => words(&view.description),
-            // One line per figure, its label and value apart by a tab.
-            Role::Facts => words(
-                &view
-                    .facts
-                    .iter()
-                    .map(|(label, value)| format!("{label}\t{value}"))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            ),
-            Role::Ejectable => QVariant::from(&view.ejectable),
-            Role::Mountable => QVariant::from(&view.mountable),
-            Role::Subheading => words(view.subheading),
-        }
-    }
-
-    fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
-        let mut roles = QHash::<QHashPair_i32_QByteArray>::default();
-        for role in Role::ALL {
-            roles.insert(role as i32, QByteArray::from(role.name()));
-        }
-        roles
-    }
-
-    /// Carries out what the panel decided, in order.
-    fn apply(mut self: Pin<&mut Self>, effects: Vec<Effect>) {
-        for effect in effects {
-            match effect {
-                Effect::Relayout => self.as_mut().relayout(),
-                Effect::Focus => self.as_mut().focus_changed(),
-                Effect::Rename(name) => self.as_mut().rename_opened(&name),
-                Effect::Menu(json) => self.as_mut().set_menu(text(&json)),
-                Effect::SaveGroups => self.save_groups(),
-                Effect::EditPlaces(edit) => self.as_mut().edit_places(edit),
-                Effect::Open { opening, new_tab } => self.as_mut().open(opening, new_tab),
-                Effect::Mount(device) => self.as_mut().mount_device(device, None),
-                Effect::Unmount(device) => self.as_mut().remove_device(device, false),
-                Effect::SafelyRemove(device) => self.as_mut().remove_device(device, true),
-                // Clipboard text: a path outside UTF-8 is shown with
-                // replacement characters, as the views' Copy location does.
-                Effect::CopyLocation(path) => self
-                    .as_mut()
-                    .copy_text(QString::from(path.to_string_lossy().as_ref())),
-                Effect::ShowHidden(show) => {
-                    prefs::update(|settings| {
-                        let choice = settings.places();
-                        settings.set_places(PlacesChoice {
-                            show_hidden: show,
-                            ..choice
-                        });
-                    });
-                    crate::preferences::changed();
-                }
-                Effect::DriveProperties(device) => self.as_mut().show_drive(device),
-                Effect::Say(words) => hub::say(words, false),
-            }
-        }
-    }
-
-    /// Lays the rows out again, or redraws them where they are.
-    fn relayout(mut self: Pin<&mut Self>) {
-        let rows = self.rust().panel.rows().to_vec();
-        // The same rows (a write of our own came back through the watch):
-        // redraw them in place. A reset would rebuild the delegates and
-        // end a rename in progress, as if its field had lost focus.
-        if rows == self.rust().shown {
-            self.as_mut().redraw_all();
-            return self.after_layout();
-        }
-        self.as_mut().begin_reset_model();
-        {
-            let mut rust = self.as_mut().rust_mut();
-            rust.count = i32::try_from(rows.len()).unwrap_or(i32::MAX);
-            rust.shown = rows;
-        }
-        self.as_mut().end_reset_model();
-        self.as_mut().count_changed();
-        self.after_layout();
-    }
-
-    /// Every row's data changed, its position did not.
-    fn redraw_all(mut self: Pin<&mut Self>) {
-        self.as_mut().redraw_role(None);
-    }
-
-    /// One role of every row changed (all roles with `None`).
-    fn redraw_role(mut self: Pin<&mut Self>, role: Option<Role>) {
-        let last = *self.count() - 1;
-        if last >= 0 {
-            let first = self.index(0, 0, &QModelIndex::default());
-            let last = self.index(last, 0, &QModelIndex::default());
-            let roles: cxx_qt_lib::QList<i32> = role.map(|role| role as i32).into_iter().collect();
-            self.as_mut().data_changed(&first, &last, &roles);
-        }
-    }
-
-    /// What follows laying the rows out: the focused and renamed rows, the
-    /// notes, and a group just made opening its name field.
-    fn after_layout(mut self: Pin<&mut Self>) {
-        let rust = self.rust();
-        let has_places = rust.panel.has_places();
-        let focus = rust.position(rust.panel.focused());
-        let renaming = rust.position(rust.panel.renaming());
-        let note = rust.panel.devices_note();
-        self.as_mut().set_has_places(has_places);
-        self.as_mut().set_focus_row(focus);
-        self.as_mut().set_renaming_row(renaming);
-        self.as_mut().set_devices_note(text(note));
-        // A group made a moment ago is named straight away.
-        let effects = self.as_mut().rust_mut().panel.laid_out();
-        self.apply(effects);
-    }
-
-    /// Redraws which row has the keyboard, without laying rows out again
-    /// (a reset would drop a press in progress).
-    fn focus_changed(mut self: Pin<&mut Self>) {
-        let at = self.rust().position(self.rust().panel.focused());
-        self.as_mut().set_focus_row(at);
-        self.redraw_role(Some(Role::Focused));
-    }
-
-    /// The name field opens on the panel's renamed row with `name` in it.
-    fn rename_opened(mut self: Pin<&mut Self>, name: &str) {
-        let at = self.rust().position(self.rust().panel.renaming());
-        self.as_mut().set_rename_text(text(name));
-        self.as_mut().set_renaming_row(at);
-        if at >= 0 && at < *self.count() {
-            let index = self.index(at, 0, &QModelIndex::default());
-            let roles: cxx_qt_lib::QList<i32> = std::iter::once(Role::Renaming as i32).collect();
-            self.as_mut().data_changed(&index, &index, &roles);
-        }
-    }
-
-    fn start(mut self: Pin<&mut Self>) {
-        if self.rust().started {
-            return;
-        }
-        self.as_mut().rust_mut().started = true;
-        // The places file's folder is watched: KDE replaces the file.
-        let (changed, changes) = flume::unbounded::<()>();
-        let watch = self
-            .rust()
-            .places_path
-            .as_deref()
-            .and_then(Path::parent)
-            .and_then(|folder| {
-                RealFs
-                    .watch(
-                        folder,
-                        Box::new(move || {
-                            let _ = changed.send(());
-                        }),
-                    )
-                    .ok()
-            });
-        self.as_mut().rust_mut()._watch = watch;
-        let watched = self.rust().places_path.clone();
-        let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let signature = || {
-                watched
-                    .as_deref()
-                    .and_then(|path| RealFs.info(path).ok())
-                    .map(|info| (info.size, info.modified_ns, info.inode))
-            };
-            let mut seen = None;
+    let (changed, changes) = flume::unbounded::<()>();
+    ui.places._watch = ui
+        .places
+        .places_path
+        .as_deref()
+        .and_then(Path::parent)
+        .and_then(|folder| {
+            RealFs
+                .watch(
+                    folder,
+                    Box::new(move || {
+                        let _ = changed.send(());
+                    }),
+                )
+                .ok()
+        });
+    let reloads = poster.clone();
+    let _ = std::thread::Builder::new()
+        .name("rustphin-places-watch".into())
+        .spawn(move || {
             while changes.recv().is_ok() {
                 std::thread::sleep(RELOAD_DELAY);
                 while changes.try_recv().is_ok() {}
-                let now = Some(signature());
-                if now == seen {
-                    continue;
-                }
-                seen = now;
-                if thread.queue(|model| model.reload()).is_err() {
+                if !reloads.post(reload) {
                     break;
                 }
             }
         });
-        self.as_mut().load_groups();
-        self.as_mut().reload();
-        self.connect_devices();
+    load_groups(ui);
+    reload(ui);
+    if ui.places.with_devices {
+        connect_devices(poster);
     }
+}
 
-    fn load_groups(self: Pin<&mut Self>) {
-        let Some(path) = self.rust().groups_path.clone() else {
-            return;
-        };
-        let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let read = config::read(&path);
-            let _ = thread.queue(move |mut model| {
-                // Changes are not written until the file has been read, nor
-                // over a file that could not be used (W-140).
-                let (groups, issue) = model.as_mut().rust_mut().groups_file.loaded(read);
-                if let Some(issue) = issue {
-                    tracing::warn!(%issue, "the place groups file is kept for this run");
-                    hub::say(issue.notice(SavedFile::Groups), true);
-                }
-                if let Some(groups) = groups {
-                    let effects = model.as_mut().rust_mut().panel.set_groups(groups);
-                    model.apply(effects);
-                }
-            });
-        });
+fn load_groups(ui: &mut Ui) {
+    let Some(path) = ui.places.groups_path.clone() else {
+        return;
+    };
+    ui.poster().spawn(
+        "rustphin-groups",
+        move || config::read(&path),
+        |ui, read| {
+            // Changes are not written until the file has been read, nor over a
+            // file that could not be used (W-140).
+            let (groups, issue) = ui.places.groups_file.loaded(read);
+            if let Some(issue) = issue {
+                ui.say(issue.notice(SavedFile::Groups), true);
+            }
+            if let Some(groups) = groups {
+                let effects = ui.places.panel.set_groups(groups);
+                apply(ui, effects);
+            }
+        },
+    );
+}
+
+fn save_groups(ui: &Ui) {
+    if !ui.places.groups_file.may_save() {
+        return;
     }
-
-    fn save_groups(&self) {
-        if !self.rust().groups_file.may_save() {
-            return;
-        }
-        let Some(path) = self.rust().groups_path.clone() else {
-            return;
-        };
-        let text = self.rust().panel.groups().to_toml();
-        std::thread::spawn(move || {
+    let Some(path) = ui.places.groups_path.clone() else {
+        return;
+    };
+    let text = ui.places.panel.groups().to_toml();
+    let _ = std::thread::Builder::new()
+        .name("rustphin-groups-save".into())
+        .spawn(move || {
             if let Err(error) = config::write_atomic(&path, text.as_bytes()) {
-                tracing::warn!(%error, path = %path.display(), "could not save the place groups");
+                eprintln!("rustphin: could not save the place groups: {error}");
             }
         });
-    }
+}
 
-    fn reload(mut self: Pin<&mut Self>) {
-        let Some(path) = self.rust().places_path.clone() else {
-            return;
-        };
-        let load = self.rust().places_load.wrapping_add(1);
-        self.as_mut().rust_mut().places_load = load;
-        let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let read = config::read(&path)
+fn reload(ui: &mut Ui) {
+    let Some(path) = ui.places.places_path.clone() else {
+        return;
+    };
+    ui.places.places_load = ui.places.places_load.wrapping_add(1);
+    let load = ui.places.places_load;
+    ui.poster().spawn(
+        "rustphin-places",
+        move || {
+            config::read(&path)
                 .map_err(|error| error.to_string())
                 .and_then(|text| {
                     Places::parse(&text.unwrap_or_else(|| EMPTY.to_owned()))
                         .map_err(|error| error.to_string())
-                });
-            let _ = thread.queue(move |mut model| {
-                if model.rust().places_load != load {
-                    return;
+                })
+        },
+        move |ui, read| {
+            if ui.places.places_load != load {
+                return;
+            }
+            match read {
+                Ok(places) => {
+                    let places: Vec<Place> = places.places().cloned().collect();
+                    let effects = ui.places.panel.set_places(places);
+                    apply(ui, effects);
                 }
-                match read {
-                    Ok(places) => {
-                        model.as_mut().rust_mut().places_notice = None;
-                        let places: Vec<Place> = places.places().cloned().collect();
-                        let effects = model.as_mut().rust_mut().panel.set_places(places);
-                        model.apply(effects);
-                    }
-                    Err(error) => {
-                        let message = format!(
-                            "Could not update places: {error}. Your bookmarks have not been changed. Repair or restore user-places.xbel to reload them."
-                        );
-                        if model.rust().places_notice.as_ref() != Some(&message) {
-                            tracing::warn!(%error, "the places file could not be read");
-                            model.as_mut().rust_mut().places_notice = Some(message.clone());
-                            hub::say(message, true);
-                        }
-                    }
-                }
-            });
-        });
-    }
+                Err(error) => ui.say(
+                    format!(
+                        "Could not update places: {error}. Your bookmarks have not been changed. Repair or restore user-places.xbel to reload them."
+                    ),
+                    true,
+                ),
+            }
+        },
+    );
+}
 
-    /// Changes the shared places file on another thread, tells the panel,
-    /// then reads the file again.
-    fn edit_places(self: Pin<&mut Self>, edit: PlacesEdit) {
-        let Some(path) = self.rust().places_path.clone() else {
-            return;
-        };
-        let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let written = (|| {
-                let text = config::read(&path)
-                    .map_err(|error| error.to_string())?
-                    .unwrap_or_else(|| EMPTY.to_owned());
-                let places = Places::parse(&text).map_err(|error| error.to_string())?;
-                let (new_text, added) = edit
-                    .apply(&places, now())
-                    .map_err(|error| error.to_string())?;
-                if new_text != text {
-                    config::write_atomic(&path, new_text.as_bytes())
-                        .map_err(|error| error.to_string())?;
-                }
-                Ok::<_, String>(added)
-            })();
-            let _ = thread.queue(move |mut model| match written {
-                Ok(added) => {
-                    let effects = model.as_mut().rust_mut().panel.edited(&edit, added);
-                    model.as_mut().apply(effects);
-                    model.reload();
-                }
-                Err(error) => hub::say(format!("The places could not be changed: {error}."), true),
-            });
-        });
-    }
+/// Changes the shared places file on a worker, tells the panel, then reads
+/// the file again.
+fn edit_places(ui: &mut Ui, edit: PlacesEdit) {
+    let Some(path) = ui.places.places_path.clone() else {
+        return;
+    };
+    let applied = edit.clone();
+    ui.poster().spawn(
+        "rustphin-places-edit",
+        move || {
+            let text = config::read(&path)
+                .map_err(|error| error.to_string())?
+                .unwrap_or_else(|| EMPTY.to_owned());
+            let places = Places::parse(&text).map_err(|error| error.to_string())?;
+            let (new_text, added) = edit
+                .apply(&places, now())
+                .map_err(|error| error.to_string())?;
+            config::write_atomic(&path, new_text.as_bytes()).map_err(|error| error.to_string())?;
+            Ok::<_, String>(added)
+        },
+        move |ui, written| match written {
+            Ok(added) => {
+                let effects = ui.places.panel.edited(&applied, added);
+                apply(ui, effects);
+                reload(ui);
+            }
+            Err(error) => ui.say(format!("The places could not be changed: {error}."), true),
+        },
+    );
+}
 
-    fn connect_devices(self: Pin<&mut Self>) {
-        let thread = self.qt_thread();
-        std::thread::spawn(move || {
+fn connect_devices(poster: &Poster) {
+    let posts = poster.clone();
+    let _ = std::thread::Builder::new()
+        .name("rustphin-devices".into())
+        .spawn(move || {
             let (changed, changes) = flume::unbounded::<()>();
             let service = UDisks2::connect().and_then(|service| {
                 service.watch(Box::new(move || {
@@ -589,37 +279,38 @@ impl qobject::PlacesModel {
             match service {
                 Ok(service) => {
                     let service: Arc<dyn Devices> = Arc::new(service);
-                    if thread
-                        .queue(move |mut model| {
-                            model.as_mut().rust_mut().device_service = service;
-                            model.reload_devices();
-                        })
-                        .is_err()
-                    {
+                    if !posts.post(move |ui| {
+                        ui.places.devices = service;
+                        reload_devices(ui);
+                    }) {
                         return;
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "no device service; volumes are not listed");
-                    let _ = thread.queue(|model| model.devices_failed());
+                    eprintln!("rustphin: no device service; volumes are not listed: {error}");
+                    posts.post(|ui| {
+                        let effects = ui.places.panel.devices_failed();
+                        apply(ui, effects);
+                    });
                     return;
                 }
             }
             while changes.recv().is_ok() {
                 std::thread::sleep(RELOAD_DELAY);
                 while changes.try_recv().is_ok() {}
-                if thread.queue(|model| model.reload_devices()).is_err() {
+                if !posts.post(reload_devices) {
                     break;
                 }
             }
         });
-    }
+}
 
-    fn reload_devices(self: Pin<&mut Self>) {
-        let service = self.rust().device_service.clone();
-        let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let listed = service.list().map(|devices| {
+fn reload_devices(ui: &mut Ui) {
+    let service = ui.places.devices.clone();
+    ui.poster().spawn(
+        "rustphin-volumes",
+        move || {
+            service.list().map(|devices| {
                 let usage: HashMap<String, (u64, u64)> = devices
                     .iter()
                     .filter_map(|device| {
@@ -628,366 +319,1162 @@ impl qobject::PlacesModel {
                     })
                     .collect();
                 (devices, usage)
-            });
-            let _ = thread.queue(move |mut model| match listed {
-                Ok((devices, usage)) => {
-                    VOLUMES.with(|volumes| volumes.replace(devices.clone()));
-                    let effects = model.as_mut().rust_mut().panel.set_devices(devices, usage);
-                    model.apply(effects);
+            })
+        },
+        |ui, listed| {
+            let effects = match listed {
+                Ok((devices, usage)) => ui.places.panel.set_devices(devices, usage),
+                Err(_) => ui.places.panel.devices_failed(),
+            };
+            apply(ui, effects);
+        },
+    );
+}
+
+/// Carries out what the panel decided, in order.
+pub fn apply(ui: &mut Ui, effects: Vec<Effect>) {
+    for effect in effects {
+        match effect {
+            // Rows are drawn from the panel each frame; nothing to lay out.
+            Effect::Relayout | Effect::Focus => {}
+            Effect::SaveGroups => {
+                save_groups(ui);
+                // The Settings window lists them too.
+                if let Some(settings) = &ui.settings {
+                    let lines = group_lines(ui);
+                    settings.update(move |s, _| s.groups = lines);
                 }
-                Err(error) => {
-                    tracing::warn!(%error, "the volumes could not be listed");
-                    model.devices_failed();
+            }
+            Effect::EditPlaces(edit) => edit_places(ui, edit),
+            Effect::Open { opening, new_tab } => open(ui, opening, new_tab),
+            Effect::Mount(device) => mount(ui, device, false),
+            Effect::Unmount(device) => remove(ui, device, false),
+            Effect::SafelyRemove(device) => remove(ui, device, true),
+            Effect::Say(words) => ui.say(words, false),
+            Effect::Rename(name) => {
+                let mut field = rune::TextEdit::new(name);
+                let end = field.text.len();
+                field.set_selection(0, end);
+                field.focused = true;
+                ui.places.rename = Some(field);
+            }
+            Effect::Menu(json) if json.is_empty() => {
+                if ui.menu.as_ref().is_some_and(crate::menu::Menu::is_places) {
+                    ui.menu = None;
                 }
-            });
-        });
-    }
-
-    /// Measures the drive's filesystem off the Qt thread (a slow or
-    /// stalled one would block it), then shows its Properties (W-153).
-    fn show_drive(self: Pin<&mut Self>, device: Device) {
-        let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let usage = device.mount_point.as_deref().and_then(devices::usage);
-            let sheet = drive_properties::drive_sheet(&device, usage);
-            let json = serde_json::to_string(&sheet).unwrap_or_default();
-            let _ = thread.queue(move |model| model.set_drive(text(&json)));
-        });
-    }
-
-    fn close_drive(self: Pin<&mut Self>) {
-        self.set_drive(QString::default());
-    }
-
-    fn devices_failed(mut self: Pin<&mut Self>) {
-        VOLUMES.with(|volumes| volumes.borrow_mut().clear());
-        let effects = self.as_mut().rust_mut().panel.devices_failed();
-        self.apply(effects);
-    }
-
-    /// The volume is no longer being mounted or ejected.
-    fn not_busy(mut self: Pin<&mut Self>) {
-        let effects = self.as_mut().rust_mut().panel.set_busy(None);
-        self.as_mut().apply(effects);
-        self.reload_devices();
-    }
-
-    fn set_current(mut self: Pin<&mut Self>, uri: &QString) {
-        let folder = qml_path::from_qml(uri);
-        if self.as_mut().rust_mut().panel.set_current(folder) {
-            self.redraw_role(Some(Role::Current));
-        }
-    }
-
-    fn resize(mut self: Pin<&mut Self>, width: f64) {
-        let width = width.max(0.) as u32;
-        prefs::update(|settings| {
-            let choice = settings.places();
-            settings.set_places(PlacesChoice { width, ..choice });
-        });
-        let choice = prefs::settings().places();
-        let effects = self.as_mut().rust_mut().panel.set_choice(choice);
-        self.as_mut()
-            .set_width(i32::try_from(choice.width).unwrap_or(240));
-        self.apply(effects);
-    }
-
-    fn adopt_settings(mut self: Pin<&mut Self>) {
-        let settings = prefs::settings();
-        let choice = settings.places();
-        self.as_mut()
-            .set_drive_style(QString::from(choice.drive_style.id()));
-        let mut effects = self.as_mut().rust_mut().panel.set_choice(choice);
-        // The drive cards' figures follow Settings, Views, Sizes (W-158).
-        let units = settings.formats().1;
-        effects.extend(self.as_mut().rust_mut().panel.set_units(units));
-        self.as_mut()
-            .set_width(i32::try_from(choice.width).unwrap_or(240));
-        self.apply(effects);
-    }
-
-    fn focus_on(mut self: Pin<&mut Self>, row: i32) {
-        let effects = self.as_mut().rust_mut().panel.focus_on(at(row));
-        self.apply(effects);
-    }
-
-    fn move_focus(mut self: Pin<&mut Self>, delta: i32) {
-        let effects = self.as_mut().rust_mut().panel.move_focus(delta as isize);
-        self.apply(effects);
-    }
-
-    fn activate(mut self: Pin<&mut Self>, row: i32, new_tab: bool) {
-        let Some(row) = at(row) else {
-            return;
-        };
-        let effects = self.as_mut().rust_mut().panel.activate(row, new_tab);
-        self.apply(effects);
-    }
-
-    fn open(self: Pin<&mut Self>, opening: Opening, new_tab: bool) {
-        match opening {
-            Opening::Folder(path) => self.open_folder(qml_path::to_qml(&path), new_tab),
-            Opening::Trash => self.open_trash(),
-            Opening::Remote(address) => self.open_remote(address, new_tab),
-            Opening::NetworkFolder(name) => {
-                let thread = self.qt_thread();
-                std::thread::spawn(move || {
-                    let address =
-                        xdg::data_home().and_then(|home| network_folder_address(&home, &name));
-                    let _ = thread.queue(move |model| match address {
-                        Some(address) => model.open_remote(address, new_tab),
-                        None => hub::say(
-                            format!(
-                                "The network folder \u{201c}{name}\u{201d} has no address Rustphin can open. Check it in Dolphin's Network view, or add its sftp:// or smb:// address to Places."
-                            ),
-                            true,
-                        ),
+            }
+            Effect::Menu(_) => {
+                let (x, y) = ui.places.menu_at;
+                crate::menu::open_places(ui, x, y);
+            }
+            // A path outside UTF-8 is copied with replacement characters,
+            // as the views' Copy location does.
+            Effect::CopyLocation(path) => {
+                ui.clip_text = Some(path.to_string_lossy().into_owned());
+            }
+            Effect::ShowHidden(show) => {
+                let choice = crate::prefs::with(|store| {
+                    store.update(|settings| {
+                        let choice = settings.places();
+                        settings.set_places(rustphin_view::settings::PlacesChoice {
+                            show_hidden: show,
+                            ..choice
+                        });
                     });
+                    store.settings().places()
                 });
+                let effects = ui.places.panel.set_choice(choice);
+                apply(ui, effects);
             }
-            Opening::Mount(device) => self.mount_device(*device, Some(new_tab)),
+            Effect::DriveProperties(device) => crate::drive_view::open(ui, device),
         }
     }
+}
 
-    /// Mounts the volume, then opens it here or in a new tab when `open`
-    /// says so, or says it was mounted.
-    fn mount_device(self: Pin<&mut Self>, device: Device, open: Option<bool>) {
-        let service = self.rust().device_service.clone();
-        let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let name = device_name(&device);
-            let mounted = service.mount(&device);
-            let _ = thread.queue(move |mut model| {
-                match (mounted, open) {
-                    (Ok(path), Some(new_tab)) => {
-                        model.as_mut().open_folder(qml_path::to_qml(&path), new_tab)
-                    }
-                    (Ok(_), None) => {
-                        hub::say(format!("\u{201c}{name}\u{201d} was mounted."), false)
-                    }
-                    (Err(error), _) => hub::say(
-                        format!("\u{201c}{name}\u{201d} could not be mounted: {error}."),
-                        true,
-                    ),
+/// The panel's groups, as the Settings window lists them.
+pub fn group_lines(ui: &Ui) -> Vec<crate::settings_window::GroupLine> {
+    ui.places
+        .panel
+        .groups()
+        .groups
+        .iter()
+        .map(|group| crate::settings_window::GroupLine {
+            name: group.name.clone(),
+            count: group.place_count(),
+            separator: !group.is_group(),
+        })
+        .collect()
+}
+
+/// A change to the groups made in Settings.
+pub fn edit_group(ui: &mut Ui, edit: crate::settings_window::GroupEdit) {
+    use crate::settings_window::GroupEdit as E;
+    let effects = match edit {
+        E::Shift(at, delta) => ui.places.panel.shift_group(at, delta),
+        E::Rename(at, name) => ui.places.panel.rename_group(at, &name),
+        E::Delete(at) => ui.places.panel.delete_group(at),
+    };
+    apply(ui, effects);
+}
+
+/// Takes up the settings as they are now, as the Qt panel's
+/// `adopt_settings`: its choices, the drive figures' units, its width.
+pub fn adopt_settings(ui: &mut Ui) {
+    let (choice, units) =
+        crate::prefs::with(|store| (store.settings().places(), store.settings().formats().1));
+    ui.places.width = choice.width as f32;
+    let mut effects = ui.places.panel.set_choice(choice);
+    effects.extend(ui.places.panel.set_units(units));
+    apply(ui, effects);
+}
+
+fn open(ui: &mut Ui, opening: Opening, new_tab: bool) {
+    match opening {
+        // A middle click opens it in a tab behind this one, as in Qt.
+        Opening::Folder(path) if new_tab => ui.tabs.open(path, false),
+        Opening::Folder(path) => ui.pane_mut().open(path),
+        Opening::Mount(device) => mount(ui, *device, true),
+        Opening::Trash => crate::pane_ops::open_trash(ui),
+        Opening::Remote(address) => {
+            crate::launch::launch(ui, crate::launch::Launch::Remote { address, new_tab });
+        }
+        // A KDE network folder: its address is in its .desktop file.
+        Opening::NetworkFolder(name) => {
+            let address = xdg::data_home()
+                .and_then(|home| rustphin_platform::remote::network_folder_address(&home, &name));
+            match address {
+                Some(address) => {
+                    crate::launch::launch(ui, crate::launch::Launch::Remote { address, new_tab });
                 }
-                model.not_busy();
-            });
-        });
-    }
-
-    fn open_remote(
-        self: Pin<&mut Self>,
-        address: rustphin_platform::remote::RemoteAddress,
-        new_tab: bool,
-    ) {
-        let thread = self.qt_thread();
-        crate::remote::open(address, move |mounted| {
-            if let Some(path) = mounted {
-                let _ = thread.queue(move |model| {
-                    model.open_folder(qml_path::to_qml(&path), new_tab);
-                });
+                None => ui.say(
+                    format!("The network folder \u{201c}{name}\u{201d} has no address."),
+                    true,
+                ),
             }
-        });
+        }
     }
+}
 
-    /// Unmounts the volume when mounted; with `power_off`, then powers
-    /// its drive off when it can be, so it can be unplugged.
-    fn remove_device(self: Pin<&mut Self>, device: Device, power_off: bool) {
-        let service = self.rust().device_service.clone();
-        let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let name = device_name(&device);
-            let done = (|| {
-                if device.mount_point.is_some() {
-                    service.unmount(&device)?;
-                }
-                if power_off && device.can_power_off() {
-                    service.power_off(&device)?;
-                    return Ok(true);
-                }
-                Ok::<_, devices::DeviceError>(false)
-            })();
+/// Mounts `device`, then opens it when `then_open`, or says it was mounted.
+fn mount(ui: &mut Ui, device: Device, then_open: bool) {
+    let service = ui.places.devices.clone();
+    let name = device_name(&device);
+    ui.poster().spawn(
+        "rustphin-mount",
+        move || service.mount(&device),
+        move |ui, mounted| {
+            match (mounted, then_open) {
+                (Ok(path), true) => ui.pane_mut().open(path),
+                (Ok(_), false) => ui.say(format!("\u{201c}{name}\u{201d} was mounted."), false),
+                (Err(error), _) => ui.say(
+                    format!("\u{201c}{name}\u{201d} could not be mounted: {error}."),
+                    true,
+                ),
+            }
+            let effects = ui.places.panel.set_busy(None);
+            apply(ui, effects);
+        },
+    );
+}
+
+/// Unmounts `device`; with `power_off`, then powers its drive off when it
+/// can be, so it can be unplugged.
+fn remove(ui: &mut Ui, device: Device, power_off: bool) {
+    let service = ui.places.devices.clone();
+    let name = device_name(&device);
+    ui.poster().spawn(
+        "rustphin-unmount",
+        move || {
+            if device.mount_point.is_some() {
+                service.unmount(&device)?;
+            }
+            if power_off && device.can_power_off() {
+                service.power_off(&device)?;
+                return Ok(true);
+            }
+            Ok::<_, devices::DeviceError>(false)
+        },
+        move |ui, done| {
             let (words, is_error) = match done {
                 Ok(true) => (
                     format!("\u{201c}{name}\u{201d} can be unplugged now."),
                     false,
                 ),
                 Ok(false) => (format!("\u{201c}{name}\u{201d} was unmounted."), false),
-                Err(error) if power_off => (
-                    format!("\u{201c}{name}\u{201d} could not be removed: {error}."),
-                    true,
-                ),
                 Err(error) => (
                     format!("\u{201c}{name}\u{201d} could not be unmounted: {error}."),
                     true,
                 ),
             };
-            hub::say(words, is_error);
-            let _ = thread.queue(|model| model.not_busy());
+            ui.say(words, is_error);
+            let effects = ui.places.panel.set_busy(None);
+            apply(ui, effects);
+        },
+    );
+}
+
+/// The panel: its rows, top to bottom.
+pub fn view(s: &Ui) -> El {
+    let t = &s.theme;
+    let side = &s.places;
+    let mut list = col()
+        .key("places/rows")
+        .w_full()
+        .py(space::XS)
+        .role("list")
+        .label("Places");
+    for (at, row) in side.panel.rows().iter().enumerate() {
+        if let Some(view) = side.panel.view(row) {
+            list = list.child(place_row(s, at, &view));
+        }
+    }
+    if !side.panel.has_places() {
+        list = list.child(
+            el().px(space::MD).py(space::SM).child(
+                text(side.panel.devices_note())
+                    .font(t.body())
+                    .color(t.text_muted),
+            ),
+        );
+    }
+    col()
+        .key("places")
+        .w(side.width)
+        .h_full()
+        .min_h(0.0)
+        .fill(t.chrome)
+        .border_sides([0.0, 1.0, 0.0, 0.0], t.border)
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
+        // A right-click below the rows: the panel's own menu.
+        .on_secondary_press(|s: &mut Ui, p: rune::PointerPress, _| {
+            s.keyboard_in_places = true;
+            s.places.menu_at = (p.x, p.y);
+            let effects = s.places.panel.open_menu(None).unwrap_or_default();
+            apply(s, effects);
+        })
+        // A press below the rows takes the focus off every row (W-167).
+        .on_press(|s: &mut Ui| {
+            let effects = s.places.panel.focus_on(None);
+            apply(s, effects);
+        })
+        .child(list)
+}
+
+/// One row: a place, a volume, a heading or a separator.
+fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
+    let t = &s.theme;
+    match view.kind {
+        RowKind::Separator => {
+            return el()
+                .w_full()
+                .h(size::PLACE_SEPARATOR)
+                .center_y()
+                .px(space::MD)
+                .child(el().w_full().h(size::HAIRLINE).fill(t.border));
+        }
+        RowKind::Heading | RowKind::Group => {
+            let chevron = if view.collapsed {
+                &icons::CHEVRON_RIGHT
+            } else {
+                &icons::CHEVRON_DOWN
+            };
+            let mut heading = row()
+                .key(format!("places/{at}"))
+                .w_full()
+                .h(size::PLACE_ROW)
+                .px(space::MD)
+                .gap(space::XS)
+                .center_y()
+                .role("button")
+                .label(view.title.clone())
+                .on_press(move |s: &mut Ui| press(s, at, false));
+            heading = row_handlers(heading, at)
+                .child(icon(chevron, size::ICON_SMALL).color(t.text_muted))
+                .child(match renamed(s, at) {
+                    Some(field) => field,
+                    None => text(view.title.to_uppercase())
+                        .font(t.label())
+                        .color(t.text_muted)
+                        .grow(1.0),
+                });
+            if !view.detail.is_empty() {
+                heading = heading.child(
+                    text(view.detail.clone())
+                        .font(t.label())
+                        .color(t.text_muted),
+                );
+            }
+            return heading;
+        }
+        RowKind::Device => return drive_row(s, at, view),
+        RowKind::Place => {}
+    }
+    let glyph = icons::by_name(view.icon).unwrap_or(&icons::FOLDER);
+    let ink = if view.current { t.on_selection } else { t.text };
+    let mut name = col()
+        .grow(1.0)
+        .shrink()
+        .gap(2.0)
+        .child(match renamed(s, at) {
+            Some(field) => field,
+            None => text(view.title.clone())
+                .font(t.body())
+                .color(ink)
+                .truncate(),
         });
+    if view.usage >= 0.0 {
+        let bar_ink = if view.nearly_full { t.danger } else { t.accent };
+        name = name.child(
+            el().w_full()
+                .h(size::USAGE)
+                .radius(size::RADIUS)
+                .fill(t.track)
+                .child(
+                    el().h_full()
+                        .w_frac(view.usage as f32)
+                        .radius(size::RADIUS)
+                        .fill(bar_ink),
+                ),
+        );
     }
-
-    fn finish_rename(mut self: Pin<&mut Self>, typed: &QString, apply: bool) {
-        let effects = self
-            .as_mut()
-            .rust_mut()
-            .panel
-            .finish_rename(&typed.to_string(), apply);
-        self.apply(effects);
+    if !view.figures.is_empty() {
+        name = name.child(
+            text(view.figures.clone())
+                .font(t.label())
+                .color(t.text_muted),
+        );
     }
-
-    fn command(mut self: Pin<&mut Self>, id: &QString) -> bool {
-        let Some(Action::Places(command)) = commands::parse(&id.to_string()) else {
-            return false;
-        };
-        match self.as_mut().rust_mut().panel.run(command) {
-            Some(effects) => {
-                self.apply(effects);
-                true
-            }
-            None => false,
-        }
-    }
-
-    fn open_menu(mut self: Pin<&mut Self>, row: i32) -> bool {
-        match self.as_mut().rust_mut().panel.open_menu(at(row)) {
-            Some(effects) => {
-                self.apply(effects);
-                true
-            }
-            None => false,
-        }
-    }
-
-    fn run_menu(mut self: Pin<&mut Self>, path: &QString) {
-        let effects = self.as_mut().rust_mut().panel.run_menu(&path.to_string());
-        self.apply(effects);
-    }
-
-    fn add_folder(mut self: Pin<&mut Self>, uri: &QString) {
-        if let Some(folder) = qml_path::from_qml(uri) {
-            let effects = self.as_mut().rust_mut().panel.add_folder(folder, None);
-            self.apply(effects);
-        }
-    }
-
-    fn drop_row(mut self: Pin<&mut Self>, from: i32, to: i32) {
-        let (Some(from), Some(to)) = (at(from), at(to)) else {
-            return;
-        };
-        let effects = self.as_mut().rust_mut().panel.drop_row(from, to);
-        self.apply(effects);
-    }
-
-    fn drop_folders(mut self: Pin<&mut Self>, uris: &QString, to: i32) {
-        let folders = rustphin_platform::uri::paths_from_uri_list(uris.to_string().as_bytes())
-            .into_iter()
-            .filter(|path| path.is_dir())
-            .collect();
-        let effects = self.as_mut().rust_mut().panel.drop_folders(folders, at(to));
-        self.apply(effects);
-    }
-
-    fn palette_json(&self) -> QString {
-        text(&palette_entries(self.rust().panel.places()).to_string())
-    }
-
-    fn icon_for(&self, uri: &QString) -> QString {
-        let Some(folder) = qml_path::from_qml(uri) else {
-            return QString::default();
-        };
-        text(
-            self.rust()
-                .panel
-                .places()
-                .iter()
-                .find(|place| place.path.as_deref() == Some(folder.as_path()))
-                .map_or("", icon_for),
+    let tall = view.usage >= 0.0 || !view.figures.is_empty();
+    let mut line = row()
+        .key(format!("places/{at}"))
+        .w_full()
+        .h(if tall {
+            size::DEVICE_CARD
+        } else {
+            size::PLACE_ROW
+        })
+        .px(space::MD)
+        .gap(space::SM)
+        .center_y()
+        .hover(t.hover)
+        .role("listitem")
+        .label(view.title.clone())
+        .description(view.description.clone())
+        .focus_selected(view.current)
+        .fill(if view.current {
+            t.selection
+        } else if view.focused && s.keyboard_in_places {
+            t.current
+        } else {
+            Color::TRANSPARENT
+        })
+        .on_press(move |s: &mut Ui| press(s, at, false))
+        .on_middle_press(move |s: &mut Ui, _| press(s, at, true))
+        // The current place's 2 px royal-blue edge (DESIGN.md).
+        .child(
+            el().w(size::SELECTION_BAR)
+                .h(size::ICON)
+                .fill(if view.current {
+                    t.accent
+                } else {
+                    Color::TRANSPARENT
+                }),
         )
-    }
-
-    fn groups_json(&self) -> QString {
-        let groups: Vec<serde_json::Value> = self
-            .rust()
-            .panel
-            .groups()
-            .groups
-            .iter()
-            .map(|group| {
-                serde_json::json!({
-                    "name": group.name,
-                    "count": group.place_count(),
-                    "separator": !group.is_group(),
+        .child(icon(glyph, size::PLACE_ICON).color(if view.current {
+            t.on_selection
+        } else {
+            t.text_muted
+        }))
+        .child(name);
+    if view.ejectable {
+        line = line.child(
+            el().key(format!("places/{at}/eject"))
+                .size(size::DRIVE_BUTTON, size::DRIVE_BUTTON)
+                .center()
+                .role("button")
+                .label(format!("Eject {}", view.title))
+                .help(format!("Eject {}", view.title))
+                .hover(t.hover)
+                .on_press(move |s: &mut Ui| {
+                    let mut effects = s.places.panel.focus_on(Some(at));
+                    effects.extend(s.places.panel.run(PlacesCommand::Eject).unwrap_or_default());
+                    apply(s, effects);
                 })
-            })
-            .collect();
-        text(&serde_json::Value::Array(groups).to_string())
+                .child(icon(&icons::ARROW_UP_FROM_LINE, size::ICON).color(t.text_muted)),
+        );
     }
+    let line = row_handlers(line, at);
+    if view.hidden { line.dim(0.6) } else { line }
+}
 
-    fn shift_group(mut self: Pin<&mut Self>, index: i32, delta: i32) {
-        if let Some(index) = at(index) {
-            let effects = self
-                .as_mut()
-                .rust_mut()
-                .panel
-                .shift_group(index, delta as isize);
-            self.apply(effects);
+/// A press on the row at `at`: the panel takes the keyboard and opens it,
+/// in a new tab with the middle button.
+fn press(s: &mut Ui, at: usize, new_tab: bool) {
+    s.keyboard_in_places = true;
+    let effects = s.places.panel.activate(at, new_tab);
+    apply(s, effects);
+}
+
+/// What every row does besides a press: a right-click opens its menu, a
+/// drag moves it (onto a group, before a place).
+fn row_handlers(line: El, at: usize) -> El {
+    line.on_secondary_press(move |s: &mut Ui, p: rune::PointerPress, _| {
+        s.keyboard_in_places = true;
+        s.places.menu_at = (p.x, p.y);
+        let effects = s.places.panel.open_menu(Some(at)).unwrap_or_default();
+        apply(s, effects);
+    })
+    .on_drag(move |s: &mut Ui, drag, _| {
+        if drag.phase == rune::Phase::Up
+            && !drag.cancelled()
+            && drag.dy.abs() >= size::PLACE_ROW / 2.0
+        {
+            let to = row_at(s, at, drag.dy);
+            if to != at {
+                let effects = s.places.panel.drop_row(at, to);
+                apply(s, effects);
+            }
         }
-    }
+    })
+}
 
-    fn delete_group(mut self: Pin<&mut Self>, index: i32) {
-        if let Some(index) = at(index) {
-            let effects = self.as_mut().rust_mut().panel.delete_group(index);
-            self.apply(effects);
-        }
+/// The row a drag from the row at `from` ends on, `dy` points down (up when
+/// negative), from the rows' heights.
+fn row_at(s: &Ui, from: usize, dy: f32) -> usize {
+    let panel = &s.places.panel;
+    let heights: Vec<f32> = panel
+        .rows()
+        .iter()
+        .map(|row| panel.view(row).map_or(0.0, |view| row_height(&view)))
+        .collect();
+    let mut at = from;
+    let mut left = dy.abs() - heights.get(from).copied().unwrap_or(0.0) / 2.0;
+    while left > 0.0 {
+        let next = if dy > 0.0 { at + 1 } else { at.wrapping_sub(1) };
+        let Some(height) = heights.get(next) else {
+            break;
+        };
+        at = next;
+        left -= height;
     }
+    at
+}
 
-    fn rename_group(mut self: Pin<&mut Self>, index: i32, name: &QString) {
-        if let Some(index) = at(index) {
-            let effects = self
-                .as_mut()
-                .rust_mut()
-                .panel
-                .rename_group(index, &name.to_string());
-            self.apply(effects);
+/// How tall a row is drawn.
+fn row_height(view: &RowView) -> f32 {
+    match view.kind {
+        RowKind::Separator => size::PLACE_SEPARATOR,
+        RowKind::Heading | RowKind::Group | RowKind::Place => size::PLACE_ROW,
+        RowKind::Device => {
+            let above = if view.subheading.is_empty() {
+                0.0
+            } else {
+                size::PLACE_ROW
+            };
+            above + drive_height(view, drive_style())
         }
     }
 }
 
+/// How drives are drawn, as Settings, Places chose (W-159).
+fn drive_style() -> DriveStyle {
+    crate::prefs::with(|store| store.settings().places().drive_style)
+}
+
+/// A drive's lines of figures under it: the compact style's, for the drive
+/// whose folder is shown.
+fn fact_lines(view: &RowView, style: DriveStyle) -> &[(String, String)] {
+    if style == DriveStyle::Compact && view.current {
+        &view.facts
+    } else {
+        &[]
+    }
+}
+
+/// A drive row's height in `style`, its subheading aside.
+fn drive_height(view: &RowView, style: DriveStyle) -> f32 {
+    match style {
+        DriveStyle::Bars => size::DEVICE_ROW,
+        DriveStyle::Rings => size::DRIVE_RING_ROW,
+        DriveStyle::Compact => {
+            let facts = fact_lines(view, style).len();
+            size::PLACE_ROW
+                + if facts > 0 {
+                    facts as f32 * type_size::LINE + space::SM
+                } else {
+                    0.0
+                }
+        }
+    }
+}
+
+/// A drive, in the style Settings chose (W-148, W-159), as the Qt panel
+/// draws it: bars (its name and what is free, a bar across, then the
+/// filesystem and size), compact (one line with a small bar and the
+/// percentage, the drive shown opening its figures under it) or rings (a
+/// ring of the used space round its icon, its name and what is free); Mount
+/// on a drive not mounted, Eject on a removable one; "Removable" over the
+/// first removable drive.
+fn drive_row(s: &Ui, at: usize, view: &RowView) -> El {
+    let t = &s.theme;
+    let style = drive_style();
+    let ink = if view.current { t.on_selection } else { t.text };
+    let quiet = if view.current {
+        t.on_selection
+    } else {
+        t.text_muted
+    };
+    let glyph = icons::by_name(view.icon).unwrap_or(&icons::HARD_DRIVE);
+    let name = || match renamed(s, at) {
+        Some(field) => field,
+        None => text(view.title.clone())
+            .font(rune::TextStyle::new(type_size::BODY * t.text_scale, 600.0))
+            .color(ink)
+            .truncate()
+            .grow(1.0)
+            .shrink(),
+    };
+    let bar = |width: Option<f32>| {
+        let track = el()
+            .h(size::USAGE)
+            .radius(size::RADIUS)
+            .fill(if view.usage >= 0.0 {
+                t.track
+            } else {
+                Color::TRANSPARENT
+            });
+        let track = match width {
+            Some(width) => track.w(width),
+            None => track.w_full(),
+        };
+        if view.usage < 0.0 {
+            return track;
+        }
+        track.child(
+            el().h_full()
+                .w_frac(view.usage.clamp(0.0, 1.0) as f32)
+                .radius(size::RADIUS)
+                .fill(if view.nearly_full {
+                    t.danger
+                } else {
+                    t.activity
+                }),
+        )
+    };
+    let small = |words: String, colour: Color| text(words).font(t.small()).color(colour).truncate();
+    let data = |words: String, colour: Color| text(words).font(t.small_data()).color(colour);
+    let figures_ink = if view.nearly_full { t.danger } else { quiet };
+    let content = match style {
+        DriveStyle::Bars => {
+            let mut top = row()
+                .w_full()
+                .h(type_size::LINE)
+                .gap(space::SM)
+                .center_y()
+                .child(icon(glyph, size::PLACE_ICON).color(quiet))
+                .child(name());
+            if !view.figures.is_empty() {
+                top = top.child(data(view.figures.clone(), figures_ink));
+            }
+            row()
+                .w_full()
+                .h_full()
+                .gap(space::SM)
+                .center_y()
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .child(top)
+                        .child(el().w_full().py(space::XS).child(bar(None)))
+                        .child(small(view.detail.clone(), quiet)),
+                )
+                .children(drive_buttons(s, at, view))
+        }
+        DriveStyle::Compact => {
+            let mut line = row()
+                .w_full()
+                .h(size::PLACE_ROW)
+                .gap(space::SM)
+                .center_y()
+                .child(icon(glyph, size::PLACE_ICON).color(quiet))
+                .child(name());
+            if view.usage >= 0.0 {
+                line = line.child(bar(Some(size::COMPACT_BAR)));
+            }
+            if !view.percent.is_empty() {
+                line = line.child(
+                    row()
+                        .min_w(size::COMPACT_PERCENT)
+                        .justify_end()
+                        .child(data(view.percent.clone(), figures_ink)),
+                );
+            } else if view.busy {
+                line = line.child(small("Working\u{2026}".to_owned(), t.text_muted));
+            }
+            let mut column = col()
+                .w_full()
+                .child(line.children(drive_buttons(s, at, view)));
+            for (label, value) in fact_lines(view, style) {
+                column = column.child(
+                    row()
+                        .w_full()
+                        .h(type_size::LINE)
+                        .pl(size::PLACE_ICON + space::SM)
+                        .gap(space::SM)
+                        .center_y()
+                        .child(small(label.clone(), quiet))
+                        .child(row().grow(1.0).justify_end().child(data(
+                            value.clone(),
+                            if view.current { t.on_selection } else { t.text },
+                        ))),
+                );
+            }
+            column
+        }
+        DriveStyle::Rings => {
+            let fill = if view.nearly_full {
+                t.srgb.danger
+            } else {
+                t.srgb.activity
+            };
+            let used = (view.usage >= 0.0).then_some(view.usage);
+            let mut ring = el()
+                .size(size::PLACE_RING, size::PLACE_RING)
+                .center()
+                .child(icon(glyph, size::ICON_SMALL).color(quiet));
+            if (used.is_some() || view.mountable)
+                && let Some(icons) = s.icons.as_ref()
+            {
+                let image = icons.ring(used, t.srgb.track, fill, size::PLACE_RING, s.scale.get());
+                ring = ring.pixels(image.pixels());
+            }
+            row()
+                .w_full()
+                .h_full()
+                .gap(space::SM)
+                .center_y()
+                .child(ring)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .child(row().w_full().h(type_size::LINE).center_y().child(name()))
+                        .child(small(view.detail.clone(), quiet)),
+                )
+                .children(drive_buttons(s, at, view))
+        }
+    };
+    let card = row()
+        .key(format!("places/{at}"))
+        .w_full()
+        .h(drive_height(view, style))
+        .px(space::SM)
+        .radius(size::RADIUS)
+        .fill(if view.current {
+            t.selection
+        } else if view.focused && s.keyboard_in_places {
+            t.current
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover(t.hover)
+        .role("listitem")
+        .label(view.title.clone())
+        .description(view.description.clone())
+        .focus_selected(view.current)
+        .on_press(move |s: &mut Ui| press(s, at, false))
+        .on_middle_press(move |s: &mut Ui, _| press(s, at, true))
+        .child(content);
+    let card = row_handlers(card, at);
+    let mut drive = col().w_full().px(space::XS);
+    if !view.subheading.is_empty() {
+        drive = drive.child(
+            row()
+                .w_full()
+                .h(size::PLACE_ROW)
+                .px(space::SM)
+                .center_y()
+                .role("heading")
+                .child(
+                    text(view.subheading.to_uppercase())
+                        .font(t.label())
+                        .color(t.text_muted),
+                ),
+        );
+    }
+    drive.child(card)
+}
+
+/// Mount on a drive that is not mounted, Eject on a removable one.
+fn drive_buttons(s: &Ui, at: usize, view: &RowView) -> Option<El> {
+    let t = &s.theme;
+    if view.mountable {
+        return Some(
+            row()
+                .key(format!("places/{at}/mount"))
+                .h(size::DRIVE_BUTTON)
+                .px(space::SM)
+                .center_y()
+                .radius(size::RADIUS)
+                .border(1.0, t.border_strong)
+                .hover(t.hover)
+                .role("button")
+                .label("Mount")
+                .help(format!("Mount {} and open it", view.title))
+                .on_press(move |s: &mut Ui| press(s, at, false))
+                .child(text("Mount").font(t.small()).color(t.text)),
+        );
+    }
+    view.ejectable.then(|| {
+        el().key(format!("places/{at}/eject"))
+            .size(size::DRIVE_BUTTON, size::DRIVE_BUTTON)
+            .center()
+            .radius(size::RADIUS)
+            .role("button")
+            .label(format!("Eject {}", view.title))
+            .help(format!("Eject {}", view.title))
+            .hover(t.hover)
+            .on_press(move |s: &mut Ui| {
+                let mut effects = s.places.panel.focus_on(Some(at));
+                effects.extend(s.places.panel.run(PlacesCommand::Eject).unwrap_or_default());
+                apply(s, effects);
+            })
+            .child(icon(&icons::ARROW_UP_FROM_LINE, size::ICON).color(t.text_muted))
+    })
+}
+
+/// The name field over the row at `at`, when its name is being edited:
+/// Enter keeps the name, Escape puts it back.
+fn renamed(s: &Ui, at: usize) -> Option<El> {
+    let field = s.places.rename.as_ref()?;
+    let row = s.places.panel.rows().get(at)?;
+    if s.places.panel.renaming() != Some(row) {
+        return None;
+    }
+    let t = &s.theme;
+    Some(
+        rune::text_input(field, t.body())
+            .key(RENAME)
+            .single_line()
+            .grow(1.0)
+            .color(t.text)
+            .label("Name")
+            .on_edit(|s: &mut Ui| match s.places.rename.as_mut() {
+                Some(field) => field,
+                None => &mut s.places.rename_spare,
+            })
+            .on_input_key(|s: &mut Ui, key: &rune::KeyEvent, _| match key.key {
+                rune::Key::Enter => {
+                    finish_rename(s, true);
+                    true
+                }
+                rune::Key::Escape => {
+                    finish_rename(s, false);
+                    true
+                }
+                _ => false,
+            }),
+    )
+}
+
+/// The name field's key.
+pub const RENAME: &str = "places/rename";
+
+/// Ends editing a name: keeps what was typed when `apply_it`.
+fn finish_rename(s: &mut Ui, apply_it: bool) {
+    let typed = s
+        .places
+        .rename
+        .take()
+        .map(|field| field.text.clone())
+        .unwrap_or_default();
+    let effects = s.places.panel.finish_rename(&typed, apply_it);
+    apply(s, effects);
+}
+
+/// Gives the panel the keyboard (Tab, Shift+Tab): the row it had, else
+/// the current place, else the first row.
+pub fn take_keyboard(s: &mut Ui) {
+    s.keyboard_in_places = true;
+    if s.places.panel.focused().is_none() {
+        let rows = s.places.panel.rows();
+        let current = rows
+            .iter()
+            .position(|row| s.places.panel.view(row).is_some_and(|view| view.current));
+        let effects = s.places.panel.focus_on(current.or(Some(0)));
+        apply(s, effects);
+    }
+}
+
+/// Marks the place showing `folder` as current; true when that changed.
+pub fn follow(ui: &mut Ui, folder: Option<PathBuf>) -> bool {
+    ui.places.panel.set_current(folder)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #![allow(clippy::unwrap_used)]
 
-    #[test]
-    fn roles_are_found_by_number_and_named_once() {
-        for role in Role::ALL {
-            assert_eq!(Role::from_number(role as i32), Some(role));
-        }
-        let mut names: Vec<&str> = Role::ALL.iter().map(|role| role.name()).collect();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), Role::ALL.len());
+    use std::time::{Duration, Instant};
+
+    use rune::{Env, Runtime};
+    use rustphin_view::preferences::{Loaded, Store};
+
+    use super::*;
+    use crate::app::{self, Ui};
+
+    /// A places file with two folders inside `root`.
+    fn places_file(root: &Path) -> String {
+        let bookmark = |path: &Path, title: &str, id: &str| {
+            format!(
+                r#" <bookmark href="file://{}">
+  <title>{title}</title>
+  <info>
+   <metadata owner="http://freedesktop.org"><bookmark:icon name="folder"/></metadata>
+   <metadata owner="http://www.kde.org"><ID>{id}</ID></metadata>
+  </info>
+ </bookmark>
+"#,
+                path.display()
+            )
+        };
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE xbel>
+<xbel xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks" xmlns:kdepriv="http://www.kde.org/kdepriv" xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info">
+{}{}</xbel>
+"#,
+            bookmark(&root.join("Music"), "Music", "1/0"),
+            bookmark(&root.join("Projects"), "Projects", "2/0"),
+        )
     }
 
-    /// W-167: a click on the panel's empty space below its rows leaves no
-    /// row focused (the maintainer, 2026-11-15); before, that space took only
-    /// the right button and the last row clicked kept its outline.
+    /// A headless window on `root/Projects` with a places panel over a
+    /// fixture file.
+    fn window() -> (tempfile::TempDir, Runtime<Ui>) {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["Music", "Projects"] {
+            std::fs::create_dir(dir.path().join(folder)).unwrap();
+        }
+        std::fs::write(dir.path().join("Music/song.ogg"), "x").unwrap();
+        let places = dir.path().join("user-places.xbel");
+        std::fs::write(&places, places_file(dir.path())).unwrap();
+        let mut ui = Ui::with_store(dir.path().join("Projects"), Store::new(Loaded::default()));
+        ui.places = PlacesSide::over(places, dir.path().join("place-groups.toml"));
+        let mut rt = Runtime::new(
+            ui,
+            app::view,
+            (1000.0, 600.0),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        rt.update(|s, _| app::setup(s, std::sync::Arc::new(|| {})));
+        (dir, rt)
+    }
+
+    fn until(rt: &mut Runtime<Ui>, done: impl Fn(&Runtime<Ui>) -> bool) {
+        let start = Instant::now();
+        while !done(rt) {
+            assert!(start.elapsed() < Duration::from_secs(5), "timed out");
+            rt.update(|s, tx| {
+                app::poll(s, 0.0, tx);
+            });
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn place(rt: &Runtime<Ui>, title: &str) -> Option<rune::ElementInfo> {
+        rt.elements().into_iter().find(|e| {
+            e.path.contains("places/")
+                && e.role == "listitem"
+                && !e.exiting
+                && e.label.as_deref() == Some(title)
+        })
+    }
+
     #[test]
-    fn a_click_on_the_empty_space_takes_the_focus_off_every_row() {
-        let panel = include_str!("../qml/PlacesPanel.qml");
-        let area = panel
-            .split_once("// The empty space:")
-            .and_then(|(_, rest)| rest.split_once("DropArea"))
-            .map(|(area, _)| area)
-            .unwrap_or_default();
-        assert!(!area.is_empty(), "PlacesPanel.qml has no empty-space area");
-        assert!(
-            area.contains("Qt.LeftButton"),
-            "the empty space must take a left click:{area}"
+    fn the_shared_places_show_and_the_folder_shown_is_the_current_one() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |rt| {
+            place(rt, "Music").is_some() && place(rt, "Projects").is_some()
+        });
+        until(&mut rt, |rt| {
+            rt.state.places.panel.rows().iter().any(|row| {
+                rt.state
+                    .places
+                    .panel
+                    .view(row)
+                    .is_some_and(|view| view.current && view.title == "Projects")
+            })
+        });
+    }
+
+    #[test]
+    fn a_click_on_a_place_opens_its_folder() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Music").is_some());
+        let [x, y, w, h] = place(&rt, "Music").unwrap().rect;
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        until(&mut rt, |rt| {
+            rt.state.pane().location() == Some(dir.path().join("Music"))
+        });
+    }
+
+    fn centre(rt: &mut Runtime<Ui>, title: &str) -> (f32, f32) {
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, w, h] = place(rt, title)
+            .unwrap_or_else(|| panic!("no place {title}"))
+            .rect;
+        (x + w / 2.0, y + h / 2.0)
+    }
+
+    fn key(rt: &mut Runtime<Ui>, key: rune::Key, mods: rune::Mods) {
+        rt.update(|s, tx| {
+            app::on_key(s, &rune::KeyEvent { key, mods }, tx);
+        });
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn titles(rt: &Runtime<Ui>) -> Vec<String> {
+        let panel = &rt.state.places.panel;
+        panel
+            .rows()
+            .iter()
+            .filter_map(|row| panel.view(row))
+            .filter(|view| view.kind == RowKind::Place)
+            .map(|view| view.title)
+            .collect()
+    }
+
+    /// Runs the row labelled `label` of the open menu by a press.
+    fn choose(rt: &mut Runtime<Ui>, label: &str) {
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, _, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.role == "menuitem" && e.label.as_deref().is_some_and(|l| l.starts_with(label))
+            })
+            .unwrap_or_else(|| panic!("no {label} in the menu"))
+            .rect;
+        rt.pointer_down(x + 30.0, y + h / 2.0);
+        rt.pointer_up(x + 30.0, y + h / 2.0);
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[test]
+    fn a_place_is_renamed_from_its_menu_in_the_shared_file() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Music").is_some());
+        let at = centre(&mut rt, "Music");
+        rt.pointer_move(at.0, at.1);
+        rt.secondary_down(at.0, at.1);
+        rt.secondary_up(at.0, at.1);
+        rt.frame(1.0 / 60.0);
+        choose(&mut rt, "Rename");
+        assert_eq!(
+            rt.state.places.rename.as_ref().map(|f| f.text.as_str()),
+            Some("Music")
         );
-        assert!(
-            area.contains("places.focusOn(-1)"),
-            "a press on the empty space must leave no row focused:{area}"
+        rt.update(|s, _| s.places.rename.as_mut().unwrap().replace_text("Tunes"));
+        rt.frame(1.0 / 60.0);
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Enter,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.places.rename.is_none());
+        until(&mut rt, |rt| titles(rt).contains(&"Tunes".to_owned()));
+        let saved = std::fs::read_to_string(dir.path().join("user-places.xbel")).unwrap();
+        assert!(saved.contains("<title>Tunes</title>"), "{saved}");
+    }
+
+    #[test]
+    fn the_panel_s_keys_move_and_open_and_tab_goes_round_with_the_list() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Projects").is_some());
+        let none = rune::Mods::default();
+        // Tab from the list gives the panel the keyboard, on the current place.
+        key(&mut rt, rune::Key::Tab, none);
+        assert!(rt.state.keyboard_in_places);
+        key(&mut rt, rune::Key::Up, none);
+        key(&mut rt, rune::Key::Enter, none);
+        until(&mut rt, |rt| {
+            rt.state.pane().location() == Some(dir.path().join("Music"))
+        });
+        // Tab again goes back to the list.
+        key(&mut rt, rune::Key::Tab, none);
+        assert!(!rt.state.keyboard_in_places);
+        // F9 hides the panel; Tab then stays in the list.
+        key(&mut rt, rune::Key::Function(9), none);
+        assert!(place(&rt, "Music").is_none());
+        key(&mut rt, rune::Key::Tab, none);
+        assert!(!rt.state.keyboard_in_places);
+    }
+
+    #[test]
+    fn a_middle_click_opens_a_place_in_a_tab_behind() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Music").is_some());
+        let (x, y) = centre(&mut rt, "Music");
+        rt.pointer_move(x, y);
+        rt.button_down(x, y, rune::PointerButton::Middle);
+        rt.button_up(x, y, rune::PointerButton::Middle);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.tabs.workspace().len(), 2);
+        assert_eq!(
+            rt.state.tabs.workspace().active_index(),
+            0,
+            "the tab opens behind"
         );
+        let second = rt.state.tabs.workspace().tab(1).unwrap().key();
+        until(&mut rt, |rt| {
+            rt.state
+                .tabs
+                .at(crate::tabs::At {
+                    tab: second,
+                    side: 0,
+                })
+                .location()
+                == Some(dir.path().join("Music"))
+        });
+    }
+
+    #[test]
+    fn dragging_a_place_onto_another_puts_it_before_and_ctrl_shift_d_adds_the_folder() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| titles(rt).len() == 2);
+        assert_eq!(titles(&rt), vec!["Music", "Projects"]);
+        let (x, y) = centre(&mut rt, "Projects");
+        rt.pointer_down(x, y);
+        for step in 1..=8 {
+            rt.pointer_move(x, y - step as f32 * 5.0);
+            rt.frame(1.0 / 60.0);
+        }
+        rt.pointer_up(x, y - 40.0);
+        rt.frame(1.0 / 60.0);
+        until(&mut rt, |rt| titles(rt) == vec!["Projects", "Music"]);
+        // Ctrl+Shift+D adds the folder shown, from Music.
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Music/")));
+        std::fs::create_dir(dir.path().join("Music/Live")).unwrap();
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Music/Live")));
+        until(&mut rt, |rt| {
+            rt.state.pane().location() == Some(dir.path().join("Music/Live"))
+        });
+        let ctrl_shift = rune::Mods {
+            ctrl: true,
+            cmd: true,
+            shift: true,
+            ..rune::Mods::default()
+        };
+        key(&mut rt, rune::Key::Command('d'), ctrl_shift);
+        until(&mut rt, |rt| titles(rt).contains(&"Live".to_owned()));
+    }
+
+    fn drives(rt: &mut Runtime<Ui>, root: &Path) {
+        let device = |id: &str, label: &str, mounted: bool, removable: bool| Device {
+            id: id.to_owned(),
+            label: Some(label.to_owned()),
+            mount_point: mounted.then(|| root.join(label)),
+            size: 1_000_000_000,
+            removable,
+            power_off: None,
+            filesystem: Some("ext4".to_owned()),
+            encrypted: false,
+            details: Default::default(),
+        };
+        let devices = vec![
+            device("/dev/a", "Data", true, false),
+            device("/dev/b", "Stick", false, true),
+        ];
+        let usage = HashMap::from([("/dev/a".to_owned(), (1_000_000_000, 50_000_000))]);
+        rt.update(|s, _| {
+            let effects = s.places.panel.set_devices(devices, usage);
+            apply(s, effects);
+        });
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn set_style(rt: &mut Runtime<Ui>, style: DriveStyle) {
+        rt.update(|_, _| {
+            crate::prefs::with(|store| {
+                store.update(|settings| {
+                    let choice = settings.places();
+                    settings.set_places(rustphin_view::settings::PlacesChoice {
+                        drive_style: style,
+                        ..choice
+                    });
+                })
+            });
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn has(rt: &Runtime<Ui>, role: &str, label: &str) -> bool {
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.role == role && e.label.as_deref() == Some(label))
+    }
+
+    fn shows_text(rt: &Runtime<Ui>, words: &str) -> bool {
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.text.as_deref() == Some(words))
+    }
+
+    #[test]
+    fn drives_show_in_the_style_settings_chose_with_mount_and_a_removable_heading() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Music").is_some());
+        drives(&mut rt, dir.path());
+        assert!(place(&rt, "Data").is_some() && place(&rt, "Stick").is_some());
+        // The unmounted stick has Mount, under "Removable".
+        assert!(has(&rt, "button", "Mount"));
+        assert!(shows_text(&rt, "REMOVABLE"));
+        // Bars: what is free beside the name.
+        let free = rt.state.places.panel.rows().iter().find_map(|row| {
+            rt.state
+                .places
+                .panel
+                .view(row)
+                .filter(|v| v.title == "Data")
+                .map(|v| v.figures)
+        });
+        assert!(
+            free.as_ref()
+                .is_some_and(|f| !f.is_empty() && shows_text(&rt, f))
+        );
+        // Compact: the percentage.
+        set_style(&mut rt, DriveStyle::Compact);
+        let percent = rt.state.places.panel.rows().iter().find_map(|row| {
+            rt.state
+                .places
+                .panel
+                .view(row)
+                .filter(|v| v.title == "Data")
+                .map(|v| v.percent)
+        });
+        assert!(
+            percent
+                .as_ref()
+                .is_some_and(|p| !p.is_empty() && shows_text(&rt, p)),
+            "{percent:?}"
+        );
+        // Rings: rows of the ring's height.
+        set_style(&mut rt, DriveStyle::Rings);
+        let [_, _, _, h] = place(&rt, "Data").unwrap().rect;
+        assert!((h - size::DRIVE_RING_ROW).abs() < 0.5, "{h}");
     }
 }

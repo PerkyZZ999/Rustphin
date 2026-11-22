@@ -15,7 +15,7 @@ rustphin-core = { path = "crates/rustphin-core" }
 rustphin-platform = { path = "crates/rustphin-platform" }
 rustphin-view = { path = "crates/rustphin-view" }
 
-# RUNE, the interface toolkit being moved to (W-173, D-042): MIT, pinned to
+# RUNE, the interface toolkit (W-173, D-042): MIT, pinned to
 # one `dev` revision; an upgrade is a work item. Its patches below come from
 # the same revision (RUNE's README, "Depending on Rune").
 rune = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
@@ -69,14 +69,6 @@ zstd = "0.14"
 sevenz-rust2 = { version = "0.25", default-features = false, features = ["aes256", "bzip2", "compress", "deflate", "zstd", "util"] }
 png = "0.18"
 
-# The Qt 6 interface (W-114, D-034). cxx and cxx-qt are MIT or Apache-2.0;
-# Qt itself is linked from the system under LGPL-3.0.
-cxx = "1"
-cxx-qt = "0.10"
-cxx-qt-lib = { version = "0.10", features = ["qt_full"] }
-cxx-qt-build = { version = "0.10", features = ["link_qt_object_files"] }
-qt-build-utils = "0.10"
-
 [workspace.lints.rust]
 unsafe_code = "deny"
 missing_docs = "warn"
@@ -96,7 +88,7 @@ accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe
 accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
 
 # Optimise dependencies in debug builds: image decoding, archive codecs and
-# the cxx-qt glue are many times slower unoptimised. Workspace crates stay
+# RUNE's renderer are many times slower unoptimised. Workspace crates stay
 # unoptimised for fast rebuilds and full debugging.
 [profile.dev.package."*"]
 opt-level = 2

@@ -6,6 +6,7 @@ Conventions:
 - Priority: **must** (MVP cannot ship without it), **should** (in the MVP, first to cut if needed).
 - Validation: **test** (automated, headless), **bench** (repeatable measurement), **ui-test** (scripted in an isolated KWin session), **manual** (checklist run by the author).
 - "Reference machine" means the author's desktop: Plasma 6.7 on Wayland, 16 threads.
+- Evidence is dated and names the interface it was seen on (GPUI until W-114i, Qt until W-173i, RUNE since 2026-11-21). A ticked criterion about the interface's own behaviour that was last seen on Qt or GPUI stands for the shared logic in the lower crates; its replay on RUNE is listed in ACCEPTANCE.md.
 
 ## MVP — functional
 
@@ -241,7 +242,7 @@ Conventions:
   - [x] Floating surfaces inside the window (menus, palette, dialogs) are tinted opaque, since in-window blur is unavailable. (`rustphin_view::colors` test `floating_surfaces_stay_solid_in_the_translucent_theme` pins the `raised` surface opaque in the glass theme (W-078d, moved with the tokens in W-114c1); the QML menus, palette and dialogs paint with it. The look on the real desktop stays under the first R-105 criterion.)
   - [x] Where the compositor offers no blur protocol, or the user turns transparency off, the window is opaque and every text element still meets WCAG AA contrast (4.5:1). (Accepted by the maintainer on 2026-11-08 on token-level evidence: `opaque_theme_meets_contrast_minimums` checks every text/surface token pair used by the views, menus, palette and dialogs at 4.5:1, and W-078c found all colours come from those tokens; the opaque fallback was observed in isolated sessions (W-076h/j). No per-screen pixel audit was made.)
   - [ ] Text meets WCAG AA contrast over the blurred background in the worst case tested (a white window behind).
-  - [x] Colours, spacing, radii and type sizes come from one set of design tokens. (`rustphin_view::colors` and `metrics` implement DESIGN.md and reach QML as the `Tokens` singleton (`crates/rustphin/src/tokens.rs`). The QML has no colour or font-size literals; the window's default size, a few 2 px spacings and borders, and the documented half opacity remain literals (grep of `crates/rustphin/qml`, 2026-11-14). The GPUI audit was W-078c.)
+  - [x] Colours, spacing, radii and type sizes come from one set of design tokens. (`rustphin_view::colors` and `metrics` implement DESIGN.md and reach RUNE through `crates/rustphin/src/theme.rs`. No colour or font-size literal outside `theme.rs` (grep of `crates/rustphin/src`, 2026-11-21, W-173i). The Qt audit was 2026-11-14, the GPUI one W-078c.)
 - **Validation:** test (token contrast), manual (visual review on the real desktop)
 
 ### R-106 — Progressive disclosure
@@ -269,9 +270,9 @@ Conventions:
 ### R-109 — Platform and build
 - **Priority:** must
 - **Acceptance:**
-  - [x] Builds with the minimum Rust (1.100 since D-035) and current stable, Qt 6 (Base, Declarative, Wayland) and KF6 WindowSystem, from a clean checkout with one documented command (`rust-tc run`; checks with `rust-tc doctor`, which also checks the minimum version).
+  - [x] Builds with the minimum Rust (1.100 since D-035) and current stable, with libwayland, Vulkan and libarchive (Qt and KF6 WindowSystem until W-173i), from a clean checkout with one documented command (`rust-tc run`; checks with `rust-tc doctor`, which also checks the minimum version).
   - [ ] Runs on Plasma 6 Wayland; missing optional services (UDisks2, data-control, blur) degrade the related feature with a visible notice rather than failing to start. (UDisks2: the places panel says the devices could not be listed (`PlacesPanel::devices_failed`); data-control: the one-time clipboard notice (R-011). Blur: since W-146c the Qt interface uses the opaque theme when KWin offers no blur and says "Background blur unavailable; using the opaque theme." on a status line, and chooses the theme again whenever the settings change or a window becomes active (`settings::Look::theme`, unit-tested). Not ticked: the line and the switch were not seen on a compositor without blur (UI_SCENARIOS AP6).)
-  - [x] One local command runs formatting, lints, the test suite and the headless benchmarks (`rust-tc doctor`, with QML format and lint since W-116a; `rust-tc bench-listing` for R-101). There is no hosted CI; the repository is on GitHub without one (D-037).
+  - [x] One local command runs formatting, lints, the test suite and the headless benchmarks (`rust-tc doctor`, which ran QML format and lint from W-116a to W-173i; `rust-tc bench-listing` for R-101). There is no hosted CI; the repository is on GitHub without one (D-037).
 - **Validation:** test (local check command)
 
 ## Later (not in the MVP)

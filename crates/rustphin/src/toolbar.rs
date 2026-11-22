@@ -1,226 +1,382 @@
-//! The toolbar as QML sees it (W-114c2b): the items Settings arranges
-//! (W-106f), each with its icon, name and key, and which of them fit the
-//! window (`Toolbar::fit`).
+//! The toolbar on RUNE (W-096, W-173e): the items Settings arranges
+//! (`rustphin_view::toolbar_items`), and the location bar — the folder's
+//! crumbs, each opening its folder, or a field for a typed location (Ctrl+L,
+//! W-076s), read as `rustphin_view::pane::interpret_typed` reads it.
 
-// cxx-qt generates the unsafe FFI glue between Rust and the C++ QObject
-// for the toolbar; nothing in the bridge file is written by hand but
-// declarations, and the code here stays under the lint (AGENTS.md, D-034).
-#[allow(unsafe_code)]
-#[path = "toolbar_bridge.rs"]
-mod bridge;
+use rune::{Color, El, Key, KeyEvent, TextEdit, Tx, el, icon, row, text, text_input};
+use rustphin_view::{
+    commands::{Action, PaneCommand, WindowCommand},
+    metrics::{size, space},
+    pane::{Typed, crumb_trail, crumbs_for_width, interpret_typed, not_an_address},
+    toolbar_items::Item,
+};
 
-pub use bridge::qobject;
+use crate::{app::Ui, commands::run, icons, theme::Theme};
 
-use std::pin::Pin;
+/// The location field's key, to focus it.
+pub const FIELD: &str = "toolbar/location-field";
 
-use cxx_qt::CxxQtType;
-use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use rustphin_view::toolbar_items::{Item, Toolbar};
-
-/// The roles QML reads, after Qt's own (`Qt::UserRole` is 0x100).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Role {
-    Kind = 0x100,
-    ItemId,
-    Name,
-    Tip,
-    Icon,
-    Shown,
-    Available,
-    Words,
+/// The location bar's state: crumbs, or a field being typed in.
+#[derive(Default)]
+pub struct Location {
+    /// The field's text while it is shown; `None` shows the crumbs.
+    pub editing: Option<TextEdit>,
+    /// What the field edits in the frame it closes in (RUNE asks for the
+    /// edit after the field has gone).
+    spare: TextEdit,
 }
 
-impl Role {
-    const ALL: [Role; 8] = [
-        Role::Kind,
-        Role::ItemId,
-        Role::Name,
-        Role::Tip,
-        Role::Icon,
-        Role::Shown,
-        Role::Available,
-        Role::Words,
-    ];
-
-    fn from_number(number: i32) -> Option<Role> {
-        Role::ALL.into_iter().find(|role| *role as i32 == number)
+impl Location {
+    /// What a field edits in the frame it closes in: RUNE asks a field
+    /// that has just gone for its text once more.
+    pub fn spare(&mut self) -> &mut TextEdit {
+        &mut self.spare
     }
+}
 
-    fn name(self) -> &'static str {
-        match self {
-            Role::Kind => "kind",
-            Role::ItemId => "itemId",
-            Role::Name => "name",
-            Role::Tip => "tip",
-            Role::Icon => "icon",
-            Role::Shown => "shown",
-            Role::Available => "available",
-            Role::Words => "words",
+/// Shows the location as a field with all of it selected, so typing replaces
+/// it; Ctrl+L again with everything selected goes back to the crumbs, as
+/// Dolphin's replaceLocation does (W-076s).
+pub fn edit_location(s: &mut Ui) {
+    if let Some(edit) = &s.location.editing
+        && edit.selected() == edit.text
+    {
+        s.location.editing = None;
+        return;
+    }
+    let text = s
+        .pane()
+        .location()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut edit = TextEdit::new(text);
+    let end = edit.text.len();
+    edit.set_selection(0, end);
+    edit.focused = true;
+    s.location.editing = Some(edit);
+}
+
+/// Opens what the field holds, or says why it cannot.
+fn submit(s: &mut Ui) {
+    let Some(edit) = s.location.editing.take() else {
+        return;
+    };
+    let base = s.pane().location().unwrap_or_default();
+    let home = rustphin_platform::xdg::home();
+    match interpret_typed(&edit.text, &base, home.as_deref()) {
+        Typed::Nothing => {}
+        Typed::Folder(path) => s.pane_mut().open(path),
+        Typed::Trash => crate::pane_ops::open_trash(s),
+        Typed::Remote(address) => crate::launch::launch(
+            s,
+            crate::launch::Launch::Remote {
+                address,
+                new_tab: false,
+            },
+        ),
+        Typed::NotAnAddress => {
+            s.say(not_an_address(&edit.text), true);
+            s.location.editing = Some(edit);
         }
     }
 }
 
-/// How QML draws an item.
-fn kind(item: &Item) -> &'static str {
-    match item {
-        Item::Separator => "separator",
-        Item::Location => "location",
-        Item::New | Item::View => "menu",
-        _ => "button",
-    }
-}
-
-/// Whether the Qt interface does what the item asks yet; the others are
-/// drawn in their place but unavailable until their work item (W-114d–f).
-fn available(item: &Item) -> bool {
-    match item {
-        Item::Command(_) => item.command_id().is_some(),
-        _ => true,
-    }
-}
-
-/// The tooltip: the name and its key, or why it cannot be used yet.
-fn tip(item: &Item) -> String {
-    let name = item.name();
-    if !available(item) {
-        return format!("{name}: not in the Qt interface yet");
-    }
-    match item.keys() {
-        Some(keys) => format!("{name} ({keys})"),
-        None => name,
-    }
-}
-
-/// The toolbar the settings arrange, or today's.
-fn saved_toolbar() -> Toolbar {
-    crate::prefs::settings().toolbar()
-}
-
-/// The Rust side of `ToolbarModel`.
-pub struct ToolbarModelRust {
-    toolbar: Toolbar,
-    shown: Vec<bool>,
-}
-
-impl Default for ToolbarModelRust {
-    fn default() -> Self {
-        let toolbar = saved_toolbar();
-        let shown = vec![true; toolbar.items.len()];
-        Self { toolbar, shown }
-    }
-}
-
-impl qobject::ToolbarModel {
-    fn row_count(&self, _parent: &QModelIndex) -> i32 {
-        i32::try_from(self.rust().toolbar.items.len()).unwrap_or(i32::MAX)
-    }
-
-    fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let rust = self.rust();
-        let (Ok(row), Some(role)) = (usize::try_from(index.row()), Role::from_number(role)) else {
-            return QVariant::default();
-        };
-        let Some((item, words)) = rust.toolbar.items.get(row) else {
-            return QVariant::default();
-        };
-        let text = |words: &str| QVariant::from(&QString::from(words));
-        match role {
-            Role::Kind => text(kind(item)),
-            Role::ItemId => text(&item.id()),
-            Role::Name => text(&item.name()),
-            Role::Tip => text(&tip(item)),
-            Role::Icon => text(&item.icon().lucide_name()),
-            Role::Shown => QVariant::from(&rust.shown.get(row).copied().unwrap_or(true)),
-            Role::Available => QVariant::from(&available(item)),
-            Role::Words => QVariant::from(&(*words && item.can_show_words())),
-        }
-    }
-
-    fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
-        let mut roles = QHash::<QHashPair_i32_QByteArray>::default();
-        for role in Role::ALL {
-            roles.insert(role as i32, QByteArray::from(role.name()));
-        }
-        roles
-    }
-
-    fn reload(mut self: Pin<&mut Self>, width: f64) {
-        let toolbar = saved_toolbar();
-        if toolbar == self.rust().toolbar {
-            return;
-        }
-        self.as_mut().begin_reset_model();
-        self.as_mut().rust_mut().shown = vec![true; toolbar.items.len()];
-        self.as_mut().rust_mut().toolbar = toolbar;
-        self.as_mut().end_reset_model();
-        self.fit(width);
-    }
-
-    fn fit(mut self: Pin<&mut Self>, width: f64) {
-        let fitted = self.rust().toolbar.fit(width as f32);
-        if fitted.shown != self.rust().shown {
-            self.as_mut().rust_mut().shown = fitted.shown;
-            let last = self.row_count(&QModelIndex::default()) - 1;
-            if last >= 0 {
-                let first = self.index(0, 0, &QModelIndex::default());
-                let last = self.index(last, 0, &QModelIndex::default());
-                self.as_mut().data_changed(&first, &last);
+/// The toolbar across the window.
+pub fn view(s: &Ui, width: f32) -> El {
+    let t = &s.theme;
+    let toolbar = crate::prefs::with(|store| store.settings().toolbar());
+    let bar = row()
+        .key("toolbar")
+        .w_full()
+        .h(size::TOOLBAR)
+        .px(space::SM)
+        .gap(space::XS)
+        .center_y()
+        .fill(t.chrome)
+        .role("toolbar")
+        .label("Toolbar");
+    let mut parts: Vec<El> = Vec::new();
+    // A separator only stands between two items shown.
+    let mut pending_separator = false;
+    for (item, _words) in &toolbar.items {
+        let part = match item {
+            Item::Separator => {
+                pending_separator = !parts.is_empty();
+                continue;
             }
+            Item::Location => Some(location(s, width)),
+            Item::Admin => Some(admin_button(s)),
+            other => button(t, other),
+        };
+        if let Some(part) = part {
+            if pending_separator {
+                parts.push(
+                    el().w(size::HAIRLINE)
+                        .h(size::TOOL_SEPARATOR)
+                        .fill(t.border),
+                );
+                pending_separator = false;
+            }
+            parts.push(part);
         }
+    }
+    bar.children(parts)
+}
+
+/// A tool button for `item`, when this build carries it out.
+fn button(t: &Theme, item: &Item) -> Option<El> {
+    // A button the user added for any command of the table.
+    if let Item::Command(id) = item {
+        let action = rustphin_view::commands::parse(id)?;
+        return Some(tool(t, item, move |s: &mut Ui, tx: &mut Tx| {
+            run(s, action, tx);
+        }));
+    }
+    let act: fn(&mut Ui, &mut Tx) = match item {
+        Item::Back => |s, _| {
+            s.pane_mut().back();
+        },
+        Item::Forward => |s, _| {
+            s.pane_mut().forward();
+        },
+        Item::Up => |s, _| {
+            s.pane_mut().up();
+        },
+        Item::Reload => |s, _| {
+            s.pane_mut().reload();
+        },
+        Item::Hidden => |s, _| s.pane_mut().toggle_hidden(),
+        Item::View => |s, _| s.pane_mut().next_mode(),
+        Item::Split => |s, _| s.tabs.toggle_split(),
+        // The filter bar, open or closed.
+        Item::Filter => |s, tx| {
+            if s.pane().filter_open() {
+                s.pane_mut().close_filter();
+            } else {
+                s.pane_mut().show_filter(tx);
+            }
+        },
+        Item::Terminal => |s, tx| {
+            run(s, Action::Pane(PaneCommand::OpenTerminal), tx);
+        },
+        Item::Settings => |s, tx| {
+            run(s, Action::Window(WindowCommand::OpenSettings), tx);
+        },
+        Item::Admin => return None,
+        // The New menu, under its button.
+        Item::New => |s, _| {
+            if let Some([x, y, _, h]) = s.new_anchor.get() {
+                crate::menu::open_new(s, x, y + h);
+            }
+        },
+        Item::Palette => |s, _| crate::palette::open(s),
+        Item::Location | Item::Separator | Item::Command(_) => return None,
+    };
+    Some(tool(t, item, act))
+}
+
+/// Act as administrator, or stop: red while the window acts as one;
+/// unavailable while asking or without KDE's kio-admin.
+fn admin_button(s: &Ui) -> El {
+    let t = &s.theme;
+    let (admin, pending) = (s.admin(), crate::admin::pending());
+    let installed = rustphin_platform::admin::installed();
+    let label = if admin {
+        "Stop acting as administrator"
+    } else if pending {
+        "Waiting for the password\u{2026}"
+    } else if installed {
+        "Act as administrator"
+    } else {
+        "Act as administrator (needs KDE's kio-admin package)"
+    };
+    let enabled = admin || (installed && !pending);
+    let glyph = if admin {
+        &icons::SHIELD_ALERT
+    } else {
+        &icons::SHIELD
+    };
+    let ink = if admin {
+        t.danger
+    } else if enabled {
+        t.text_muted
+    } else {
+        t.text_disabled
+    };
+    let button = el()
+        .key("toolbar/admin")
+        .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
+        .center()
+        .radius(size::RADIUS)
+        .role("button")
+        .label(label)
+        .help(label)
+        .disabled(!enabled)
+        .child(icon(glyph, size::ICON).color(ink));
+    if enabled {
+        button
+            .focusable(true)
+            .hover(t.hover)
+            .on_press(|s: &mut Ui| crate::admin::toggle(s))
+    } else {
+        button
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn roles_are_found_by_number_and_named_once() {
-        for role in Role::ALL {
-            assert_eq!(Role::from_number(role as i32), Some(role));
-        }
-        let mut names: Vec<&str> = Role::ALL.iter().map(|role| role.name()).collect();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), Role::ALL.len());
+/// Acting as administrator: said across the window, with the way back.
+pub fn admin_bar(s: &Ui) -> Option<El> {
+    if !s.admin() {
+        return None;
     }
+    let t = &s.theme;
+    let words =
+        "Acting as administrator. Changes you make here can affect the whole system; be careful.";
+    Some(
+        row()
+            .key("admin-bar")
+            .w_full()
+            .h(size::ADMIN_BAR)
+            .pl(space::MD)
+            .pr(space::SM)
+            .gap(space::MD)
+            .center_y()
+            .fill(t.danger_surface)
+            .border(1.0, t.danger_border)
+            .role("alert")
+            .label(words)
+            .child(icon(&icons::SHIELD_ALERT, size::ICON).color(t.danger))
+            .child(
+                text(words)
+                    .font(t.body())
+                    .color(t.danger)
+                    .truncate()
+                    .grow(1.0)
+                    .shrink(),
+            )
+            .child(crate::widgets::button(
+                t,
+                "admin-bar/stop",
+                "Stop acting as administrator",
+                Some(&icons::SHIELD_OFF),
+                rustphin_view::questions::Style::Plain,
+                true,
+                |s: &mut Ui, _| crate::admin::toggle(s),
+            )),
+    )
+}
 
-    #[test]
-    fn the_words_role_is_named_as_toolbar_qml_reads_it() {
-        assert_eq!(Role::Words.name(), "words");
-        let qml = include_str!("../qml/Toolbar.qml");
-        assert!(qml.contains("required property bool words"));
-        assert!(qml.contains("worded: entry.words"));
-    }
+/// A tool button for `item` that runs `act`.
+fn tool(t: &Theme, item: &Item, act: impl Fn(&mut Ui, &mut Tx) + 'static) -> El {
+    let glyph = icons::by_name(&item.icon().lucide_name()).unwrap_or(&icons::FOLDER);
+    let label = item.name();
+    let tip = match item.keys() {
+        Some(keys) => format!("{label} ({keys})"),
+        None => label.clone(),
+    };
+    el().key(format!("toolbar/{}", item.id()))
+        .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
+        .center()
+        .radius(size::RADIUS)
+        .role("button")
+        .label(label)
+        .help(tip)
+        .focusable(true)
+        .hover(t.hover)
+        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| act(s, tx))
+        .child(icon(glyph, size::ICON).color(t.text_muted))
+}
 
-    #[test]
-    fn tooltips_name_the_key_or_say_the_item_is_not_built_yet() {
-        assert_eq!(tip(&Item::Back), "Back (Alt+Left)");
-        assert_eq!(tip(&Item::Hidden), "Show hidden files (Ctrl+H)");
-        assert_eq!(tip(&Item::Admin), "Act as administrator");
-        assert_eq!(
-            tip(&Item::Command("Files: Gone".to_owned())),
-            "Files: Gone: not in the Qt interface yet"
+/// The location bar: the crumbs, or the field.
+fn location(s: &Ui, width: f32) -> El {
+    let t = &s.theme;
+    let shell = row()
+        .key("toolbar/location")
+        .grow(1.0)
+        .shrink()
+        .min_w(size::TOOLBAR_LOCATION_MIN)
+        .h(size::PATH_BAR)
+        .px(space::SM)
+        .center_y()
+        .radius(size::RADIUS)
+        .fill(t.content);
+    if let Some(edit) = &s.location.editing {
+        return shell.border(2.0, t.accent).child(
+            text_input(edit, t.body())
+                .key(FIELD)
+                .single_line()
+                .grow(1.0)
+                .color(t.text)
+                .label("Location")
+                .on_edit(|s: &mut Ui| match s.location.editing.as_mut() {
+                    Some(edit) => edit,
+                    None => &mut s.location.spare,
+                })
+                .on_submit(|s: &mut Ui, _| submit(s))
+                .on_input_key(|s: &mut Ui, key: &KeyEvent, _| {
+                    if key.key == Key::Escape {
+                        s.location.editing = None;
+                        return true;
+                    }
+                    false
+                }),
         );
     }
-
-    #[test]
-    fn a_command_button_runs_its_palette_command() {
-        let item = Item::Command("copy-location".to_owned());
-        assert_eq!(item.id(), "command:copy-location");
-        assert!(available(&item));
-        assert!(!available(&Item::Command("Files: Gone".to_owned())));
+    let shell = shell.border(1.0, t.border_strong).gap(space::XS);
+    let Some(folder) = s.pane().location() else {
+        return shell;
+    };
+    let glyph = if s.pane().trash_dir().is_some() {
+        &icons::TRASH
+    } else {
+        &icons::FOLDER
+    };
+    // Inside a remote folder the trail starts at its address (W-080).
+    let remote = crate::remote::root_of(&folder);
+    let trail = crumb_trail(
+        &folder,
+        remote
+            .as_ref()
+            .map(|(root, address)| (root.as_path(), address.as_str())),
+    );
+    let shown = crumbs_for_width(width).min(trail.len()).max(1);
+    let mut crumbs = row()
+        .grow(1.0)
+        .shrink()
+        .gap(2.0)
+        .center_y()
+        .role("navigation")
+        .label("Location");
+    if shown < trail.len() {
+        crumbs = crumbs.child(text("…").font(t.body()).color(t.text_muted));
     }
-
-    #[test]
-    fn menus_separators_and_the_fixed_items_are_drawn_their_own_way() {
-        assert_eq!(kind(&Item::New), "menu");
-        assert_eq!(kind(&Item::View), "menu");
-        assert_eq!(kind(&Item::Separator), "separator");
-        assert_eq!(kind(&Item::Location), "location");
-        // Settings and the palette are plain icon buttons (W-154).
-        assert_eq!(kind(&Item::Settings), "button");
-        assert_eq!(kind(&Item::Palette), "button");
-        assert_eq!(kind(&Item::Reload), "button");
+    let last = trail.len() - 1;
+    for (at, (path, label)) in trail.into_iter().enumerate().skip(last + 1 - shown) {
+        let current = at == last;
+        crumbs = crumbs.child(
+            el().key(format!("toolbar/crumb-{at}"))
+                .px(space::XS)
+                .h(size::PATH_BAR - 2.0 * space::XS)
+                .center()
+                .radius(size::RADIUS)
+                .role("link")
+                .label(label.clone())
+                .hover(t.hover)
+                .on_press(move |s: &mut Ui| s.pane_mut().open(path.clone()))
+                .child(text(label).font(t.data()).color(if current {
+                    t.text
+                } else {
+                    t.text_muted
+                })),
+        );
+        if !current {
+            crumbs =
+                crumbs.child(icon(&icons::CHEVRON_RIGHT, size::ICON_SMALL).color(t.text_muted));
+        }
     }
+    shell
+        .child(icon(glyph, size::ICON).color(t.text_muted))
+        .child(crumbs)
+        // A press on the bar beside the crumbs types a location.
+        .on_press(|s: &mut Ui| edit_location(s))
+        .child(el().w(space::SM).fill(Color::TRANSPARENT))
 }

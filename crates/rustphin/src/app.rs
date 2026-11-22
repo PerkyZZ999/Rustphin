@@ -347,7 +347,7 @@ fn recover_interrupted_renames(s: &Ui) {
             path.file_name()
                 .map(|name| name.to_string_lossy().into_owned())
         })
-        .unwrap_or_else(|| "rustphin-rune".to_owned());
+        .unwrap_or_else(|| "rustphin".to_owned());
     s.poster().spawn(
         "rustphin-rename-recovery",
         move || rustphin_view::history::interrupted_renames(&program),

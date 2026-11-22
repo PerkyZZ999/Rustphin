@@ -1,14 +1,18 @@
-//! The desktop's file types, icon theme and applications, read once in
-//! the background and shared by every pane (W-114e): which type a name
-//! has, what describes it, which applications open it, with their icons.
+//! The desktop's file types, icon theme and applications on RUNE (W-173d,
+//! W-173f), read once in the background and shared by every window, as the
+//! Qt app's `types.rs` does: which type a name has, which theme icon draws
+//! it, which applications open it. Icons are loaded
+//! through RUNE's `ImageCache` and kept alive here, since the cache only shares
+//! handles someone holds.
 
 use std::{
     cell::RefCell,
     collections::HashMap,
-    path::Path,
-    sync::{Arc, Mutex, OnceLock},
+    path::{Path, PathBuf},
+    sync::{Arc, OnceLock},
 };
 
+use rune::{Image, ImageCache, Waker};
 use rustphin_platform::{
     apps::{Application, Associations},
     icons::IconTheme,
@@ -16,47 +20,73 @@ use rustphin_platform::{
     xdg,
 };
 
-use crate::post;
-
-/// Size of an application's icon in menus.
-const APP_ICON_SIZE: u32 = rustphin_view::metrics::size::ICON as u32;
 /// The icon theme when the desktop names none.
 const DEFAULT_THEME: &str = "breeze-dark";
 
-/// The shared database.
+/// Size of an application's icon in menus.
+const APP_ICON_SIZE: u32 = rustphin_view::metrics::size::ICON as u32;
+
+/// File types, the icon theme and the applications.
 pub struct Types {
-    /// File types by name and content.
+    /// File types by name.
     pub mimes: MimeDb,
+    theme: IconTheme,
+    /// Type descriptions already looked up, by type.
+    descriptions: std::sync::Mutex<HashMap<String, Arc<str>>>,
     apps: Associations,
-    app_icons: HashMap<String, Arc<Path>>,
+    app_icons: HashMap<String, PathBuf>,
     /// Defaults the user set during this run (W-169), type to desktop id:
     /// the desktop files are not read again for them.
-    chosen_defaults: Mutex<HashMap<String, String>>,
+    chosen_defaults: std::sync::Mutex<HashMap<String, String>>,
+}
+
+static TYPES: OnceLock<Arc<Types>> = OnceLock::new();
+
+/// The database once it is read; `None` until then.
+pub fn get() -> Option<&'static Arc<Types>> {
+    TYPES.get()
+}
+
+/// Starts reading the database in the background (once per process); `wake`
+/// is called when it is ready.
+pub fn load(wake: Waker) {
+    static STARTED: OnceLock<()> = OnceLock::new();
+    if STARTED.set(()).is_err() {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("rustphin-types".into())
+        .spawn(move || {
+            let data_dirs = xdg::data_dirs();
+            let theme = xdg::config_home()
+                .and_then(|config| rustphin_platform::icons::system_theme_name(&config))
+                .unwrap_or_else(|| DEFAULT_THEME.to_owned());
+            let theme = IconTheme::load(&theme, &data_dirs);
+            let apps = Associations::load(&xdg::config_dirs(), &data_dirs);
+            let app_icons = apps
+                .all()
+                .filter_map(|app| {
+                    let icon = theme.find_app_icon(app.icon.as_deref()?, APP_ICON_SIZE)?;
+                    Some((app.id.clone(), icon))
+                })
+                .collect();
+            let types = Types {
+                mimes: MimeDb::load(&data_dirs),
+                theme,
+                descriptions: std::sync::Mutex::default(),
+                apps,
+                app_icons,
+                chosen_defaults: std::sync::Mutex::default(),
+            };
+            let _ = TYPES.set(Arc::new(types));
+            wake();
+        });
+    if let Err(error) = spawned {
+        eprintln!("rustphin: file types will not be read: {error}");
+    }
 }
 
 impl Types {
-    fn load() -> Self {
-        let data_dirs = xdg::data_dirs();
-        let theme = xdg::config_home()
-            .and_then(|config| rustphin_platform::icons::system_theme_name(&config))
-            .unwrap_or_else(|| DEFAULT_THEME.to_owned());
-        let theme = IconTheme::load(&theme, &data_dirs);
-        let apps = Associations::load(&xdg::config_dirs(), &data_dirs);
-        let app_icons = apps
-            .all()
-            .filter_map(|app| {
-                let icon = theme.find_app_icon(app.icon.as_deref()?, APP_ICON_SIZE)?;
-                Some((app.id.clone(), Arc::from(icon)))
-            })
-            .collect();
-        Self {
-            mimes: MimeDb::load(&data_dirs),
-            apps,
-            app_icons,
-            chosen_defaults: Mutex::default(),
-        }
-    }
-
     /// The applications registered for `mime`, the default first.
     pub fn applications(&self, mime: &str) -> Vec<Application> {
         let mut apps = self.apps.for_type(mime);
@@ -85,46 +115,224 @@ impl Types {
     }
 
     /// An application's icon file.
-    pub fn app_icon(&self, id: &str) -> Option<Arc<Path>> {
-        self.app_icons.get(id).cloned()
+    pub fn app_icon(&self, id: &str) -> Option<&Path> {
+        self.app_icons.get(id).map(PathBuf::as_path)
+    }
+
+    /// The type of an entry named `name`.
+    pub fn mime(&self, name: &[u8], is_folder: bool) -> &str {
+        self.mimes.mime_type(name, is_folder)
+    }
+
+    /// What `mime` is called ("PNG image"), for the Type column.
+    pub fn description(&self, mime: &str) -> Arc<str> {
+        let mut known = self
+            .descriptions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        known
+            .entry(mime.to_owned())
+            .or_insert_with(|| self.mimes.description(mime).into())
+            .clone()
+    }
+
+    /// The theme's icon file for `mime` at `size` pixels: the type's own
+    /// names, most specific first, then the generic folder or file icon.
+    pub fn icon_path(&self, mime: &str, is_folder: bool, size: u32) -> Option<PathBuf> {
+        let mut names = self.mimes.icon_names(mime);
+        names.push(generic_icon(is_folder).to_owned());
+        self.theme.find(&names, size)
     }
 }
 
-static TYPES: OnceLock<Arc<Types>> = OnceLock::new();
-
-/// Someone waiting for the database.
-type Waiter = Box<dyn FnOnce(Arc<Types>)>;
-
-thread_local! {
-    static WAITING: RefCell<Option<Vec<Waiter>>> = const { RefCell::new(None) };
+/// The theme's name for a folder or a file of no known type.
+pub fn generic_icon(is_folder: bool) -> &'static str {
+    if is_folder {
+        "folder"
+    } else {
+        "text-x-generic"
+    }
 }
 
-/// Calls `ready` on the Qt thread with the database: at once when it is
-/// loaded, else once it is. The first call starts loading it.
-pub fn when_ready(ready: impl FnOnce(Arc<Types>) + 'static) {
-    if let Some(types) = TYPES.get() {
-        return ready(Arc::clone(types));
-    }
-    WAITING.with(|waiting| {
-        let mut waiting = waiting.borrow_mut();
-        let start = waiting.is_none();
-        waiting.get_or_insert_with(Vec::new).push(Box::new(ready));
-        if start {
-            std::thread::spawn(|| {
-                let types = Arc::new(Types::load());
-                post::on_qt(move || {
-                    let types = Arc::clone(TYPES.get_or_init(|| types));
-                    let callbacks = WAITING.with(|waiting| waiting.borrow_mut().take());
-                    for callback in callbacks.into_iter().flatten() {
-                        callback(Arc::clone(&types));
-                    }
-                });
-            });
+/// One window's loaded icons: the theme file of each (type, size) and its
+/// image, kept alive while the window lives.
+pub struct Icons {
+    cache: ImageCache,
+    paths: RefCell<HashMap<(String, bool, u32), Option<PathBuf>>>,
+    images: RefCell<HashMap<(PathBuf, u32, u32), Image>>,
+    /// Each running operation's speed graph, as last drawn and what from.
+    graphs: RefCell<HashMap<String, (Vec<u32>, Image)>>,
+}
+
+impl Icons {
+    /// Icons loaded on RUNE's image worker; `wake` redraws when one is ready.
+    pub fn new(wake: Waker) -> Self {
+        Self {
+            cache: ImageCache::new(wake),
+            paths: RefCell::default(),
+            images: RefCell::default(),
+            graphs: RefCell::default(),
         }
-    });
+    }
+
+    /// The icon of an entry named `name` at `size` points and `scale`
+    /// device pixels per point, once the types are read and the theme has
+    /// one; `None` means drawing the interface's own icon instead.
+    pub fn entry(&self, name: &[u8], is_folder: bool, size: f32, scale: f32) -> Option<Image> {
+        let types = get()?;
+        let pixels = (size * scale).round().max(1.0) as u32;
+        let mime = types.mime(name, is_folder).to_owned();
+        let path = self
+            .paths
+            .borrow_mut()
+            .entry((mime, is_folder, pixels))
+            .or_insert_with_key(|(mime, folder, pixels)| types.icon_path(mime, *folder, *pixels))
+            .clone()?;
+        Some(self.image(&path, size, scale))
+    }
+
+    /// A picture file (a thumbnail) at `size` points, kept while the window
+    /// lives.
+    pub fn picture(&self, path: &Path, size: f32, scale: f32) -> Image {
+        self.image(path, size, scale)
+    }
+
+    /// A drive's usage ring `side` points square: `used` of it (0 to 1) in
+    /// `fill` over `track`, or the dashed empty ring of a drive not mounted.
+    /// Made once per fill (to a tenth of a percent) and colour.
+    pub fn ring(
+        &self,
+        used: Option<f64>,
+        track: rustphin_view::colors::Color,
+        fill: rustphin_view::colors::Color,
+        side: f32,
+        scale: f32,
+    ) -> Image {
+        self.ring_of(
+            used,
+            track,
+            fill,
+            side,
+            rustphin_view::metrics::size::PLACE_RING_STROKE,
+            scale,
+        )
+    }
+
+    /// A usage ring as [`Icons::ring`], with a stroke of `stroke` points
+    /// (a drive's Properties draws a larger one).
+    pub fn ring_of(
+        &self,
+        used: Option<f64>,
+        track: rustphin_view::colors::Color,
+        fill: rustphin_view::colors::Color,
+        side: f32,
+        stroke: f32,
+        scale: f32,
+    ) -> Image {
+        let pixels = (side * scale).round().max(1.0) as u32;
+        let stroke_points = stroke;
+        let stroke = stroke * scale;
+        let permille = used.map(|used| (used.clamp(0.0, 1.0) * 1000.0).round() as u32);
+        let key = (
+            PathBuf::from(format!(
+                "ring:{permille:?}:{}:{:?}:{:?}",
+                stroke_points,
+                (fill.r.to_bits(), fill.g.to_bits(), fill.b.to_bits()),
+                (track.r.to_bits(), track.g.to_bits(), track.b.to_bits())
+            )),
+            side.to_bits(),
+            scale.to_bits(),
+        );
+        self.images
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| {
+                let used = permille.map(|permille| f64::from(permille) / 1000.0);
+                let rgba = crate::ring::pixels(pixels, stroke, used, track, fill);
+                self.cache.rgba(pixels, pixels, rgba)
+            })
+            .clone()
+    }
+
+    /// The speed graph of the operation `id`, `width` by `height` points:
+    /// drawn again only when its points or size change. Graphs of operations
+    /// not in `shown` are forgotten.
+    pub fn graph(&self, id: &str, graph: &Graph, shown: &[&str]) -> Image {
+        let Graph {
+            points,
+            span,
+            width,
+            height,
+            scale,
+            ink,
+        } = *graph;
+        let mut graphs = self.graphs.borrow_mut();
+        graphs.retain(|known, _| shown.contains(&known.as_str()));
+        let mut signature: Vec<u32> = points.iter().map(|point| point.to_bits()).collect();
+        signature.extend([
+            span as u32,
+            width.to_bits(),
+            height.to_bits(),
+            scale.to_bits(),
+        ]);
+        signature.extend([ink.r, ink.g, ink.b, ink.a].map(f32::to_bits));
+        if let Some((known, image)) = graphs.get(id)
+            && *known == signature
+        {
+            return image.clone();
+        }
+        let (w, h) = (
+            (width * scale).round().max(1.0) as u32,
+            (height * scale).round().max(1.0) as u32,
+        );
+        let image = self
+            .cache
+            .rgba(w, h, crate::graph::pixels(w, h, points, span, scale, ink));
+        graphs.insert(id.to_owned(), (signature, image.clone()));
+        image
+    }
+
+    fn image(&self, path: &Path, size: f32, scale: f32) -> Image {
+        let key = (path.to_owned(), size.to_bits(), scale.to_bits());
+        self.images
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| self.cache.file(path, size, scale))
+            .clone()
+    }
 }
 
-/// The database if it is loaded already.
-pub fn when_ready_now() -> Option<Arc<Types>> {
-    TYPES.get().cloned()
+/// What a speed graph is drawn from.
+pub struct Graph<'a> {
+    /// Each second's speed, 0 to 1 of the peak, oldest first.
+    pub points: &'a [f32],
+    /// How many seconds the width holds.
+    pub span: usize,
+    /// Its size in points.
+    pub width: f32,
+    pub height: f32,
+    /// Device pixels per point.
+    pub scale: f32,
+    /// The line's colour.
+    pub ink: rustphin_view::colors::Color,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_and_unknown_files_fall_back_to_the_generic_icons() {
+        assert_eq!(generic_icon(true), "folder");
+        assert_eq!(generic_icon(false), "text-x-generic");
+    }
+
+    #[test]
+    fn without_the_types_an_entry_has_no_theme_icon_yet() {
+        if get().is_some() {
+            return; // another test read them first in this process
+        }
+        let icons = Icons::new(Arc::new(|| {}));
+        assert!(icons.entry(b"notes.txt", false, 16.0, 1.0).is_none());
+    }
 }

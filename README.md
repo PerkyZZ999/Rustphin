@@ -123,12 +123,11 @@ X11, other desktops' compositors, macOS or Windows.
 
 | | Packages (Arch Linux names) |
 |---|---|
-| Required | `qt6-base`, `qt6-declarative`, `qt6-wayland`, `qt6-svg`, `kwindowsystem` (KF6), `libarchive` |
+| Required | `wayland` (1.23 or later), a Vulkan driver (`vulkan-icd-loader` and your GPU's, such as `vulkan-intel` or `vulkan-radeon`), `libarchive` |
 | Optional | `7zip` or `unrar` for encrypted RAR and 7Z, `kio-fuse` for remote folders, `kio-admin` for administrator mode |
 
-To build it you also need Rust 1.100 or newer (through [rustup](https://rustup.rs)),
-a C++ compiler, and the development files of the packages above, with `qmake6`
-on your `PATH`.
+To build it you also need Rust 1.100 or newer (through [rustup](https://rustup.rs))
+and the development files of the packages above.
 
 ## Building and installing
 
@@ -232,7 +231,7 @@ below it:
 | `rustphin-core` | Folder listing and sorting, selection, history, the file operation engine with undo, batch rename and archives. No user interface. |
 | `rustphin-platform` | The desktop: clipboard, devices, trash, thumbnails, places, MIME types and icons, D-Bus services, libarchive. |
 | `rustphin-view` | Interface logic without any toolkit: commands and keys, menus, panes, tabs, places panel, settings, design tokens. |
-| `rustphin` | The application: Qt 6 Quick and QML through [cxx-qt](https://github.com/KDAB/cxx-qt), and a small C++ shell. |
+| `rustphin` | The application, drawn with [RUNE](https://github.com/anomalyco/rune), a GPU-rendered Rust interface toolkit. |
 
 Almost all behaviour lives in the first three crates, where it is tested
 without a display: more than 1,000 tests, fault injection for every file operation,
@@ -252,7 +251,7 @@ cargo nextest run --workspace     # or: cargo test --workspace
 ```
 
 The maintainer's full gate, `rust-tc doctor`, also runs `cargo-deny`,
-`cargo-shear`, the layering check, the minimum Rust version and the QML linter;
+`cargo-shear`, the layering check, and the minimum Rust version;
 its recipes are in the [`justfile`](justfile). [`AGENTS.md`](AGENTS.md)
 describes the project's rules: file names are bytes, every file change goes
 through the operation engine, no work on the interface thread, and a failing

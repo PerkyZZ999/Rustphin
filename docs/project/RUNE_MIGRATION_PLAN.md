@@ -12,6 +12,10 @@ maintainer's request is the approval to go ahead; as with the move to Qt
 go/no-go criteria are below, and the Qt app stays the shipped one until the
 switch (W-173i). The decision is recorded as D-042.
 
+**Done 2026-11-21:** W-173a–h built the RUNE interface beside Qt, and W-173i
+switched at the maintainer's request ("Switch now"), skipping the days of use
+suggested below. The last Qt version is commit 30215e8.
+
 **Approved by the maintainer on 2026-11-21** ("the RUNE_MIGRATION_PLAN.md, it's
 approved"). Decision B: RUNE draws no window frame of its own on Linux (its
 `Titlebar` and `Chrome` keep the system's frame there), so the own title bar

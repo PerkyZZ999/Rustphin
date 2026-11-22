@@ -2,7 +2,8 @@
 
 Written 2026-11-08 from [`DESIGN_BRIEF.md`](DESIGN_BRIEF.md) for the W-079
 design pass; brought in line with the Qt 6 and QML interface as built
-(`crates/rustphin/qml/`, W-114 onwards) on 2026-11-14. The visual rules are
+(`crates/rustphin/qml/`, W-114 onwards) on 2026-11-14. Since W-173i (2026-11-21) the interface is RUNE
+(`crates/rustphin/src/`), built to the same structure. The visual rules are
 in [`../DESIGN.md`](../DESIGN.md); the screens are drawn in
 [`../mockup/`](../mockup/); keys are in [`KEYBOARD.md`](KEYBOARD.md) and,
 for the build, in `crates/rustphin-view/src/commands.rs`.

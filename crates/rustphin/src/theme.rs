@@ -11,10 +11,10 @@ use rustphin_view::{
 
 /// The bundled faces (`crates/rustphin/fonts`, D-025), given to RUNE at start.
 pub const FONTS: &[&[u8]] = &[
-    include_bytes!("../../rustphin/fonts/Inter-Regular.ttf"),
-    include_bytes!("../../rustphin/fonts/Inter-SemiBold.ttf"),
-    include_bytes!("../../rustphin/fonts/JetBrainsMono-Regular.ttf"),
-    include_bytes!("../../rustphin/fonts/SpaceGrotesk-SemiBold.ttf"),
+    include_bytes!("../fonts/Inter-Regular.ttf"),
+    include_bytes!("../fonts/Inter-SemiBold.ttf"),
+    include_bytes!("../fonts/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../fonts/SpaceGrotesk-SemiBold.ttf"),
 ];
 
 /// RUNE's two font slots: interface text and aligned data.

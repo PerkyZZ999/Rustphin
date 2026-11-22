@@ -1,316 +1,372 @@
-//! The command palette as a QML list model (S8, W-114e): every command,
-//! the window's tabs and places, and the recent folders, ranked on another
-//! thread by the core's fuzzy matching. Choosing hands QML what to do.
+//! The command palette on RUNE (Ctrl+Shift+P, mockup 12, W-173e), as the
+//! Qt `Palette.qml` shows it: a modal floating surface under the toolbar
+//! with a search field and up to seven results; Up, Down, Tab and Shift+Tab
+//! move, Enter runs, Escape or a press outside closes. Every command, the
+//! window's tabs and places and the recent folders are offered
+//! (`rustphin_view::palette::candidates`) and ranked on another thread by
+//! the core's fuzzy matching.
 
-// cxx-qt generates the unsafe FFI glue for the model; the bridge file
-// holds declarations only (AGENTS.md, D-034).
-#[allow(unsafe_code)]
-#[path = "palette_bridge.rs"]
-mod bridge;
+use std::{borrow::Cow, sync::Arc};
 
-pub use bridge::qobject;
-
-use std::{path::PathBuf, pin::Pin, sync::Arc};
-
-use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
+use rune::{El, Key, KeyEvent, TextEdit, Tx, col, el, icon, row, text, text_input};
 use rustphin_core::SearchQuery;
-use rustphin_platform::uri::{file_uri, path_from_uri};
 use rustphin_view::{
     commands::COMMANDS,
-    location::Location,
-    palette::{self, Candidate, Results, Target, result_icon, split_label},
+    metrics::{size, space},
+    palette::{Candidate, Results, Target, candidates, result_icon, split_label},
+    places_panel::is_shown,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Role {
-    Label = 0x100,
-    Category,
-    Name,
-    Trail,
-    Shortcut,
-    Icon,
-    Selected,
-}
+use crate::{app::Ui, icons};
 
-impl Role {
-    const ALL: [Role; 7] = [
-        Role::Label,
-        Role::Category,
-        Role::Name,
-        Role::Trail,
-        Role::Shortcut,
-        Role::Icon,
-        Role::Selected,
-    ];
+/// Results shown before the list scrolls.
+const SHOWN: usize = 7;
+/// The results' scroll viewport.
+const LIST: &str = "palette/list";
+/// The search field.
+pub const FIELD: &str = "palette/field";
 
-    fn from_number(number: i32) -> Option<Role> {
-        Role::ALL.into_iter().find(|role| *role as i32 == number)
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Role::Label => "label",
-            Role::Category => "category",
-            Role::Name => "name",
-            Role::Trail => "trail",
-            Role::Shortcut => "shortcut",
-            Role::Icon => "icon",
-            Role::Selected => "chosen",
-        }
-    }
-}
-
-/// The candidates for these tabs (a JSON list of `{title, path}`, the path
-/// shown only), places (a JSON list of `{title, uri}`) and recent folders
-/// (`rustphin_view::palette::candidates`).
-fn candidates(tabs: &str, places: &str, recent: &[Location]) -> Vec<Candidate> {
-    let listed = |json: &str, key: &str| -> Vec<(String, String)> {
-        serde_json::from_str::<Vec<serde_json::Value>>(json)
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|item| {
-                Some((
-                    item.get("title")?.as_str()?.to_owned(),
-                    item.get(key)?.as_str()?.to_owned(),
-                ))
-            })
-            .collect()
-    };
-    let tabs: Vec<(String, Option<PathBuf>)> = listed(tabs, "path")
-        .into_iter()
-        .map(|(title, path)| (title, (!path.is_empty()).then(|| PathBuf::from(path))))
-        .collect();
-    // The URI keeps every byte of the folder's name (W-132).
-    let places: Vec<(String, PathBuf)> = listed(places, "uri")
-        .into_iter()
-        .filter_map(|(title, uri)| Some((title, path_from_uri(uri.as_bytes())?)))
-        .collect();
-    palette::candidates(&tabs, &places, recent)
-}
-
-/// What choosing `target` does, for QML. A folder goes as its `file://`
-/// URI, which keeps every byte, or as a remote address; QML hands it to
-/// `FolderModel.openTyped`.
-fn target_json(target: &Target) -> serde_json::Value {
-    match target {
-        Target::Command(index) => serde_json::json!({
-            "kind": "command",
-            "id": COMMANDS.get(*index).map_or("", |command| command.id),
-        }),
-        Target::Tab(index) => serde_json::json!({ "kind": "tab", "index": index }),
-        Target::Folder(path) => {
-            serde_json::json!({ "kind": "folder", "location": file_uri(path) })
-        }
-        Target::Remote(address) => {
-            serde_json::json!({ "kind": "folder", "location": address.to_string() })
-        }
-        Target::ClearHistory => serde_json::json!({ "kind": "clear" }),
-    }
-}
-
-/// The Rust side of `PaletteModel`.
-#[derive(Default)]
-pub struct PaletteModelRust {
-    count: i32,
-    selected: i32,
-    status: QString,
+/// The open palette.
+pub struct Palette {
+    /// What is typed.
+    pub field: TextEdit,
     candidates: Arc<Vec<Candidate>>,
     results: Results,
+    /// What the recent folders' worker or the last action says.
+    status: Option<String>,
 }
 
-impl qobject::PaletteModel {
-    fn row_count(&self, _parent: &QModelIndex) -> i32 {
-        *self.count()
+impl Palette {
+    /// The rows shown, best first, as indices into the candidates.
+    #[cfg(test)]
+    pub fn results(&self) -> &[usize] {
+        &self.results.indices
     }
 
-    fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let rust = self.rust();
-        let (Ok(row), Some(role)) = (usize::try_from(index.row()), Role::from_number(role)) else {
-            return QVariant::default();
-        };
-        let Some(candidate) = rust
-            .results
-            .indices
-            .get(row)
-            .and_then(|at| rust.candidates.get(*at))
-        else {
-            return QVariant::default();
-        };
-        let (category, name) = split_label(&candidate.label);
-        let words = |words: &str| QVariant::from(&QString::from(words));
-        match role {
-            Role::Label => words(&candidate.label),
-            Role::Category => words(category),
-            Role::Name => words(name),
-            Role::Trail => words(&if category.is_empty() {
-                candidate.detail.clone()
-            } else {
-                format!("{category} \u{203a} {}", candidate.detail)
-            }),
-            Role::Shortcut => words(&candidate.shortcut),
-            Role::Icon => words(&result_icon(&candidate.label).lucide_name()),
-            Role::Selected => QVariant::from(&(rust.results.selected == row)),
-        }
+    /// The highlighted row's label, once its query is answered.
+    #[cfg(test)]
+    pub fn chosen_label(&self) -> Option<&str> {
+        self.chosen().map(|candidate| candidate.label.as_str())
     }
 
-    fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
-        let mut roles = QHash::<QHashPair_i32_QByteArray>::default();
-        for role in Role::ALL {
-            roles.insert(role as i32, QByteArray::from(role.name()));
-        }
-        roles
-    }
-
-    /// Shows the results and the selection as they are.
-    fn publish(mut self: Pin<&mut Self>) {
-        let count = i32::try_from(self.rust().results.indices.len()).unwrap_or(i32::MAX);
-        let selected = i32::try_from(self.rust().results.selected).unwrap_or(0);
-        self.as_mut().begin_reset_model();
-        self.as_mut().rust_mut().count = count;
-        self.as_mut().end_reset_model();
-        self.as_mut().count_changed();
-        self.as_mut().set_selected(selected);
-    }
-
-    fn gather(mut self: Pin<&mut Self>, tabs: &QString, places: &QString) {
-        crate::history::start();
-        let (recent, status) = crate::history::snapshot();
-        let gathered = candidates(&tabs.to_string(), &places.to_string(), recent.paths());
-        self.as_mut().rust_mut().candidates = Arc::new(gathered);
-        self.as_mut()
-            .set_status(QString::from(status.as_deref().unwrap_or("")));
-    }
-
-    fn search(mut self: Pin<&mut Self>, query: &QString) {
-        let generation = self.as_mut().rust_mut().results.begin();
-        let query = SearchQuery::new(&query.to_string());
-        let candidates = Arc::clone(&self.rust().candidates);
-        let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let ranked = query.rank(
-                candidates.iter().map(|candidate| candidate.search.as_str()),
-                usize::MAX,
-            );
-            let _ = thread.queue(move |mut model| {
-                if model
-                    .as_mut()
-                    .rust_mut()
-                    .results
-                    .complete(generation, ranked)
-                {
-                    model.publish();
-                }
-            });
-        });
-    }
-
-    fn move_by(mut self: Pin<&mut Self>, delta: i32) {
-        self.as_mut().rust_mut().results.move_by(delta as isize);
-        self.publish_selection();
-    }
-
-    fn select(mut self: Pin<&mut Self>, row: i32) {
-        let generation = self.rust().results.generation;
-        if let Ok(row) = usize::try_from(row)
-            && self.as_mut().rust_mut().results.select(generation, row)
-        {
-            self.publish_selection();
-        }
-    }
-
-    /// Redraws which row is selected.
-    fn publish_selection(mut self: Pin<&mut Self>) {
-        let selected = i32::try_from(self.rust().results.selected).unwrap_or(0);
-        self.as_mut().set_selected(selected);
-        // Few rows are on screen; redrawing them all is cheap.
-        self.as_mut().begin_reset_model();
-        self.as_mut().end_reset_model();
-    }
-
-    fn chosen(&self) -> QString {
-        let rust = self.rust();
-        rust.results
+    /// The highlighted row's candidate, once its query is answered.
+    fn chosen(&self) -> Option<&Candidate> {
+        self.results
             .chosen()
-            .and_then(|index| rust.candidates.get(index))
-            .map(|candidate| QString::from(&target_json(&candidate.target).to_string()))
-            .unwrap_or_default()
-    }
-
-    fn clear_history(mut self: Pin<&mut Self>) {
-        crate::history::clear();
-        self.as_mut()
-            .set_status(QString::from("Recent folders cleared."));
+            .and_then(|index| self.candidates.get(index))
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::PathBuf};
+/// Opens the palette with everything it offers now, all of it listed; the
+/// modal gives its field the keyboard.
+pub fn open(s: &mut Ui) {
+    if s.records_history() {
+        crate::history::start();
+    }
+    let (recent, status) = crate::history::snapshot();
+    let tabs: Vec<_> = s
+        .tabs
+        .workspace()
+        .tabs()
+        .map(|tab| {
+            let slot = tab.active();
+            (
+                slot.title().to_owned(),
+                slot.folder().map(ToOwned::to_owned),
+            )
+        })
+        .collect();
+    let places: Vec<_> = s
+        .places
+        .panel
+        .places()
+        .iter()
+        .filter(|place| is_shown(place, false))
+        .filter_map(|place| Some((place.title.clone(), place.path.clone()?)))
+        .collect();
+    let mut field = TextEdit::new(String::new());
+    field.focused = true;
+    s.palette = Some(Palette {
+        field,
+        candidates: Arc::new(candidates(&tabs, &places, recent.paths())),
+        results: Results::default(),
+        status,
+    });
+    search(s);
+}
 
-    use rustphin_platform::places::Place;
+/// Closes the palette.
+fn close(s: &mut Ui) {
+    s.palette = None;
+}
 
-    use super::*;
+/// Ranks the candidates for what is typed, on another thread; the answer
+/// is shown unless something newer was typed meanwhile.
+fn search(s: &mut Ui) {
+    let poster = s.poster();
+    let Some(palette) = s.palette.as_mut() else {
+        return;
+    };
+    let generation = palette.results.begin();
+    let query = SearchQuery::new(&palette.field.text);
+    let candidates = Arc::clone(&palette.candidates);
+    poster.spawn(
+        "rustphin-palette",
+        move || query.rank(candidates.iter().map(|c| c.search.as_str()), usize::MAX),
+        move |ui, ranked| {
+            if let Some(palette) = ui.palette.as_mut() {
+                palette.results.complete(generation, ranked);
+            }
+        },
+    );
+}
 
-    #[test]
-    fn tabs_and_places_join_the_commands_and_choosing_says_what_to_do() {
-        let tabs = r#"[{"title": "Pictures", "path": "/home/u/Pictures"}]"#;
-        let places = r#"[{"title": "Home", "uri": "file:///home/u"}]"#;
-        let all = candidates(tabs, places, &[Location::Folder("/srv/old".into())]);
-        assert!(all.iter().any(|candidate| candidate.label == "Recent: old"));
-        assert!(
-            all.iter()
-                .any(|candidate| candidate.label == "Tab: Pictures")
+/// Moves the highlight and keeps it in view.
+fn move_by(s: &mut Ui, delta: isize, tx: &mut Tx) {
+    if let Some(palette) = s.palette.as_mut() {
+        palette.results.move_by(delta);
+        tx.scroll_into_view_in(LIST, palette.results.selected.to_string());
+    }
+}
+
+/// Runs the highlighted result; clearing the history keeps the palette
+/// open to say so.
+pub fn confirm(s: &mut Ui, tx: &mut Tx) {
+    let Some(target) = s
+        .palette
+        .as_ref()
+        .and_then(|p| p.chosen())
+        .map(|c| c.target.clone())
+    else {
+        return;
+    };
+    if let Target::ClearHistory = target {
+        crate::history::clear();
+        if let Some(palette) = s.palette.as_mut() {
+            palette.status = Some("Recent folders cleared.".to_owned());
+        }
+        return;
+    }
+    close(s);
+    match target {
+        Target::Command(index) => {
+            // A command that does not apply here does nothing, as in Qt.
+            if let Some(command) = COMMANDS.get(index) {
+                crate::commands::run(s, command.action, tx);
+            }
+        }
+        Target::Tab(row) => s.tabs.activate(row),
+        Target::Folder(path) => s.pane_mut().open(path),
+        Target::Remote(address) => crate::launch::launch(
+            s,
+            crate::launch::Launch::Remote {
+                address,
+                new_tab: false,
+            },
+        ),
+        Target::ClearHistory => {}
+    }
+}
+
+/// The palette over the window, when it is open: a scrim, and the surface
+/// under the toolbar.
+pub fn view(s: &Ui, window_width: f32) -> Option<El> {
+    let palette = s.palette.as_ref()?;
+    let t = &s.theme;
+    let top = if s.own_title_bar() {
+        size::TITLE_BAR
+    } else {
+        0.0
+    } + size::TOOLBAR;
+    let width = size::PALETTE.min(window_width - 2.0 * space::LG).max(0.0);
+    let field = row()
+        .key("palette/field-box")
+        .w_full()
+        .h(size::PALETTE_FIELD)
+        .px(space::MD)
+        .gap(space::SM)
+        .center_y()
+        .radius(size::RADIUS)
+        .fill(t.content)
+        .border(2.0, t.accent)
+        .child(icon(&icons::SEARCH, size::ICON).color(t.text_muted))
+        .child(
+            text_input(&palette.field, t.body())
+                .key(FIELD)
+                .single_line()
+                .grow(1.0)
+                .color(t.text)
+                .placeholder(
+                    "Search actions, places, tabs and recent folders…",
+                    t.text_muted,
+                )
+                .label("Search")
+                .on_edit(|s: &mut Ui| match s.palette.as_mut() {
+                    Some(palette) => &mut palette.field,
+                    None => s.location.spare(),
+                })
+                .on_input_change(|s: &mut Ui, _| search(s))
+                .on_input_key(|s: &mut Ui, key: &KeyEvent, tx: &mut Tx| field_key(s, key, tx)),
         );
-        assert!(all.iter().any(|candidate| candidate.label == "Place: Home"));
-        assert_eq!(
-            all.last().map(|candidate| candidate.label.as_str()),
-            Some("History: Clear recent folders")
+    let count = palette.results.indices.len();
+    let list = col()
+        .key(LIST)
+        .w_full()
+        .h(count.min(SHOWN) as f32 * size::PALETTE_ROW)
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(
+            col()
+                .key("palette/rows")
+                .w_full()
+                .growth(rune::GrowthSpec::default())
+                .role("listbox")
+                .label("Results")
+                .virtual_rows(
+                    count,
+                    size::PALETTE_ROW,
+                    |_: &Ui, row| Cow::Owned(row.to_string()),
+                    result_row,
+                )
+                .virtual_rows_version((palette.results.generation, palette.results.selected)),
         );
-        assert_eq!(target_json(&Target::Command(0))["id"], "go-back");
-        assert_eq!(target_json(&Target::Tab(2))["index"], 2);
-        assert_eq!(
-            target_json(&Target::Folder("/srv".into()))["location"],
-            "file:///srv"
+    let note = if count == 0 && !palette.results.pending {
+        Some("Nothing matches. Try fewer letters.".to_owned())
+    } else {
+        palette.status.clone()
+    };
+    let mut card = col()
+        .key("palette")
+        .w_full()
+        .px(space::SM)
+        .py(space::SM)
+        .gap(space::SM)
+        .radius(size::RADIUS)
+        .fill(t.raised)
+        .border(1.0, t.border_accent)
+        .role("dialog")
+        .label("Command palette")
+        .modal(true, close)
+        .child(field)
+        .child(list);
+    if let Some(note) = note {
+        card = card.child(text(note).font(t.small()).color(t.text_muted).wrap());
+    }
+    // The halo just outside the surface (FloatingSurface.qml, D-038).
+    let halo = el()
+        .w(width + 4.0)
+        .px(2.0)
+        .py(2.0)
+        .radius(size::RADIUS + 2.0)
+        .border(2.0, t.glow)
+        .child(card);
+    Some(
+        col()
+            .key("palette/scrim")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .fill(t.scrim)
+            .items_center()
+            .pt(top)
+            .child(halo),
+    )
+}
+
+/// The field's keys: moving through the results, running one, closing.
+fn field_key(s: &mut Ui, key: &KeyEvent, tx: &mut Tx) -> bool {
+    match key.key {
+        Key::Up => move_by(s, -1, tx),
+        Key::Down => move_by(s, 1, tx),
+        Key::Tab => move_by(s, if key.mods.shift { -1 } else { 1 }, tx),
+        Key::Enter => confirm(s, tx),
+        Key::Escape => close(s),
+        _ => return false,
+    }
+    true
+}
+
+/// Result `row`: its icon, its name over where it is or what it acts on,
+/// and its key.
+fn result_row(s: &Ui, row_at: usize) -> El {
+    let t = &s.theme;
+    let Some(palette) = s.palette.as_ref() else {
+        return el();
+    };
+    let Some(candidate) = palette
+        .results
+        .indices
+        .get(row_at)
+        .and_then(|index| palette.candidates.get(*index))
+    else {
+        return el();
+    };
+    let chosen = palette.results.selected == row_at;
+    let (category, name) = split_label(&candidate.label);
+    let trail = if category.is_empty() {
+        candidate.detail.clone()
+    } else {
+        format!("{category} \u{203a} {}", candidate.detail)
+    };
+    let ink = if chosen { t.on_selection } else { t.text };
+    let quiet = if chosen { t.on_selection } else { t.text_muted };
+    let glyph =
+        icons::by_name(&result_icon(&candidate.label).lucide_name()).unwrap_or(&icons::COMMAND);
+    let generation = palette.results.generation;
+    let mut line = row()
+        .w_full()
+        .h(size::PALETTE_ROW)
+        .radius(size::RADIUS)
+        .fill(if chosen {
+            t.selection
+        } else {
+            rune::Color::TRANSPARENT
+        })
+        .hover(if chosen { t.selection_hover } else { t.hover })
+        .role("option")
+        .label(candidate.label.clone())
+        .description(format!("{trail}. Select, then press Enter to run."))
+        .focus_selected(chosen)
+        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
+            if let Some(palette) = s.palette.as_mut()
+                && palette.results.select(generation, row_at)
+            {
+                confirm(s, tx);
+            }
+        });
+    if chosen {
+        line = line.child(el().w(size::SELECTION_BAR).h_full().fill(t.accent));
+    }
+    let mut inside = row()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .h_full()
+        .px(space::MD)
+        .gap(space::MD)
+        .center_y()
+        .child(icon(glyph, size::PALETTE_ICON).color(quiet))
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .gap(2.0)
+                .child(text(name.to_owned()).font(t.body()).color(ink).truncate())
+                .child(
+                    text(trail)
+                        .font(t.small_data())
+                        .color(quiet)
+                        .truncate_middle(),
+                ),
+        );
+    if !candidate.shortcut.is_empty() {
+        inside = inside.child(
+            text(candidate.shortcut.clone())
+                .font(t.small_data())
+                .color(quiet),
         );
     }
-
-    /// What `FolderModel.openTyped` opens for the target QML is handed.
-    fn opened(target: &Target) -> Option<PathBuf> {
-        path_from_uri(target_json(target)["location"].as_str()?.as_bytes())
-    }
-
-    #[test]
-    fn a_place_outside_utf8_opens_from_the_palette_byte_for_byte() {
-        let folder = PathBuf::from(OsStr::from_bytes(b"/srv/caf\xe9"));
-        let place = Place {
-            id: String::new(),
-            title: "Caf".to_owned(),
-            href: file_uri(&folder),
-            path: Some(folder.clone()),
-            icon: None,
-            hidden: false,
-            system: false,
-            only_in_app: None,
-        };
-        let places = crate::places::palette_entries(&[place]).to_string();
-        let all = candidates("[]", &places, &[]);
-        let Some(chosen) = all.iter().find(|candidate| candidate.label == "Place: Caf") else {
-            panic!("the place is offered");
-        };
-        assert_eq!(opened(&chosen.target), Some(folder));
-    }
-
-    #[test]
-    fn a_recent_folder_outside_utf8_opens_from_the_palette_byte_for_byte() {
-        let folder = PathBuf::from(OsStr::from_bytes(b"/srv/caf\xe9"));
-        let all = candidates("[]", "[]", &[Location::Folder(folder.clone())]);
-        let Some(chosen) = all
-            .iter()
-            .find(|candidate| matches!(candidate.target, Target::Folder(_)))
-        else {
-            panic!("the recent folder is offered");
-        };
-        assert_eq!(opened(&chosen.target), Some(folder));
-    }
+    line.child(inside)
 }

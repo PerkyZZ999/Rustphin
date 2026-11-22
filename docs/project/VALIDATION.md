@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-21 — W-173i (step 2) The switch to RUNE
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** `crates/rustphin-rune` became `crates/rustphin` (the Lucide icons and the bundled fonts stay there); the Qt crate's QML, cxx-qt bridges, C++ shell and build script, the workspace's cxx/cxx-qt/qt-build-utils dependencies, and the justfile's `qml-format` and `qml-lint` recipes were removed; `rust-tc layers` now forbids GPUI and cxx in `rustphin`. Two things the Qt main did and the RUNE one did not were carried over: logging to stderr under `RUSTPHIN_LOG` (default `info`, with usvg's icon-theme SVG warnings kept to errors), and an app id (`rustphin`) so the desktop matches the window to `rustphin.desktop`. `rust-tc doctor` PASS; `rust-tc build` (locked release, linked) PASS. Observed in the isolated KWin session (its own session bus) with `target/debug/rustphin` on the mockup home: it owned `org.rustphin.Rustphin` and `org.freedesktop.FileManager1` (`busctl --user list`); a second `rustphin Documents` exited at once and the running window gained a Documents tab (Settings: New tab); `ShowItems` of `Music/song.ogg` opened a Music tab with the file selected, the title "Music — Rustphin"; `ShowItemProperties` opened its Properties window; `rustphin --quit` ended the process. Its log held only six usvg warnings before the filter.
+- **Not verified:** the app id as KWin sees it (no window-rule or taskbar check); the build on the maintainer's desktop and its blur; the days of daily use the plan suggested before the switch (skipped at the maintainer's request).
+- **Documents:** AGENTS.md, ARCHITECTURE.md, DECISIONS.md (D-042 switched; D-034 superseded), DESIGN.md (implementation status, component names, what RUNE draws differently), PRIVACY.md, ADMIN_MODE.md, UI_SCENARIOS.md (replay status on RUNE), README.md (requirements), REQUIREMENTS.md and ACCEPTANCE.md (evidence names its interface), RUNE_MIGRATION_PLAN.md, STATE.md, WORK_ITEMS.md. `npx @google/design.md lint docs/DESIGN.md`: 0 errors.
+- **Waiver:** none
+- **Follow-up:** W-174, W-175, W-176 (which carries W-173h's remaining checks).
+
 ### 2026-11-21 — W-173i (step 1) RUNE serves Rustphin's bus name and FileManager1; launches open in tabs
 - **Phase:** 6 Implement
 - **Result:** pass

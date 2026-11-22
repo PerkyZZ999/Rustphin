@@ -1,6 +1,9 @@
-//! Opening remote folders through kio-fuse (W-080, W-114e). Mounting waits
-//! on the network and perhaps a password prompt, so it runs in the
-//! background behind a "Connecting…" notice.
+//! Remote folders through kio-fuse (D-004, W-080, W-173e), as the Qt build
+//! opens them: kio-fuse on the session bus mounts the address and the pane
+//! browses the local folder it returns; mounting waits on the network and
+//! perhaps a password prompt, so it runs on a worker behind a
+//! "Connecting…" notice. A test window only notes the request (`launch`),
+//! so tests never reach the session's kio-fuse.
 
 use std::{
     cell::RefCell,
@@ -11,7 +14,7 @@ use std::{
 use rustphin_platform::remote::{KioFuse, RemoteAddress};
 use rustphin_view::remote::failure;
 
-use crate::{hub, post};
+use crate::app::Ui;
 
 thread_local! {
     static FOLDERS: RefCell<Option<Arc<KioFuse>>> = const { RefCell::new(None) };
@@ -27,7 +30,8 @@ fn folders() -> Arc<KioFuse> {
     })
 }
 
-/// The remote address a kio-fuse path belongs to, if it is one.
+/// The remote address a kio-fuse path belongs to, if it is one (from the
+/// mounts this process made; no call to the bus).
 pub fn address_of(path: &Path) -> Option<String> {
     folders().remote_address_of(path)
 }
@@ -37,24 +41,47 @@ pub fn root_of(path: &Path) -> Option<(PathBuf, String)> {
     folders().mount_root_of(path)
 }
 
-/// Mounts `address` and calls `then` on the Qt thread with where it is
-/// mounted, or `None` once the failure has been said.
-pub fn open(address: RemoteAddress, then: impl FnOnce(Option<PathBuf>) + Send + 'static) {
+/// Mounts `address`, then opens it in the active pane, or in a tab behind
+/// when `new_tab`; says why when it cannot.
+pub fn open(s: &mut Ui, address: RemoteAddress, new_tab: bool) {
     let shown = address.to_string();
-    let ticket = hub::say_until_withdrawn(format!("Connecting to {shown}\u{2026}"));
+    let ticket = crate::hub::say_until_withdrawn(format!("Connecting to {shown}\u{2026}"));
     let folders = folders();
-    std::thread::spawn(move || {
-        let mounted = folders.mount(&address);
-        post::on_qt(move || {
-            hub::withdraw(ticket);
-            match mounted {
-                Ok(path) => then(Some(path)),
-                Err(error) => {
-                    tracing::warn!(address = %shown, %error, "remote folder not opened");
-                    hub::say(failure(&shown, &error), true);
-                    then(None);
+    s.poster().spawn(
+        "rustphin-remote",
+        move || folders.mount(&address),
+        move |ui, mounted| match mounted {
+            Ok(path) => {
+                crate::hub::withdraw(ticket);
+                if new_tab {
+                    ui.tabs.open(path, false);
+                } else {
+                    ui.pane_mut().open(path);
                 }
             }
-        });
-    });
+            Err(error) => {
+                crate::hub::withdraw(ticket);
+                ui.say(failure(&shown, &error), true);
+            }
+        },
+    );
+}
+
+/// Mounts `address`, then starts the pane `at` on it (a restored tab);
+/// says why when it cannot, and the pane opens home instead.
+pub fn open_in(s: &mut Ui, at: crate::tabs::At, address: RemoteAddress) {
+    let shown = address.to_string();
+    let folders = folders();
+    s.poster().spawn(
+        "rustphin-remote",
+        move || folders.mount(&address),
+        move |ui, mounted| match mounted {
+            Ok(path) => ui.tabs.start_pane(at, path),
+            Err(error) => {
+                ui.say(failure(&shown, &error), true);
+                let home = rustphin_platform::xdg::home().unwrap_or_else(|| PathBuf::from("/"));
+                ui.tabs.start_pane(at, home);
+            }
+        },
+    );
 }

@@ -314,7 +314,7 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Context:** D-033 approved the W-114a spike and asked to proceed with QT_MIGRATION_PLAN.md once it was done; decision E was left to the spike's numbers. The spike (QT_MIGRATION_PLAN.md "Spike results", VALIDATION.md 2026-11-13) passed criteria 1–4 and 6–9; blur (5) needs the maintainer's desktop.
 - **Decision:** Rustphin's interface moves from GPUI-Kit to Qt 6 Quick and QML, bridged with cxx-qt (0.10, crates.io); QtBridge for Rust is not used (rows must be stored as Rust values, no access to C++ APIs, silent failures). The move follows the plan: W-114b (`rustphin-view`), the Qt interface built beside the GPUI one (W-114c–h), then the switch (W-114i). The GPUI app stays the shipped one until W-114i; `gpui-kit` stays pinned and maintained for fixes until then. When the last window closes, the Qt app releases its window and QML engine to meet R-020.
 - **Confirmed by / date:** The maintainer, 2026-11-13 ("run the spike … then proceed with the QT_MIGRATION_PLAN.md"), on the spike's results
-- **Supersedes / superseded by:** supersedes D-001 at W-114i; until then D-001 governs the shipped interface. D-010's GPUI-specific integrations (blur through GPUI's surface, data-control clipboard) are replaced by Qt and KDE APIs at W-114i
+- **Supersedes / superseded by:** superseded by D-042 at W-173i (2026-11-21). Supersedes D-001 at W-114i; until then D-001 governed the shipped interface. D-010's GPUI-specific integrations (blur through GPUI's surface, data-control clipboard) are replaced by Qt and KDE APIs at W-114i
 - **Switched:** 2026-11-14 (W-114i), at the maintainer's request to finish the migration ("Do all the remaining tasks to complete the QT Migration"). `rustphin-qt` became `rustphin`; `rustphin-ui`, `gpui-kit` and the platform's GPUI-only modules were removed. Blur comes from `KWindowEffects`; the data-control clipboard in `rustphin-platform` is kept, since Qt's clipboard cannot exchange file lists with other applications either. The last GPUI version is commit 72ccb06.
 
 ## D-035 — Minimum Rust version 1.100
@@ -404,7 +404,8 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Alternatives:** Stay on Qt (rejected by the maintainer's request); GPUI again (left at D-034 for its blur, font start-up and churn).
 - **Reopen criteria:** A RUNE revision breaks the borrowed Wayland connection with no fix within a slice; the parity check (W-173h) finds a regression that RUNE cannot fix; RUNE is abandoned.
 - **Confirmed by / date:** The maintainer's request of 2026-11-21 ("refactor the project to migrate from QT to this new tech called RUNE"); the plan approved by the maintainer on 2026-11-21 ("the RUNE_MIGRATION_PLAN.md, it's approved"), with edge resize through KWin while RUNE draws no frame of its own on Linux, and the upstream issues to be filed
-- **Supersedes / superseded by:** will supersede D-034 at W-173i; until then D-034 governs the shipped interface. D-017's design stays locked
+- **Supersedes / superseded by:** supersedes D-034 (since W-173i). D-017's design stays locked
+- **Switched:** 2026-11-21 (W-173i), at the maintainer's request ("Switch now"), without the days of use the plan suggested first. `rustphin-rune` became `rustphin`; the QML, the cxx-qt bridges, the C++ shell, `qml-format` and `qml-lint` were removed; the RUNE build serves `org.rustphin.Rustphin` and `FileManager1`. The last Qt version is commit 30215e8.
 
 ## D-043 — Full motion as MOTION_PLAN.md says; blur in transitions and RUNE's effects allowed
 - **Status:** locked

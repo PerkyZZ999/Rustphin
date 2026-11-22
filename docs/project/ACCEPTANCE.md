@@ -6,6 +6,11 @@ VALIDATION.md, what is missing, and who can close it. First mapped on
 switch to the Qt interface (W-114i) and the work that followed (W-115–W-144).
 Nothing here is ticked without a recorded check.
 
+Since W-173i (2026-11-21) the shipped interface is RUNE. The rows below
+name the Qt evidence they were mapped from; for the interface's own
+behaviour that evidence now needs a replay on RUNE, which W-173h began
+(UI_SCENARIOS.md, "Replay status") and the quality pass (W-176) continues.
+
 **Closable by the agent** means an isolated KWin session with generated data
 can show it. **Needs the maintainer** means a decision, the real desktop or real
 hardware.

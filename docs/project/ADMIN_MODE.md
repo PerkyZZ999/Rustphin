@@ -2,7 +2,8 @@
 
 Status: **approved by the maintainer on 2026-11-10 (D-028)**, as D-027 required
 before any code. Written 2026-11-10. Built in W-098a–d (2026-11-10) and
-carried into the Qt interface in W-114f (2026-11-14); "As built" below says
+carried into the Qt interface in W-114f (2026-11-14) and the RUNE one in
+W-173f (2026-11-21, AD1–AD4 replayed in W-173h); "As built" below says
 how the current build differs from this design. Open: W-098e, the
 maintainer's check with the real helper (the checklist at the end).
 
@@ -124,7 +125,7 @@ for the password; the view is marked; the same button switches it off.
 
 ## As built
 
-### Where it lives (the Qt interface, since W-114f)
+### Where it lives (the RUNE interface, since W-173f)
 
 - `rustphin-platform::admin`: `AdminHelper` (the helper on the system bus,
   or on the session bus when `RUSTPHIN_ADMIN_BUS=session`, for tests with
@@ -153,7 +154,7 @@ for the password; the view is marked; the same button switches it off.
 - Toolbar: the shield (`admin` item) reads "Act as administrator", "Act as
   administrator (needs KDE's kio-admin package)" (disabled) when the helper
   is not installed, "Waiting for the password…" while asked, and "Stop
-  acting as administrator" in the danger colour while on. Main.qml shows the
+  acting as administrator" in the danger colour while on. The window shows the
   bar "Acting as administrator. Changes you make here can affect the whole
   system; be careful." with **Stop acting as administrator** on
   the `danger_surface` token.
@@ -181,7 +182,7 @@ None since W-146d (2026-11-15), which built the four that were open:
 - **A warning line** over a folder that is not root's own: "This folder
   does not belong to root: its owner can change what is in it while you
   work here as administrator." (`pane::owner_warning`; the owner is read
-  off the Qt thread).
+  off the UI thread).
 - **Batch rename is refused** with "Several entries cannot be renamed at
   once as administrator: KDE's helper cannot lock the folder. Rename them
   one by one." (`selection_actions`).

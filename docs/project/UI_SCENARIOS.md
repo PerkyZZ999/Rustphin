@@ -1,6 +1,6 @@
 # UI scenarios
 
-Replayable checks of the running application, driven by an agent through the kwin-mcp tools. Run them after any change to the interface (`crates/rustphin`: QML in `crates/rustphin/qml`, Rust objects in `crates/rustphin/src`, the C++ shell in `crates/rustphin/cpp`), and record the result in VALIDATION.md.
+Replayable checks of the running application, driven by an agent through the kwin-mcp tools. Run them after any change to the interface (`crates/rustphin`, on RUNE), and record the result in VALIDATION.md.
 
 The expected texts come from the code: keys from the command table (`crates/rustphin-view/src/commands.rs`, also listed in Settings, Shortcuts), menus from `menu.rs` and `place_menu.rs`, notices from `operations.rs` and `operation_board.rs`, questions from `questions.rs`, pane wording (empty and error states, status line) from `pane.rs`, all in `crates/rustphin-view/src`. When a scenario and the code disagree, the scenario is marked **Needs replay** or **Known gap** rather than rewritten to whatever the code does (see "Replay status on the Qt interface"). Some IDs are used twice (T1–T6 for tabs and for the title bar, P1–P2 for settings and for performance); name the section with the ID when recording a result.
 
@@ -16,7 +16,6 @@ Environment variables for test launches:
 | Variable | Effect |
 |---|---|
 | `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1` | Exposes the window over AT-SPI, so `find_ui_elements` finds entries, buttons and dialogs by name |
-| `QT_FORCE_STDERR_LOGGING=1` | QML and Qt warnings go to the app's stderr instead of the journal |
 | `RUSTPHIN_LOG=debug` | Rustphin's own log level (stderr) |
 | `RUSTPHIN_OPAQUE=1` | Forces the opaque theme (any value but `0`) |
 | `RUSTPHIN_ADMIN_BUS=session` | Administrator mode looks for the helper on the session bus, where the stand-in runs (AD1–AD9) |
@@ -28,7 +27,7 @@ Notes for the agent:
 - Without AT-SPI, observe with screenshots and act by keyboard or coordinates.
 - With the 1280×800 screen the 1000×700 window (minimum 480×320) is centred. From the top: Rustphin's own 36 px title bar, one toolbar across the window (shield, Back, Forward, Up, Reload, location, New, terminal, View, Split, Show hidden, Filter, Actions; TB10), then the places panel on the left and, beside it, the tab strip (always shown, with "+"), the column headings and the list: 32 px per row at the default zoom. Re-read a screenshot before clicking by coordinates.
 - Spell punctuation keys literally: `ctrl+=`, `ctrl+-`, `ctrl+shift+,` (names such as `equal`, `minus` or `comma` send nothing); use lower-case function keys such as `shift+f10`, and `Page_Up`/`Page_Down`.
-- Context menus are Qt menus: they open with nothing highlighted, so the first Down reaches the first row, and Down skips disabled rows (such as Paste with nothing to paste).
+- Context menus open with nothing highlighted (`rustphin_view::menu`), so the first Down reaches the first row, and Down skips disabled rows (such as Paste with nothing to paste).
 - Drags need waypoints with pauses of about 100 ms and a short last move before the release. Holding a modifier during a drag (`keyboard_key_down`) is refused in this environment, so G2, G3 and the Ctrl/Shift drop shortcuts cannot be replayed here.
 - In the user's Dolphin Ctrl+V is an ambiguous shortcut; paste into Dolphin through its context menu.
 - Isolated sessions offer blur, so Rustphin shows its glass theme there unless `RUSTPHIN_OPAQUE=1` is set or Settings says Opaque (before W-146c it asked KWin too early and always started opaque, so earlier pixel measurements are of the opaque theme). The theme is chosen when the first window is made, and again whenever the settings change or a window becomes the active one. Colours may also shift between screenshots there; judge colour by the tokens and their contrast tests. Icons use the `breeze-dark` theme when the session names none.
@@ -37,7 +36,11 @@ Notes for the agent:
 - Rustphin keeps running after its last window closes (W-110) and later launches hand over to it. Each isolated session has its own session bus, so a test Rustphin never hands over to the maintainer's.
 - Stop test instances by PID or exact path (`pkill -f target/debug/rustphin`), never `pkill -x rustphin`, which also ends the maintainer's own Rustphin. Stop the session when done. Before deleting the fixture run `chmod 755 <dir>/locked`.
 
-## Replay status on the Qt interface
+## Replay status
+
+The interface moved from Qt to RUNE at W-173i (2026-11-21). Replayed on RUNE, per VALIDATION.md (W-173h steps 3–5): PR2–PR3, split view, delete and Undo, the palette, rename in place, copy to the other view, Settings, batch rename and its Undo, Compress, Extract into a folder, a drag between views, AD1–AD4. Every other scenario was last seen on Qt (below) or GPUI and needs replay on RUNE before it counts as evidence of the shipped build.
+
+On Qt:
 
 The interface moved from GPUI to Qt at W-114i (2026-11-14). Scenarios replayed on Qt since, per VALIDATION.md:
 
@@ -350,7 +353,7 @@ frames and logs `rustphin: scroll benchmark result: 1200 intervals, median …,
 max …, n dropped (…%) => PASS` (FAIL above 5 %; an interval over 1.5 × the
 median counts as dropped). The GPUI build's per-window summaries, phase timings
 and `build-diagnostics` recipe are gone; P1–P2 below are written for what the
-Qt build logs.
+Qt and RUNE builds log.
 
 | # | Steps | Expected / evidence to retain |
 |---|---|---|
@@ -373,9 +376,8 @@ Qt build logs.
 
 ## Accessibility (S11 / W-074)
 
-Launch Rustphin with `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1`: Qt then exposes the
-window over AT-SPI whatever the bus says. The isolated AT-SPI bus can also run
-while its `org.a11y.Status.IsEnabled` is false; if a check needs it true, set it
+RUNE exposes the window over AT-SPI only while the session's
+`org.a11y.Status.IsEnabled` is true (it can be false on the isolated bus); set it
 through the isolated session's `dbus_call` with
 `org.freedesktop.DBus.Properties.Set` on `org.a11y.Bus`, `/org/a11y/bus`,
 interface `org.a11y.Status`, property `IsEnabled`. Never change the host
@@ -387,8 +389,8 @@ pinned adapter" and its missing EditableText or expanded flag refer to that
 adapter, not to Qt's. W-114h confirmed on Qt that entries are list items by name
 and report "selected", toolbar buttons are named with a Press action, the places
 panel is a named panel with a "Places" list, and a question is a dialog by its
-title with pressable buttons. Every other row here **needs replay** on Qt's
-AT-SPI bridge before it counts as evidence.
+title with pressable buttons. W-173a saw RUNE's rows announced by name. Every
+other row here **needs replay** on RUNE's AccessKit adapter before it counts as evidence.
 
 | # | Steps | Expected / evidence to retain |
 |---|---|---|
@@ -760,7 +762,7 @@ Run in an isolated session: it has its own session bus, so the test Rustphin own
 |---|---|---|
 | BG1 | Start Rustphin on a folder; then run `rustphin <folder>/alpha` | The second launch exits 0 within milliseconds; "alpha" opens as a tab in the running window; one process |
 | BG2 | Run `rustphin` with a window open | A second window at home (or the start folder); still one process |
-| BG3 | Close the last window with its ✕ | The process stays, asleep, with its window and QML engine released (`lastWindowClosed` in the C++ shell); RssAnon at most 60 MB (R-020); no CPU time over 5 s. The GPUI build's log line is gone; **needs replay** for the memory figure on Qt |
+| BG3 | Close the last window with its ✕ | The process stays, asleep, with its windows closed (`service::Service::closed`); RssAnon at most 60 MB (R-020; the RUNE spike measured 19.5 MB); no CPU time over 5 s. **Needs replay** for the memory figure on the RUNE build |
 | BG4 | Then run `rustphin` | A window within 200 ms of the launch, with the saved session's tabs |
 | BG5 | Ctrl+Q in a window | Every window closes and the process ends |
 | BG6 | Settings, General, tick "Also start it when you log in", then untick it | `~/.config/autostart/rustphin.desktop` appears with `Exec="<program>" --background` and `X-Rustphin-Autostart=true`, then is gone; the page shows "Rustphin uses N MB of memory now." |
