@@ -591,6 +591,16 @@ Isolated home with Home and three folders (A, B, C) outside groups, and two grou
 | SP6 | Collapse Work | Its separators fold away with its places; the heading says "WORK (2)" |
 | SP7 | Click Pictures in the places panel, then the empty space below the drives; Down | After the click on empty space no row has the focus outline (Pictures keeps only its current-place fill); Down puts the focus on the first row, Home. In the list, a click on empty space after a selected row leaves no entry outlined and Down selects the first entry (W-167) |
 
+## Selecting (W-195, D-047)
+
+Capture frames after each click (`screenshot_after_ms`), in details, icons and
+compact.
+
+| ID | Steps | Expected |
+|---|---|---|
+| SE1 | Click an entry, then another | The highlight fades in on the one and out on the other within about 0.1 s; no name, icon, cell or edge moves |
+| SE2 | Ctrl+click the selected entry (hold 150 ms) | The highlight gives way to the keyboard's current fill, under the content, which stays where it was |
+
 ## Folding groups (W-192)
 
 Isolated home with two groups of three places, the first folded, the current

@@ -1118,8 +1118,8 @@ its entrance's time.
 
 | Token | Used for |
 |---|---|
-| `instant` (0.10 s) | hover fills (leaving at 0.15 s), press tints, focus rings |
-| `snap` (0.20 s) | toggles, selection and its edge, the keyboard's current row, the current place's edge; the default for every colour and layout change |
+| `instant` (0.10 s) | hover fills (leaving at 0.15 s), press tints, focus rings, selection (its fill, edge, outline and text colour) |
+| `snap` (0.20 s) | toggles, the keyboard's current row, the current place's edge; the default for every colour and layout change |
 | `settle` (0.30 s) | menus, dialogs, the palette, the activity line, the filter bar, tabs, the places panel's rows, Settings and Properties pages, thumbnails |
 | `reflow` (0.40 s) | a folder's list replacing another (8 pt toward the side its depth says), view switches, the second view of a split |
 | `confirm` (0.25 s, bounce 0.15) | a finished operation's check |
@@ -1130,6 +1130,10 @@ none when KDE turns them off; the default), *Full* with a speed slider (0.5×
 to 2×), *Reduced* (travel lands at once, presence fades in 0.15 s) and *Off*
 (every change lands at once). Rows a virtual list builds while scrolling never
 play an entrance.
+
+Selecting moves nothing (D-047): the highlight fades in where the entry is,
+edge and fill together, and out the same way. The edge is always the row's
+height and only its colour changes.
 
 A section of the places panel (a group, Remote, Devices) unfolds in place: its
 rows do not travel, they are uncovered from the heading down, with a fade, as

@@ -1318,6 +1318,79 @@ mod tests {
         );
     }
 
+    /// W-195: the selection's edge grew from nothing, and the row's content
+    /// rode it up from half a row below.
+    #[test]
+    fn selecting_moves_nothing_in_any_view() {
+        use rustphin_view::layout::ViewMode;
+        for mode in [ViewMode::Details, ViewMode::Icons, ViewMode::Compact] {
+            let (_dir, mut rt) = window();
+            until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+            // The Type column's words come once the types are read.
+            until(&mut rt, |_| crate::types::get().is_some());
+            rt.update(|s, _| s.pane_mut().set_mode(mode));
+            let frames = |rt: &mut Runtime<Ui>| {
+                for _ in 0..120 {
+                    rt.frame(1.0 / 60.0);
+                }
+            };
+            frames(&mut rt);
+            // Every word, icon and edge drawn in the list, and where.
+            let drawn = |rt: &Runtime<Ui>| -> Vec<(String, [f32; 4])> {
+                rt.elements()
+                    .into_iter()
+                    .filter(|e| e.path.contains("/list") && !e.exiting)
+                    .filter_map(|e| {
+                        let what = match (e.text, e.key.as_deref()) {
+                            (Some(words), _) if !words.is_empty() => words,
+                            (_, Some(key @ ("glyph" | "edge"))) => key.to_owned(),
+                            _ => return None,
+                        };
+                        Some((what, e.rect))
+                    })
+                    .collect()
+            };
+            let still = drawn(&rt);
+            assert!(
+                still.iter().any(|(what, _)| what == "notes.txt"),
+                "{mode:?}"
+            );
+            let holds = |rt: &mut Runtime<Ui>, step: &str| {
+                for frame in 0..30 {
+                    rt.frame(1.0 / 60.0);
+                    for (what, rect) in drawn(rt) {
+                        assert!(
+                            still.iter().any(|(was, at)| *was == what
+                                && at.iter().zip(rect).all(|(a, b)| (a - b).abs() < 0.6)),
+                            "{mode:?}, {step}: {what} moved to {rect:?} in frame {frame}, from {:?}",
+                            still
+                                .iter()
+                                .filter(|(was, _)| *was == what)
+                                .collect::<Vec<_>>()
+                        );
+                    }
+                }
+            };
+            for name in ["Documents", "notes.txt", "Pictures"] {
+                let (_, [x, y, w, h]) = still.iter().find(|(what, _)| what == name).unwrap();
+                let at = (x + w.min(30.0) / 2.0, y + h / 2.0);
+                rt.pointer_move(at.0, at.1);
+                rt.pointer_down(at.0, at.1);
+                rt.pointer_up(at.0, at.1);
+                holds(&mut rt, name);
+            }
+            // Ctrl+click off and on again: the keyboard's row comes and goes.
+            let id = rt.state.pane().id_of("Pictures").unwrap();
+            for step in ["deselected", "selected again"] {
+                rt.update(move |s, tx| {
+                    tx.animated();
+                    s.pane_mut().press(id, ctrl());
+                });
+                holds(&mut rt, step);
+            }
+        }
+    }
+
     /// F5 gives a sign it worked (W-168): the status line says the folder
     /// was reloaded, and the toolbar's Reload icon turns once.
     #[test]

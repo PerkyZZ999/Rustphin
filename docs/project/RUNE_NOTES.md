@@ -90,6 +90,13 @@ out. The spike (W-173a) checks both.
 
 ## Motion vocabulary (for MOTION_PLAN.md)
 
+Learned in W-195:
+
+- A row of a growth or virtual list slides its whole content by its first
+  child's jump: never animate that child's size or place (a growing edge took
+  the name and cells with it). An optional child before unkeyed ones renumbers
+  them too: put it last, with `paint_order` to draw it underneath.
+
 Learned in W-192:
 
 - An element's identity is its key path. A key made from an index makes RUNE

@@ -1,5 +1,18 @@
 # Validation evidence
 
+### 2026-11-22 — W-195 Selecting moves nothing (D-047)
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Reported:** selecting slides from the bottom to the entry's place.
+- **Cause:** the 2 px edge grew from no height as the row's first child, and RUNE slides a row's content with that child's jump: name, icon and cells started 14–16 px below and rose (the icon later), drawing over the row under it; a deselected row went the other way. Seen headlessly and on screen with the installed `0655884`.
+- **Fix:** the edge keeps its height and fades with the fill on `instant`; the keyboard's fill and the drop outline come last in the row, so they renumber nothing.
+- **Tests:** one new, over the three views, clicks and Ctrl+click; it failed before ("edge moved to 158.4"). Two mutations (the growing edge, the keyboard's fill left out), killed.
+- **Seen** (release, isolated KWin, own home; SE1, SE2 in details): nothing moves; the current fill lies under the content; no commit over 16 ms.
+- **Gate:** `rust-tc doctor` PASS; DESIGN.md lint 0 errors.
+- **Not verified:** icons and compact on screen (tested headlessly), the blurred theme, the feel on a physical display.
+- **Waiver:** none
+- **Follow-up:** the maintainer's look at the feel.
+
 ### 2026-11-22 — The trial build replaced with W-193; installs no longer wait for a yes
 - **Phase:** 6 Implement
 - **Result:** pass

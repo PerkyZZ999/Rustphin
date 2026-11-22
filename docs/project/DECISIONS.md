@@ -458,3 +458,16 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Reopen criteria:** the trial finds counting slow on a cold cache, or that it disturbs the machine.
 - **Confirmed by / date:** The maintainer, 2026-11-22
 - **Supersedes / superseded by:** none
+
+## D-047 — Selection fades in where it is; nothing moves
+- **Status:** locked
+- **Date:** 2026-11-22
+- **Context:** MOTION_PLAN.md, approved as D-043, has a selected row's 2 px edge grow from the middle on `snap` (0.20 s). On RUNE that growth slid the row's whole content up from half a row below (W-195), and the maintainer found the motion annoying.
+- **Decision:** selecting and deselecting move nothing, in any view: the fill, the edge at its full height (the outline in icons) and the text's colour fade on `instant` (0.10 s). The keyboard's current row keeps its glide.
+- **Rationale:** a highlight answers a click at once and leaves what is being read where it is.
+- **Evidence:** the maintainer: "whenever I select a files/folders, there is some animation/motion that slide kind of from bottom to the position of the file/folder, it's a bit weird, can you refine/polish that and try to find something that would match more a file/folder being selected"; VALIDATION.md, W-195.
+- **Consequences:** MOTION_PLAN.md's Selection bullet no longer holds; DESIGN.md says the new motion.
+- **Alternatives:** the edge growing over still content (more movement in the place complained of); no transition at all (the rest of the interface fades).
+- **Reopen criteria:** the maintainer wants more or less of it.
+- **Confirmed by / date:** asked for by the maintainer on 2026-11-22, who left the motion to the agent; the result awaits their look in the trial
+- **Supersedes / superseded by:** amends D-043 (the Selection bullet of MOTION_PLAN.md only)

@@ -2258,6 +2258,7 @@ fn compact_cell(s: &Ui, at: At, i: usize) -> El {
         .center_y()
         .radius(size::RADIUS)
         .fill(fill)
+        .motion(crate::motion::instant())
         .hover(t.hover)
         .role("listitem")
         .label(name.clone())
@@ -2450,6 +2451,7 @@ fn icon_cell(s: &Ui, at: At, i: usize) -> El {
         .items_center()
         .radius(size::RADIUS)
         .fill(fill)
+        .motion(crate::motion::instant())
         .border(if selected { 1.0 } else { 0.0 }, t.accent)
         .hover(t.hover)
         .role("listitem")
@@ -2511,9 +2513,12 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
     let columns = pane.columns.borrow();
     let layout = pane.layout();
     // The keyboard's current row: one fill that glides from row to row
-    // (W-174b), under the row's content.
+    // (W-174b), under the row's content. It and the outline come last, so
+    // their coming and going renumbers none of the content (W-195).
     let current = (focused && !selected).then(|| {
-        el().absolute(0.0, 0.0)
+        el().key("current")
+            .absolute(0.0, 0.0)
+            .paint_order(-1)
             .w_full()
             .h_full()
             .radius(size::RADIUS)
@@ -2550,19 +2555,23 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
         .center_y()
         .radius(size::RADIUS)
         .fill(fill)
+        .motion(crate::motion::instant())
         .hover(t.hover)
         .role("listitem")
         .label(name.clone())
         .focus_selected(selected)
-        .children(current)
-        .children(outline)
-        // A selected entry's 2 px royal-blue edge (DESIGN.md), growing from
-        // the row's middle (W-174b).
+        // A selected entry's 2 px royal-blue edge (DESIGN.md) fades in with
+        // the fill (D-047). Its size never changes: RUNE slides a row's
+        // whole content with its first child (W-195).
         .child(
             el().key("edge")
                 .w(size::SELECTION_BAR)
-                .h(if selected { layout.row_height } else { 0.0 })
-                .fill(t.accent),
+                .h(layout.row_height)
+                .fill(if selected {
+                    t.accent
+                } else {
+                    Color::TRANSPARENT
+                }),
         )
         .child(glyph)
         .child(name_or_field(s, at, i, || {
@@ -2590,7 +2599,7 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
     if !columns.shown().is_empty() {
         line = line.child(cells);
     }
-    let line = entry_handlers(line, at, id);
+    let line = entry_handlers(line.children(current).children(outline), at, id);
     if opacity < 1.0 {
         line.dim(opacity)
     } else {
