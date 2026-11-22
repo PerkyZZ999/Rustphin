@@ -698,6 +698,11 @@ fn problems(s: &Ui) -> Option<(String, El)> {
 const PASSWORD: &str = "question/password";
 
 /// The question shown: an operation's first, else the run question.
+/// Whether a question is on screen.
+pub fn asking(s: &Ui) -> bool {
+    asked(s).is_some()
+}
+
 fn asked(s: &Ui) -> Option<Shown> {
     hub::with(|hub| hub.board.question(&TimeZone::system()))
         .or_else(|| s.launching.as_ref().map(|(_, _, shown)| shown.clone()))

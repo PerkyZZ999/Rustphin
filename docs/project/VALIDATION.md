@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-21 — W-173h (step 4) Batch rename, archives and a drag between views replayed on RUNE; two fixes
+- **Phase:** 6 Implement
+- **Result:** pass after two fixes
+- **Evidence:** the same isolated session as step 3. Observed: four pictures selected, F2 opened "Rename 4 items"; Replace "IMG_" with "photo-" previewed and renamed all four, Ctrl+Z brought the names back ("Undid: renamed 4 items."); the context menu's Compress › "memo.zip" wrote a zip holding `memo.txt` with identical bytes; Extract › Extract into "archive/" wrote `archive/archive.bin`; a drag from the left view dropped into the right one and the notice said what was copied.
+- **Found and fixed:** (1) keys typed while the batch-rename dialog was open reached the list behind it (a letter that missed the dialog's field moved the selection by type-ahead; Delete would have acted on the list): the window's `on_key` now stands down while any dialog, menu, palette or question is open (`keys_do_not_reach_the_list_behind_an_open_dialog`, failing before the fix). (2) a drag from an entry outside the selection carried the selection, not the entry (Qt selects the pressed row first): `dragged_paths` carries the entry alone unless it is selected (`a_drag_from_an_unselected_entry_carries_that_entry_alone`, failing before the fix). `rust-tc doctor` PASS.
+- **Observed, not fixed (RUNE):** kwin-mcp's instant Shift+click sometimes selected one row: RUNE runs a press at the frame after the release, with the keys held then, and Shift is already up. A click held 150 ms extends correctly. Right after such a click one F2 arrived as Shift+F2; the next F2 worked. A person holds Shift past the release, so this is mostly a test-tool effect; recorded as a gotcha in AGENTS.md and to be raised upstream with the other RUNE findings.
+- **Not replayed:** drops from and to other applications, Compress to… and Extract to… dialogs, administrator mode, remote folders.
+- **Waiver:** none
+- **Follow-up:** administrator mode with the fake helper (AD1–AD4).
+
 ### 2026-11-21 — W-173h (step 3) Scenarios replayed on the RUNE window
 - **Phase:** 6 Implement
 - **Result:** pass for what was replayed

@@ -205,6 +205,7 @@ Testing with kwin-mcp:
 
 - The user's Dolphin reports Ctrl+V as an ambiguous shortcut; in UI tests paste through Dolphin's context menu.
 - Drags need waypoints with pauses of about 100 ms, and a short last move before the release, or the application does not see a drag or a drop. Holding a modifier during a drag (`keyboard_key_down`) is refused in this environment.
+- RUNE builds take a click's modifiers at the frame after the release, so kwin-mcp's instant Shift or Ctrl click may lose them: give such clicks `hold_ms` of about 150.
 - Stop test instances by PID or by their exact path (`pkill -f target/debug/rustphin`). Never `pkill -x rustphin`: it also ends the maintainer's own Rustphin on the real desktop. A crashed test instance may need `kill -9 <pid>`.
 - KDE adds its built-in places (Home, Trash, Network, …) to `user-places.xbel` the first time one of its applications reads a file that lacks them, so the file changes under Rustphin right after Dolphin starts in a fresh home.
 - A debug build can take ten seconds or more to show its window in a kwin-mcp session; a small screenshot (a few KB) means nothing is on screen yet, not that the app crashed.

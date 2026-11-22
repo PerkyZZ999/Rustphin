@@ -498,6 +498,11 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
 /// A key: the command the table gives it (KEYBOARD.md), else type-ahead
 /// in the list.
 pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // RUNE traps focus in a dialog but still hands its unused keys here:
+    // they must not act on the list behind it (W-173h).
+    if dialog_open(s) {
+        return false;
+    }
     // A key a focused field passed on (Up in a one-line field, say) is
     // not the list's.
     let typing = tx.focused().is_some_and(is_field);
@@ -544,6 +549,17 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether one of the window's dialogs, menus or questions is open.
+fn dialog_open(s: &Ui) -> bool {
+    s.menu.is_some()
+        || s.palette.is_some()
+        || s.ops_dialog.is_some()
+        || s.chooser.is_some()
+        || s.dialogs.open.is_some()
+        || s.drive.is_some()
+        || crate::ops_view::asking(s)
 }
 
 /// Whether the element keyed `key` is one of the window's text fields: the
@@ -920,6 +936,46 @@ mod tests {
             },
         );
         assert_eq!(names_selected(&rt), ["Documents", "Pictures", "notes.txt"]);
+    }
+
+    /// Keys typed while a dialog is open are not the list's: a letter that
+    /// missed the dialog's field must not move the selection behind it.
+    #[test]
+    fn keys_do_not_reach_the_list_behind_an_open_dialog() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        press(&mut rt, "Documents", Mods::default());
+        press(
+            &mut rt,
+            "notes.txt",
+            Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        );
+        key(&mut rt, Key::Function(2), Mods::default());
+        until(&mut rt, |s| s.dialogs.open.is_some());
+        key(&mut rt, Key::Text("p".into()), Mods::default());
+        key(&mut rt, Key::Down, Mods::default());
+        assert_eq!(names_selected(&rt), ["Documents", "Pictures", "notes.txt"]);
+    }
+
+    #[test]
+    fn a_drag_from_an_unselected_entry_carries_that_entry_alone() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        press(&mut rt, "Documents", Mods::default());
+        let pane = rt.state.pane();
+        let notes = pane.id_of("notes.txt").unwrap();
+        let documents = pane.id_of("Documents").unwrap();
+        assert_eq!(
+            crate::pane::dragged_paths(pane, notes),
+            [dir.path().join("notes.txt")]
+        );
+        assert_eq!(
+            crate::pane::dragged_paths(pane, documents),
+            [dir.path().join("Documents")]
+        );
     }
 
     #[test]

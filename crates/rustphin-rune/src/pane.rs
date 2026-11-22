@@ -2040,16 +2040,20 @@ fn icon_cell(s: &Ui, at: At, i: usize) -> El {
 
 /// The paths a drag from the entry `id` carries: the selection, or the entry
 /// alone when nothing is selected.
-fn dragged_paths(pane: &Pane, id: u32) -> Vec<PathBuf> {
-    let paths = pane.selected_paths();
-    if !paths.is_empty() {
-        return paths;
+/// What a drag from the entry `id` carries: the selection when the entry is
+/// in it, else the entry alone (as in Dolphin).
+pub(crate) fn dragged_paths(pane: &Pane, id: u32) -> Vec<PathBuf> {
+    let Some(snapshot) = pane.state.snapshot() else {
+        return Vec::new();
+    };
+    let Some(row) = snapshot.row_of_entry(id) else {
+        return Vec::new();
+    };
+    if pane.state.selection().contains(snapshot, row) {
+        pane.selected_paths()
+    } else {
+        vec![snapshot.entry_path(row)]
     }
-    pane.state
-        .snapshot()
-        .and_then(|s| s.row_of_entry(id).map(|row| s.entry_path(row)))
-        .into_iter()
-        .collect()
 }
 
 fn entry_row(s: &Ui, at: At, i: usize) -> El {
