@@ -281,6 +281,13 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                         }
                         true
                     }
+                    MenuCommand::ChooseApplication => {
+                        if let [path] = crate::pane_ops::selected_paths(s).as_slice() {
+                            crate::chooser::open(s, path.clone(), false);
+                            tx.focus_when_shown(crate::chooser::SEARCH, false);
+                        }
+                        true
+                    }
                     MenuCommand::NewFromTemplate { index, .. } => {
                         crate::pane_ops::create_from_template(s, index);
                         true

@@ -62,6 +62,8 @@ pub struct Ui {
     /// A program or shortcut waiting for the run question's answer: the
     /// file, whether it is a program, and the question.
     pub launching: Option<(PathBuf, bool, rustphin_view::questions::Shown)>,
+    /// The application chooser, while it is open.
+    pub chooser: Option<crate::chooser::Chooser>,
     /// Batch rename or Compress to…, while one is open.
     pub dialogs: crate::op_dialogs::Dialogs,
     /// A drive's Properties, while they are open.
@@ -158,6 +160,7 @@ impl Ui {
             drive: None,
             dialogs: crate::op_dialogs::Dialogs::default(),
             launching: None,
+            chooser: None,
         };
         ui.follow_desktop();
         ui
@@ -610,6 +613,9 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         window = window.child(dialog);
     }
     if let Some(dialog) = crate::op_dialogs::view(s, size) {
+        window = window.child(dialog);
+    }
+    if let Some(dialog) = crate::chooser::view(s, size) {
         window = window.child(dialog);
     }
     // An operation's question waits over everything but menus.
@@ -3044,6 +3050,56 @@ mod tests {
         key(&mut rt, Key::Command('c'), ctrl());
         until(&mut rt, |s| s.notice().is_some());
         assert_eq!(paste_offered(&mut rt), Some(true));
+    }
+
+    #[test]
+    fn the_chooser_opens_the_file_with_the_application_chosen_and_keeps_it() {
+        use rustphin_view::{app_chooser::AppChooser, menu::AppChoice};
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let app = |id: &str| AppChoice {
+            id: id.into(),
+            name: id.into(),
+            icon: None,
+        };
+        let path = dir.path().join("notes.txt");
+        let state = AppChooser::new(
+            "notes.txt".into(),
+            "Plain text document".into(),
+            vec![app("kate"), app("kwrite")],
+            vec![app("kate"), app("kwrite"), app("gimp")],
+            false,
+        );
+        rt.update(|s, _| {
+            s.chooser = Some(crate::chooser::Chooser::over(
+                path.clone(),
+                "text/plain",
+                state,
+            ))
+        });
+        rt.frame(1.0 / 60.0);
+        let words = shown_texts(&rt);
+        assert!(
+            words.contains(&"kwrite".to_owned()) && words.contains(&"gimp".to_owned()),
+            "{words:?}"
+        );
+        click(&mut rt, "chooser/app/kwrite");
+        click(&mut rt, "chooser/remember");
+        click(&mut rt, "chooser/accept");
+        assert!(rt.state.chooser.is_none());
+        assert_eq!(
+            rt.state.launched,
+            vec![
+                crate::launch::Launch::Default {
+                    mime: "text/plain".into(),
+                    app: "kwrite".into()
+                },
+                crate::launch::Launch::Open {
+                    path,
+                    app: Some("kwrite".into())
+                },
+            ]
+        );
     }
 
     #[test]

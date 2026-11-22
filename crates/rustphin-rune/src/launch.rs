@@ -34,6 +34,14 @@ pub enum Launch {
         /// The application chosen, if any.
         app: Option<String>,
     },
+    /// The application `app` becomes the default for the type `mime`, in
+    /// the user's `mimeapps.list`.
+    Default {
+        /// The type.
+        mime: String,
+        /// The application's desktop id.
+        app: String,
+    },
     /// A program or an application shortcut run, after asking.
     Run {
         /// The file.
@@ -60,6 +68,22 @@ pub fn launch(s: &mut Ui, what: Launch) {
                 None => rustphin_platform::apps::open_with_default(&path),
             },
             said,
+        ),
+        Launch::Default { mime, app } => s.poster().spawn(
+            "rustphin-default-app",
+            move || {
+                rustphin_platform::xdg::config_home()
+                    .ok_or_else(|| std::io::Error::other("no configuration folder"))
+                    .and_then(|home| rustphin_platform::apps::set_default(&home, &mime, &app))
+            },
+            |_, written| {
+                if let Err(error) = written {
+                    crate::hub::say(
+                        format!("The choice could not be kept: {error}. Choose the application again in System Settings, Default Applications."),
+                        true,
+                    );
+                }
+            },
         ),
         Launch::Run { path, program } => s.poster().spawn(
             "rustphin-run",

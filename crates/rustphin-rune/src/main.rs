@@ -7,6 +7,7 @@
 
 mod admin;
 mod app;
+mod chooser;
 mod chrome;
 mod commands;
 mod desktop;

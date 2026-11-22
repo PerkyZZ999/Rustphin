@@ -42,6 +42,8 @@ const TICK: Duration = Duration::from_millis(250);
 /// What shows the folder holding the entry, with the entry selected: the
 /// window Properties was opened from.
 pub type Reveal = Arc<dyn Fn(PathBuf, Vec<u8>) + Send + Sync>;
+/// What is done with the entry, in the window that opened Properties.
+pub type ChangeApp = Arc<dyn Fn(PathBuf) + Send + Sync>;
 
 /// What the window knows of the entry.
 enum Entry {
@@ -91,9 +93,12 @@ pub struct Props {
     pub expected: TextEdit,
     /// The drop-down open.
     pub choosing: Option<Choosing>,
-    /// Words for the footer instead of the pending changes.
-    pub note: Option<String>,
     reveal: Reveal,
+    /// Change…: the window that opened Properties chooses the type's
+    /// default application.
+    // shortcut: the chooser opens over that window, not over Properties;
+    // move it here if the maintainer finds it confusing.
+    pub change_app: ChangeApp,
     /// KDE's helper, when the window that opened it acts as administrator:
     /// the entry is read and changed with its rights.
     pub admin: Option<Arc<rustphin_platform::admin::AdminHelper>>,
@@ -131,8 +136,8 @@ impl Props {
             advanced: false,
             expected: TextEdit::default(),
             choosing: None,
-            note: None,
             reveal,
+            change_app: Arc::new(|_| {}),
             admin: None,
             inbox: Inbox::new(None),
             icons: None,
@@ -367,6 +372,10 @@ pub fn open_window(s: &mut Ui, path: PathBuf) {
     });
     let mut props = Props::new(path.clone(), reveal);
     props.admin = crate::admin::helper(s.admin_window());
+    let poster = s.poster();
+    props.change_app = Arc::new(move |path| {
+        poster.post(move |ui| crate::chooser::open(ui, path, true));
+    });
     let app = app(props);
     let handle = app.handle();
     let spec = rune::WindowSpec::from_app(format!("properties-{}", path.display()), app);
@@ -808,9 +817,7 @@ fn general_page(s: &Props, shown: &Shown, view: &View, page: El) -> El {
             None,
             Style::Plain,
             true,
-            |s: &mut Props, _| {
-                s.note = Some("Choosing an application comes with W-173g.".to_owned());
-            },
+            |s: &mut Props, _| (s.change_app)(s.path.clone()),
         ));
         opening.push(line(t, true, "Opens with", "", content));
     }
@@ -1368,11 +1375,7 @@ fn checksums_page(s: &Props, view: &View, page: El) -> El {
 fn footer(s: &Props, view: Option<&View>) -> El {
     let t = &s.theme;
     let dirty = view.is_some_and(|view| view.dirty);
-    let pending = s
-        .note
-        .clone()
-        .or_else(|| view.map(|view| view.pending.clone()))
-        .unwrap_or_default();
+    let pending = view.map(|view| view.pending.clone()).unwrap_or_default();
     col()
         .key("properties/footer")
         .w_full()

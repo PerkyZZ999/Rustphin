@@ -101,6 +101,19 @@ impl Types {
         apps
     }
 
+    /// Every installed application, in no particular order.
+    pub fn all_applications(&self) -> Vec<Application> {
+        self.apps.all().cloned().collect()
+    }
+
+    /// Notes that `id` is now the default for `mime` (written to the
+    /// user's `mimeapps.list` by the caller).
+    pub fn chose_default(&self, mime: &str, id: &str) {
+        if let Ok(mut chosen) = self.chosen_defaults.lock() {
+            chosen.insert(mime.to_owned(), id.to_owned());
+        }
+    }
+
     /// An application's icon file.
     pub fn app_icon(&self, id: &str) -> Option<&Path> {
         self.app_icons.get(id).map(PathBuf::as_path)

@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173g (step 3) The application chooser on RUNE
+- **Phase:** 6 Implement (W-169, W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/chooser.rs`, as `AppChooserDialog.qml` over `rustphin_view::app_chooser`: Open with › Other application… and Properties' Change… (only the type's default: Use, no box); the search (Up and Down move the choice, Enter opens), the applications of the file's type then every other one under their headings, each with its icon, the chosen one filled with the accent edge, a double click opening at once, the box keeping the choice as the type's default, Cancel and Open or Use. Keeping the default goes through `launch.rs` (`Launch::Default`, writing `mimeapps.list` off the UI thread), so a test window never writes the user's file; `types.rs` gains every installed application and the defaults chosen during the run.
+- **Tests:** `rust-tc doctor` PASS, 1,238 tests; new: the chooser opens the file with the application chosen and keeps it (over a chooser of its own applications). Proved by breaking four parts (choosing a row, the box, keeping the default, opening); each failed.
+- **Limits:** `shortcut:` Properties' Change… opens the chooser over the window that opened Properties, not over Properties, and Properties shows the new default when it is next drawn. The desktop's real applications are not read in tests.
+- **Waiver:** none
+
 ### 2026-11-21 — W-173g (step 2) Opening files, the run question and Open with on RUNE; the context menu's facts
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass
