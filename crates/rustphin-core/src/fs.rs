@@ -456,12 +456,31 @@ impl Fs for RealFs {
         Ok(bytes)
     }
 
+    /// A child process another thread is starting holds a copy of every
+    /// open file, this lock with it, until it runs its program: a lock
+    /// held for up to 100 ms is waited out before it counts as another
+    /// batch's.
     fn lock_directory(&self, path: &Path) -> io::Result<Box<dyn Send>> {
         let directory = fs::File::open(path.join("."))?;
-        rustix::fs::flock(
-            &directory,
-            rustix::fs::FlockOperation::NonBlockingLockExclusive,
-        )?;
+        let lock = || {
+            rustix::fs::flock(
+                &directory,
+                rustix::fs::FlockOperation::NonBlockingLockExclusive,
+            )
+        };
+        for _ in 0..50 {
+            match lock() {
+                Err(rustix::io::Errno::WOULDBLOCK) => {
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                result => {
+                    return result
+                        .map(|()| Box::new(directory) as Box<dyn Send>)
+                        .map_err(Into::into);
+                }
+            }
+        }
+        lock()?;
         Ok(Box::new(directory))
     }
 
@@ -676,6 +695,24 @@ mod tests {
             kind_of(RealFs.read_bounded(dir.path(), 5)),
             io::ErrorKind::InvalidData
         );
+    }
+
+    /// A lock held for a moment (a child process another thread is
+    /// starting holds a copy of every open file until it runs its program)
+    /// is waited out, not taken for another batch.
+    #[test]
+    fn a_lock_held_for_a_moment_is_waited_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let held = RealFs.lock_directory(dir.path()).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            drop(held);
+        });
+
+        let taken = RealFs.lock_directory(dir.path()).map(drop);
+
+        release.join().unwrap();
+        assert!(taken.is_ok(), "{taken:?}");
     }
 
     #[test]
