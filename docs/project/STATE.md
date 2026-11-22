@@ -15,10 +15,11 @@
 
 ## Current evidence
 - Latest passed gate: 5 Architecture (2026-10-12)
-- Latest validation entry: VALIDATION.md, 2026-11-22 — W-203 Settings from a second window
+- Latest validation entry: VALIDATION.md, 2026-11-22 — W-204 a long folder in Icons, R-101 replayed
 - Acceptance: ACCEPTANCE.md lists every open criterion and who can close it (re-mapped 2026-11-14 for the Qt interface; since W-173i its interface rows need a replay on RUNE).
 
 ## Open loops
+- Task: W-205: the first commit of a 500,000-entry folder takes 20–37 ms on the UI thread (R-101).
 - Task: W-185: a symbol in a file name or previewed text stops the UI thread 266–308 ms once per process (RUNE's font loading); R-101's 16 ms criterion and R-023's fourth are open on it. The choices are in FONT_LOADING_PLAN.md, for the maintainer after the trial.
 - Task: the transfer dialog not seen keyboard-only (W-076u; copies on the test volume finish at once).
 - Task: R-101 on Qt: per-task times on the Qt thread are not measured separately (only through dropped frames, all views now measured, W-150); nothing measured on a physical display.

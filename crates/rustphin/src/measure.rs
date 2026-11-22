@@ -82,7 +82,9 @@ impl Measure {
         if self.motion_bench {
             return Some(Action::Pane(motion_step(glide)));
         }
-        tx.scroll_to_with(list, 0.0, glide as f32 * BENCH_SPEED, Spring::new(1.2, 0.0));
+        // Both axes: the compact view scrolls sideways, the others down.
+        let to = glide as f32 * BENCH_SPEED;
+        tx.scroll_to_with(list, to, to, Spring::new(1.2, 0.0));
         None
     }
 

@@ -1,5 +1,18 @@
 # Validation evidence
 
+### 2026-11-22 — W-204 A long folder in Icons or Compact; R-101 and the transfer dialog replayed
+- **Phase:** 6 Implement, 7 Validate
+- **Result:** pass for W-204, the 60 fps and first-entries criteria; R-101's 16 ms stays open
+- **Found by P2** (release, isolated KWin, the 500,000-entry fixture): opened in Icons, the first entries came after 1,840.6 ms, in one commit of 1,753.4 ms, with 791,684 kB. The list had no size yet, so a line held every entry; Compact had the same shape, and overflowed (a panic in a debug build).
+- **Fix:** the window's size bounds the first view. The scroll benchmark moves both axes, so Compact gives a verdict.
+- **Test:** one, failing before; two mutations, killed (1,500 entries built at once each).
+- **Measured after** (P2; first entries / dropped of 1,200 intervals / memory at first entries / commits over 16 ms): details 122.1 ms / 0% / 41,452 kB / one of 23.8 ms; icons 116.2 ms / 0% / 37,436 kB / one of 19.9 ms; compact 123.0 ms / 0% / 29,804 kB / none.
+- **Transfer dialog, keyboard only** (release, own home, 180,000 generated files): opened from the palette during a copy, Tab rings Stop, Enter stops it and nothing is left behind; with nothing running Tab, Enter closes it.
+- **Gate:** `rust-tc validate` PASS.
+- **Not verified:** a physical display's frame pacing.
+- **Waiver:** none
+- **Follow-up:** W-205.
+
 ### 2026-11-22 — W-203 Settings from a second window; R-019's open checks
 - **Phase:** 6 Implement, 7 Validate
 - **Result:** pass

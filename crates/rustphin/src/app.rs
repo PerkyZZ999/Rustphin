@@ -2095,6 +2095,34 @@ mod tests {
         (dir, rt)
     }
 
+    /// W-204: before the list's size was known every entry went on one
+    /// line: 1.75 s and 791 MB for 65,536 of them.
+    #[test]
+    fn a_long_folder_opened_in_icons_or_compact_builds_only_what_shows() {
+        use rustphin_view::layout::ViewMode;
+        for mode in [ViewMode::Icons, ViewMode::Compact] {
+            let (_dir, mut rt) = big_window(1500, (900.0, 600.0));
+            rt.update(|s, _| s.pane_mut().set_mode(mode));
+            let mut most = 0;
+            let start = Instant::now();
+            while !rt.state.pane().status().starts_with("1,500 items") || most == 0 {
+                assert!(start.elapsed() < Duration::from_secs(20), "never listed");
+                rt.update(|s, tx| {
+                    poll(s, 0.0, tx);
+                });
+                rt.frame(1.0 / 60.0);
+                let built = rt
+                    .elements()
+                    .iter()
+                    .filter(|e| e.role == "listitem")
+                    .count();
+                most = most.max(built);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(most < 400, "{mode:?} built {most} entries at once");
+        }
+    }
+
     fn shown(rt: &Runtime<Ui>) -> Vec<(String, [f32; 4])> {
         rt.elements()
             .into_iter()

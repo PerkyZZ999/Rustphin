@@ -101,6 +101,11 @@ Learned in W-202:
 - A focused field that goes away passes the keyboard to the next control:
   `Tx::blur` when the list should have it.
 
+Learned in W-204:
+
+- `layout_size` is `None` until the element was laid out: the first view of
+  a list must not take that as boundless.
+
 Learned in W-203:
 
 - `open_window` silently opens nothing for a key already open, and still

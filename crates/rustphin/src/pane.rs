@@ -2012,16 +2012,19 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
                 .child(state),
         );
     }
+    // Until the list is laid out, the window's size bounds it. With none,
+    // never a boundless one: every entry was built on one line (W-204).
+    let [bound_w, bound_h] = cx
+        .layout_size(pane.list_key())
+        .or_else(|| cx.layout_size("window"))
+        .unwrap_or_default();
     if pane.mode == ViewMode::Compact {
-        let [width, height] = cx
-            .layout_size(pane.list_key())
-            .unwrap_or([f32::MAX, f32::MAX]);
         return col()
             .w_full()
             .grow(1.0)
             .min_h(0.0)
             .fill(t.content)
-            .child(with_band(s, at, compact(s, at, width, height)));
+            .child(with_band(s, at, compact(s, at, bound_w, bound_h)));
     }
     let width = cx.layout_size(pane.list_key()).map_or(f32::MAX, |[w, _]| w);
     if let Some(rect) = cx.layout(pane.list_key()) {
@@ -2031,7 +2034,7 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     pane.columns.replace(columns.clone());
     let layout = pane.layout();
     let lanes = match pane.mode {
-        ViewMode::Icons => layout.columns((width - 2.0 * space::XS).max(0.0)),
+        ViewMode::Icons => layout.columns((bound_w - 2.0 * space::XS).max(0.0)),
         _ => 1,
     };
     pane.lanes.set(lanes);
