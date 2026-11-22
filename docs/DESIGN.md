@@ -889,6 +889,10 @@ Everything sits on a 4-pixel grid; use only the `spacing` tokens.
   remains in the palette and on its key. Settings can be taken off the
   toolbar (Ctrl+Shift+, and the palette still open it); a toolbar saved with
   the Actions button gets Command palette and Settings in its place.
+- **Leaving the location field (W-207):** the crumbs come back when the
+  keyboard leaves the field for something else in the window (a click, Tab,
+  the palette) or another tab, pane or folder is shown; what was typed is
+  dropped. Another window taking the keyboard keeps it.
 - **Location field:** 32 px, `content` with a `border-strong` outline. A
   16 px `folder` icon (`trash` in the trash), then the path as crumbs in
   `data-md` separated by 12 px `chevron-right`; the last crumb in `text` and

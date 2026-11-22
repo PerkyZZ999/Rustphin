@@ -534,6 +534,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             }
         }
     }
+    changed |= crate::toolbar::follow_editing(s, tx);
     let mut moved = false;
     for (pane, shown) in s.tabs.all_mut_shown() {
         let before = pane.location();
@@ -2371,6 +2372,66 @@ mod tests {
         key(&mut rt, Key::Command('l'), ctrl);
         key(&mut rt, Key::Command('l'), ctrl);
         assert!(rt.state.location.editing.is_none());
+    }
+
+    /// W-207: the path being edited outlived the keyboard leaving it, in
+    /// every tab, and the window's keys stayed a field's.
+    #[test]
+    fn the_path_bar_shows_crumbs_again_once_left() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let polled = |rt: &mut Runtime<Ui>| {
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+        };
+        let edit = |rt: &mut Runtime<Ui>| {
+            let [x, y, w, h] = rt.presented("toolbar/location").unwrap().0;
+            let at = (x + w - 12.0, y + h / 2.0);
+            rt.pointer_down(at.0, at.1);
+            rt.pointer_up(at.0, at.1);
+            polled(rt);
+            assert!(rt.state.location.editing.is_some(), "the press edits");
+            until_typing(rt, crate::toolbar::FIELD);
+        };
+
+        // The window behind another keeps what is being typed.
+        edit(&mut rt);
+        rt.window_focus(false);
+        polled(&mut rt);
+        assert!(rt.state.location.editing.is_some(), "kept for a paste");
+        rt.window_focus(true);
+        polled(&mut rt);
+
+        // A click on the bar's edge is still in it.
+        let [x, y, _, h] = rt.presented("toolbar/location").unwrap().0;
+        rt.pointer_down(x + 3.0, y + h / 2.0);
+        rt.pointer_up(x + 3.0, y + h / 2.0);
+        polled(&mut rt);
+        assert!(rt.state.location.editing.is_some(), "its own edge");
+
+        // A click anywhere else.
+        rt.pointer_down(700.0, 450.0);
+        rt.pointer_up(700.0, 450.0);
+        polled(&mut rt);
+        assert!(rt.state.location.editing.is_none(), "left by a click");
+        assert!(rt.find("toolbar/crumb-0").is_some(), "the crumbs show");
+
+        // Another tab, by the keyboard.
+        rt.update(|s, _| s.open_tab(dir.path().join("Pictures"), Vec::new()));
+        until(&mut rt, |s| s.title == "Pictures");
+        polled(&mut rt);
+        edit(&mut rt);
+        rt.update(|s, _| s.tabs.activate(0));
+        polled(&mut rt);
+        assert!(rt.state.location.editing.is_none(), "not the next tab's");
+        assert!(
+            !rt.elements().iter().any(|e| e.focused),
+            "the list has the keyboard"
+        );
     }
 
     fn tool(rt: &mut Runtime<Ui>, id: &str) {

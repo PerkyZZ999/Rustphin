@@ -108,7 +108,13 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
 fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
     use WindowCommand as W;
     match command {
-        W::EditLocation => crate::toolbar::edit_location(s),
+        W::EditLocation => {
+            let was_editing = s.location.editing.is_some();
+            crate::toolbar::edit_location(s);
+            if was_editing && s.location.editing.is_none() {
+                tx.blur();
+            }
+        }
         W::Undo => hub::undo(s.admin()),
         W::StopOperations => hub::cancel(None),
         W::ShowOperations => crate::ops_view::show_operations(s),

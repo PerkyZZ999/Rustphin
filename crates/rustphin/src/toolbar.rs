@@ -21,6 +21,8 @@ pub const FIELD: &str = "toolbar/location-field";
 pub struct Location {
     /// The field's text while it is shown; `None` shows the crumbs.
     pub editing: Option<TextEdit>,
+    /// The pane and the folder the field was opened on.
+    of: Option<(String, Option<std::path::PathBuf>)>,
     /// What the field edits in the frame it closes in (RUNE asks for the
     /// edit after the field has gone).
     spare: TextEdit,
@@ -53,7 +55,31 @@ pub fn edit_location(s: &mut Ui) {
     let end = edit.text.len();
     edit.set_selection(0, end);
     edit.focused = true;
+    s.location.of = Some(edited(s));
     s.location.editing = Some(edit);
+}
+
+/// What a field opened now would be of.
+fn edited(s: &Ui) -> (String, Option<std::path::PathBuf>) {
+    (s.pane().list_key().to_owned(), s.pane().location())
+}
+
+/// The crumbs come back once the field is left: the keyboard went elsewhere
+/// in the window, or another tab, pane or folder is shown (W-207). True when
+/// they just did.
+pub fn follow_editing(s: &mut Ui, tx: &mut Tx) -> bool {
+    let Some(focused) = s.location.editing.as_ref().map(|edit| edit.focused) else {
+        return false;
+    };
+    if focused && s.location.of.as_ref() == Some(&edited(s)) {
+        return false;
+    }
+    s.location.editing = None;
+    if focused {
+        // Else the next button takes the keyboard (W-202).
+        tx.blur();
+    }
+    true
 }
 
 /// Opens what the field holds, or says why it cannot.

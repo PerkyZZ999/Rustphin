@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-22 — W-207 The path bar shows crumbs again once left
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Cause:** nothing closed the field when it lost the keyboard, and it was the window's, not a tab's; while it stayed, the window's keys counted as typed in a field.
+- **Test:** one, failing before (window in the background, the box's edge, a click elsewhere, another tab); three mutations, killed.
+- **Gate:** `rust-tc doctor` PASS.
+- **Not verified here:** on screen; replayed with the install.
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-22 — W-206 A launch into the running process no longer ends it
 - **Phase:** 6 Implement
 - **Result:** pass
