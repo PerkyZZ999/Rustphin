@@ -32,6 +32,7 @@ mod properties;
 mod remote;
 mod ring;
 mod service;
+mod session;
 mod settings;
 mod settings_window;
 mod tabs;

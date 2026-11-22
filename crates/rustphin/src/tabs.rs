@@ -28,7 +28,6 @@ use rustphin_view::{
     location::Location,
     preferences::Store,
     session::{self, Session, SessionSaves},
-    settings::Start,
     workspace::{Closing, PaneStart, TabStart, Transfer, Workspace},
 };
 
@@ -76,19 +75,6 @@ impl Role {
             Role::Select => "select",
             Role::Current => "current",
         }
-    }
-}
-
-/// The folders a start window opens with: none to restore the session.
-fn start_folders(home: &Path) -> Vec<PathBuf> {
-    let settings = prefs::settings();
-    match settings.start() {
-        (Start::Restore, _) => Vec::new(),
-        (Start::Home, _) => vec![home.to_owned()],
-        (Start::Folder, folder) => match folder.and_then(Location::from_saved) {
-            Some(Location::Folder(path)) => vec![path],
-            _ => vec![home.to_owned()],
-        },
     }
 }
 
@@ -276,7 +262,9 @@ impl qobject::TabsModel {
             // start window then saves as they change, as in the GPUI app.
             let starts: Vec<PathBuf> = if folders.is_empty() {
                 match &home {
-                    PaneStart::At(Location::Folder(home)) => start_folders(home),
+                    PaneStart::At(Location::Folder(home)) => {
+                        session::start_folders(&prefs::settings(), home)
+                    }
                     _ => Vec::new(),
                 }
             } else {

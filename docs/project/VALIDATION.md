@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173h (step 1) The RUNE start window restores and saves the open tabs
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** the parity check's first gap. `rustphin_view::session::start_folders` (moved from the Qt `tabs.rs`, which calls it): what Settings, When Rustphin starts, opens. `rustphin-rune/src/session.rs`: a plain launch with no window open makes the start window, which restores `session.toml` through `session::restore` (a damaged or newer file is kept as it is for the run and the window says so) and saves its tabs as they change, on another thread (`SessionSaves`), as the Qt `TabsModel` does. A restored remote tab waits for kio-fuse to mount it (`Launch::RemotePane`, `remote::open_in`) instead of opening home, so a save never turns it into the home folder. PRIVACY.md says the RUNE build now writes the file.
+- **Tests:** `rust-tc doctor` PASS, 1,242 tests; new: the start window restores the saved tabs and saves them as they change; a damaged session is kept (and said) and Settings can start at home; a restored remote tab waits for its mount and stays remote. Proved by breaking seven parts (saving, restoring, keeping a damaged file, saving only changes, saying so, Settings' start, the remote tab's wait); each failed.
+- **Not verified:** the window's size between runs (Qt's `window_size`), next.
+- **Waiver:** none
+
 ### 2026-11-21 — W-173g (step 3) The application chooser on RUNE
 - **Phase:** 6 Implement (W-169, W-173, D-042)
 - **Result:** pass

@@ -66,3 +66,22 @@ pub fn open(s: &mut Ui, address: RemoteAddress, new_tab: bool) {
         },
     );
 }
+
+/// Mounts `address`, then starts the pane `at` on it (a restored tab);
+/// says why when it cannot, and the pane opens home instead.
+pub fn open_in(s: &mut Ui, at: crate::tabs::At, address: RemoteAddress) {
+    let shown = address.to_string();
+    let folders = folders();
+    s.poster().spawn(
+        "rustphin-remote",
+        move || folders.mount(&address),
+        move |ui, mounted| match mounted {
+            Ok(path) => ui.tabs.start_pane(at, path),
+            Err(error) => {
+                ui.say(failure(&shown, &error), true);
+                let home = rustphin_platform::xdg::home().unwrap_or_else(|| PathBuf::from("/"));
+                ui.tabs.start_pane(at, home);
+            }
+        },
+    );
+}

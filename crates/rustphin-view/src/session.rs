@@ -165,6 +165,20 @@ impl SessionError {
     }
 }
 
+/// The folders a start window opens with, as Settings, When Rustphin
+/// starts, says: none to restore the saved tabs.
+pub fn start_folders(settings: &crate::settings::Settings, home: &Path) -> Vec<PathBuf> {
+    use crate::settings::Start;
+    match settings.start() {
+        (Start::Restore, _) => Vec::new(),
+        (Start::Home, _) => vec![home.to_owned()],
+        (Start::Folder, folder) => match folder.and_then(Location::from_saved) {
+            Some(Location::Folder(path)) => vec![path],
+            _ => vec![home.to_owned()],
+        },
+    }
+}
+
 /// Chooses startup tabs without accessing the filesystem. Explicit folders
 /// change what is shown, not permission to replace unreadable/unsupported data.
 pub fn restore(saved: io::Result<Option<String>>, starts: &[PathBuf]) -> RestoredSession {

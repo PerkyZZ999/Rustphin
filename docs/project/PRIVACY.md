@@ -14,8 +14,7 @@ and writes the same files as the Qt interface, never files of its own: the
 settings and each folder's view, the place groups and KDE's shared places,
 the shared thumbnail cache, the user's trash and the session's file clipboard (as the Qt build uses them), and since 2026-11-21 the recent folders
 (`recent-locations.toml`, its visits recorded as the Qt build records
-them; the palette's **History: Clear recent folders** clears them). It does
-not save the open tabs (`session.toml`) yet; at its first window it reads that file and the recent folders to find batch renames left unfinished (their journals in those folders), as the Qt build does at start. Its single-instance service is
+them; the palette's **History: Clear recent folders** clears them). Since W-173h its start window also restores and saves the open tabs (`session.toml`), as the Qt build does; at its first window it reads that file and the recent folders to find batch renames left unfinished (their journals in those folders). Its single-instance service is
 `org.rustphin.RustphinRune` on the session bus. Its headless tests read and
 write none of these files.
 

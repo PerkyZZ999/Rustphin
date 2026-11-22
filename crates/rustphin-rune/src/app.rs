@@ -85,6 +85,8 @@ pub struct Ui {
     settings_revision: u64,
     /// The Properties windows opened from this one, closed with it.
     pub properties: Vec<rune::AppHandle<crate::properties::Props>>,
+    /// The start window keeps the open tabs between runs.
+    session: Option<crate::session::Keeper>,
 }
 
 impl Ui {
@@ -95,6 +97,25 @@ impl Ui {
         ui.service = service;
         ui.history = true;
         ui
+    }
+
+    /// The start window of a plain launch: the saved tabs, or what Settings,
+    /// When Rustphin starts, says, on `home`; it saves its tabs as they
+    /// change.
+    pub fn restoring(home: PathBuf, service: Option<rune::AppHandle<Service>>) -> Self {
+        let mut ui = Self::new(home.clone(), service);
+        ui.restore(home, crate::session::file());
+        ui
+    }
+
+    /// Restores the tabs kept in `file` (or what Settings say) on `home`.
+    fn restore(&mut self, home: PathBuf, file: Option<PathBuf>) {
+        let (tabs, active, keeper, notice) = crate::session::restore(&home, file);
+        self.tabs = Tabs::restored(tabs, active, home);
+        self.session = keeper;
+        if let Some(notice) = notice {
+            crate::hub::say(notice.to_owned(), true);
+        }
     }
 
     /// The state RUNE asks for before the window's own is given; never shown.
@@ -150,6 +171,7 @@ impl Ui {
             asking: crate::ops_view::Asking::default(),
             ops_dialog: None,
             properties: Vec::new(),
+            session: None,
             settings_revision: crate::prefs::revision(),
             settings: None,
             new_anchor: std::cell::Cell::new(None),
@@ -254,6 +276,10 @@ pub fn setup(s: &mut Ui, waker: Waker) {
     crate::hub::register(waker.clone());
     crate::prefs::watch(waker.clone());
     s.tabs.start(waker);
+    // Restored remote tabs wait for their mounts.
+    for (at, address) in s.tabs.waiting_remote() {
+        crate::launch::launch(s, crate::launch::Launch::RemotePane { at, address });
+    }
     if s.history {
         crate::history::start();
         recover_interrupted_renames(s);
@@ -385,6 +411,9 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         }
     }
     s.tabs.report();
+    if let Some(keeper) = &mut s.session {
+        keeper.keep(s.tabs.workspace());
+    }
     if let Some(words) = s.clip_text.take() {
         tx.copy(words);
     }
@@ -3100,6 +3129,124 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// A start window on `dir` restoring the session kept in `file`.
+    fn restoring(
+        dir: &std::path::Path,
+        file: std::path::PathBuf,
+        settings: Option<(&str, &str)>,
+    ) -> Runtime<Ui> {
+        let mut ui = Ui::with_store(dir.to_owned(), Store::new(Loaded::default()));
+        if let Some((key, value)) = settings {
+            crate::settings::set(
+                key,
+                value,
+                &mut rustphin_view::settings_form::Facts::default(),
+                None,
+            );
+        }
+        ui.restore(dir.to_owned(), Some(file));
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = Runtime::new(ui, view, (900.0, 600.0), env);
+        rt.update(|s, _| setup(s, std::sync::Arc::new(|| {})));
+        rt
+    }
+
+    #[test]
+    fn the_start_window_restores_the_saved_tabs_and_saves_them_as_they_change() {
+        let (dir, _) = window();
+        let file = dir.path().join("session.toml");
+        let session = rustphin_view::session::Session::folders(vec![
+            dir.path().join("Documents"),
+            dir.path().join("Pictures"),
+        ]);
+        fs::write(&file, session.to_toml().unwrap()).unwrap();
+        let mut rt = restoring(dir.path(), file.clone(), None);
+        assert_eq!(rt.state.tabs.workspace().len(), 2);
+        until(&mut rt, |s| {
+            s.pane().location() == Some(dir.path().join("Documents"))
+        });
+        // A third tab is saved.
+        key(&mut rt, Key::Command('t'), ctrl());
+        until(&mut rt, |_| {
+            fs::read_to_string(&file)
+                .ok()
+                .and_then(|text| rustphin_view::session::Session::parse(&text).ok())
+                .is_some_and(|saved| saved.tabs.len() == 3)
+        });
+    }
+
+    #[test]
+    fn a_damaged_session_is_kept_and_settings_can_start_at_home() {
+        let (dir, _) = window();
+        let file = dir.path().join("session.toml");
+        fs::write(&file, "this is not toml [[[").unwrap();
+        let mut rt = restoring(dir.path(), file.clone(), None);
+        assert!(
+            rt.state.notice().is_some_and(|(_, error)| error),
+            "it says so"
+        );
+        key(&mut rt, Key::Command('t'), ctrl());
+        until(&mut rt, |s| s.tabs.workspace().len() == 2);
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "this is not toml [[[",
+            "kept as it is"
+        );
+        // Start in the home folder: the saved tabs are not opened.
+        let saved = rustphin_view::session::Session::folders(vec![
+            dir.path().join("Documents"),
+            dir.path().join("Pictures"),
+        ]);
+        fs::write(&file, saved.to_toml().unwrap()).unwrap();
+        let rt = restoring(dir.path(), file, Some(("start", "home")));
+        assert_eq!(rt.state.tabs.workspace().len(), 1);
+    }
+
+    #[test]
+    fn a_restored_remote_tab_waits_for_its_mount_and_stays_remote() {
+        use rustphin_platform::remote::RemoteAddress;
+        use rustphin_view::{
+            location::Location,
+            session::{Session, SessionTab},
+        };
+        let (dir, _) = window();
+        let file = dir.path().join("session.toml");
+        let remote = RemoteAddress::parse("sftp://host/srv").unwrap();
+        let session = Session::new(
+            vec![
+                SessionTab {
+                    panes: vec![Location::Folder(dir.path().join("Documents"))],
+                    active_pane: 0,
+                },
+                SessionTab {
+                    panes: vec![Location::Remote(remote.clone())],
+                    active_pane: 0,
+                },
+            ],
+            0,
+        );
+        fs::write(&file, session.to_toml().unwrap()).unwrap();
+        let mut rt = restoring(dir.path(), file.clone(), None);
+        assert!(matches!(
+            rt.state.launched.as_slice(),
+            [crate::launch::Launch::RemotePane { address, .. }] if *address == remote
+        ));
+        // A change saves the remote tab as remote, not as the home folder.
+        rt.update(|s, _| s.tabs.open(dir.path().join("Pictures"), false));
+        until(&mut rt, |_| {
+            fs::read_to_string(&file)
+                .ok()
+                .and_then(|text| Session::parse(&text).ok())
+                .is_some_and(|saved| {
+                    saved.tabs.len() == 3
+                        && saved.tabs[2].panes == vec![Location::Remote(remote.clone())]
+                })
+        });
     }
 
     #[test]

@@ -32,7 +32,9 @@ pub struct Service {
 impl Service {
     /// Opens a window on each of `folders`, or one on `home` when there are
     /// none; the first takes the launch's activation token.
+    /// A plain launch with no window open restores the saved tabs.
     fn open(&mut self, folders: Vec<PathBuf>, home: PathBuf, activation: Option<String>) {
+        let restore = folders.is_empty() && self.windows == 0;
         let folders = if folders.is_empty() {
             vec![home]
         } else {
@@ -44,6 +46,7 @@ impl Service {
             let (spec, handle) = window(
                 format!("window-{}", self.next_key),
                 folder,
+                restore,
                 self.handle.clone(),
             );
             open_window(spec);
@@ -79,9 +82,10 @@ impl Service {
 fn window(
     key: String,
     folder: PathBuf,
+    restore: bool,
     service: Option<AppHandle<Service>>,
 ) -> (WindowSpec<app::Ui>, AppHandle<app::Ui>) {
-    let (app, handle) = document(folder, service);
+    let (app, handle) = document(folder, restore, service);
     (WindowSpec::from_app(key, app), handle)
 }
 
@@ -96,7 +100,7 @@ pub fn run_tools(folder: PathBuf, rune_args: Vec<String>) {
         Ok("settings") => crate::settings_window::run_tools(rune_args),
         Ok("properties") => crate::properties::run_tools(folder, rune_args),
         _ => {
-            let (app, _) = document(folder, None);
+            let (app, _) = document(folder, false, None);
             app.args(rune_args).run();
         }
     }
@@ -105,9 +109,14 @@ pub fn run_tools(folder: PathBuf, rune_args: Vec<String>) {
 /// The app of a document window on `folder`, and its handle.
 fn document(
     folder: PathBuf,
+    restore: bool,
     service: Option<AppHandle<Service>>,
 ) -> (App<app::Ui>, AppHandle<app::Ui>) {
-    let ui = app::Ui::new(folder, service);
+    let ui = if restore {
+        app::Ui::restoring(folder, service)
+    } else {
+        app::Ui::new(folder, service)
+    };
     let own_title_bar = ui.own_title_bar();
     let spec = AppSpec::<app::Ui> {
         fonts: theme::FONTS,

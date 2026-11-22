@@ -65,11 +65,70 @@ impl Tabs {
                 for (pane, slot) in panes.iter_mut().zip(tab.panes()) {
                     if let Some(waker) = &waker
                         && !pane.started()
+                        && let Some(folder) = start_folder(slot.start())
                     {
-                        pane.start(start_folder(slot.start()), waker.clone());
+                        pane.start(folder, waker.clone());
                     }
                 }
             }
+        }
+    }
+
+    /// Tabs restored from a saved session (`tabs`, `active`), else one on
+    /// `fallback`.
+    pub fn restored(
+        tabs: Vec<rustphin_view::workspace::TabStart>,
+        active: usize,
+        fallback: PathBuf,
+    ) -> Self {
+        let mut restored = Self::new(fallback.clone());
+        restored.workspace = Workspace::new(
+            tabs,
+            active,
+            PaneStart::At(Location::Folder(fallback)),
+            Vec::new(),
+        );
+        restored.panes.clear();
+        restored.sync();
+        restored
+    }
+
+    /// The panes still waiting for a remote folder to be mounted.
+    pub fn waiting_remote(&self) -> Vec<(At, rustphin_platform::remote::RemoteAddress)> {
+        let mut waiting = Vec::new();
+        for tab in self.workspace.tabs() {
+            for (side, slot) in tab.panes().iter().enumerate() {
+                if let PaneStart::At(Location::Remote(address)) = slot.start()
+                    && self
+                        .panes
+                        .get(&tab.key())
+                        .and_then(|panes| panes.get(side))
+                        .is_some_and(|pane| !pane.started())
+                {
+                    waiting.push((
+                        At {
+                            tab: tab.key(),
+                            side,
+                        },
+                        address.clone(),
+                    ));
+                }
+            }
+        }
+        waiting
+    }
+
+    /// Starts the pane `at`, which waited, on `folder`.
+    pub fn start_pane(&mut self, at: At, folder: PathBuf) {
+        let waker = self.waker.clone();
+        if let Some(waker) = waker
+            && let Some(pane) = self
+                .panes
+                .get_mut(&at.tab)
+                .and_then(|panes| panes.get_mut(at.side))
+            && !pane.started()
+        {
+            pane.start(folder, waker);
         }
     }
 
@@ -242,8 +301,10 @@ impl Tabs {
             for slot in tab.panes().iter().skip(panes.len()) {
                 self.serial += 1;
                 let mut pane = Pane::new(self.serial);
-                if let Some(waker) = &self.waker {
-                    pane.start(start_folder(slot.start()), waker.clone());
+                if let Some(waker) = &self.waker
+                    && let Some(folder) = start_folder(slot.start())
+                {
+                    pane.start(folder, waker.clone());
                 }
                 panes.push(pane);
             }
@@ -252,12 +313,15 @@ impl Tabs {
     }
 }
 
-/// The folder a pane opens for `start`: a local folder; anything else
-/// (remote addresses, typed text) comes with the remote step and opens home
-/// meanwhile.
-fn start_folder(start: &PaneStart) -> PathBuf {
+/// The folder a pane opens for `start`: a local folder, or home for typed
+/// text; none for a remote address, which waits for its mount
+/// ([`Tabs::waiting_remote`]) so a restored remote tab is never saved as home.
+fn start_folder(start: &PaneStart) -> Option<PathBuf> {
     match start {
-        PaneStart::At(Location::Folder(path)) => path.clone(),
-        _ => rustphin_platform::xdg::home().unwrap_or_else(|| PathBuf::from("/")),
+        PaneStart::At(Location::Folder(path)) => Some(path.clone()),
+        PaneStart::At(Location::Remote(_)) => None,
+        PaneStart::Typed(_) => {
+            Some(rustphin_platform::xdg::home().unwrap_or_else(|| PathBuf::from("/")))
+        }
     }
 }

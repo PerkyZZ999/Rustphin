@@ -22,6 +22,13 @@ pub enum Launch {
         /// In a new tab.
         new_tab: bool,
     },
+    /// A restored tab's remote folder, mounted then shown in its pane.
+    RemotePane {
+        /// The pane.
+        at: crate::tabs::At,
+        /// Its address.
+        address: RemoteAddress,
+    },
     /// The Properties of an entry, in a window of its own.
     Properties(PathBuf),
     /// The Settings window, or the one open brought forward.
@@ -59,6 +66,7 @@ pub fn launch(s: &mut Ui, what: Launch) {
     }
     match what {
         Launch::Remote { address, new_tab } => crate::remote::open(s, address, new_tab),
+        Launch::RemotePane { at, address } => crate::remote::open_in(s, at, address),
         Launch::Properties(path) => crate::properties::open_window(s, path),
         Launch::Settings => crate::settings_window::open_window(s),
         Launch::Open { path, app } => s.poster().spawn(
