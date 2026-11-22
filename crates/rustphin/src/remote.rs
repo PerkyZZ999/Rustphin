@@ -41,10 +41,12 @@ pub fn root_of(path: &Path) -> Option<(PathBuf, String)> {
     folders().mount_root_of(path)
 }
 
-/// Mounts `address`, then opens it in the active pane, or in a tab behind
-/// when `new_tab`; says why when it cannot.
+/// Mounts `address`, then opens it in the pane active when it was asked
+/// for (another may be active by the time the mount answers), or in a tab
+/// behind when `new_tab`; says why when it cannot.
 pub fn open(s: &mut Ui, address: RemoteAddress, new_tab: bool) {
     let shown = address.to_string();
+    let at = s.tabs.active_at();
     let ticket = crate::hub::say_until_withdrawn(format!("Connecting to {shown}\u{2026}"));
     let folders = folders();
     s.poster().spawn(
@@ -56,7 +58,7 @@ pub fn open(s: &mut Ui, address: RemoteAddress, new_tab: bool) {
                 if new_tab {
                     ui.tabs.open(path, false);
                 } else {
-                    ui.pane_mut().open(path);
+                    ui.tabs.at_mut(at).open(path);
                 }
             }
             Err(error) => {
