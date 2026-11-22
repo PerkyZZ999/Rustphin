@@ -63,8 +63,8 @@ pub struct Ui {
     pub dialogs: crate::op_dialogs::Dialogs,
     /// A drive's Properties, while they are open.
     pub drive: Option<rustphin_view::drive_properties::DriveSheet>,
-    /// Whether this window's Settings window is open.
-    pub settings_open: bool,
+    /// This window's Settings window, while it is open.
+    pub settings: Option<rune::AppHandle<crate::settings_window::SettingsUi>>,
     /// The settings' revision this window last took up.
     settings_revision: u64,
     /// The Properties windows opened from this one, closed with it.
@@ -135,7 +135,7 @@ impl Ui {
             ops_dialog: None,
             properties: Vec::new(),
             settings_revision: crate::prefs::revision(),
-            settings_open: false,
+            settings: None,
             drive: None,
             dialogs: crate::op_dialogs::Dialogs::default(),
         };
@@ -2644,6 +2644,31 @@ mod tests {
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         run_window(&mut rt, WindowCommand::OpenSettings);
         assert_eq!(rt.state.launched, vec![crate::launch::Launch::Settings]);
+    }
+
+    #[test]
+    fn a_group_edit_from_settings_changes_the_places_panel() {
+        let (_dir, mut rt) = window();
+        rt.update(|s, _| {
+            let mut groups = s.places.panel.groups().clone();
+            groups.add("Old");
+            groups.add("Spare");
+            let effects = s.places.panel.set_groups(groups);
+            crate::places::apply(s, effects);
+        });
+        let count = crate::places::group_lines(&rt.state).len();
+        assert!(count > 0);
+        rt.update(|s, _| {
+            crate::places::edit_group(
+                s,
+                crate::settings_window::GroupEdit::Rename(0, "Work".into()),
+            );
+        });
+        assert_eq!(crate::places::group_lines(&rt.state)[0].name, "Work");
+        rt.update(|s, _| {
+            crate::places::edit_group(s, crate::settings_window::GroupEdit::Delete(0))
+        });
+        assert_eq!(crate::places::group_lines(&rt.state).len(), count - 1);
     }
 
     #[test]

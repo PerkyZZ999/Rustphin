@@ -69,6 +69,28 @@ pub fn reset(page: Page, service: Option<&rune::AppHandle<Service>>) -> After {
     settled(applied, service)
 }
 
+/// Changes the toolbar's items with `edit` and saves them.
+pub fn change_toolbar(
+    edit: impl FnOnce(&mut rustphin_view::toolbar_items::Toolbar),
+    service: Option<&rune::AppHandle<Service>>,
+) {
+    let changed = crate::prefs::with(|store| {
+        store.update(|settings| {
+            let mut toolbar = settings.toolbar();
+            edit(&mut toolbar);
+            settings.set_toolbar(&toolbar);
+        })
+    });
+    settled(
+        if changed.any {
+            Applied::Changed
+        } else {
+            Applied::Nothing
+        },
+        service,
+    );
+}
+
 /// Tells every window and the service of a change.
 fn settled(applied: Applied, service: Option<&rune::AppHandle<Service>>) -> After {
     if applied != Applied::Nothing {

@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-21 — W-173f (step 8) Settings' toolbar editor, groups, Shortcuts and About on RUNE
+- **Phase:** 6 Implement (W-106, W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/settings_window/pages.rs`, as the Qt window's pages: Toolbar (the preview, the available actions with their search and the buttons on the toolbar, add, take off, move left and right, a double click moving an item over, a button's words), Places (the window's groups, each renamed in place on Enter, moved, deleted; the window that opened Settings carries the edit out on its panel, `places::edit_group`, and sends the list back whenever the groups are saved), Shortcuts (by category, searchable, keys as caps), About (version, no telemetry, credits, the settings file and Open the settings folder, the licence and Back). `settings::change_toolbar` saves the toolbar and tells every window.
+- **Tests:** `rust-tc doctor` PASS, 1,231 tests; new: the toolbar editor adds, moves, words and removes a button; the groups are listed and their edits go to the window that opened Settings; shortcuts are searched and About shows the licence; a group edit from Settings changes the places panel. Proved by breaking ten parts (placing an added button, moving, words, removing, sending a group edit, renaming, the licence, renaming and deleting on the panel); each failed. One test first passed while the words switch was broken (it added a separator, which shows no words) and was tightened.
+- **On screen (headless `--snap`, `RUSTPHIN_RUNE_TOOLS_WINDOW=settings`, isolated HOME):** the Toolbar page: the preview of the default toolbar, Available with its search and the actions by category, the four move buttons, On the toolbar with Location "Always there".
+- **Not verified:** the About logo is the folder icon in the accent colour, not `assets/rustphin.svg` (W-173i, when the build owns its assets); the available list box is taller than the Qt one by its search field.
+- **Waiver:** none
+
 ### 2026-11-21 — W-173f (step 7) The Settings window on RUNE, its pages of rows; windows take changes up live
 - **Phase:** 6 Implement (W-106, W-173, D-042)
 - **Result:** pass

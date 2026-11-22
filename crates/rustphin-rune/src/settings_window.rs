@@ -30,6 +30,12 @@ use crate::{
 
 /// What the window's owner is told when it closes.
 pub type Closed = Arc<dyn Fn() + Send + Sync>;
+/// What carries out a change to the places panel's groups.
+pub type EditGroups = Arc<dyn Fn(GroupEdit) + Send + Sync>;
+
+mod pages;
+
+pub use pages::{GroupEdit, GroupLine};
 
 /// One Settings window's state.
 pub struct SettingsUi {
@@ -51,6 +57,18 @@ pub struct SettingsUi {
     pub texts: HashMap<&'static str, TextEdit>,
     /// About shows the licence.
     pub licence: bool,
+    /// Toolbar: the button picked on the toolbar, and the action picked.
+    pub toolbar_cursor: Option<usize>,
+    pub available_cursor: Option<usize>,
+    /// Toolbar: the search of the actions.
+    pub actions: TextEdit,
+    /// Shortcuts: the search.
+    pub keys: TextEdit,
+    /// Places: the panel's groups, as the window that opened Settings has
+    /// them, and the names being edited.
+    pub groups: Vec<GroupLine>,
+    pub group_names: HashMap<usize, TextEdit>,
+    edit_groups: Option<EditGroups>,
     service: Option<AppHandle<Service>>,
     closed: Closed,
     inbox: Inbox<SettingsUi>,
@@ -92,6 +110,13 @@ impl SettingsUi {
             sliding: None,
             texts: HashMap::new(),
             licence: false,
+            toolbar_cursor: None,
+            available_cursor: None,
+            actions: TextEdit::default(),
+            keys: TextEdit::default(),
+            groups: Vec::new(),
+            group_names: HashMap::new(),
+            edit_groups: None,
             service,
             closed,
             inbox: Inbox::new(None),
@@ -208,17 +233,22 @@ fn login(on: bool) {
 
 /// Opens the Settings window of the window `s`, unless it has one open.
 pub fn open_window(s: &mut crate::app::Ui) {
-    if s.settings_open {
+    if s.settings.is_some() {
         return;
     }
     let poster = s.poster();
     let closed: Closed = Arc::new(move || {
-        poster.post(|ui| ui.settings_open = false);
+        poster.post(|ui| ui.settings = None);
     });
-    let settings = SettingsUi::new(s.pane().location(), s.service(), closed);
-    let (spec, _) = window("settings".to_owned(), settings);
+    let poster = s.poster();
+    let mut settings = SettingsUi::new(s.pane().location(), s.service(), closed);
+    settings.edit_groups = Some(Arc::new(move |edit| {
+        poster.post(move |ui| crate::places::edit_group(ui, edit));
+    }));
+    settings.groups = crate::places::group_lines(s);
+    let (spec, handle) = window("settings".to_owned(), settings);
     rune::open_window(spec);
-    s.settings_open = true;
+    s.settings = Some(handle);
 }
 
 /// The window's own app, and its handle.
@@ -637,6 +667,13 @@ fn page_view(s: &SettingsUi, groups: &[Group]) -> El {
     for group in groups {
         column = column.child(group_view(s, group));
     }
+    column = match s.page {
+        Page::Toolbar => column.child(pages::toolbar(s)),
+        Page::Places => column.child(pages::groups(s)),
+        Page::Shortcuts => column.child(pages::shortcuts(s)),
+        Page::About => column.child(pages::about(s)),
+        _ => column,
+    };
     let mut page = col()
         .key("settings/page")
         .grow(1.0)
@@ -988,6 +1025,27 @@ fn control_view(s: &SettingsUi, setting: &Row) -> Option<El> {
 
 /// On or off: the track filled while on, the knob at its end.
 fn switch(t: &Theme, key: &'static str, label: &str, hint: &str, on: bool, enabled: bool) -> El {
+    switch_with(
+        t,
+        &format!("settings/switch/{key}"),
+        label,
+        hint,
+        on,
+        enabled,
+        move |s: &mut SettingsUi, on| s.set(key, if on { "true" } else { "false" }),
+    )
+}
+
+/// A switch whose turning runs `toggle` with the new state.
+fn switch_with(
+    t: &Theme,
+    key: &str,
+    label: &str,
+    hint: &str,
+    on: bool,
+    enabled: bool,
+    toggle: impl Fn(&mut SettingsUi, bool) + 'static,
+) -> El {
     let knob = el()
         .size(
             size::SWITCH_HEIGHT - size::HAIRLINE * 4.0,
@@ -996,7 +1054,7 @@ fn switch(t: &Theme, key: &'static str, label: &str, hint: &str, on: bool, enabl
         .radius(size::RADIUS)
         .fill(if on { t.on_button } else { t.text_muted });
     let mut track = row()
-        .key(format!("settings/switch/{key}"))
+        .key(key.to_owned())
         .size(size::SWITCH_WIDTH, size::SWITCH_HEIGHT)
         .px(size::HAIRLINE * 2.0)
         .center_y()
@@ -1016,7 +1074,7 @@ fn switch(t: &Theme, key: &'static str, label: &str, hint: &str, on: bool, enabl
     if enabled {
         track
             .focusable(true)
-            .on_press(move |s: &mut SettingsUi| s.set(key, if on { "false" } else { "true" }))
+            .on_press(move |s: &mut SettingsUi| toggle(s, !on))
     } else {
         track.dim(0.5)
     }

@@ -301,3 +301,108 @@ fn another_terminal_is_typed_and_taken_on_enter() {
         Some("foot")
     );
 }
+
+#[test]
+fn the_toolbar_editor_adds_moves_words_and_removes_a_button() {
+    let (mut rt, _) = window();
+    rt.update(|s, _| s.choose(Page::Toolbar));
+    frame(&mut rt);
+    let bar = || crate::prefs::with(|store| store.settings().toolbar());
+    let before = bar().items.len();
+    // Pick the first available action and add it after the first button.
+    rt.update(|s, _| s.toolbar_cursor = Some(0));
+    click(&mut rt, "settings/toolbar/available/0");
+    assert_eq!(rt.state.available_cursor, Some(0));
+    click(&mut rt, "settings/toolbar/add");
+    assert_eq!(bar().items.len(), before + 1);
+    let added = rt.state.toolbar_cursor.unwrap();
+    let item = bar().items[added].0.clone();
+    click(&mut rt, "settings/toolbar/left");
+    assert_eq!(bar().items[added - 1].0, item, "moved left");
+    // A button that can show its words.
+    let worded = bar()
+        .items
+        .iter()
+        .position(|(i, words)| i.can_show_words() && !words)
+        .unwrap();
+    rt.update(|s, _| s.toolbar_cursor = Some(worded));
+    click(&mut rt, "settings/toolbar/words");
+    assert!(bar().items[worded].1, "its words show");
+    rt.update(|s, _| s.toolbar_cursor = Some(added - 1));
+    click(&mut rt, "settings/toolbar/remove");
+    assert_eq!(bar().items.len(), before);
+}
+
+#[test]
+fn the_groups_are_listed_and_their_edits_go_to_the_window_that_opened_settings() {
+    let (mut rt, _) = window();
+    let edits: Arc<std::sync::Mutex<Vec<GroupEdit>>> = Arc::default();
+    let noted = Arc::clone(&edits);
+    rt.update(move |s, _| {
+        s.edit_groups = Some(Arc::new(move |edit| noted.lock().unwrap().push(edit)));
+        s.groups = vec![
+            GroupLine {
+                name: "Work".into(),
+                count: 2,
+                separator: false,
+            },
+            GroupLine {
+                name: String::new(),
+                count: 0,
+                separator: true,
+            },
+        ];
+        s.choose(Page::Places);
+    });
+    frame(&mut rt);
+    let words = texts(&rt);
+    assert!(words.contains(&"2 places".to_owned()) && words.contains(&"Separator".to_owned()));
+    click(&mut rt, "settings/group/0/down");
+    click(&mut rt, "settings/group/1/delete");
+    click(&mut rt, "settings/group/0/name");
+    for c in "!".chars() {
+        rt.key(KeyEvent {
+            key: Key::Text(c.to_string()),
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+    }
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    frame(&mut rt);
+    let edits = edits.lock().unwrap().clone();
+    assert_eq!(edits[0], GroupEdit::Shift(0, 1));
+    assert_eq!(edits[1], GroupEdit::Delete(1));
+    assert!(
+        matches!(&edits[2], GroupEdit::Rename(0, name) if name.contains('!') && name.contains("Work"))
+    );
+}
+
+#[test]
+fn shortcuts_are_searched_and_about_shows_the_licence() {
+    let (mut rt, _) = window();
+    rt.update(|s, _| {
+        s.choose(Page::Shortcuts);
+        s.keys = TextEdit::new("Ctrl+L");
+    });
+    frame(&mut rt);
+    assert!(texts(&rt).contains(&"Ctrl+L".to_owned()));
+    rt.update(|s, _| s.keys = TextEdit::new("zzzz"));
+    frame(&mut rt);
+    assert!(
+        texts(&rt)
+            .iter()
+            .any(|w| w.starts_with("No shortcut matches"))
+    );
+    rt.update(|s, _| s.choose(Page::About));
+    click(&mut rt, "settings/about/licence");
+    assert!(
+        texts(&rt)
+            .iter()
+            .any(|w| w.contains("GNU GENERAL PUBLIC LICENSE"))
+    );
+    click(&mut rt, "settings/about/back");
+    assert!(texts(&rt).contains(&"No telemetry".to_owned()));
+}

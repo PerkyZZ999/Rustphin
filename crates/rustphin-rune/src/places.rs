@@ -337,7 +337,14 @@ pub fn apply(ui: &mut Ui, effects: Vec<Effect>) {
         match effect {
             // Rows are drawn from the panel each frame; nothing to lay out.
             Effect::Relayout | Effect::Focus => {}
-            Effect::SaveGroups => save_groups(ui),
+            Effect::SaveGroups => {
+                save_groups(ui);
+                // The Settings window lists them too.
+                if let Some(settings) = &ui.settings {
+                    let lines = group_lines(ui);
+                    settings.update(move |s, _| s.groups = lines);
+                }
+            }
             Effect::EditPlaces(edit) => edit_places(ui, edit),
             Effect::Open { opening, new_tab } => open(ui, opening, new_tab),
             Effect::Mount(device) => mount(ui, device, false),
@@ -382,6 +389,32 @@ pub fn apply(ui: &mut Ui, effects: Vec<Effect>) {
             Effect::DriveProperties(device) => crate::drive_view::open(ui, device),
         }
     }
+}
+
+/// The panel's groups, as the Settings window lists them.
+pub fn group_lines(ui: &Ui) -> Vec<crate::settings_window::GroupLine> {
+    ui.places
+        .panel
+        .groups()
+        .groups
+        .iter()
+        .map(|group| crate::settings_window::GroupLine {
+            name: group.name.clone(),
+            count: group.place_count(),
+            separator: !group.is_group(),
+        })
+        .collect()
+}
+
+/// A change to the groups made in Settings.
+pub fn edit_group(ui: &mut Ui, edit: crate::settings_window::GroupEdit) {
+    use crate::settings_window::GroupEdit as E;
+    let effects = match edit {
+        E::Shift(at, delta) => ui.places.panel.shift_group(at, delta),
+        E::Rename(at, name) => ui.places.panel.rename_group(at, &name),
+        E::Delete(at) => ui.places.panel.delete_group(at),
+    };
+    apply(ui, effects);
 }
 
 /// Takes up the settings as they are now, as the Qt panel's
