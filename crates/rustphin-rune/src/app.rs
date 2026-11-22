@@ -59,6 +59,8 @@ pub struct Ui {
     pub asking: crate::ops_view::Asking,
     /// The transfer or the problems dialog, while one is open.
     pub ops_dialog: Option<crate::ops_view::Dialog>,
+    /// Batch rename or Compress to…, while one is open.
+    pub dialogs: crate::op_dialogs::Dialogs,
     /// A drive's Properties, while they are open.
     pub drive: Option<rustphin_view::drive_properties::DriveSheet>,
     /// The Properties windows opened from this one, closed with it.
@@ -129,6 +131,7 @@ impl Ui {
             ops_dialog: None,
             properties: Vec::new(),
             drive: None,
+            dialogs: crate::op_dialogs::Dialogs::default(),
         };
         ui.follow_desktop();
         ui
@@ -233,6 +236,10 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     let (operations, next) = crate::hub::poll(std::time::Instant::now());
     changed |= operations;
     changed |= crate::ops_view::follow_dialog(s);
+    if let Some(dialog) = s.dialogs.asked.take() {
+        crate::op_dialogs::open(s, dialog, tx);
+        changed = true;
+    }
     if let Some(next) = next {
         tx.wake_after(crate::hub::until(next));
     }
@@ -438,6 +445,9 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         window = window.child(dialog);
     }
     if let Some(dialog) = crate::drive_view::view(s, size) {
+        window = window.child(dialog);
+    }
+    if let Some(dialog) = crate::op_dialogs::view(s, size) {
         window = window.child(dialog);
     }
     // An operation's question waits over everything but menus.
@@ -2446,6 +2456,94 @@ mod tests {
         assert!(rt.state.drive.is_none());
     }
 
+    fn run_pane(rt: &mut Runtime<Ui>, command: rustphin_view::commands::PaneCommand) {
+        rt.update(|s, tx| {
+            crate::commands::run(s, rustphin_view::commands::Action::Pane(command), tx);
+        });
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[test]
+    fn batch_rename_previews_the_names_and_renames_on_enter() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        key(&mut rt, Key::Command('a'), ctrl());
+        key(&mut rt, Key::Function(2), Mods::default());
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(shown_texts(&rt).contains(&"Rename 3 items".to_owned()));
+        // Escape cancels and changes nothing.
+        until_typing(&mut rt, "batch/find");
+        press_key(&mut rt, Key::Escape);
+        assert!(rt.state.dialogs.open.is_none());
+        key(&mut rt, Key::Function(2), Mods::default());
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+        rt.frame(1.0 / 60.0);
+        until_typing(&mut rt, "batch/find");
+        type_text(&mut rt, "o");
+        click(&mut rt, "batch/replace");
+        until_typing(&mut rt, "batch/replace");
+        type_text(&mut rt, "0");
+        let rows: Vec<String> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.role == "listitem" && e.path.contains("batch/row/"))
+            .filter_map(|e| e.label)
+            .collect();
+        assert!(
+            rows.contains(&"notes.txt becomes n0tes.txt".to_owned()),
+            "{rows:?}"
+        );
+        press_key(&mut rt, Key::Enter);
+        until(&mut rt, |_| dir.path().join("n0tes.txt").exists());
+        assert!(dir.path().join("D0cuments").is_dir());
+        assert!(dir.path().join("Pictures").is_dir(), "no o: unchanged");
+        assert!(rt.state.dialogs.open.is_none());
+    }
+
+    #[test]
+    fn compress_to_makes_the_archive_chosen_and_extract_to_asks_where() {
+        use rustphin_view::{
+            commands::PaneCommand,
+            menu::{CompressHow, ExtractHow},
+        };
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        run_pane(&mut rt, PaneCommand::Compress(CompressHow::Choose));
+        assert!(shown_texts(&rt).iter().any(|w| w.starts_with("Compress")));
+        click(&mut rt, "compress/format/1");
+        // The segment took the keyboard; a click past the name gives it back
+        // to the field, the caret after the name.
+        click(&mut rt, "compress/name");
+        until_typing(&mut rt, "compress/name");
+        type_text(&mut rt, "-old");
+        assert!(
+            shown_texts(&rt)
+                .iter()
+                .any(|w| w.contains("\u{201c}notes-old.tar.gz\u{201d}")),
+            "the note names the archive"
+        );
+        click(&mut rt, "compress/accept");
+        until(&mut rt, |_| dir.path().join("notes-old.tar.gz").exists());
+        assert!(rt.state.dialogs.open.is_none());
+        until(&mut rt, |s| s.pane().id_of("notes-old.tar.gz").is_some());
+        select_named(&mut rt, "notes-old.tar.gz");
+        run_pane(&mut rt, PaneCommand::Extract(ExtractHow::To));
+        assert!(rt.file_dialog().is_some(), "the desktop's folder dialog");
+        rt.resolve_file_dialog(Some(dir.path().join("Pictures")))
+            .unwrap();
+        rt.frame(1.0 / 60.0);
+        until(&mut rt, |_| dir.path().join("Pictures/notes.txt").exists());
+    }
+
     #[test]
     fn duplicate_and_a_new_folder_named_in_place() {
         let (dir, mut rt) = window();
@@ -2481,13 +2579,6 @@ mod tests {
         key(&mut rt, Key::Command('c'), alt_ctrl);
         let expected = dir.path().join("notes.txt").to_string_lossy().into_owned();
         assert_eq!(rt.state.clip_text.as_deref(), Some(expected.as_str()));
-    }
-
-    fn run_pane(rt: &mut Runtime<Ui>, command: rustphin_view::commands::PaneCommand) {
-        rt.update(|s, tx| {
-            crate::commands::run(s, rustphin_view::commands::Action::Pane(command), tx);
-        });
-        rt.frame(1.0 / 60.0);
     }
 
     #[test]

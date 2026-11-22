@@ -69,11 +69,7 @@ pub fn act(s: &mut Ui, action: SelectionAction) -> bool {
                 hub::start(request);
             }
         }
-        // The dialogs come with W-173f's next steps.
-        Plan::Open(_) => hub::say(
-            "This dialog comes to this build with W-173f's next steps.".to_owned(),
-            false,
-        ),
+        Plan::Open(dialog) => s.dialogs.asked = Some(dialog),
     }
     true
 }

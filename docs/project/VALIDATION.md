@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-21 — W-173f (step 5) Batch rename, Compress to… and Extract to… on RUNE
+- **Phase:** 6 Implement (W-111d, W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune/src/op_dialogs.rs`, as `BatchDialog.qml` and `CompressDialog.qml`: what `selection_actions::plan` opens (`Plan::Open`) is opened in the window's next `poll` (which can move the keyboard and ask the desktop). Batch rename: Replace, Pattern and Case as segments (the chosen one filled with the accent edge under it), the fields (Text to find, Replace with, Regular expression; Pattern with its explanation, Start, Step; the three cases), the problems in red and "Nothing would change…", the preview of current and new names (each row named "x becomes y" for assistive technology), Cancel and Rename (Enter). Compress to…: Name, Format and Compression as segments, the note (red while the name cannot be used), Cancel and Compress (Enter). Extract to…: RUNE's folder dialog, the XDG desktop portal's FileChooser, starting in the folder shown; the archives are extracted into the folder chosen. Every request goes to the engine (D-011); the state and words are `rustphin_view::dialogs`', shared with the Qt dialogs.
+- **Tests:** `rust-tc doctor` PASS, 1,217 tests; new: batch rename previews the names and renames on Enter (Escape first cancels and changes nothing); Compress to… makes the archive chosen (a format and a typed name) and Extract to… asks the desktop's folder dialog where, then extracts there (the headless runtime answers the dialog). Proved by breaking twelve parts (starting the request, the name and replacement reaching the state, Enter, the format, Extract to's requests, the preview's names, opening from the planner, opening in `poll`, Escape); each failed. A field's own Escape handler survived as redundant (the dialog's modal dismisses on Escape in its fields too) and was removed.
+- **On screen (headless `--script`, isolated HOME):** three pictures, Ctrl+A, F2, "IMG_", Tab, "Trip ": the dialog "Rename 3 items" with Replace chosen, both fields, the preview `IMG_4819.jpg → Trip 4819.jpg`, `holiday.png → holiday.png` quieter, Rename (Enter) filled.
+- **Not verified:** the portal's folder dialog on the real desktop (W-173h).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173f (step 4) A drive's Properties on RUNE
 - **Phase:** 6 Implement (W-153, W-173, D-042)
 - **Result:** pass
