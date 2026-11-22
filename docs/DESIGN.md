@@ -32,7 +32,7 @@ colors:
   # Neutral states: selection, the current entry, pressed controls.
   selection: "#3B3D42"
   selection-hover: "#45474D"
-  # The selection shine at its brightest (W-197, on trial).
+  # The selection shine at its brightest (W-197, D-048).
   selection-shine: "#62646A"
   on-selection: "#F5F5F6"
   current: "#2A2C30"
@@ -1129,7 +1129,7 @@ its entrance's time.
 | `snap` (0.20 s) | toggles, the keyboard's current row, the current place's edge; the default for every colour and layout change |
 | `settle` (0.30 s) | menus, dialogs, the palette, the activity line, the filter bar, tabs, the places panel's rows, Settings and Properties pages, thumbnails |
 | `reflow` (0.40 s) | a folder's list replacing another (8 pt toward the side its depth says), view switches, the second view of a split |
-| `shine` (0.80 s) | the light crossing a row as it gets selected (on trial) |
+| `shine` (0.80 s) | the light crossing a row as it gets selected (D-048) |
 | `confirm` (0.25 s, bounce 0.15) | a finished operation's check |
 | `stagger` | the first 8 rows of a folder, transfer cards |
 
@@ -1143,7 +1143,7 @@ Selecting moves nothing (D-047): the highlight fades in where the entry is,
 edge and fill together, and out the same way. The edge is always the row's
 height and only its colour changes.
 
-On trial (W-197, until the maintainer keeps or drops it): in the details
+The shine (W-197, D-048): in the details
 view a band of light crosses a row once, left to right, as it becomes the
 selected row with the focus, and is gone after about half a second. It is
 `selection-shine` at its brightest, under the text and clipped to the row.

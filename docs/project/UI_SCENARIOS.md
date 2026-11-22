@@ -602,7 +602,7 @@ compact.
 | SE1 | Click an entry, then another | The highlight fades in on the one and out on the other within about 0.1 s; no name, icon, cell or edge moves |
 | SE2 | Ctrl+click the selected entry (hold 150 ms) | The highlight gives way to the keyboard's current fill, under the content, which stays where it was |
 
-| SE3 | In details (W-197, on trial): click an entry; Down; Ctrl+A; then Settings, Animations: Reduced and click another | A band of light crosses each newly selected row left to right within about half a second, the text crisp over it; Ctrl+A lights no other row; Reduced shows none |
+| SE3 | In details (W-197, D-048): click an entry; Down; Ctrl+A; then Settings, Animations: Reduced and click another | A band of light crosses each newly selected row left to right within about half a second, the text crisp over it; Ctrl+A lights no other row; Reduced shows none |
 
 ## Folding groups (W-192)
 

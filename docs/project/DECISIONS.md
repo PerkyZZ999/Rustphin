@@ -471,3 +471,16 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Reopen criteria:** the maintainer wants more or less of it.
 - **Confirmed by / date:** asked for by the maintainer on 2026-11-22, who left the motion to the agent; the result awaits their look in the trial
 - **Supersedes / superseded by:** amends D-043 (the Selection bullet of MOTION_PLAN.md only)
+
+## D-048 — A shine crosses the row just selected
+- **Status:** locked
+- **Date:** 2026-11-22
+- **Context:** the maintainer asked to try light crossing a selected row from left to right before keeping it (W-197).
+- **Decision:** kept as built: in the details view one band of light crosses the row under its text as it gets the selection and the focus, gone after about half a second; one row only, no replay on scrolling, none under reduced motion or with animations off.
+- **Rationale:** the maintainer's taste, tried in daily use.
+- **Evidence:** the maintainer: "Oh yeah ! THe shine is great"; VALIDATION.md, W-197.
+- **Consequences:** D-047 still holds for the content, which never moves; DESIGN.md has the tokens.
+- **Alternatives:** the fade alone (D-047); a shine in icons and compact too (not asked for).
+- **Reopen criteria:** it hurts legibility or the frame budget, or tires in daily use.
+- **Confirmed by / date:** The maintainer, 2026-11-22
+- **Supersedes / superseded by:** adds to D-047
