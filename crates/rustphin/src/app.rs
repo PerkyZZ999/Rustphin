@@ -67,6 +67,8 @@ pub struct Ui {
     /// A program or shortcut waiting for the run question's answer: the
     /// file, whether it is a program, and the question.
     pub launching: Option<(PathBuf, bool, rustphin_view::questions::Shown)>,
+    /// Run questions waiting their turn behind `launching`.
+    pub launch_queue: std::collections::VecDeque<(PathBuf, bool, rustphin_view::questions::Shown)>,
     /// "Close the window?" while it is asked; `close_now` once answered.
     pub close_asked: Option<rustphin_view::questions::Shown>,
     pub close_now: bool,
@@ -196,6 +198,7 @@ impl Ui {
             drive: None,
             dialogs: crate::op_dialogs::Dialogs::default(),
             launching: None,
+            launch_queue: std::collections::VecDeque::new(),
             chooser: None,
             close_asked: None,
             close_now: false,
@@ -3344,6 +3347,44 @@ mod tests {
         );
         until(&mut rt, |_| dir.path().join("b.txt").exists());
         assert!(!outside.path().join("b.txt").exists(), "moved");
+    }
+
+    /// Two programs opened together: each one's run question comes in
+    /// turn, none lost.
+    #[test]
+    fn programs_opened_together_are_asked_about_one_by_one() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (dir, mut rt) = window();
+        for name in ["a.sh", "b.sh"] {
+            let script = dir.path().join(name);
+            fs::write(&script, "#!/bin/sh\n").unwrap();
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        until(&mut rt, |s| s.pane().status().starts_with("5 items"));
+        press(&mut rt, "a.sh", Mods::default());
+        press(
+            &mut rt,
+            "b.sh",
+            Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        );
+        key(&mut rt, Key::Enter, Mods::default());
+        until(&mut rt, |s| s.launching.is_some());
+        press_key(&mut rt, Key::Text("r".into()));
+        until(&mut rt, |s| s.launching.is_some());
+        press_key(&mut rt, Key::Text("r".into()));
+        let ran: Vec<_> = rt
+            .state
+            .launched
+            .iter()
+            .filter_map(|launch| match launch {
+                crate::launch::Launch::Run { path, .. } => path.file_name(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ran, ["a.sh", "b.sh"]);
     }
 
     #[test]

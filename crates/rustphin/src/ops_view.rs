@@ -702,6 +702,8 @@ pub fn answer(s: &mut Ui, value: Answer) {
     if hub::with(|hub| hub.board.question(&TimeZone::system()).is_none())
         && let Some((path, program, _)) = s.launching.take()
     {
+        // The next file's run question, if several were opened at once.
+        s.launching = s.launch_queue.pop_front();
         return crate::pane_ops::carry_out(s, path, program, value);
     }
     if hub::with(|hub| hub.board.question(&TimeZone::system()).is_none())

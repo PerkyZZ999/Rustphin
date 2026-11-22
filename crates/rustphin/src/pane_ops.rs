@@ -281,61 +281,81 @@ pub fn activate(s: &mut Ui) {
         pane.open(snapshot.entry_path(row));
         return;
     }
-    for row in rows {
-        if !snapshot.is_container(row) {
-            activate_file(s, snapshot.entry_path(row));
-        }
-    }
+    let files = rows
+        .into_iter()
+        .filter(|&row| !snapshot.is_container(row))
+        .map(|row| snapshot.entry_path(row))
+        .collect();
+    activate_files(s, files);
 }
 
-/// A file activated: a document opens with its type's default application;
-/// a program or an application shortcut runs after asking, unless Settings
-/// already answered (Confirmations).
-pub fn activate_file(s: &mut Ui, path: PathBuf) {
-    use rustphin_platform::apps::{LaunchKind, launch_kind};
+/// Files activated (together): what each one is is read on one worker. A
+/// document opens with its type's default application; a program or an
+/// application shortcut runs after asking, unless Settings already answered
+/// (Confirmations), each question asked in turn.
+fn activate_files(s: &mut Ui, paths: Vec<PathBuf>) {
+    use rustphin_platform::apps::launch_kind;
+    if paths.is_empty() {
+        return;
+    }
     s.poster().spawn(
         "rustphin-activate",
-        {
-            let path = path.clone();
-            move || launch_kind(&path)
+        move || {
+            paths
+                .into_iter()
+                .map(|path| {
+                    let kind = launch_kind(&path);
+                    (path, kind)
+                })
+                .collect::<Vec<_>>()
         },
-        move |s, kind| {
-            let (name, program) = match kind {
-                LaunchKind::Document => {
-                    return crate::launch::launch(
-                        s,
-                        crate::launch::Launch::Open { path, app: None },
-                    );
-                }
-                LaunchKind::Unreadable(message) => return hub::say(message, true),
-                LaunchKind::Program => (String::new(), true),
-                LaunchKind::Desktop { name } => (name, false),
-            };
-            use rustphin_view::{questions::Answer, settings::Programs};
-            let choice = crate::prefs::with(|store| store.settings().confirmations().programs);
-            let decided = match (choice, program) {
-                (Programs::Run, _) => Some(Answer::Run),
-                (Programs::Open, true) => Some(Answer::Open),
-                _ => None,
-            };
-            match decided {
-                Some(answer) => carry_out(s, path, program, answer),
-                None => {
-                    let name = if name.is_empty() {
-                        rustphin_view::questions::label(&path)
-                    } else {
-                        name
-                    };
-                    let location = path
-                        .parent()
-                        .map(|folder| folder.display().to_string())
-                        .unwrap_or_default();
-                    let shown = rustphin_view::questions::launch(&name, &location, program);
-                    s.launching = Some((path, program, shown));
-                }
+        |s, kinds| {
+            for (path, kind) in kinds {
+                launch_as(s, path, kind);
             }
         },
     );
+}
+
+/// Opens, runs or asks about `path`, which is `kind`.
+fn launch_as(s: &mut Ui, path: PathBuf, kind: rustphin_platform::apps::LaunchKind) {
+    use rustphin_platform::apps::LaunchKind;
+    let (name, program) = match kind {
+        LaunchKind::Document => {
+            return crate::launch::launch(s, crate::launch::Launch::Open { path, app: None });
+        }
+        LaunchKind::Unreadable(message) => return hub::say(message, true),
+        LaunchKind::Program => (String::new(), true),
+        LaunchKind::Desktop { name } => (name, false),
+    };
+    use rustphin_view::{questions::Answer, settings::Programs};
+    let choice = crate::prefs::with(|store| store.settings().confirmations().programs);
+    let decided = match (choice, program) {
+        (Programs::Run, _) => Some(Answer::Run),
+        (Programs::Open, true) => Some(Answer::Open),
+        _ => None,
+    };
+    match decided {
+        Some(answer) => carry_out(s, path, program, answer),
+        None => {
+            let name = if name.is_empty() {
+                rustphin_view::questions::label(&path)
+            } else {
+                name
+            };
+            let location = path
+                .parent()
+                .map(|folder| folder.display().to_string())
+                .unwrap_or_default();
+            let shown = rustphin_view::questions::launch(&name, &location, program);
+            // One question at a time; the others wait their turn.
+            if s.launching.is_none() {
+                s.launching = Some((path, program, shown));
+            } else {
+                s.launch_queue.push_back((path, program, shown));
+            }
+        }
+    }
 }
 
 /// Runs, opens or leaves the file, as the run question was answered.
