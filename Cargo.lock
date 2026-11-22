@@ -3515,7 +3515,6 @@ dependencies = [
  "rustphin-core",
  "rustphin-platform",
  "serde",
- "serde_json",
  "tempfile",
  "toml",
  "tracing",

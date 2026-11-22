@@ -6,7 +6,6 @@
 
 use jiff::{Timestamp, tz::TimeZone};
 use rustphin_core::SortKey;
-use serde::Serialize;
 
 use crate::{
     format::{self, Dates, Units},
@@ -192,7 +191,7 @@ pub struct Facts {
 }
 
 /// One option of a row of segments.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Segment {
     /// What [`apply`] is told.
     pub id: &'static str,
@@ -203,7 +202,7 @@ pub struct Segment {
 }
 
 /// One chip of a row of chips: a setting of its own, on or off.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chip {
     /// The row key [`apply`] is told, with "true" or "false".
     pub key: &'static str,
@@ -214,8 +213,7 @@ pub struct Chip {
 }
 
 /// One control.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Control {
     /// One of several, as a drop-down: for many options or long words.
     Choice {
@@ -286,8 +284,7 @@ pub enum Control {
 }
 
 /// One row: what the setting is, what it means, and its control.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     /// What [`apply`] is told when it changes.
     pub key: &'static str,
@@ -302,7 +299,7 @@ pub struct Row {
 }
 
 /// A titled section of rows, drawn as one panel.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group {
     /// Its title.
     pub title: &'static str,
@@ -1363,7 +1360,7 @@ pub fn reset(settings: &mut Settings, page: Page) -> Applied {
 }
 
 /// One shortcut of the Shortcuts page.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shortcut {
     /// The action's name without its category: "Back".
     pub name: String,

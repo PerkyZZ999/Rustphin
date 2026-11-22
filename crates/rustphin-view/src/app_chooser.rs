@@ -5,7 +5,6 @@
 //! "Remember application association for all files of type" does.
 
 use rustphin_platform::apps::Application;
-use serde::Serialize;
 
 use crate::menu::AppChoice;
 
@@ -47,8 +46,7 @@ pub struct AppChooser {
 }
 
 /// One row of the list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChooserRow {
     /// Desktop-file id: what choosing the row passes back.
     pub id: String,
@@ -63,8 +61,7 @@ pub struct ChooserRow {
 }
 
 /// What the dialog shows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChooserView {
     /// The title: which file is opened, or which type is given a default.
     pub title: String,

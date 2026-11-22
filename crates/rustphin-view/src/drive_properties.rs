@@ -4,7 +4,6 @@
 use std::path::Path;
 
 use rustphin_platform::devices::Device;
-use serde::Serialize;
 
 use crate::{
     format,
@@ -12,7 +11,7 @@ use crate::{
 };
 
 /// How full a mounted volume is, for the dialog's ring and its legend.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DriveUsage {
     /// The used part, 0 to 1: the ring's arc.
     pub fraction: f64,
@@ -31,7 +30,7 @@ pub struct DriveUsage {
 }
 
 /// Everything the dialog shows.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DriveSheet {
     /// The volume's name, as its card shows it.
     pub title: String,

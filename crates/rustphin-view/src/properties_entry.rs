@@ -21,7 +21,6 @@ use rustphin_platform::{
     properties::{Facts, FolderSize, Group, Kind, Picture},
     uri::{file_uri, percent_encode},
 };
-use serde::Serialize;
 
 use crate::{
     properties::{
@@ -80,7 +79,7 @@ pub struct Read {
 }
 
 /// The application a file opens with, as the interface names and draws it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpensWith {
     /// Its name.
     pub name: String,
@@ -469,9 +468,8 @@ impl EntryProperties {
     }
 }
 
-/// Everything the Properties window shows (as JSON for the Qt window).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// Everything the Properties window shows.
+#[derive(Debug, Clone, PartialEq)]
 pub struct View {
     /// The tabs the entry has.
     pub tabs: Vec<TabView>,
@@ -519,7 +517,7 @@ pub struct View {
 }
 
 /// A tab of the window.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TabView {
     /// Its name in the program: "General".
     pub id: String,
@@ -530,7 +528,7 @@ pub struct TabView {
 }
 
 /// A date of the entry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dated {
     /// "Created", "Modified", "Accessed".
     pub label: &'static str,
@@ -539,8 +537,7 @@ pub struct Dated {
 }
 
 /// The Access section.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccessView {
     /// Owner, Group, Others.
     pub classes: Vec<ClassView>,
@@ -561,7 +558,7 @@ pub struct AccessView {
 }
 
 /// What one class of users may do.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClassView {
     /// "Owner", "Group", "Others".
     pub name: &'static str,
@@ -578,8 +575,7 @@ pub struct ClassView {
 }
 
 /// Where a checksum stands, as the window shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SumState {
     /// Not asked for: Calculate.
     Idle,
@@ -592,7 +588,7 @@ pub enum SumState {
 }
 
 /// One checksum's line.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SumView {
     /// "SHA256".
     pub name: &'static str,
@@ -770,51 +766,5 @@ mod tests {
         props.close();
         assert!(cancel.load(Ordering::Relaxed));
         assert!(entry(Kind::File, 0o100_644).to_measure().is_none());
-    }
-
-    /// The Qt window reads these names from the JSON.
-    #[test]
-    fn the_view_s_json_keeps_the_names_the_qt_window_reads() {
-        let props = entry(Kind::File, 0o100_644);
-        let json = serde_json::to_value(props.view(None, &TimeZone::UTC)).unwrap();
-        for key in [
-            "tabs",
-            "folder",
-            "opensWith",
-            "location",
-            "locationUri",
-            "nameKey",
-            "size",
-            "dates",
-            "pointsTo",
-            "access",
-            "owner",
-            "ownerNote",
-            "groups",
-            "groupIndex",
-            "groupEditable",
-            "groupChanged",
-            "pending",
-            "dirty",
-            "sums",
-            "verdict",
-            "details",
-        ] {
-            assert!(json.get(key).is_some(), "{key}");
-        }
-        for key in [
-            "classes",
-            "choices",
-            "runs",
-            "runsShown",
-            "runsChanged",
-            "words",
-            "editable",
-            "note",
-        ] {
-            assert!(json["access"].get(key).is_some(), "access.{key}");
-        }
-        assert_eq!(json["sums"][0]["state"], "idle");
-        assert_eq!(json["tabs"][0]["id"], "General");
     }
 }

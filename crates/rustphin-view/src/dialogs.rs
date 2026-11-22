@@ -10,7 +10,6 @@ use rustphin_core::{
     display_name,
     ops::Request,
 };
-use serde::Serialize;
 
 use crate::operations::folder_name;
 
@@ -190,7 +189,7 @@ pub struct BatchRename {
 }
 
 /// One row of the preview.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     /// The current name.
     pub from: String,
@@ -203,8 +202,7 @@ pub struct Row {
 }
 
 /// What the dialog shows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatchView {
     /// The title.
     pub title: String,
