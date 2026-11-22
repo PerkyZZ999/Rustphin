@@ -870,7 +870,9 @@ impl Settings {
     }
 
     /// Reads settings from TOML text, falling back to the defaults for the
-    /// whole file if it cannot be parsed.
+    /// whole file if it cannot be parsed. Tests only: the application reads
+    /// through [`Self::read`], which keeps a file it cannot use.
+    #[cfg(test)]
     pub fn parse(text: &str) -> Self {
         toml::from_str::<Self>(text)
             .map(Self::upgraded)

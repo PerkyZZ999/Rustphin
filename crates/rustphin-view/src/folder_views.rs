@@ -68,6 +68,9 @@ impl FolderViews {
     }
 
     /// Reads `views.toml` text; whatever cannot be understood is left out.
+    /// Tests only: the application reads through [`Self::read`], which
+    /// keeps a file it cannot use.
+    #[cfg(test)]
     pub fn parse(text: &str) -> Self {
         Self::from_file(toml::from_str(text).unwrap_or_default())
     }

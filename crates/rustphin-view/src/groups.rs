@@ -164,7 +164,9 @@ pub enum Member<'a> {
 }
 
 impl Groups {
-    /// Reads the groups file's text.
+    /// Reads the groups file's text. Tests only: the application reads
+    /// through `saved_file`, which keeps a file it cannot use.
+    #[cfg(test)]
     pub fn parse(text: &str) -> Self {
         toml::from_str::<Self>(text).unwrap_or_default().tidied()
     }
