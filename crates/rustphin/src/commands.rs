@@ -63,6 +63,7 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
             pane.set_mode(mode);
             tx.motion(crate::motion::reflow());
         }
+        P::Preview => return crate::preview::open(s, tx),
         P::ToggleHidden => pane.toggle_hidden(),
         P::ToggleFoldersFirst => pane.toggle_folders_first(),
         P::ZoomIn => pane.zoom_by(1),

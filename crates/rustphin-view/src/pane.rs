@@ -301,6 +301,13 @@ pub struct TypeAhead {
 }
 
 impl TypeAhead {
+    /// Whether a name is being typed at `now`: a Space then goes to the
+    /// name, not to the quick preview.
+    pub fn typing(&self, now: Instant) -> bool {
+        self.at
+            .is_some_and(|at| now.duration_since(at) <= TYPE_AHEAD_PAUSE)
+    }
+
     /// The row `typed`, added to what came before, jumps to from `focus`.
     pub fn find(
         &mut self,
@@ -635,6 +642,16 @@ mod tests {
             error,
             moved,
         }
+    }
+
+    #[test]
+    fn a_name_is_being_typed_until_the_pause() {
+        let start = Instant::now();
+        let mut typing = TypeAhead::default();
+        assert!(!typing.typing(start), "nothing was typed");
+        typing.at = Some(start);
+        assert!(typing.typing(start + TYPE_AHEAD_PAUSE));
+        assert!(!typing.typing(start + TYPE_AHEAD_PAUSE * 2));
     }
 
     #[test]

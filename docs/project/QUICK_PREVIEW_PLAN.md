@@ -13,7 +13,7 @@ DESIGN.md's tokens win, and its footer gains ↑ and ↓.
 ## What it does
 
 - **Space** on the focused entry opens the preview; **Space** or **Escape**
-  closes it; **←/→** (and **↑/↓**) move the focus through the folder in the
+  closes it; Page Up and Page Down scroll a text; **←/→** (and **↑/↓**) move the focus through the folder in the
   view's order and the preview follows; **Enter** opens the file with its
   application and closes the preview. Space is free today (KEYBOARD.md);
   type-ahead keeps Space when a name is being typed (a Space within the

@@ -145,6 +145,12 @@ pub mod size {
     pub const MENU_VISIBLE: f32 = 384.;
     /// Width of a dialog.
     pub const DIALOG: f32 = 480.;
+    /// The quick preview's least height, where 80% of the window is less.
+    pub const PREVIEW_MIN_HEIGHT: f32 = 304.;
+    /// A line of the quick preview's text.
+    pub const PREVIEW_LINE: f32 = 20.;
+    /// The quick preview's line numbers: six figures.
+    pub const PREVIEW_NUMBER: f32 = 48.;
     /// Width of the Compress to… dialog.
     pub const COMPRESS_DIALOG: f32 = 560.;
     /// Width of the batch-rename dialog, which has a two-column preview.

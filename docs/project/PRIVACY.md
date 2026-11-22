@@ -112,7 +112,10 @@ KDE's `kdeglobals` (terminal, click behaviour, icon theme), `mimeapps.list`
 and the applications' `.desktop` files, KDE service menus
 (`kio/servicemenus` and `kservices5` in the data folders, W-180), the first
 4 KiB of a selected file whose name tells no type (to match service menus as
-its menu opens; at most 64 files), icon themes, the shared MIME database, `user-dirs.dirs` and the templates folders, network-folder
+its menu opens; at most 64 files), icon themes, the shared MIME database, what the quick preview shows of the
+entry it is on (a picture, a text's first 256 KiB, a folder's names, a
+thumbnail already cached; held in memory while shown, nothing written or
+executed, W-181), `user-dirs.dirs` and the templates folders, network-folder
 entries in `$XDG_DATA_HOME/remoteview/`, the mount table, and `/proc` (other
 running Rustphin copies, own memory).
 

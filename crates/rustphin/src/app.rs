@@ -53,6 +53,9 @@ pub struct Ui {
     /// The newest question asked of the service menus: an answer to an
     /// older one is dropped.
     pub services_asked: u64,
+    /// The quick preview, while it is open, and its reads.
+    pub preview: Option<crate::preview::Preview>,
+    pub previews: crate::preview::Reads,
     /// Text to put on the clipboard in the next frame.
     pub clip_text: Option<String>,
     /// The menu open, the pane's or the places panel's.
@@ -100,7 +103,7 @@ pub struct Ui {
     pub properties: Vec<rune::AppHandle<crate::properties::Props>>,
     /// The window's size in points, as the last view laid it out, kept at
     /// close for the next window (Settings' size of new windows).
-    size_seen: std::cell::Cell<Option<[f32; 2]>>,
+    pub(crate) size_seen: std::cell::Cell<Option<[f32; 2]>>,
     /// The start window keeps the open tabs between runs.
     session: Option<crate::session::Keeper>,
 }
@@ -183,6 +186,8 @@ impl Ui {
             clip_text: None,
             launched: Vec::new(),
             services_asked: 0,
+            preview: None,
+            previews: crate::preview::Reads::default(),
             admin_changes_seen: 0,
             created_serial: 0,
             history: false,
@@ -464,8 +469,16 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         .all()
         .filter_map(crate::pane::Pane::reloaded_until)
         .min();
+    changed |= crate::preview::poll(s, std::time::Instant::now());
     let resting = s.desktop.spring.due();
-    if let Some(next) = next.into_iter().chain(reloaded).chain(resting).min() {
+    let previewing = crate::preview::due(s);
+    if let Some(next) = next
+        .into_iter()
+        .chain(reloaded)
+        .chain(resting)
+        .chain(previewing)
+        .min()
+    {
         tx.wake_after(crate::hub::until(next));
     }
     // An administrator operation finished: nothing watches the folders the
@@ -626,6 +639,14 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
             _ => {}
         }
     }
+    // Space is the quick preview's, but a name being typed keeps it (S16).
+    if focus == Focus::List
+        && matches!(&ev.key, Key::Text(typed) if typed == " ")
+        && !(ev.mods.ctrl || ev.mods.alt)
+        && s.pane().typing()
+    {
+        return s.pane_mut().type_ahead(" ", tx);
+    }
     if crate::commands::key(s, ev, focus, tx) {
         return true;
     }
@@ -646,6 +667,7 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// Whether one of the window's dialogs, menus or questions is open.
 pub(crate) fn dialog_open(s: &Ui) -> bool {
     s.menu.is_some()
+        || s.preview.is_some()
         || s.palette.is_some()
         || s.ops_dialog.is_some()
         || s.chooser.is_some()
@@ -786,6 +808,9 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     }
     if let Some(dialog) = crate::chooser::view(s, size) {
         window = window.child(dialog);
+    }
+    if let Some(preview) = crate::preview::view(s, size) {
+        window = window.child(preview);
     }
     // An operation's question waits over everything but menus.
     if let Some(question) = crate::ops_view::question(s) {
@@ -4295,6 +4320,437 @@ mod tests {
                 id: "count.desktop:Count".into(),
                 files: vec![dir.path().join("Documents")],
             }]
+        );
+    }
+
+    /// A window `size` over `files` (name, bytes), the type database read.
+    fn preview_window(
+        files: &[(&str, &[u8])],
+        size: (f32, f32),
+    ) -> (tempfile::TempDir, Runtime<Ui>) {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, bytes) in files {
+            fs::write(dir.path().join(name), bytes).unwrap();
+        }
+        let ui = Ui::with_store(dir.path().to_owned(), Store::new(Loaded::default()));
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = Runtime::new(ui, view, size, env);
+        rt.update(|s, _| setup(s, std::sync::Arc::new(|| {})));
+        let count = files.len();
+        until(&mut rt, |s| {
+            crate::types::get().is_some() && s.pane().snapshot().is_some_and(|l| l.len() == count)
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        (dir, rt)
+    }
+
+    /// Selects `name` and presses Space on it.
+    fn preview_of(rt: &mut Runtime<Ui>, name: &str) {
+        select_named(rt, name);
+        key(rt, Key::Text(" ".into()), Mods::default());
+        assert!(rt.state.preview.is_some(), "Space opens the preview");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+
+    /// A key to what has the keyboard: the card, while it is open.
+    fn preview_key(rt: &mut Runtime<Ui>, pressed: Key) {
+        rt.key(KeyEvent {
+            key: pressed,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn words_shown(rt: &Runtime<Ui>) -> Vec<String> {
+        rt.elements()
+            .into_iter()
+            .filter(|e| !e.exiting)
+            .filter_map(|e| e.text)
+            .collect()
+    }
+
+    /// Runs the window until words starting `wanted` are shown.
+    fn until_said(rt: &mut Runtime<Ui>, wanted: &str) {
+        let start = Instant::now();
+        while !words_shown(rt)
+            .iter()
+            .any(|words| words.starts_with(wanted))
+        {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "no {wanted:?} in {:?}",
+                words_shown(rt)
+            );
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn png_of(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer
+            .write_image_data(&vec![200; (width * height * 4) as usize])
+            .unwrap();
+        writer.finish().unwrap();
+        bytes
+    }
+
+    #[test]
+    fn space_previews_a_text_and_space_closes_with_the_focus_where_it_was() {
+        let (_dir, mut rt) = preview_window(
+            &[("a.txt", b"first line\nsecond line\n"), ("b.txt", b"b")],
+            (900.0, 600.0),
+        );
+        preview_of(&mut rt, "a.txt");
+        until_said(&mut rt, "second line");
+        let dialog = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "dialog")
+            .unwrap();
+        assert_eq!(dialog.label.as_deref(), Some("Preview of a.txt"));
+        preview_key(&mut rt, Key::Text(" ".into()));
+        assert!(rt.state.preview.is_none());
+        assert_eq!(names_selected(&rt), ["a.txt"]);
+        key(&mut rt, Key::Down, Mods::default());
+        assert_eq!(
+            names_selected(&rt),
+            ["b.txt"],
+            "the list has the keys again"
+        );
+    }
+
+    #[test]
+    fn escape_closes_the_preview() {
+        let (_dir, mut rt) = preview_window(&[("a.txt", b"alpha")], (900.0, 600.0));
+        preview_of(&mut rt, "a.txt");
+        preview_key(&mut rt, Key::Escape);
+        assert!(rt.state.preview.is_none());
+    }
+
+    #[test]
+    fn the_arrows_move_through_the_folder_and_the_preview_follows() {
+        let (_dir, mut rt) = preview_window(
+            &[("a.txt", b"alpha"), ("b.txt", b"beta"), ("c.txt", b"gamma")],
+            (900.0, 600.0),
+        );
+        preview_of(&mut rt, "a.txt");
+        for (pressed, text, position, name) in [
+            (Key::Right, "beta", "2 of 3", "b.txt"),
+            (Key::Down, "gamma", "3 of 3", "c.txt"),
+            (Key::Down, "gamma", "3 of 3", "c.txt"),
+            (Key::Up, "beta", "2 of 3", "b.txt"),
+            (Key::Left, "alpha", "1 of 3", "a.txt"),
+        ] {
+            preview_key(&mut rt, pressed);
+            until_said(&mut rt, text);
+            assert!(words_shown(&rt).iter().any(|words| words == position));
+            assert_eq!(names_selected(&rt), [name]);
+        }
+    }
+
+    #[test]
+    fn keys_the_preview_does_not_take_never_reach_the_list_behind_it() {
+        let (_dir, mut rt) = preview_window(&[("a.txt", b"a"), ("b.txt", b"b")], (900.0, 600.0));
+        preview_of(&mut rt, "a.txt");
+        key(&mut rt, Key::Text("b".into()), Mods::default());
+        assert_eq!(names_selected(&rt), ["a.txt"]);
+    }
+
+    #[test]
+    fn enter_opens_the_previewed_file_alone_and_closes() {
+        let (dir, mut rt) = preview_window(&[("a.txt", b"a"), ("b.txt", b"b")], (900.0, 600.0));
+        key(&mut rt, Key::Command('a'), ctrl());
+        key(&mut rt, Key::Text(" ".into()), Mods::default());
+        assert!(rt.state.preview.is_some());
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        preview_key(&mut rt, Key::Enter);
+        assert!(rt.state.preview.is_none());
+        until(&mut rt, |s| !s.launched.is_empty());
+        let opened: Vec<_> = rt
+            .state
+            .launched
+            .iter()
+            .map(|launch| match launch {
+                crate::launch::Launch::Open { path, .. } => path.clone(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(opened.len(), 1, "the one shown, not the selection");
+        assert!(opened[0].starts_with(dir.path()));
+    }
+
+    #[test]
+    fn enter_on_a_previewed_folder_goes_into_it() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        preview_of(&mut rt, "Documents");
+        until_said(&mut rt, "This folder is empty.");
+        preview_key(&mut rt, Key::Enter);
+        until(&mut rt, |s| s.title == "Documents");
+    }
+
+    #[test]
+    fn a_space_within_a_typed_name_goes_to_the_name() {
+        let (_dir, mut rt) = preview_window(
+            &[("my file.txt", b"a"), ("myfile.txt", b"b")],
+            (900.0, 600.0),
+        );
+        for typed in ["m", "y", " ", "f"] {
+            key(&mut rt, Key::Text(typed.into()), Mods::default());
+        }
+        assert!(rt.state.preview.is_none());
+        assert_eq!(names_selected(&rt), ["my file.txt"]);
+    }
+
+    #[test]
+    fn the_palette_offers_the_preview_too() {
+        let (_dir, mut rt) = preview_window(&[("a.txt", b"alpha")], (900.0, 600.0));
+        select_named(&mut rt, "a.txt");
+        open_palette(&mut rt);
+        type_text(&mut rt, "quick preview");
+        until(&mut rt, |s| {
+            s.palette
+                .as_ref()
+                .is_some_and(|p| p.chosen_label() == Some("View: Quick preview"))
+        });
+        preview_key(&mut rt, Key::Enter);
+        until_said(&mut rt, "alpha");
+    }
+
+    #[test]
+    fn a_picture_is_drawn_with_its_dimensions() {
+        let png = png_of(40, 20);
+        let (_dir, mut rt) = preview_window(&[("p.png", &png)], (1000.0, 700.0));
+        preview_of(&mut rt, "p.png");
+        until(&mut rt, |s| crate::preview::due(s).is_none());
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let picture = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("preview/picture"))
+            .unwrap();
+        assert_eq!(picture.rect[2..], [80.0, 40.0], "never past twice its size");
+        assert_eq!(picture.label.as_deref(), Some("p.png"));
+        assert!(words_shown(&rt).iter().any(|w| w.ends_with("40 \u{d7} 20")));
+    }
+
+    #[test]
+    fn a_damaged_picture_says_it_could_not_be_read() {
+        let (_dir, mut rt) = preview_window(&[("p.png", b"not a picture")], (900.0, 600.0));
+        preview_of(&mut rt, "p.png");
+        until_said(&mut rt, "This picture could not be read");
+    }
+
+    #[test]
+    fn a_type_without_a_preview_shows_its_facts_and_says_so() {
+        let (dir, mut rt) = preview_window(&[("doc.pdf", b"%PDF-1.4\x00")], (900.0, 600.0));
+        preview_of(&mut rt, "doc.pdf");
+        until_said(&mut rt, "No preview for this type.");
+        let folder = dir.path().to_string_lossy().into_owned();
+        assert!(words_shown(&rt).contains(&folder), "its Location");
+    }
+
+    #[test]
+    fn a_thumbnail_another_application_left_is_shown_without_its_dimensions() {
+        use std::os::unix::fs::MetadataExt as _;
+        let (dir, mut rt) = preview_window(&[("doc.pdf", b"%PDF-1.4\x00")], (900.0, 600.0));
+        let file = dir.path().join("doc.pdf");
+        let cache = rustphin_platform::thumbnails::ThumbnailCache::for_user().unwrap();
+        let size = rustphin_platform::thumbnails::ThumbSize::Large;
+        let thumb = cache.path_for(&file, size);
+        fs::create_dir_all(thumb.parent().unwrap()).unwrap();
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, 30, 40);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .add_text_chunk(
+                "Thumb::MTime".to_owned(),
+                fs::metadata(&file).unwrap().mtime().to_string(),
+            )
+            .unwrap();
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[90; 30 * 40 * 4]).unwrap();
+        writer.finish().unwrap();
+        fs::write(&thumb, bytes).unwrap();
+
+        preview_of(&mut rt, "doc.pdf");
+        until(&mut rt, |s| crate::preview::due(s).is_none());
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("preview/picture").is_some());
+        assert!(!words_shown(&rt).iter().any(|w| w.ends_with("30 \u{d7} 40")));
+    }
+
+    #[test]
+    fn a_read_past_two_seconds_gives_way_to_the_facts() {
+        let png = png_of(40, 20);
+        let (_dir, mut rt) = preview_window(&[("p.png", &png)], (900.0, 600.0));
+        preview_of(&mut rt, "p.png");
+        assert!(
+            words_shown(&rt)
+                .iter()
+                .any(|w| w == "Reading the picture\u{2026}")
+        );
+        // No poll has taken the answer: the read is as good as stuck.
+        rt.update(|s, _| {
+            assert!(!crate::preview::poll(s, Instant::now()), "not before");
+            let late = Instant::now() + rustphin_view::preview::READ_TIME;
+            assert!(crate::preview::poll(s, late));
+        });
+        until(&mut rt, |s| s.previews.idle());
+        until_said(&mut rt, "Taking too long to preview.");
+        assert!(
+            rt.find("preview/picture").is_none(),
+            "a late answer is dropped"
+        );
+    }
+
+    #[test]
+    fn moving_fast_reads_two_at_once_and_ends_on_the_last() {
+        let files: Vec<(String, String)> = (0..12)
+            .map(|n| (format!("f{n:02}.txt"), format!("text number {n}")))
+            .collect();
+        let borrowed: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_bytes()))
+            .collect();
+        let (_dir, mut rt) = preview_window(&borrowed, (900.0, 600.0));
+        preview_of(&mut rt, "f00.txt");
+        for _ in 0..11 {
+            preview_key(&mut rt, Key::Right);
+            assert!(rt.state.previews.running() <= rustphin_view::preview::READS);
+        }
+        until_said(&mut rt, "text number 11");
+    }
+
+    #[test]
+    fn the_preview_closes_when_the_folder_under_it_changes() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        preview_of(&mut rt, "notes.txt");
+        let into = dir.path().join("Documents");
+        rt.update(|s, _| s.pane_mut().open(into));
+        until(&mut rt, |s| s.preview.is_none());
+    }
+
+    #[test]
+    fn page_down_scrolls_a_long_text() {
+        let text: String = (0..300).map(|n| format!("line {n}\n")).collect();
+        let (_dir, mut rt) = preview_window(&[("long.txt", text.as_bytes())], (900.0, 600.0));
+        preview_of(&mut rt, "long.txt");
+        until_said(&mut rt, "line 1");
+        let first_line = |rt: &Runtime<Ui>| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.text.as_deref() == Some("line 0"))
+                .map(|e| e.rect[1])
+        };
+        let shown = first_line(&rt).unwrap();
+        preview_key(&mut rt, Key::PageDown);
+        assert!(
+            first_line(&rt).is_none_or(|now| now < shown - 100.0),
+            "scrolled a page"
+        );
+    }
+
+    #[test]
+    fn the_preview_stays_inside_the_smallest_window() {
+        let (_dir, mut rt) = preview_window(&[("a.txt", b"alpha")], (480.0, 320.0));
+        preview_of(&mut rt, "a.txt");
+        let card = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(crate::preview::CARD))
+            .unwrap()
+            .rect;
+        assert!(
+            card[0] >= 7.0 && card[0] + card[2] <= 473.0,
+            "a margin of the scrim: {card:?}"
+        );
+        for wanted in [crate::preview::CARD, "preview/open", "preview/close"] {
+            let [x, y, w, h] = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(wanted))
+                .unwrap()
+                .rect;
+            assert!(
+                x >= 0.0 && y >= 0.0 && x + w <= 480.0 && y + h <= 320.0,
+                "{wanted}: {:?}",
+                [x, y, w, h]
+            );
+        }
+    }
+
+    #[test]
+    fn the_preview_s_buttons_have_names_and_are_reached_without_a_pointer() {
+        let (_dir, mut rt) = preview_window(&[("a.txt", b"alpha")], (900.0, 600.0));
+        preview_of(&mut rt, "a.txt");
+        for wanted in ["preview/open", "preview/close"] {
+            let button = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(wanted))
+                .unwrap();
+            assert_eq!(button.role, "button");
+            assert!(
+                button.label.is_some_and(|label| !label.is_empty()),
+                "{wanted}"
+            );
+        }
+        preview_key(&mut rt, Key::Tab);
+        preview_key(&mut rt, Key::Tab);
+        preview_key(&mut rt, Key::Enter);
+        assert!(
+            rt.state.preview.is_none(),
+            "a button was reached and pressed"
+        );
+    }
+
+    #[test]
+    fn the_entry_s_icon_flies_into_the_preview() {
+        let (_dir, mut rt) = preview_window(&[("a.txt", b"alpha")], (900.0, 600.0));
+        select_named(&mut rt, "a.txt");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.update(|s, tx| {
+            assert!(crate::preview::open(s, tx));
+        });
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+        let icon = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("preview/icon"))
+            .unwrap();
+        let [x, y, ..] = icon.rect;
+        let [to_x, to_y, ..] = icon.target;
+        assert!(
+            (x - to_x).abs() + (y - to_y).abs() > 8.0,
+            "still under way: at {x},{y}, going to {to_x},{to_y}"
         );
     }
 

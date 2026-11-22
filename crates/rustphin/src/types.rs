@@ -128,6 +128,11 @@ impl Types {
         self.theme.find_app_icon(name, APP_ICON_SIZE)
     }
 
+    /// Whether `mime` is a kind of plain text.
+    pub fn is_text(&self, mime: &str) -> bool {
+        self.apps.is_a(mime, "text/plain")
+    }
+
     /// The type of an entry named `name`.
     pub fn mime(&self, name: &[u8], is_folder: bool) -> &str {
         self.mimes.mime_type(name, is_folder)
@@ -204,6 +209,11 @@ impl Icons {
     /// lives.
     pub fn picture(&self, path: &Path, size: f32, scale: f32) -> Image {
         self.image(path, size, scale)
+    }
+
+    /// A picture decoded elsewhere (the quick preview's), straight RGBA.
+    pub fn decoded(&self, width: u32, height: u32, pixels: Vec<u8>) -> Image {
+        self.cache.rgba(width, height, pixels)
     }
 
     /// A drive's usage ring `side` points square: `used` of it (0 to 1) in

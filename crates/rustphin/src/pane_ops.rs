@@ -330,7 +330,7 @@ pub fn activate(s: &mut Ui) {
 /// document opens with its type's default application; a program or an
 /// application shortcut runs after asking, unless Settings already answered
 /// (Confirmations), each question asked in turn.
-fn activate_files(s: &mut Ui, paths: Vec<PathBuf>) {
+pub fn activate_files(s: &mut Ui, paths: Vec<PathBuf>) {
     use rustphin_platform::apps::launch_kind;
     if paths.is_empty() {
         return;

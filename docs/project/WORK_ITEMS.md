@@ -35,7 +35,7 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
   - [x] W-180d — scenarios SM1–SM5 and the documents (2026-11-22).
 - [ ] W-181 — S16 quick preview (QUICK_PREVIEW_PLAN.md, R-023, approved as D-044, corrected as D-045), after W-180:
   - [x] W-181a — what previews as what, and the bounded reads (2026-11-22).
-  - [ ] W-181b — the card, its keys, motion and accessibility.
+  - [x] W-181b — the card, its keys, motion and accessibility (2026-11-22).
   - [ ] W-181c — scenarios QP1–QP4, measurements and the documents.
 
 ## Queue

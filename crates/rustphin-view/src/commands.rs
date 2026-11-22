@@ -57,6 +57,8 @@ pub enum PaneCommand {
     Activate,
     /// Show the entries this way.
     Show(ViewMode),
+    /// The quick preview of the focused entry (S16).
+    Preview,
     /// Show or hide hidden files.
     ToggleHidden,
     /// Folders before files, or mixed.
@@ -616,6 +618,12 @@ pub const COMMANDS: &[Command] = &[
         label: "View: Details",
         action: Action::Pane(PaneCommand::Show(ViewMode::Details)),
         keys: &[window("Ctrl+3")],
+    },
+    Command {
+        id: "quick-preview",
+        label: "View: Quick preview",
+        action: Action::Pane(PaneCommand::Preview),
+        keys: &[pane("Space")],
     },
     Command {
         id: "toggle-hidden",
@@ -1718,13 +1726,15 @@ mod tests {
         ("Add folder to Places", &["add-place"]),
         ("Focus places panel", &["focus-places"]),
         ("Quit", &["quit"]),
+        ("Quick preview", &["quick-preview"]),
         ("Command palette", &["open-palette"]),
         ("Settings", &["open-settings"]),
     ];
 
     /// Whether a piece of a KEYBOARD.md cell names a key.
     fn names_a_key(piece: &str) -> bool {
-        const NAMED: [&str; 17] = [
+        const NAMED: [&str; 18] = [
+            "Space",
             "Enter",
             "Delete",
             "Backspace",

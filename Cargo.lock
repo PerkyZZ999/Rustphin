@@ -3447,6 +3447,7 @@ version = "0.1.0"
 dependencies = [
  "flume",
  "jiff",
+ "png 0.18.1",
  "rune",
  "rustphin-core",
  "rustphin-platform",

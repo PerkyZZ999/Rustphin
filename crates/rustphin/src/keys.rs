@@ -57,6 +57,9 @@ pub fn sequence(ev: &KeyEvent) -> Option<String> {
 
 /// A character key as the table names it: letters in capitals.
 fn character(c: char) -> String {
+    if c == ' ' {
+        return "Space".to_owned();
+    }
     c.to_ascii_uppercase().to_string()
 }
 

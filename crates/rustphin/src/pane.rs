@@ -1091,13 +1091,34 @@ impl Pane {
         self.focus_on(target, extend, tx);
     }
 
+    /// Moves the focus `by` entries in the view's order and gives its row;
+    /// `None` at either end (the quick preview's arrows).
+    pub fn step_in_order(&mut self, by: isize, tx: &mut Tx) -> Option<usize> {
+        let row = self.focus_row()?.checked_add_signed(by)?;
+        if row >= self.state.snapshot()?.len() {
+            return None;
+        }
+        self.focus_on(Some(row), false, tx);
+        Some(row)
+    }
+
+    /// Whether a name is being typed over the list.
+    pub fn typing(&self) -> bool {
+        self.type_ahead.typing(Instant::now())
+    }
+
+    /// The time zone times are shown in.
+    pub fn zone(&self) -> &TimeZone {
+        &self.zone
+    }
+
     /// Jumps to the next entry starting with what was typed lately; false
     /// when `typed` is not text to look for.
     pub fn type_ahead(&mut self, typed: &str, tx: &mut Tx) -> bool {
         let Some(snapshot) = self.state.snapshot().cloned() else {
             return false;
         };
-        if typed.trim().is_empty() {
+        if typed.is_empty() || (typed.trim().is_empty() && !self.typing()) {
             return false;
         }
         let focus = self.state.selection().focus_row(&snapshot);
@@ -2182,6 +2203,27 @@ fn entry_handlers(entry: El, at: At, id: u32) -> El {
 
 /// An entry's theme icon at `side` points, or the interface's own.
 fn entry_glyph(s: &Ui, at: At, i: usize, side: f32, selected: bool) -> El {
+    // The focused entry's icon flies into the quick preview and back
+    // (S16). The box is there on every row, so moving the focus remounts
+    // nothing and nothing flies between rows.
+    let flies = s.tabs.active_at() == at && s.tabs.at(at).focus_row() == Some(i);
+    if flies && s.preview.is_some() {
+        return el().key("glyph-away").size(side, side);
+    }
+    let glyph = el()
+        .key("glyph")
+        .size(side, side)
+        .child(glyph_drawn(s, at, i, side, selected));
+    if flies {
+        glyph
+            .matched(crate::preview::FLIGHT)
+            .motion(crate::motion::reflow())
+    } else {
+        glyph
+    }
+}
+
+fn glyph_drawn(s: &Ui, at: At, i: usize, side: f32, selected: bool) -> El {
     let t = &s.theme;
     let Some(snapshot) = s.tabs.at(at).state.snapshot() else {
         return el();

@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-22 — W-181b The quick preview's card, keys and motion
+- **Phase:** 6 Implement
+- **Result:** pass, headlessly
+- **Evidence:** 19 window tests: Space and Escape close with the focus where it was, the arrows both ways with "n of m", Enter opens the one shown, Space inside a typed name, the palette, pictures, a damaged picture, facts, a cached thumbnail, the two-second bound with a late answer dropped, two reads at once while moving fast, a folder change closes, text paging, the smallest window, button names reached by Tab, keys held from the list, the icon's flight. 24 hand mutations: each fails a test (three weak tests were strengthened; a Page Up and Down handler whose removal changed nothing was deleted, RUNE pages the text itself).
+- **Dependencies:** `png`, already in the lock file through the platform layer, added to `rustphin`'s dev-dependencies for fixtures.
+- **Not verified:** on screen, the 200 ms, the 16 ms budget, AT-SPI (W-181c).
+- **Waiver:** none
+- **Follow-up:** W-181c.
+
 ### 2026-11-22 — W-181a The quick preview's reads and rules
 - **Phase:** 6 Implement
 - **Result:** pass
