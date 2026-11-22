@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-22 — The trial build replaced with W-192, at the maintainer's request
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Installed:** `~/.local/bin/rustphin`, the release build of `6c29216` (checksum equal to the build's); the build it replaces (`3574028`) kept as `rustphin.pre-w192-backup` (checksum equal to the old one; it has W-192's two bugs). No Rustphin was running on the maintainer's desktop, so none was quit. `rustphin.desktop` is still the default for folders and resolves to that path.
+- **Before and after installing** (that binary, then the installed path; isolated KWin, own homes with two groups): the window opened without a notice and a folded group unfolded in place; no commit over 16 ms.
+- **Not verified:** a launch on the maintainer's desktop.
+- **Waiver:** none
+- **Follow-up:** the trial continues on this build.
+
 ### 2026-11-22 — W-192 A places group unfolds in place; drops on places work
 - **Phase:** 6 Implement
 - **Result:** pass
