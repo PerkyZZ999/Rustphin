@@ -279,8 +279,11 @@ fn request_blur(flags: Option<u32>) -> (Result<(), BlurError>, usize) {
 }
 
 #[test]
-fn a_manager_without_blur_capability_does_not_enable_transparency() {
-    assert_eq!(request_blur(Some(0)), (Err(BlurError::Unsupported), 0));
+fn a_manager_without_blur_yet_gets_the_region_for_when_it_has_it() {
+    // W-200: KWin keeps the manager while its Blur effect is off and says so
+    // by the capability. Not asked then, a window that later turned glass
+    // had no blur behind it; it still reports none for now.
+    assert_eq!(request_blur(Some(0)), (Err(BlurError::Unsupported), 1));
 }
 
 #[test]
@@ -290,7 +293,7 @@ fn an_advertised_blur_capability_requests_the_effect() {
 
 #[test]
 fn an_unknown_capability_alone_does_not_enable_transparency() {
-    assert_eq!(request_blur(Some(2)), (Err(BlurError::Unsupported), 0));
+    assert_eq!(request_blur(Some(2)), (Err(BlurError::Unsupported), 1));
 }
 
 #[test]

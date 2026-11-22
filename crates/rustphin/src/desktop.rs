@@ -47,6 +47,7 @@ pub struct Dropped {
 /// Services found for a new window, handed to its state.
 struct Found {
     blur_watch: Option<BlurWatch>,
+    blur_changes: Option<flume::Receiver<Result<bool, BlurError>>>,
     dnd: Option<(Dnd, flume::Receiver<DndEvent>)>,
 }
 
@@ -78,15 +79,46 @@ fn services(handle: &AppHandle<Ui>, surface: &WindowSurface<'_>) -> Found {
         .map_err(|error| eprintln!("rustphin: {error}"))
         .ok();
     let wake_handle = handle.clone();
+    let blur_changes = blur_watch.as_ref().and_then(|watch| {
+        let wake_handle = handle.clone();
+        waking(watch.changes(), move || wake_handle.wake())
+            .map_err(|error| eprintln!("rustphin: blur will not be followed: {error}"))
+            .ok()
+    });
     let dnd = Dnd::start(surface, Arc::new(move || wake_handle.wake()))
         .map_err(|error| eprintln!("rustphin: {error}"))
         .ok();
-    Found { blur_watch, dnd }
+    Found {
+        blur_watch,
+        blur_changes,
+        dnd,
+    }
+}
+
+/// Passes `news` on, waking the window for each: it draws only when woken,
+/// so blur coming or going showed at the next input (W-200). Ends with the
+/// sender.
+fn waking<T: Send + 'static>(
+    news: flume::Receiver<T>,
+    wake: impl Fn() + Send + 'static,
+) -> std::io::Result<flume::Receiver<T>> {
+    let (send, woken) = flume::unbounded();
+    std::thread::Builder::new()
+        .name("rustphin-woken".into())
+        .spawn(move || {
+            for item in news.iter() {
+                if send.send(item).is_err() {
+                    break;
+                }
+                wake();
+            }
+        })?;
+    Ok(woken)
 }
 
 impl Desktop {
     fn attach(&mut self, found: Found) {
-        self.blur_changes = found.blur_watch.as_ref().map(BlurWatch::changes);
+        self.blur_changes = found.blur_changes;
         self.blur_watch = found.blur_watch;
         if let Some((dnd, events)) = found.dnd {
             self.dnd = Some(dnd);
@@ -141,5 +173,25 @@ impl Desktop {
         {
             eprintln!("rustphin: {error}");
         }
+    }
+}
+
+#[cfg(test)]
+mod waking_tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::time::Duration;
+
+    #[test]
+    fn news_from_the_desktop_wakes_the_window() {
+        let (send, news) = flume::unbounded();
+        let (woke, wakes) = flume::unbounded();
+        let passed = super::waking(news, move || {
+            let _ = woke.send(());
+        })
+        .unwrap();
+        send.send(true).unwrap();
+        wakes.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(passed.try_recv(), Ok(true), "there to take once woken");
     }
 }

@@ -90,6 +90,14 @@ out. The spike (W-173a) checks both.
 
 ## Motion vocabulary (for MOTION_PLAN.md)
 
+Learned in W-200:
+
+- A wake only runs `poll`: news draws only if `poll` then says changed. A
+  source read from a channel needs both, a wake and that answer.
+- KWin keeps `ext_background_effect_manager_v1` while its Blur effect is off
+  and tells by the capability. The effect is asked for once a surface, so ask
+  whenever the manager is there.
+
 Learned in W-198:
 
 - `Tx::minimize` does nothing in a `borderless` window (logged only by a debug

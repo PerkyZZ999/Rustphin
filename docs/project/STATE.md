@@ -15,13 +15,12 @@
 
 ## Current evidence
 - Latest passed gate: 5 Architecture (2026-10-12)
-- Latest validation entry: VALIDATION.md, 2026-11-22 — W-186 labels heard over AT-SPI
+- Latest validation entry: VALIDATION.md, 2026-11-22 — W-200 background news draws without an input
 - Acceptance: ACCEPTANCE.md lists every open criterion and who can close it (re-mapped 2026-11-14 for the Qt interface; since W-173i its interface rows need a replay on RUNE).
 
 ## Open loops
 - Task: W-185: a symbol in a file name or previewed text stops the UI thread 266–308 ms once per process (RUNE's font loading); R-101's 16 ms criterion and R-023's fourth are open on it.
 - Task: the transfer dialog not seen keyboard-only (W-076u; copies on the test volume finish at once).
-- Task: the blur status line and the theme following blur (W-146c) were not seen on a compositor without blur: UI_SCENARIOS AP6 needs a desktop with KWin's Blur effect switched off (R-109 unticked on that).
 - Task: R-101 on Qt: per-task times on the Qt thread are not measured separately (only through dropped frames, all views now measured, W-150); nothing measured on a physical display.
 - Task: `rust-tc fuzz` uses `cargo +nightly`, and that toolchain (1.97) is below the 1.100 minimum. The installed `nightly-2026-11-03` (1.101) runs campaigns (`cargo +nightly-2026-11-03 fuzz run …` with the recipe's arguments; W-180a ran `service_menu` so). The older targets have not been run again since W-129 and W-133.
 - Task: remote folders (W-080–W-080c) not tried against a real sftp or smb server, nor replayed on Qt (no kio-fuse mount in the test session).

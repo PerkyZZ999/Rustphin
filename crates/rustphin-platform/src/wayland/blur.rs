@@ -141,11 +141,8 @@ fn enable_on(connection: Connection, surface: WlSurface) -> Result<(), BlurError
     queue
         .roundtrip(&mut state)
         .map_err(|e| connection_error(&e))?;
-    if !state.blur_available {
-        manager.destroy();
-        connection.flush().map_err(|e| connection_error(&e))?;
-        return Err(BlurError::Unsupported);
-    }
+    // Asked also where blur is off for now: KWin applies it once it has it,
+    // and an effect can be asked for a surface only once (W-200).
     let compositor: WlCompositor = globals
         .bind(&handle, 1..=4, ())
         .map_err(|e| connection_error(&e))?;
@@ -164,7 +161,11 @@ fn enable_on(connection: Connection, surface: WlSurface) -> Result<(), BlurError
     // to a display the toolkit owns and may close first, so they are leaked
     // rather than dropped: a few small objects per window, never touched again.
     std::mem::forget((effect, manager, compositor, queue, connection));
-    Ok(())
+    if state.blur_available {
+        Ok(())
+    } else {
+        Err(BlurError::Unsupported)
+    }
 }
 
 #[cfg(test)]

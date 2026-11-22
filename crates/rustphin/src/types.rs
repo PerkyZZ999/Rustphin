@@ -44,16 +44,40 @@ pub struct Types {
 }
 
 static TYPES: OnceLock<Arc<Types>> = OnceLock::new();
+/// The windows to wake once it is read.
+static WAITING: std::sync::Mutex<Vec<Waker>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether the database arrived since a window that had `drawn` it or not
+/// last looked: that window draws again then, without an input to prompt
+/// it (W-200).
+pub fn arrived(drawn: &mut bool) -> bool {
+    let ready = get().is_some();
+    std::mem::replace(drawn, ready) != ready
+}
+
+fn waiting() -> std::sync::MutexGuard<'static, Vec<Waker>> {
+    WAITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// The database once it is read; `None` until then.
 pub fn get() -> Option<&'static Arc<Types>> {
     TYPES.get()
 }
 
-/// Starts reading the database in the background (once per process); `wake`
-/// is called when it is ready.
+/// Starts reading the database in the background (once per process); each
+/// window's `wake` is called when it is ready.
 pub fn load(wake: Waker) {
     static STARTED: OnceLock<()> = OnceLock::new();
+    {
+        let mut waiting = waiting();
+        // Under the lock the reader takes after setting it, so none is left.
+        if get().is_some() {
+            return;
+        }
+        waiting.push(wake);
+    }
     if STARTED.set(()).is_err() {
         return;
     }
@@ -85,7 +109,10 @@ pub fn load(wake: Waker) {
             let _ = TYPES.set(Arc::new(types));
             #[cfg(not(test))]
             crate::services::read();
-            wake();
+            let woken = std::mem::take(&mut *waiting());
+            for wake in woken {
+                wake();
+            }
         });
     if let Err(error) = spawned {
         eprintln!("rustphin: file types will not be read: {error}");
@@ -357,5 +384,29 @@ mod tests {
         }
         let icons = Icons::new(Arc::new(|| {}));
         assert!(icons.entry(b"notes.txt", false, 16.0, 1.0).is_none());
+    }
+}
+
+#[cfg(test)]
+mod waking_tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::{sync::Arc, time::Duration};
+
+    #[test]
+    fn every_window_waiting_for_the_types_is_woken() {
+        let (send, woken) = flume::unbounded();
+        for window in 0..2 {
+            let send = send.clone();
+            super::load(Arc::new(move || {
+                let _ = send.send(window);
+            }));
+        }
+        let mut seen = [false; 2];
+        for _ in 0..2 {
+            let window: usize = woken.recv_timeout(Duration::from_secs(20)).unwrap();
+            seen[window] = true;
+        }
+        assert_eq!(seen, [true, true]);
     }
 }

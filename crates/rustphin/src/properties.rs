@@ -107,6 +107,8 @@ pub struct Props {
     pub admin_window: Option<u64>,
     inbox: Inbox<Props>,
     icons: Option<crate::types::Icons>,
+    /// The view was built with the desktop's types read.
+    types_drawn: bool,
     scale: std::cell::Cell<f32>,
     zone: TimeZone,
     own_title_bar: bool,
@@ -153,6 +155,7 @@ impl Props {
             admin_window: None,
             inbox: Inbox::new(None),
             icons: None,
+            types_drawn: false,
             scale: std::cell::Cell::new(1.0),
             zone: TimeZone::system(),
             own_title_bar,
@@ -481,11 +484,12 @@ pub fn poll(s: &mut Props, _clock: f64, tx: &mut Tx) -> bool {
         tx.set_title(format!("{} \u{2014} Properties", s.title));
     }
     let posted = s.take_posts();
+    let typed = crate::types::arrived(&mut s.types_drawn);
     let busy = s.entry().is_some_and(EntryProperties::busy);
     if busy {
         tx.wake_after(TICK);
     }
-    posted || busy
+    posted || typed || busy
 }
 
 /// The window's keys: Escape closes (or the drop-down), Enter applies,

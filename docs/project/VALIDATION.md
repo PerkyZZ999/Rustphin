@@ -1,5 +1,18 @@
 # Validation evidence
 
+### 2026-11-22 — W-200 Background news draws without an input; AP6 closed
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Found replaying AP6 on the release build of `657eceb`'s tree:** for over 25 seconds a new window showed generic icons, an empty Type column and no thumbnails, until the pointer moved. Causes: the types' arrival woke the window but its poll said nothing changed, and only the first window waiting was woken; blur's changes woke nobody. Also, a window opened while KWin had no blur never asked for the effect, so it would have turned glass with nothing blurred behind it.
+- **Fix:** the poll reports the types' arrival (main and Properties windows) and every waiting window is woken; blur's news wakes the window; the effect is asked for whenever the manager is there, which the protocol allows and KWin applies once it has the capability.
+- **Tests:** three new and two changed protocol tests; three mutations, killed; the protocol test failed before.
+- **Seen** (release, isolated KWin, own home, no input at all; AP6): blur off before the launch: icons, types, thumbnails, the notice and the solid window; blur loaded: glass, no notice; unloaded: both back.
+- **A slip:** one instance of that replay was started on `/tmp` instead of the fixture. It listed and sized it, read-only, for about 15 seconds and was stopped; nothing was written or changed there.
+- **Gate:** `rust-tc doctor` PASS.
+- **Not verified:** what the blur looks like (an isolated session has nothing behind the window; R-105 stays with the maintainer).
+- **Waiver:** none
+- **Follow-up:** W-201: the line's words differ from DESIGN.md's Blur status, and its icon and dismiss button are missing on RUNE.
+
 ### 2026-11-22 — W-186 Six labels that a screen reader did not hear
 - **Phase:** 6 Implement
 - **Result:** pass

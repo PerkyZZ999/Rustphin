@@ -26,6 +26,8 @@ pub struct Ui {
     pub measure: Measure,
     /// The theme's file-type icons, once RUNE gives the window its waker.
     pub icons: Option<crate::types::Icons>,
+    /// The view was built with the desktop's types read.
+    types_drawn: bool,
     /// Device pixels per point, as the last view saw them.
     pub scale: std::cell::Cell<f32>,
     /// Whether `RUSTPHIN_OPAQUE` switched the glass off for this run.
@@ -175,6 +177,7 @@ impl Ui {
             desktop: Desktop::default(),
             measure: Measure::from_env(),
             icons: None,
+            types_drawn: false,
             scale: std::cell::Cell::new(1.0),
             forced_opaque,
             title: "Rustphin".to_owned(),
@@ -418,6 +421,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         job(s);
     }
     let mut changed = posted;
+    changed |= crate::types::arrived(&mut s.types_drawn);
     // The operations: their events, the workers' answers, their timers.
     let (operations, next) = crate::hub::poll(std::time::Instant::now());
     changed |= operations;
@@ -1510,6 +1514,30 @@ mod tests {
         rt.frame(1.0 / 60.0);
         click_entry(&mut rt, "Documents");
         assert!(shines(&rt).is_empty());
+    }
+
+    /// W-200: the types' arrival woke the window, whose poll then said
+    /// nothing changed: plain icons and an empty Type until an input.
+    #[test]
+    fn the_desktop_s_types_arriving_draws_the_window_again() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        until(&mut rt, |_| crate::types::get().is_some());
+        let polled = |rt: &mut Runtime<Ui>| {
+            let changed = std::rc::Rc::new(std::cell::Cell::new(false));
+            let told = std::rc::Rc::clone(&changed);
+            rt.update(move |s, tx| told.set(poll(s, 0.0, tx)));
+            changed.get()
+        };
+        let start = Instant::now();
+        while polled(&mut rt) {
+            assert!(start.elapsed() < Duration::from_secs(20), "never quiet");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // As for a window whose last view was built before they came.
+        rt.state.types_drawn = false;
+        assert!(polled(&mut rt), "nothing is drawn again");
+        assert!(!polled(&mut rt), "and only once");
     }
 
     /// F5 gives a sign it worked (W-168): the status line says the folder
