@@ -776,10 +776,53 @@ fn expand(
                     argv.push(desktop.as_os_str().to_owned());
                 }
             }
-            _ => argv.push(expand_embedded(token, file, name, desktop)),
+            _ => match list_code(token) {
+                Some((at, uris)) => argv.extend(expand_list(token, at, uris, files)),
+                None => argv.push(expand_embedded(token, file, name, desktop)),
+            },
         }
     }
     argv
+}
+
+/// Where the first `%F` or `%U` stands inside `token`, and whether it is `%U`.
+fn list_code(token: &str) -> Option<(usize, bool)> {
+    let mut chars = token.char_indices();
+    while let Some((at, char)) = chars.next() {
+        if char == '%' {
+            match chars.next()?.1 {
+                'F' => return Some((at, false)),
+                'U' => return Some((at, true)),
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+/// `token` around the files of its list code, one argument each: what stands
+/// before it joins the first file, what follows it the last, as KDE does.
+fn expand_list(token: &str, at: usize, uris: bool, files: &[PathBuf]) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> = files
+        .iter()
+        .map(|file| {
+            if uris {
+                uri::canonical_file_uri(file).into()
+            } else {
+                file.as_os_str().to_owned()
+            }
+        })
+        .collect();
+    if args.is_empty() {
+        args.push(std::ffi::OsString::new());
+    }
+    let mut first = std::ffi::OsString::from(&token[..at]);
+    first.push(&args[0]);
+    args[0] = first;
+    if let Some(last) = args.last_mut() {
+        last.push(&token[at + 2..]);
+    }
+    args
 }
 
 fn expand_embedded(
@@ -874,6 +917,25 @@ mod tests {
     fn write(dir: &Path, name: &str, text: &str) {
         fs::create_dir_all(dir).unwrap();
         fs::write(dir.join(name), text).unwrap();
+    }
+
+    /// Ghostty's service menu passes `--working-directory=%F`: a list code
+    /// inside an argument takes the files, as KDE expands it.
+    #[test]
+    fn a_list_code_inside_an_argument_takes_the_files() {
+        let files = [PathBuf::from("/a b"), PathBuf::from("/c")];
+        let argv = |exec: &str, files: &[PathBuf]| {
+            command_lines(exec, files, "Run", None).unwrap()[0]
+                .iter()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(argv("term --dir=%F", &files[..1]), ["term", "--dir=/a b"]);
+        assert_eq!(
+            argv("term --open=%U", &files[..1]),
+            ["term", "--open=file:///a%20b"]
+        );
+        assert_eq!(argv("term [%F]", &files), ["term", "[/a b", "/c]"]);
     }
 
     #[test]

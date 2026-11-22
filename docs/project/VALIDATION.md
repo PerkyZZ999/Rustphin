@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-11-22 — W-180a (step 1) A list code inside an Exec argument
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** found on the installed Ghostty service menu (`--working-directory=%F`): `command_lines` passed `%F` and `%U` inside an argument through literally, in Open with too. The regression test failed before the fix and passes after.
+- **Waiver:** none
+- **Follow-up:** W-180a's parser.
+
 ### 2026-11-22 — D-045 The S15 and S16 plans checked against their sources; the test markers removed
 - **Phase:** 4 Decision lock
 - **Result:** both plans failed the check and were corrected with the maintainer's answers
