@@ -59,6 +59,8 @@ pub struct PlacesSide {
     rename_spare: rune::TextEdit,
     /// Where the menu the panel is opening goes, in window points.
     menu_at: (f32, f32),
+    /// The row being dragged to a new place, and how far it has moved.
+    lifted: Option<(usize, f32)>,
     /// Reads the places and groups files and watches them; off in tests
     /// unless they give their own files.
     live: bool,
@@ -92,6 +94,7 @@ impl PlacesSide {
             rename: None,
             rename_spare: rune::TextEdit::new(String::new()),
             menu_at: (0.0, 0.0),
+            lifted: None,
             live: true,
             with_devices: true,
         }
@@ -580,9 +583,39 @@ pub fn view(s: &Ui) -> El {
         .py(space::XS)
         .role("list")
         .label("Places");
+    // A place being reordered lifts and follows the pointer; the rows it
+    // passes step aside to show where it lands (W-174e).
+    let lifted = side.lifted.map(|(from, dy)| {
+        let height = side
+            .panel
+            .rows()
+            .get(from)
+            .and_then(|row| side.panel.view(row))
+            .map_or(0.0, |view| row_height(&view));
+        (from, dy, row_at(s, from, dy), height)
+    });
     for (at, row) in side.panel.rows().iter().enumerate() {
         if let Some(view) = side.panel.view(row) {
-            list = list.child(place_row(s, at, &view));
+            let line = place_row(s, at, &view);
+            list = list.child(match lifted {
+                Some((from, dy, _, _)) if from == at => line
+                    .offset(0.0, dy)
+                    .offset_motion(rune::Spring::NONE)
+                    .opacity(0.8)
+                    .border(1.0, t.border_accent),
+                Some((from, _, to, height)) => {
+                    let aside = if (from + 1..=to).contains(&at) {
+                        -height
+                    } else if (to..from).contains(&at) {
+                        height
+                    } else {
+                        0.0
+                    };
+                    line.offset(0.0, aside)
+                        .offset_motion(crate::motion::settle())
+                }
+                None => line.offset_motion(crate::motion::settle()),
+            });
         }
     }
     if !side.panel.has_places() {
@@ -792,6 +825,7 @@ fn row_handlers(line: El, at: usize) -> El {
         apply(s, effects);
     })
     .on_drag(move |s: &mut Ui, drag, _| {
+        s.places.lifted = (drag.phase == rune::Phase::Move).then_some((at, drag.dy));
         if drag.phase == rune::Phase::Up
             && !drag.cancelled()
             && drag.dy.abs() >= size::PLACE_ROW / 2.0
@@ -1422,15 +1456,26 @@ mod tests {
         let (dir, mut rt) = window();
         until(&mut rt, |rt| titles(rt).len() == 2);
         assert_eq!(titles(&rt), vec!["Music", "Projects"]);
+        let (_, music_y) = centre(&mut rt, "Music");
         let (x, y) = centre(&mut rt, "Projects");
         rt.pointer_down(x, y);
         for step in 1..=8 {
             rt.pointer_move(x, y - step as f32 * 5.0);
             rt.frame(1.0 / 60.0);
         }
+        // Lifted: Projects follows the pointer, dimmed; Music steps down
+        // to show where it lands.
+        rt.settle_all();
+        let music = rect_of(&rt, "Music");
+        let projects = rect_of(&rt, "Projects");
+        assert!((projects.0 - (y - 40.0)).abs() < 1.0, "{projects:?} at {y}");
+        assert!(projects.1 < 1.0, "dimmed");
+        assert!(music.0 > music_y + 10.0, "Music stepped down: {music:?}");
         rt.pointer_up(x, y - 40.0);
         rt.frame(1.0 / 60.0);
         until(&mut rt, |rt| titles(rt) == vec!["Projects", "Music"]);
+        rt.settle_all();
+        assert!(rt.state.places.lifted.is_none());
         // Ctrl+Shift+D adds the folder shown, from Music.
         rt.update(|s, _| s.pane_mut().open(dir.path().join("Music/")));
         std::fs::create_dir(dir.path().join("Music/Live")).unwrap();
@@ -1446,6 +1491,12 @@ mod tests {
         };
         key(&mut rt, rune::Key::Command('d'), ctrl_shift);
         until(&mut rt, |rt| titles(rt).contains(&"Live".to_owned()));
+    }
+
+    /// The centre height and opacity of the place row named `title`.
+    fn rect_of(rt: &Runtime<Ui>, title: &str) -> (f32, f32) {
+        let row = place(rt, title).unwrap();
+        (row.rect[1] + row.rect[3] / 2.0, row.opacity)
     }
 
     fn drives(rt: &mut Runtime<Ui>, root: &Path) {
