@@ -101,10 +101,10 @@ pub struct Pane {
     /// What the name field edits in the frame it closes in.
     rename_spare: TextEdit,
     /// The folder shown cannot be written to (checked off the UI thread).
-    read_only: Arc<std::sync::atomic::AtomicBool>,
+    read_only: Arc<Learnt<bool>>,
     /// The trash directory whose contents the folder shown is, if it is
     /// one (found off the UI thread).
-    trash_dir: Arc<std::sync::Mutex<Option<PathBuf>>>,
+    trash_dir: Arc<Learnt<Option<PathBuf>>>,
     /// The filter bar's field, while it is open (Dolphin's filter bar).
     filter: Option<TextEdit>,
     /// What the filter field edits in the frame it closes in.
@@ -799,22 +799,20 @@ impl Pane {
 
     /// Whether the folder shown cannot be written to, as last checked.
     pub fn read_only(&self) -> bool {
-        self.read_only.load(std::sync::atomic::Ordering::Relaxed)
+        self.read_only.get().unwrap_or(false)
     }
 
     /// The trash directory the folder shown belongs to, when it is a
     /// trash's contents.
     pub fn trash_dir(&self) -> Option<PathBuf> {
-        self.trash_dir.lock().ok().and_then(|dir| dir.clone())
+        self.trash_dir.get().flatten()
     }
 
     /// Finds out on a thread of its own whether `folder` is a trash's
     /// contents; the window is woken when it is.
     fn find_trash(&self, folder: PathBuf) {
         let found = Arc::clone(&self.trash_dir);
-        if let Ok(mut dir) = found.lock() {
-            *dir = None;
-        }
+        found.ask(&folder);
         let Some(trash) = crate::hub::with(|hub| hub.trash()) else {
             return;
         };
@@ -824,10 +822,8 @@ impl Pane {
             .spawn(move || {
                 let dir = trash.dir_showing(&folder);
                 let is_trash = dir.is_some();
-                if let Ok(mut shown) = found.lock() {
-                    *shown = dir;
-                }
-                if is_trash
+                if found.answer(&folder, dir)
+                    && is_trash
                     && news.is_some_and(|news| news.send(Incoming::Learnt).is_ok())
                     && let Some(wake) = wake
                 {
@@ -842,12 +838,12 @@ impl Pane {
     /// Checks on a thread of its own whether `folder` can be written to.
     fn check_writable(&self, folder: PathBuf) {
         let read_only = Arc::clone(&self.read_only);
-        read_only.store(false, std::sync::atomic::Ordering::Relaxed);
+        read_only.ask(&folder);
         let checked = std::thread::Builder::new()
             .name("rustphin-writable".into())
             .spawn(move || {
                 let cannot = !rustphin_platform::devices::can_write(&folder);
-                read_only.store(cannot, std::sync::atomic::Ordering::Relaxed);
+                read_only.answer(&folder, cannot);
             });
         if let Err(error) = checked {
             eprintln!("rustphin: whether a folder can be written to is unknown: {error}");
@@ -1769,6 +1765,46 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     shown.child(with_band(s, at, list))
 }
 
+/// What a worker found out about the folder a pane shows (is it a trash,
+/// can it be written to), kept only while the pane still asks about that
+/// folder: a slow answer for one folder never lands on the next.
+#[derive(Debug, Default)]
+pub struct Learnt<T> {
+    slot: std::sync::Mutex<Option<(PathBuf, Option<T>)>>,
+}
+
+impl<T: Clone> Learnt<T> {
+    /// The pane asks about `folder` now; earlier answers no longer count.
+    fn ask(&self, folder: &std::path::Path) {
+        if let Ok(mut slot) = self.slot.lock() {
+            *slot = Some((folder.to_owned(), None));
+        }
+    }
+
+    /// The answer about `folder`; false, dropping it, when the pane has
+    /// asked about another folder since.
+    fn answer(&self, folder: &std::path::Path, value: T) -> bool {
+        let Ok(mut slot) = self.slot.lock() else {
+            return false;
+        };
+        match slot.as_mut() {
+            Some((asked, answer)) if asked == folder => {
+                *answer = Some(value);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The answer about the folder asked last, once it came.
+    fn get(&self) -> Option<T> {
+        self.slot
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().and_then(|(_, answer)| answer.clone()))
+    }
+}
+
 /// A short, stable name for the list of `folder`.
 fn folder_key(folder: Option<&std::path::Path>) -> u64 {
     use std::hash::{Hash as _, Hasher as _};
@@ -2347,5 +2383,25 @@ mod tests {
         }
         let again = keys_for(&keys, &snapshot);
         assert!(Arc::ptr_eq(&keys, &again), "shared, not copied");
+    }
+}
+
+#[cfg(test)]
+mod learnt_tests {
+    use super::Learnt;
+    use std::path::Path;
+
+    /// Leaving the trash quickly: the slow "it is a trash" answer for the
+    /// trash must not mark the folder shown next (it would turn Delete into
+    /// delete-for-good there).
+    #[test]
+    fn a_late_answer_for_a_folder_left_is_dropped() {
+        let learnt: Learnt<bool> = Learnt::default();
+        learnt.ask(Path::new("/trash/files"));
+        learnt.ask(Path::new("/home/docs"));
+        assert!(!learnt.answer(Path::new("/trash/files"), true));
+        assert_eq!(learnt.get(), None, "nothing known yet about /home/docs");
+        assert!(learnt.answer(Path::new("/home/docs"), false));
+        assert_eq!(learnt.get(), Some(false));
     }
 }
