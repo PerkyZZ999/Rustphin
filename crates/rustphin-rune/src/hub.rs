@@ -292,6 +292,19 @@ fn changed(hub: &mut Hub) {
     hub.revision += 1;
 }
 
+/// Starts an operation its progress line and final notice describe with
+/// `words`; a lasting notice stays until dismissed.
+pub fn start_lasting(request: Request, words: rustphin_view::operation_board::Words) {
+    with(|hub| {
+        hub.launch(Launch {
+            request,
+            words: Some(words),
+            admin: false,
+        });
+        changed(hub);
+    });
+}
+
 /// Starts a file operation in the background.
 pub fn start(request: Request) {
     with(|hub| {

@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-21 — W-173f (step 6) Interrupted batch renames recovered at start, on RUNE too
+- **Phase:** 6 Implement (D-020, W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin_view::history::interrupted_renames` and `recovery`: which folders (the saved tabs', then the recent folders') hold a batch rename's journal, unless another Rustphin of the same program runs, and the recovery's request with its lasting words; moved from the Qt `history.rs`, which now calls them. `rustphin-rune`: the first real window looks for them off the UI thread and starts each recovery through the hub's `start_lasting` (back in the hub), whose notice stays until dismissed. PRIVACY.md says the RUNE build reads `session.toml` for this.
+- **Tests:** `rust-tc doctor` PASS, 1,219 tests; new: a recovery names its folder and its notice lasts (view); a recovered rename says so until dismissed (RUNE, the notice still there a minute later by the hub's clock). Proved by breaking three parts (the words given to the operation, lasting, the folder recovered); each failed.
+- **Not verified:** a real interrupted rename recovered at a RUNE start (the core's kill tests cover the journal; the start path was not run against a journal on disk); the Qt start path after the move (the same calls, not replayed).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173f (step 5) Batch rename, Compress to… and Extract to… on RUNE
 - **Phase:** 6 Implement (W-111d, W-173, D-042)
 - **Result:** pass

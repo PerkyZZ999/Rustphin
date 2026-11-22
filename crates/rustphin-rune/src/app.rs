@@ -211,7 +211,35 @@ pub fn setup(s: &mut Ui, waker: Waker) {
     s.tabs.start(waker);
     if s.history {
         crate::history::start();
+        recover_interrupted_renames(s);
     }
+}
+
+/// Once per process, at its first window: a batch rename interrupted in a
+/// saved tab's or a recent folder puts back the original names (D-020), as
+/// the Qt build does at start.
+fn recover_interrupted_renames(s: &Ui) {
+    static CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if CHECKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let program = std::env::current_exe()
+        .ok()
+        .and_then(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| "rustphin-rune".to_owned());
+    s.poster().spawn(
+        "rustphin-rename-recovery",
+        move || rustphin_view::history::interrupted_renames(&program),
+        |_, found| {
+            for directory in found {
+                let (request, words) = rustphin_view::history::recovery(directory);
+                crate::hub::start_lasting(request, words);
+            }
+        },
+    );
 }
 
 /// The window is closing: the service counts it.
@@ -2542,6 +2570,23 @@ mod tests {
             .unwrap();
         rt.frame(1.0 / 60.0);
         until(&mut rt, |_| dir.path().join("Pictures/notes.txt").exists());
+    }
+
+    #[test]
+    fn a_recovered_rename_says_so_until_dismissed() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let (request, words) = rustphin_view::history::recovery(dir.path().join("Documents"));
+        let done = words.done.to_lowercase();
+        crate::hub::start_lasting(request, words);
+        until(&mut rt, |s| {
+            s.notice()
+                .is_some_and(|(text, _)| text.to_lowercase().contains(&done))
+        });
+        // Long after a notice would expire, it is still there.
+        let later = Instant::now() + Duration::from_secs(60);
+        crate::hub::poll(later);
+        assert!(rt.state.notice().is_some(), "a lasting notice stays");
     }
 
     #[test]

@@ -87,35 +87,14 @@ pub fn recover_interrupted_renames() {
                     .map(|name| name.to_string_lossy().into_owned())
             })
             .unwrap_or_else(|| "rustphin".to_owned());
-        if rustphin_platform::process::others_running(&program) {
-            tracing::info!("another Rustphin is running; rename recovery left to it");
-            return;
-        }
-        let session = rustphin_platform::config::state_dir()
-            .map(|dir| dir.join("session.toml"))
-            .and_then(|path| rustphin_platform::config::read(&path).ok().flatten())
-            .and_then(|text| rustphin_view::session::Session::parse(&text).ok())
-            .unwrap_or_default();
-        let folders = history::recovery_candidates(
-            &session,
-            history::saved_locations(history::RECENT_FOLDERS_CHECKED),
-        );
-        let found: Vec<std::path::PathBuf> = folders
-            .into_iter()
-            .filter(|folder| rustphin_core::ops::has_rename_journal(&rustphin_core::RealFs, folder))
-            .collect();
+        let found = history::interrupted_renames(&program);
         if found.is_empty() {
             return;
         }
         post::on_qt(move || {
             for directory in found {
-                let name = rustphin_view::operations::folder_name(&directory);
-                tracing::warn!(folder = %directory.display(), "recovering an interrupted batch rename");
-                crate::hub::start_lasting(
-                    rustphin_core::ops::Request::RecoverRenameBatch { directory },
-                    format!("Restoring original names in {name} after an interrupted rename"),
-                    format!("restored the original names in {name} after an interrupted rename"),
-                );
+                let (request, words) = history::recovery(directory);
+                crate::hub::start_lasting(request, words.label, words.done);
             }
         });
     });

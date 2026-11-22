@@ -90,6 +90,43 @@ pub fn recovery_candidates(
     folders
 }
 
+/// The folders where a batch rename was interrupted and left its journal
+/// (D-020): the saved tabs' and the recent folders', read from disk (call
+/// off the UI thread). None while another Rustphin named `program` runs,
+/// which recovers them itself.
+pub fn interrupted_renames(program: &str) -> Vec<std::path::PathBuf> {
+    if rustphin_platform::process::others_running(program) {
+        tracing::info!("another Rustphin is running; rename recovery left to it");
+        return Vec::new();
+    }
+    let session = config::state_dir()
+        .map(|dir| dir.join("session.toml"))
+        .and_then(|path| config::read(&path).ok().flatten())
+        .and_then(|text| crate::session::Session::parse(&text).ok())
+        .unwrap_or_default();
+    recovery_candidates(&session, saved_locations(RECENT_FOLDERS_CHECKED))
+        .into_iter()
+        .filter(|folder| rustphin_core::ops::has_rename_journal(&rustphin_core::RealFs, folder))
+        .collect()
+}
+
+/// The operation that puts back the original names in `directory`, with
+/// what its progress line and its lasting notice say.
+pub fn recovery(
+    directory: std::path::PathBuf,
+) -> (rustphin_core::ops::Request, crate::operation_board::Words) {
+    let name = crate::operations::folder_name(&directory);
+    tracing::warn!(folder = %directory.display(), "recovering an interrupted batch rename");
+    (
+        rustphin_core::ops::Request::RecoverRenameBatch { directory },
+        crate::operation_board::Words {
+            label: format!("Restoring original names in {name} after an interrupted rename"),
+            done: format!("restored the original names in {name} after an interrupted rename"),
+            lasting: true,
+        },
+    )
+}
+
 /// What the history worker is asked to do.
 #[derive(Debug)]
 pub enum HistoryCommand {
@@ -181,6 +218,19 @@ mod tests {
 
     fn folder(path: &str) -> Location {
         Location::Folder(PathBuf::from(path))
+    }
+
+    #[test]
+    fn a_recovery_names_its_folder_and_its_notice_lasts() {
+        let (request, words) = recovery(std::path::PathBuf::from("/home/u/Photos"));
+        assert_eq!(
+            request,
+            rustphin_core::ops::Request::RecoverRenameBatch {
+                directory: std::path::PathBuf::from("/home/u/Photos")
+            }
+        );
+        assert!(words.label.contains("Photos") && words.done.contains("Photos"));
+        assert!(words.lasting);
     }
 
     #[test]
