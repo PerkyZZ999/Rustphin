@@ -71,6 +71,7 @@ title bar style) says "Applies to new windows".
 | Title bar | Rustphin's own · KDE's (the desktop draws it) | Rustphin's | Rustphin's |
 | Hidden files | Faded (the opacity, 30–100 %) | 60 % | 60 % fixed |
 | Text size | Smaller · Normal · Larger (the whole interface, on the type scale) | Normal | fixed |
+| Animations (W-174a, MOTION_PLAN.md) | Follow KDE · Full (with a speed, 0.5× to 2×) · Reduced · Off | Follow KDE | none before W-174 |
 
 The design stays dark only (BRIEF.md); no light theme or accent colour
 choice in this plan.

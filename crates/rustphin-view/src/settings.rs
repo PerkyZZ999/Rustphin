@@ -209,6 +209,12 @@ struct Appearance {
     /// Hidden entries' opacity, in percent.
     #[serde(deserialize_with = "lenient_hidden")]
     hidden_opacity: u32,
+    /// How the window animates (W-174a).
+    #[serde(deserialize_with = "lenient")]
+    animations: crate::motion::Animations,
+    /// The animations' speed under *Full*, in percent.
+    #[serde(deserialize_with = "lenient_speed")]
+    animation_speed: u32,
 }
 
 impl Default for Appearance {
@@ -218,6 +224,8 @@ impl Default for Appearance {
             title_bar: TitleBar::default(),
             text_size: TextSize::default(),
             hidden_opacity: HIDDEN_OPACITY_PERCENT,
+            animations: crate::motion::Animations::default(),
+            animation_speed: 100,
         }
     }
 }
@@ -371,6 +379,16 @@ fn lenient_hidden<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u
         .as_integer()
         .and_then(|percent| u32::try_from(percent).ok())
         .map_or(HIDDEN_OPACITY_PERCENT, clamp_hidden))
+}
+
+/// An animation speed, read leniently: a number off the slider is clamped
+/// onto it; anything else is the design's speed.
+fn lenient_speed<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let value = toml::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_integer()
+        .and_then(|percent| u32::try_from(percent).ok())
+        .map_or(100, crate::motion::clamp_speed))
 }
 
 /// A hidden opacity within what the contrast tests allow.
@@ -698,6 +716,24 @@ impl Settings {
         self.appearance.text_size
     }
 
+    /// How the window animates.
+    pub fn animations(&self) -> crate::motion::Animations {
+        self.appearance.animations
+    }
+
+    /// The animations' speed under *Full*, in percent, within the slider's
+    /// range.
+    pub fn animation_speed(&self) -> u32 {
+        crate::motion::clamp_speed(self.appearance.animation_speed)
+    }
+
+    /// Chooses how the window animates and how fast.
+    pub fn set_animations(&mut self, animations: crate::motion::Animations, speed: u32) {
+        self.appearance.animations = animations;
+        self.appearance.animation_speed = crate::motion::clamp_speed(speed);
+        self.version = VERSION;
+    }
+
     /// Hidden entries' opacity, in percent, always readable.
     pub fn hidden_opacity(&self) -> u32 {
         clamp_hidden(self.appearance.hidden_opacity)
@@ -716,6 +752,7 @@ impl Settings {
             title_bar,
             text_size,
             hidden_opacity: clamp_hidden(hidden_opacity),
+            ..self.appearance
         };
         self.version = VERSION;
     }
@@ -1186,6 +1223,29 @@ mod tests {
         settings.reset_appearance();
         assert_eq!(settings.text_size(), TextSize::Normal);
         assert_eq!(TextSize::Larger.scale() * 12., 14.);
+    }
+
+    #[test]
+    fn animations_survive_and_a_wild_speed_lands_on_the_slider() {
+        use crate::motion::Animations;
+        let mut settings = sample();
+        assert_eq!(settings.animations(), Animations::FollowKde);
+        assert_eq!(settings.animation_speed(), 100);
+        settings.set_animations(Animations::Full, 150);
+        let loaded = Settings::parse(&settings.to_toml());
+        assert_eq!(loaded.animations(), Animations::Full);
+        assert_eq!(loaded.animation_speed(), 150);
+        settings.set_appearance(Look::Opaque, TitleBar::Kde, TextSize::Larger, 80);
+        assert_eq!(
+            settings.animations(),
+            Animations::Full,
+            "kept by the other choices"
+        );
+        let wild = Settings::parse(
+            "version = 3\n[appearance]\nanimations = \"wobbly\"\nanimation_speed = 900\n",
+        );
+        assert_eq!(wild.animations(), Animations::FollowKde);
+        assert_eq!(wild.animation_speed(), crate::motion::SPEED_MAX);
     }
 
     #[test]

@@ -32,6 +32,8 @@ pub struct Loaded {
     pub saved: bool,
     /// KDE's own choice of single-click opening.
     pub kde_single_click: bool,
+    /// KDE's animation speed, a duration multiplier (W-174a).
+    pub kde_animation_factor: Option<f32>,
     /// Each folder's own view.
     pub folder_views: FolderViews,
     /// Where they are saved.
@@ -58,9 +60,14 @@ impl Loaded {
         if let Some(issue) = &issue {
             tracing::warn!(%issue, "the settings file is kept for this run");
         }
-        let kde_single_click =
-            rustphin_platform::kdeglobals::read(rustphin_platform::xdg::config_home().as_deref())
-                .is_some_and(|text| rustphin_platform::kdeglobals::single_click(&text));
+        let kdeglobals =
+            rustphin_platform::kdeglobals::read(rustphin_platform::xdg::config_home().as_deref());
+        let kde_single_click = kdeglobals
+            .as_deref()
+            .is_some_and(rustphin_platform::kdeglobals::single_click);
+        let kde_animation_factor = kdeglobals
+            .as_deref()
+            .and_then(rustphin_platform::kdeglobals::animation_factor);
         let folder_path = rustphin_platform::config::state_dir().map(|dir| dir.join("views.toml"));
         let (folder_views, folder_issue) = FolderViews::read(
             folder_path
@@ -85,6 +92,7 @@ impl Loaded {
             path,
             saved,
             kde_single_click,
+            kde_animation_factor,
             folder_views,
             folder_path,
             folder_issue,
@@ -113,6 +121,7 @@ pub struct Store {
     writer: Option<Writer>,
     saved: bool,
     kde_single_click: bool,
+    kde_animation_factor: Option<f32>,
     folder_views: FolderViews,
     folder_writer: Option<Writer>,
     folder_issue: Option<FileIssue>,
@@ -152,6 +161,7 @@ impl Store {
             told: false,
             saved: loaded.saved,
             kde_single_click: loaded.kde_single_click,
+            kde_animation_factor: loaded.kde_animation_factor,
             folder_views: loaded.folder_views,
             view_epoch: 0,
         };
@@ -174,6 +184,16 @@ impl Store {
         self.settings
             .click()
             .map_or(self.kde_single_click, |click| click == Click::Single)
+    }
+
+    /// How the window animates: Settings' choice, with KDE's speed under
+    /// *Follow KDE* (W-174a).
+    pub fn motion(&self) -> crate::motion::Motion {
+        crate::motion::resolve(
+            self.settings.animations(),
+            self.settings.animation_speed(),
+            self.kde_animation_factor,
+        )
     }
 
     /// KDE's own single-click choice.
@@ -659,5 +679,18 @@ mod tests {
         let mut chosen = kde;
         chosen.update(|settings| settings.set_click(Some(Click::Double)));
         assert!(!chosen.opens_with_one_click());
+    }
+
+    #[test]
+    fn motion_follows_kde_until_settings_choose() {
+        let kde_off = Store::new(Loaded {
+            kde_animation_factor: Some(0.0),
+            ..Loaded::default()
+        });
+        assert!(kde_off.motion().off);
+        let mut chosen = kde_off;
+        chosen.update(|settings| settings.set_animations(crate::motion::Animations::Full, 200));
+        assert!(!chosen.motion().off);
+        assert_eq!(chosen.motion().speed, 2.0);
     }
 }

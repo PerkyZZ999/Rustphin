@@ -20,6 +20,7 @@ pub mod layout;
 pub mod location;
 pub mod menu;
 pub mod metrics;
+pub mod motion;
 pub mod naming;
 pub mod operation_board;
 pub mod operations;

@@ -718,7 +718,52 @@ fn appearance(settings: &Settings) -> Vec<Group> {
                 ),
             ],
         ),
+        motion_group(settings),
     ]
+}
+
+/// Appearance › Motion (W-174a): how the window animates, and how fast when
+/// the choice is *Full*.
+fn motion_group(settings: &Settings) -> Group {
+    use crate::motion::{Animations, SPEED_MAX, SPEED_MIN, SPEED_STEP};
+    let animations = settings.animations();
+    let mut rows = vec![hinted(
+        row(
+            "animations",
+            "Animations",
+            segmented(
+                animations.id(),
+                &[
+                    ("follow-kde", "Follow KDE", ""),
+                    ("full", "Full", ""),
+                    ("reduced", "Reduced", ""),
+                    ("off", "Off", ""),
+                ],
+            ),
+        ),
+        match animations {
+            Animations::FollowKde => {
+                "KDE\u{2019}s animation speed, and none when KDE turns them off."
+            }
+            Animations::Full => "Every animation, at the speed below.",
+            Animations::Reduced => "Things appear and leave with a short fade; nothing travels.",
+            Animations::Off => "Every change lands at once.",
+        },
+    )];
+    if animations == Animations::Full {
+        rows.push(row(
+            "animation-speed",
+            "Speed",
+            slider(
+                i64::from(settings.animation_speed()),
+                i64::from(SPEED_MIN),
+                i64::from(SPEED_MAX),
+                i64::from(SPEED_STEP),
+                |percent| format!("{:.1}\u{d7}", percent as f64 / 100.0),
+            ),
+        ));
+    }
+    group("Motion", rows)
 }
 
 fn views(settings: &Settings) -> Vec<Group> {
@@ -1248,6 +1293,16 @@ pub fn apply(settings: &mut Settings, key: &str, value: &str, facts: &Facts) -> 
             }
             settings.set_appearance(look, title_bar, text_size, hidden);
         }
+        "animations" => {
+            let speed = settings.animation_speed();
+            settings.set_animations(crate::motion::Animations::from_id(value), speed);
+        }
+        "animation-speed" => {
+            let speed = number
+                .and_then(|percent| u32::try_from(percent).ok())
+                .unwrap_or_else(|| settings.animation_speed());
+            settings.set_animations(settings.animations(), speed);
+        }
         "places-devices" | "places-remote" | "hidden-places" | "places-width" | "drive-style" => {
             let mut places: PlacesChoice = settings.places();
             match key {
@@ -1443,6 +1498,40 @@ mod tests {
             apply(&mut settings, "no-such-row", "1", &facts),
             Applied::Nothing
         );
+    }
+
+    #[test]
+    fn the_speed_slider_shows_only_for_full_animations_and_moves_the_speed() {
+        let facts = Facts::default();
+        let mut settings = Settings::default();
+        let keys = |settings: &Settings| -> Vec<&'static str> {
+            page(Page::Appearance, settings, &facts)
+                .iter()
+                .flat_map(|group| group.rows.iter().map(|row| row.key))
+                .collect()
+        };
+        assert!(keys(&settings).contains(&"animations"));
+        assert!(!keys(&settings).contains(&"animation-speed"));
+        assert_eq!(
+            apply(&mut settings, "animations", "full", &facts),
+            Applied::Changed
+        );
+        assert!(keys(&settings).contains(&"animation-speed"));
+        apply(&mut settings, "animation-speed", "150", &facts);
+        assert_eq!(settings.animation_speed(), 150);
+        assert_eq!(
+            settings.animations(),
+            crate::motion::Animations::Full,
+            "the speed keeps the choice"
+        );
+        apply(&mut settings, "animations", "off", &facts);
+        assert_eq!(
+            settings.animation_speed(),
+            150,
+            "the choice keeps the speed"
+        );
+        assert_eq!(reset(&mut settings, Page::Appearance), Applied::Changed);
+        assert_eq!(settings.animations(), crate::motion::Animations::FollowKde);
     }
 
     #[test]
