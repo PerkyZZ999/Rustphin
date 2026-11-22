@@ -283,8 +283,8 @@ threads, bounded in size and time, like thumbnails (R-014, R-104).
 **Order:** S13 first, then S14, S15 and S16. Each slice gets its requirements with
 acceptance criteria and, for S15 and S16, a plan and mockup for the maintainer to
 approve before it is built: SERVICE_MENUS_PLAN.md with mockup 41 and
-QUICK_PREVIEW_PLAN.md with mockup 42, proposed 2026-11-22 and waiting for the
-maintainer.
+QUICK_PREVIEW_PLAN.md with mockup 42, approved as written on 2026-11-22
+(D-044): S15 is built first, then S16.
 
 **Later (v0.3.0 and after, as suggested on 2026-11-15, not yet planned):** search
 by name then by content through Baloo and the information panel (v0.3.0; tags,

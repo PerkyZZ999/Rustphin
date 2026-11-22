@@ -4,9 +4,10 @@ Roadmap slice S15 (D-040): "The actions other applications install as service
 menus appear in the context menu as in Dolphin." ROADMAP.md asks for a plan and
 mockup the maintainer approves before it is built.
 
-**Status: proposed, 2026-11-22. Not approved; nothing is built.** The mockup
-is `docs/mockup/41-service-menus.html` (three scenes). The questions at the
-end need the maintainer's answers.
+**Status: approved by the maintainer on 2026-11-22 (D-044), as written.** The
+questions at the end are answered by what this plan proposes (D-044 lists
+them). The mockup is `docs/mockup/41-service-menus.html`; its colours are the older
+stylesheet's, so DESIGN.md's tokens win.
 
 ## What it is
 
@@ -66,7 +67,7 @@ listed in PRIVACY.md.
 - A file that does not parse is skipped and logged once; the menu never fails
   because of one.
 
-## Requirement R-022 (proposed)
+## Requirement R-022
 
 - **Priority:** should (v0.2.0, D-040).
 - **Acceptance:**

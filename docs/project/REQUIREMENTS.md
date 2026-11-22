@@ -202,6 +202,44 @@ Conventions:
   - [x] Encrypted ZIP and 7Z ask for a password, which is never logged or kept. (W-111e: AES ZIP on screen, wrong then right, no trace in the log; 7Z through the same engine path in tests.)
 - **Validation:** core tests with fake `Fs` and fault injection; hostile-archive fixtures; the `archive_entry` fuzz target; isolated-session scenarios for each entry, a clash, Stop, Undo and a password.
 
+### R-022 — KDE service menus (v0.2.0, D-044)
+- **Priority:** should (v0.2.0, D-040).
+- **Acceptance:**
+  - [ ] An action from a system service menu whose `MimeType` matches every
+    selected entry appears under Actions, and choosing it starts its `Exec`
+    with those files (an isolated-home scenario with a fixture service menu
+    that writes its arguments to a file).
+  - [ ] `X-KDE-Priority=TopLevel`, `X-KDE-Submenu`, the URL-count keys and
+    `MimeType` groups and parents behave as the table above says (unit tests
+    over fixtures, including Dolphin's own shipped service menus).
+  - [ ] A user's service menu without the executable bit is not offered.
+  - [ ] Switching an action off in Settings › Context menu hides it in every
+    window at once and survives a restart.
+  - [ ] The parser is fuzzed for the usual bounded campaign without a finding.
+- **Validation:** unit tests in `rustphin-platform` (parsing, matching) and
+  `rustphin-view` (menu placement), headless window tests of the menu, an
+  isolated-session scenario (UI_SCENARIOS.md, new SM1–SM4), fuzzing.
+
+### R-023 — Quick preview (v0.2.0, D-044)
+- **Priority:** should (v0.2.0, D-040).
+- **Acceptance:**
+  - [ ] Space on a picture shows it within 200 ms for a 12-megapixel JPEG on
+    the maintainer's machine; Space or Escape closes it and the focus is where
+    it was.
+  - [ ] ←/→ move through the folder in the view's order, the preview following;
+    Enter opens the file with its default application.
+  - [ ] Text shows its first 256 KiB; a 1 GiB text file previews as fast as a
+    small one.
+  - [ ] A file that cannot be previewed shows its facts and says so; a
+    damaged picture says it could not be read; no read blocks the UI thread
+    over 16 ms (R-101's rule).
+  - [ ] The card is announced as a dialog named for the entry; every control
+    has a name and the keys work without a pointer (R-107).
+- **Validation:** headless window tests (opening, moving, closing, the
+  states), bounded-read unit tests, the frame log while moving through a
+  folder of pictures, an isolated-session scenario (UI_SCENARIOS.md, new
+  QP1–QP4).
+
 ## MVP — non-functional
 
 ### R-101 — Responsiveness at scale

@@ -419,3 +419,16 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Reopen criteria:** An effect hurts legibility or the frame budget (R-101, D-019).
 - **Confirmed by / date:** The maintainer, 2026-11-21
 - **Supersedes / superseded by:** amends D-017 (blur inside the window; gradients inside effects)
+
+## D-044 — Service menus and quick preview as their plans say
+- **Status:** locked
+- **Date:** 2026-11-22
+- **Context:** ROADMAP.md (D-040) asks for a plan and mockup the maintainer approves before S15 and S16 are built. SERVICE_MENUS_PLAN.md with mockup 41 and QUICK_PREVIEW_PLAN.md with mockup 42 were proposed on 2026-11-22, each ending in questions.
+- **Decision:** both plans are approved as written, so each question takes what its plan's body says. S15: one Actions submenu as in Dolphin with top-level actions honoured; the Settings › Context menu page with a switch per action is built now; the palette lists matching actions. S16: Space is the key; ←/→ and ↑/↓ both move through the folder; no syntax colouring in v0.2.0; the card fills about 80% of the window. R-022 and R-023 enter REQUIREMENTS.md as the plans propose them.
+- **Rationale:** the maintainer's answer of 2026-11-22; the individual questions were not answered separately, so the plans' own proposals stand.
+- **Evidence:** the maintainer: "Approve both", to "Do you approve the service-menu and quick-preview plans as written?"
+- **Consequences:** S15 is built, then S16. What is left of S13 (the trial, the real-desktop checks) waits on the maintainer and runs beside them. The mockups show layout and content: they were drawn with the older navy stylesheet, so colours come from DESIGN.md's tokens (D-017).
+- **Alternatives:** amend either plan first.
+- **Reopen criteria:** the trial finds one of the proposals wrong in use.
+- **Confirmed by / date:** The maintainer, 2026-11-22
+- **Supersedes / superseded by:** none
