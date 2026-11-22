@@ -4,50 +4,58 @@ Roadmap slice S15 (D-040): "The actions other applications install as service
 menus appear in the context menu as in Dolphin." ROADMAP.md asks for a plan and
 mockup the maintainer approves before it is built.
 
-**Status: approved by the maintainer on 2026-11-22 (D-044), as written.** The
-questions at the end are answered by what this plan proposes (D-044 lists
-them). The mockup is `docs/mockup/41-service-menus.html`; its colours are the older
-stylesheet's, so DESIGN.md's tokens win.
+**Status: approved by the maintainer on 2026-11-22 (D-044), corrected the same
+day against KIO 6.32.0's source (D-045).** The questions at the end are
+answered in those two decisions. The mockup is
+`docs/mockup/41-service-menus.html`; its colours are the older stylesheet's, so
+DESIGN.md's tokens win.
 
 ## What it is
 
-Applications install small `.desktop` files that add actions to a file
-manager's context menu: Gwenview's "Rotate", Kate's "Open in Kate", Ark's
-"Compress" and "Extract", KDE Connect's "Send to device", scripts users write
-themselves. Dolphin reads them through KIO; Rustphin reads the same files, so a
-user's actions follow them.
+Applications and users install small `.desktop` files that add actions to a
+file manager's context menu: Filelight's "View Disk Usage Statistics",
+KRename's "Rename with KRename", Konsole's "Run In Konsole", scripts users
+write themselves. Dolphin reads them through KIO; Rustphin reads the same files
+by the same rules. The entries Dolphin gets from C++ plugins (Ark's, KDE
+Connect's) are not service menus and cannot be loaded.
 
 ## Where they come from
 
-- `kio/servicemenus/*.desktop` under each `$XDG_DATA_DIRS` folder and under
-  `$XDG_DATA_HOME` (KF6's place; KF5's `kservices5/ServiceMenus` is not read,
-  as KF6 Dolphin no longer reads it).
-- A file under `$XDG_DATA_HOME` is offered only when it is executable, as KF6
-  requires (a downloaded action cannot run until the user marks it so). Files
-  in the system folders need not be.
-- Read once on a worker thread when the first context menu opens, and again
-  when one of those folders changes (a watch, as for the places file).
+- `kio/servicemenus/*.desktop` under `$XDG_DATA_HOME`, then each
+  `$XDG_DATA_DIRS` folder; then `kservices5/*.desktop` there, for files whose
+  `ServiceTypes` name `KonqPopupMenu/Plugin`. The first file of a name wins.
+- A file is offered only when it is executable or owned by root (KDE's rule
+  for running one: a downloaded action cannot run until the user marks it so).
+- Read again on a worker thread whenever a window starts, a context menu or
+  the palette opens, or Settings › Context menu shows, so a new file needs no
+  restart and no watch.
 
 ## What a file says, and what Rustphin honours
 
-| Key | Meaning | Rustphin |
+| Key | Meaning | Rustphin, as KIO 6.32 unless said |
 |---|---|---|
-| `Type=Service`, `X-KDE-ServiceTypes=KonqPopupMenu/Plugin` | it is a service menu | required |
-| `MimeType=` | the types it applies to: exact (`image/jpeg`), groups (`image/*`), `all/allfiles` (files), `inode/directory`, `all/all` | every selected entry must match, through the MIME database's parents |
-| `Actions=a;b;` and `[Desktop Action a]` with `Name`, `Icon`, `Exec` | the actions | one menu item each, `Name` localized as other desktop files are |
-| `X-KDE-Submenu=` | put the actions in a named submenu | a submenu inside Actions |
-| `X-KDE-Priority=TopLevel` | show the actions at the top level, not under Actions | honoured |
-| `X-KDE-MinNumberOfUrls`, `X-KDE-MaxNumberOfUrls`, `X-KDE-RequiredNumberOfUrls` | how many entries the selection must have | honoured |
-| `X-KDE-Protocols` | which URL schemes | shown only when it includes `file` (Rustphin's entries are local files; kio-fuse remotes are local paths too) |
-| `X-KDE-ShowIfRunning`, `X-KDE-ShowIfDBusCall`, `X-KDE-AuthorizeAction` | conditions KIO checks at run time | an action that sets one is **not offered** (shortcut: rare; added if the trial shows one missing) |
-| `Exec` field codes `%f %F %u %U %i %c %k` | the selected files | the existing parser (`apps::command_lines`): no shell, one process per `%f`/`%u`, one with all for `%F`/`%U` |
+| `MimeType` | the types it applies to | every selected entry must match one |
+| `X-KDE-ServiceTypes`, `ServiceTypes` | the older place for types | used when `MimeType` is empty, less `KonqPopupMenu/Plugin`; neither: not offered |
+| a type | exact, a parent in the MIME database, `group/*`, `all/all` (anything), `all/allfiles`, `allfiles`, `application/octet-stream` (any file) | honoured |
+| `ExcludeServiceTypes` | types it never applies to | no selected entry may match one |
+| `Actions=a;b;` and `[Desktop Action a]` with `Name`, `Icon`, `Exec` | the actions; `_SEPARATOR_` between groups | one item each; names in English, as the rest of Rustphin |
+| `X-KDE-Submenu` | a named submenu | honoured, inside Actions or at the top level |
+| `X-KDE-Priority` | `TopLevel`, `Important` | top level; first in Actions |
+| `X-KDE-RequiredNumberOfUrls`, `X-KDE-MinNumberOfUrls`, `X-KDE-MaxNumberOfUrls` | how many entries | honoured |
+| `X-KDE-Protocol` (`!` excludes), `X-KDE-Protocols` | URL schemes | offered when `file` passes |
+| `X-KDE-AuthorizeAction` | a Kiosk check, allowed unless an administrator locked it | offered (Kiosk itself is not read) |
+| `Exec` with `%f %F %u %U %i %c %k` | the command | `apps::command_lines`: never a shell (KIO may use one) |
+
+A folder's `.directory` actions are not read: browsing to a folder would then
+decide what programs the menu offers.
 
 ## In the context menu
 
-As in Dolphin: top-level actions follow the "Open with" group; every other
-action goes into one **Actions** submenu, grouped by `X-KDE-Submenu`, sorted
-by name, separators between files that ask for them. Empty submenus are
-never shown. The trash, the palette and administrator mode offer none (an
+Top-level actions follow the "Open with" group; every other action goes into
+one **Actions** submenu however few there are (D-045; Dolphin does that only
+past four): Important ones first, then the rest, submenus before single
+actions, each group sorted by name. Empty submenus are never shown.
+The trash and administrator mode offer none (an
 action would run as the user on files the user may not own). The palette
 lists them as commands ("Actions: Rotate Right") when the selection matches.
 
@@ -59,7 +67,7 @@ listed in PRIVACY.md.
 ## Safety (R-104)
 
 - The files are untrusted input: the parser is bounded (file size 64 KiB,
-  1,000 lines, 100 actions per file, 500 files), takes bytes, never panics, and
+  100 actions per file, 500 files), takes bytes, never panics, and
   gets a fuzz target `service_menu` (a real parser, so a real target).
 - Running an action is starting a program the user installed and chose from
   a menu, as Dolphin does; it goes through the same launcher as "Open with"
@@ -77,8 +85,9 @@ listed in PRIVACY.md.
     that writes its arguments to a file).
   - [ ] `X-KDE-Priority=TopLevel`, `X-KDE-Submenu`, the URL-count keys and
     `MimeType` groups and parents behave as the table above says (unit tests
-    over fixtures, including Dolphin's own shipped service menus).
-  - [ ] A user's service menu without the executable bit is not offered.
+    over fixtures shaped as the six service menus installed on the maintainer's
+    machine, D-045).
+  - [ ] A service menu neither executable nor owned by root is not offered.
   - [ ] Switching an action off in Settings › Context menu hides it in every
     window at once and survives a restart.
   - [ ] The parser is fuzzed for the usual bounded campaign without a finding.

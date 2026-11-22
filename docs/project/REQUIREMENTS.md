@@ -210,9 +210,10 @@ Conventions:
     with those files (an isolated-home scenario with a fixture service menu
     that writes its arguments to a file).
   - [ ] `X-KDE-Priority=TopLevel`, `X-KDE-Submenu`, the URL-count keys and
-    `MimeType` groups and parents behave as the table above says (unit tests
-    over fixtures, including Dolphin's own shipped service menus).
-  - [ ] A user's service menu without the executable bit is not offered.
+    `MimeType` groups and parents behave as SERVICE_MENUS_PLAN.md's table says (unit tests
+    over fixtures shaped as the six service menus installed on the maintainer's
+    machine, D-045).
+  - [ ] A service menu neither executable nor owned by root is not offered.
   - [ ] Switching an action off in Settings › Context menu hides it in every
     window at once and survives a restart.
   - [ ] The parser is fuzzed for the usual bounded campaign without a finding.

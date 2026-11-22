@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-22 — D-045 The S15 and S16 plans checked against their sources; the test markers removed
+- **Phase:** 4 Decision lock
+- **Result:** both plans failed the check and were corrected with the maintainer's answers
+- **Evidence (S15):** KIO 6.32.0's `kfileitemactions.cpp` and KConfig 6.32.0's `kdesktopfile.cpp` read (the installed kio is 6.32.0). The plan's table applied to the six files in `/usr/share/kio/servicemenus` offers one (Ghostty).
+- **Evidence (S16):** the workspace's `image` features are bmp, gif, jpeg, png and webp; `ThumbSize` ends at 512 px; no code starts a thumbnailer; R-104 forbids executing to preview.
+- **Evidence (markers):** with the maintainer's approval the 180 test failure markers were deleted from the real thumbnail cache, each checked for a regular file of 2026-11-21 or 22 whose `Thumb::URI` is a `/tmp/.tmp…` test folder; 180 matched, 0 others were in those folders, 180 gone.
+- **Not verified:** KIO's behaviour on screen (source read, Dolphin not run).
+- **Waiver:** none
+- **Follow-up:** W-180, W-181.
+
 ### 2026-11-22 — W-182 Tests get a throwaway home; corrections to the W-177 to W-181 entry
 - **Phase:** 6 Implement
 - **Result:** pass

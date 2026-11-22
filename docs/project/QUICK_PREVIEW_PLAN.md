@@ -4,10 +4,11 @@ Roadmap slice S16 (D-040): "Space shows a large preview of the focused entry
 without opening an application." ROADMAP.md asks for a plan and mockup the
 maintainer approves before it is built.
 
-**Status: approved by the maintainer on 2026-11-22 (D-044), as written.** The
-questions at the end are answered by what this plan proposes (D-044 lists
-them). The mockup is `docs/mockup/42-quick-preview.html`; its colours are the older
-stylesheet's, so DESIGN.md's tokens win.
+**Status: approved by the maintainer on 2026-11-22 (D-044), corrected the same
+day against the code (D-045: nothing is executed to preview).** The questions
+at the end are answered in D-044. The mockup is
+`docs/mockup/42-quick-preview.html`; its colours are the older stylesheet's, so
+DESIGN.md's tokens win, and its footer gains ↑ and ↓.
 
 ## What it does
 
@@ -31,11 +32,11 @@ stylesheet's, so DESIGN.md's tokens win.
 
 | Entry | Preview | Bound |
 |---|---|---|
-| Pictures the thumbnailer reads (PNG, JPEG, WebP, GIF's first frame, SVG, …) | the picture fitted, never upscaled past 2× | decoded off the UI thread through the platform's `images` (already fuzzed), up to Settings' thumbnail size limit; larger: the 1024 px freedesktop thumbnail |
+| PNG, JPEG, GIF (first frame), WebP, BMP | the picture fitted, never upscaled past 2× | decoded off the UI thread with the thumbnailer's limits (128 MiB, 16,384 px, 512 MiB of memory) and Settings' thumbnail size limit; past that limit the facts |
 | Text and source (`text/*`, and types whose parent is `text/plain`) | the first 256 KiB in the data font, with line numbers; "Showing the first 256 KiB" when cut | bytes decoded lossily for display; no syntax colouring in v1 |
-| PDF, video, audio with a cover, office documents | the largest freedesktop thumbnail the system's thumbnailers make (`x-large`, 512 px) | the thumbnail cache Rustphin already uses (R-014) |
-| Folders | the number of entries and the first 20 names | the existing listing, bounded |
-| Anything else | the type icon, Type, Size, Modified, Location, "No preview for this type." | — |
+| Any other file (SVG, PDF, video, audio, documents) | a thumbnail another application already left in the shared cache, the largest up to 512 px; else the facts | a cache lookup; no program is ever started (R-104, D-045) |
+| Folders | the number of entries and the first 20 names | counting stops at 100,000 entries and says "more than" |
+| Anything without those | the type icon, Type, Size, Modified, Location, "No preview for this type." | — |
 
 While a preview is read the body shows a calm skeleton block and "Reading the
 picture…" (no spinner, DESIGN.md); a read that fails says what happened
@@ -43,8 +44,7 @@ picture…" (no spinner, DESIGN.md); a read that fails says what happened
 
 Every read runs on a worker thread, is cancelled when the focus moves on, and
 is bounded in size and time (2 s, then the facts view with "Taking too long to
-preview"). Nothing is written but the shared thumbnail cache, as thumbnails
-already do; PRIVACY.md is unchanged but for saying so.
+preview"). Nothing is written and nothing is executed.
 
 ## Requirement R-023
 

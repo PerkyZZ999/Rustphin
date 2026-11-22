@@ -275,8 +275,8 @@ grouped in submenus as they ask, and run with the selected files. Untrusted
 menu that is not executable is not offered, as KDE requires.
 
 **Slice S16 — Quick preview (L-007).** Space shows a large preview of the focused
-entry without opening an application: pictures, text and source, a PDF's first
-page, and a video's or audio file's thumbnail; the arrows move through the folder,
+entry without opening an application: pictures, text and source, and for any
+other type a thumbnail already in the shared cache (D-045: nothing is executed); the arrows move through the folder,
 Space or Escape closes it, Enter opens the file. Previews come from worker
 threads, bounded in size and time, like thumbnails (R-014, R-104).
 

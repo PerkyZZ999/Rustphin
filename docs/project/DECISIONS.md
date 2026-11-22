@@ -432,3 +432,16 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Reopen criteria:** the trial finds one of the proposals wrong in use.
 - **Confirmed by / date:** The maintainer, 2026-11-22
 - **Supersedes / superseded by:** none
+
+## D-045 — Service menus follow KIO; quick preview executes nothing
+- **Status:** locked
+- **Date:** 2026-11-22
+- **Context:** D-044 approved two plans whose facts were written from memory and wrong. KIO 6.32.0's source (`kfileitemactions.cpp`) and KConfig's (`kdesktopfile.cpp`), read before building, and the code showed: by SERVICE_MENUS_PLAN.md's table 1 of the 6 service menus installed on the maintainer's machine would appear (`ServiceTypes` is not required and may hold the types; `X-KDE-AuthorizeAction` is a Kiosk check; `kservices5` is still read); Dolphin puts actions in Actions only when there are more than four; Ark's and KDE Connect's entries are C++ plugins, not service menus. QUICK_PREVIEW_PLAN.md promised SVG, system thumbnailers and a 1024 px size that Rustphin has none of, and running a thumbnailer contradicts R-104 ("Nothing is executed by browsing, previewing or thumbnailing").
+- **Decision:** (1) S15 finds, matches and orders service menus by KIO 6.32's rules, as SERVICE_MENUS_PLAN.md's corrected table lists; a file neither executable nor owned by root is not offered. (2) The actions that are not top-level always go into one Actions submenu, however few, unlike Dolphin. (3) S16 executes nothing: PNG, JPEG, GIF, WebP and BMP and text preview fully; every other type shows a thumbnail already in the shared cache, else its facts.
+- **Rationale:** the maintainer's answers, given the corrected facts.
+- **Evidence:** the maintainer's choices of 2026-11-22: "Follow KIO", "Always use Actions", "Cached only"; VALIDATION.md of that date.
+- **Consequences:** R-022 and R-023 read as corrected. ROADMAP's S16 no longer promises a PDF's first page. R-104 stands. Kiosk restrictions, `.directory` actions and KIO's C++ action plugins are not supported; Exec lines never go through a shell.
+- **Alternatives:** the S15 table as written; Dolphin's more-than-four rule; sandboxed thumbnailer programs; pictures and text only.
+- **Reopen criteria:** the trial shows a menu missing, or cached previews prove too few.
+- **Confirmed by / date:** The maintainer, 2026-11-22
+- **Supersedes / superseded by:** amends D-044 and D-040's description of S16
