@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-11-22 — All seven fuzz targets run again; W-185 planned
+- **Phase:** 7 Validate
+- **Result:** pass
+- **Ran** (`cargo +nightly-2026-11-03 fuzz run`, the recipe's arguments, 40 seconds each): `uri` 204,177 runs, `places` 493,558, `desktop` 376,194, `images` 5,601, `admin_entry` 642,974, `archive_entry` 645,475, `service_menu` 469,808. Every one exited 0 with no finding.
+- **W-185:** FONT_LOADING_PLAN.md gives three choices. Planned from the source read and W-181c's timings; none of the three was tried.
+- **Not verified:** longer campaigns.
+- **Waiver:** none
+- **Follow-up:** the maintainer's choice on W-185 after the trial.
+
 ### 2026-11-22 — W-200 Background news draws without an input; AP6 closed
 - **Phase:** 6 Implement
 - **Result:** pass

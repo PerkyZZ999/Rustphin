@@ -49,7 +49,7 @@ REQUIREMENTS.md says per criterion what was and was not repeated on Qt.
 
 | Requirement · criterion | What the code does | Needed |
 |---|---|---|
-| R-101 · no UI-thread task over 16 ms; R-023 · no read blocks the UI thread | RUNE loads system fonts on the UI thread at the first symbol in a file name or previewed text: 266–308 ms, once per process (W-181c) | W-185: a change to RUNE, which is pinned |
+| R-101 · no UI-thread task over 16 ms; R-023 · no read blocks the UI thread | RUNE loads system fonts on the UI thread at the first symbol in a file name or previewed text: 266–308 ms, once per process (W-181c) | W-185: the maintainer chooses after the trial (FONT_LOADING_PLAN.md) |
 | R-019 · each page's settings do what SETTINGS_PLAN.md describes | Appearance › Look and Title bar are saved but the Qt interface ignores them (only `RUSTPHIN_OPAQUE` turns the glass off; the window is always frameless) | Wire them into the Qt interface, or a decision to drop them (W-117) |
 | R-109 · a missing optional service degrades with a visible notice | Blur seen on RUNE, both ways and without an input (W-200, AP6); UDisks2 and data-control were seen on the Qt interface | Those two replayed on RUNE |
 
