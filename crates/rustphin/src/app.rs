@@ -321,6 +321,11 @@ pub fn setup(s: &mut Ui, waker: Waker) {
     if s.history {
         crate::history::start();
         recover_interrupted_renames(s);
+        // A saved file kept as it is (damaged, unreadable, newer) is said
+        // once, at the first window, as the place groups and tabs are.
+        for notice in crate::prefs::with(rustphin_view::preferences::Store::take_notices) {
+            crate::hub::say(notice, true);
+        }
     }
 }
 

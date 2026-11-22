@@ -220,26 +220,22 @@ impl Store {
         }
     }
 
-    /// What to tell the user about the settings file, the first time this
-    /// is asked: why it is kept rather than replaced, if it is.
-    pub fn take_notice(&mut self) -> Option<String> {
+    /// What to tell the user, the first time this is asked: why each of
+    /// the settings, folder views and window size files is kept rather
+    /// than replaced, for those that are.
+    pub fn take_notices(&mut self) -> Vec<String> {
         if self.told {
-            return None;
+            return Vec::new();
         }
         self.told = true;
-        self.issue
-            .as_ref()
-            .map(|issue| issue.notice(SavedFile::Settings))
-            .or_else(|| {
-                self.folder_issue
-                    .as_ref()
-                    .map(|issue| issue.notice(SavedFile::FolderViews))
-            })
-            .or_else(|| {
-                self.window_issue
-                    .as_ref()
-                    .map(|issue| issue.notice(SavedFile::WindowSize))
-            })
+        [
+            (&self.issue, SavedFile::Settings),
+            (&self.folder_issue, SavedFile::FolderViews),
+            (&self.window_issue, SavedFile::WindowSize),
+        ]
+        .into_iter()
+        .filter_map(|(issue, file)| issue.as_ref().map(|issue| issue.notice(file)))
+        .collect()
     }
 
     /// Where the folders' views are saved; `None` when they are not.
@@ -520,7 +516,7 @@ mod tests {
             store.path(),
             Some(dir.path().join("settings.toml").as_path())
         );
-        assert_eq!(store.take_notice(), None);
+        assert!(store.take_notices().is_empty());
     }
 
     #[test]
@@ -530,9 +526,9 @@ mod tests {
         assert_eq!(store.settings(), &Settings::default());
         store.update(|settings| settings.set_keep_running(false));
         assert_eq!(store.path(), None, "nothing is written over the file");
-        let notice = store.take_notice().unwrap();
+        let notice = store.take_notices().remove(0);
         assert!(notice.starts_with("Settings are damaged."), "{notice}");
-        assert_eq!(store.take_notice(), None);
+        assert!(store.take_notices().is_empty());
         assert!(
             store
                 .saving()
@@ -551,10 +547,30 @@ mod tests {
         assert_eq!(store.path(), None);
         assert!(
             store
-                .take_notice()
-                .unwrap()
+                .take_notices()
+                .remove(0)
                 .starts_with("Settings use a newer file format.")
         );
+    }
+
+    /// A damaged folder views file and a damaged window size file: the
+    /// user hears about both, not only the first.
+    #[test]
+    fn every_kept_file_is_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let (folder_views, folder_issue) = FolderViews::read(Ok(Some("[ not toml".into())));
+        let (window_size, window_issue) = WindowSize::read(Ok(Some("width = [".into())));
+        let mut store = Store::new(Loaded {
+            folder_views,
+            folder_issue,
+            window_size,
+            window_issue,
+            path: Some(dir.path().join("settings.toml")),
+            ..Loaded::default()
+        });
+        let notices = store.take_notices();
+        assert_eq!(notices.len(), 2, "{notices:?}");
+        assert!(store.take_notices().is_empty(), "told once");
     }
 
     #[test]
@@ -570,8 +586,8 @@ mod tests {
         assert_eq!(store.path(), None);
         assert!(
             store
-                .take_notice()
-                .unwrap()
+                .take_notices()
+                .remove(0)
                 .starts_with("Settings could not be read.")
         );
     }
@@ -608,7 +624,7 @@ mod tests {
             None,
             "nothing is written over the file"
         );
-        let notice = store.take_notice().unwrap();
+        let notice = store.take_notices().remove(0);
         assert!(notice.starts_with("Folder views are damaged."), "{notice}");
     }
 
@@ -665,7 +681,7 @@ mod tests {
         assert_eq!(store.window_size_path(), None);
         store.set_window_size(1500, 950, Shown::Windowed);
         assert_eq!(store.window_size().width, 1500, "used for this run");
-        let notice = store.take_notice().unwrap();
+        let notice = store.take_notices().remove(0);
         assert!(notice.starts_with("Window sizes are damaged."), "{notice}");
     }
 
