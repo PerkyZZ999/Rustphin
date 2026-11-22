@@ -118,6 +118,8 @@ fn document(
         app::Ui::new(folder, service)
     };
     let own_title_bar = ui.own_title_bar();
+    // New windows open at the size the last one closed at (W-155).
+    let kept = crate::prefs::with(|store| store.window_size());
     let spec = AppSpec::<app::Ui> {
         fonts: theme::FONTS,
         families: theme::FAMILIES,
@@ -125,9 +127,14 @@ fn document(
         poll: Some(app::poll),
         on_key: Some(app::on_key),
         min_size: Some((480.0, 360.0)),
-        ..AppSpec::new("Rustphin", (1100.0, 720.0), app::Ui::placeholder, app::view)
+        ..AppSpec::new(
+            "Rustphin",
+            (kept.width as f32, kept.height as f32),
+            app::Ui::placeholder,
+            app::view,
+        )
     };
-    let app = App::new(spec).init(move || ui);
+    let app = App::new(spec).init(move || ui).maximized(kept.maximised);
     let handle = app.handle();
     let hooks = handle.clone();
     let app = app

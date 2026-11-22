@@ -62,6 +62,9 @@ pub struct Ui {
     /// A program or shortcut waiting for the run question's answer: the
     /// file, whether it is a program, and the question.
     pub launching: Option<(PathBuf, bool, rustphin_view::questions::Shown)>,
+    /// "Close the window?" while it is asked; `close_now` once answered.
+    pub close_asked: Option<rustphin_view::questions::Shown>,
+    pub close_now: bool,
     /// The application chooser, while it is open.
     pub chooser: Option<crate::chooser::Chooser>,
     /// Batch rename or Compress to…, while one is open.
@@ -85,6 +88,9 @@ pub struct Ui {
     settings_revision: u64,
     /// The Properties windows opened from this one, closed with it.
     pub properties: Vec<rune::AppHandle<crate::properties::Props>>,
+    /// The window's size in points, as the last view laid it out, kept at
+    /// close for the next window (Settings' size of new windows).
+    size_seen: std::cell::Cell<Option<[f32; 2]>>,
     /// The start window keeps the open tabs between runs.
     session: Option<crate::session::Keeper>,
 }
@@ -172,6 +178,7 @@ impl Ui {
             ops_dialog: None,
             properties: Vec::new(),
             session: None,
+            size_seen: std::cell::Cell::new(None),
             settings_revision: crate::prefs::revision(),
             settings: None,
             new_anchor: std::cell::Cell::new(None),
@@ -183,6 +190,8 @@ impl Ui {
             dialogs: crate::op_dialogs::Dialogs::default(),
             launching: None,
             chooser: None,
+            close_asked: None,
+            close_now: false,
         };
         ui.follow_desktop();
         ui
@@ -331,6 +340,18 @@ fn recover_interrupted_renames(s: &Ui) {
 
 /// The window is closing: the service counts it.
 pub fn closing(s: &mut Ui, _: &mut Tx) {
+    // shortcut: Wayland hides whether the window is maximised (RUNE's
+    // placement is None there), so its size is kept as a window's; ask
+    // RUNE for the state if maximised windows reopen too large.
+    if let Some([width, height]) = s.size_seen.get() {
+        crate::prefs::with(|store| {
+            store.set_window_size(
+                width.round() as i32,
+                height.round() as i32,
+                rustphin_view::window_size::Shown::Windowed,
+            );
+        });
+    }
     crate::admin::leave(s.admin_window);
     for properties in s.properties.drain(..) {
         properties.close();
@@ -353,6 +374,9 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed |= operations;
     changed |= crate::ops_view::follow_dialog(s);
     changed |= adopt_settings(s);
+    if std::mem::take(&mut s.close_now) {
+        tx.close_window();
+    }
     // Files dropped on the window go where they landed.
     if let Some(dropped) = s.desktop.dropped.take() {
         let (x, y) = dropped.at;
@@ -635,6 +659,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     }
     // The transfer or the problems dialog, under a question that comes.
     let size = cx.layout_size("window").unwrap_or([f32::MAX, f32::MAX]);
+    s.size_seen.set(cx.layout_size("window"));
     if let Some(dialog) = crate::ops_view::dialog(s, size) {
         window = window.child(dialog);
     }
@@ -3247,6 +3272,45 @@ mod tests {
                         && saved.tabs[2].panes == vec![Location::Remote(remote.clone())]
                 })
         });
+    }
+
+    #[test]
+    fn closing_keeps_the_window_s_size_for_the_next_window() {
+        let (_dir, mut rt) = window();
+        rt.frame(1.0 / 60.0);
+        rt.update(closing);
+        let kept = crate::prefs::with(|store| store.window_size());
+        assert_eq!((kept.width, kept.height, kept.maximised), (900, 600, false));
+    }
+
+    #[test]
+    fn closing_several_tabs_asks_first_when_settings_say_so() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        // One tab: no question.
+        rt.update(crate::chrome::close);
+        assert_eq!(rt.shell_request, Some(rune::Shell::Close));
+        rt.shell_request = None;
+        key(&mut rt, Key::Command('t'), ctrl());
+        crate::settings::set(
+            "ask-close",
+            "true",
+            &mut rustphin_view::settings_form::Facts::default(),
+            None,
+        );
+        rt.update(crate::chrome::close);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.shell_request, None, "it asks first");
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.role == "dialog" && !e.exiting)
+        );
+        press_key(&mut rt, Key::Enter);
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+        assert_eq!(rt.shell_request, Some(rune::Shell::Close));
     }
 
     #[test]

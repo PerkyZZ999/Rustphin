@@ -468,7 +468,14 @@ fn entry_row(s: &Ui, drawn: &DrawnRow, cursor: bool, place: Place) -> El {
     } else {
         t.text_disabled
     };
-    // An application's own icon comes with Open with (W-173g).
+    // An application's own icon, in colour; else the row's outline.
+    let image = match (&drawn.icon, s.icons.as_ref()) {
+        (Some(RowIcon::Image(path)), Some(icons)) => Some(
+            el().size(size::ICON, size::ICON)
+                .pixels(icons.picture(path, size::ICON, s.scale.get()).pixels()),
+        ),
+        _ => None,
+    };
     let glyph = match &drawn.icon {
         Some(RowIcon::Symbol(symbol)) => icons::by_name(&symbol.lucide_name()),
         _ => None,
@@ -493,7 +500,7 @@ fn entry_row(s: &Ui, drawn: &DrawnRow, cursor: bool, place: Place) -> El {
             format!("{} ({})", drawn.label, drawn.shortcut)
         })
         .disabled(!enabled)
-        .child(icon(glyph, size::ICON).color(quiet))
+        .child(image.unwrap_or_else(|| icon(glyph, size::ICON).color(quiet)))
         .child(
             text(drawn.label.clone())
                 .font(t.body())

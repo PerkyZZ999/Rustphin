@@ -1,10 +1,18 @@
 # Validation evidence
 
+### 2026-11-21 — W-173h (step 2) Window size, the close question, application and trash icons on RUNE
+- **Phase:** 6 Implement (W-173, D-042)
+- **Result:** pass
+- **Code:** `rustphin-rune`: new windows open at the size the last one closed at, maximised when it was saved so (`window_size` through the store, as the Qt shell's `keepWindowSize`); a window keeps its laid-out size at close. Rustphin's own title bar's Close asks "Close the window?" (`questions::close_window`) when the window has several tabs and Settings, Confirmations say so; Enter closes, Escape keeps it. Menu rows draw an application's own icon (Open with), and the location bar shows the trash's icon inside a trash.
+- **Tests:** `rust-tc doctor` PASS, 1,243 tests; new: closing keeps the window's size for the next window; closing several tabs asks first when Settings say so. Proved by breaking five parts (the size kept, the question's condition, the answer, closing after it, showing it); each failed.
+- **Limits:** `shortcut:` Wayland hides whether a window is maximised (RUNE's placement is `None` there), so a maximised window's size is kept as a window's. KWin's own title bar's Close cannot be refused by a RUNE window, so the close question only comes from Rustphin's own title bar. The icons are not covered by tests (test windows load no icons).
+- **Waiver:** none
+
 ### 2026-11-21 — W-173h (step 1) The RUNE start window restores and saves the open tabs
 - **Phase:** 6 Implement (W-173, D-042)
 - **Result:** pass
 - **Code:** the parity check's first gap. `rustphin_view::session::start_folders` (moved from the Qt `tabs.rs`, which calls it): what Settings, When Rustphin starts, opens. `rustphin-rune/src/session.rs`: a plain launch with no window open makes the start window, which restores `session.toml` through `session::restore` (a damaged or newer file is kept as it is for the run and the window says so) and saves its tabs as they change, on another thread (`SessionSaves`), as the Qt `TabsModel` does. A restored remote tab waits for kio-fuse to mount it (`Launch::RemotePane`, `remote::open_in`) instead of opening home, so a save never turns it into the home folder. PRIVACY.md says the RUNE build now writes the file.
-- **Tests:** `rust-tc doctor` PASS, 1,242 tests; new: the start window restores the saved tabs and saves them as they change; a damaged session is kept (and said) and Settings can start at home; a restored remote tab waits for its mount and stays remote. Proved by breaking seven parts (saving, restoring, keeping a damaged file, saving only changes, saying so, Settings' start, the remote tab's wait); each failed.
+- **Tests:** `rust-tc doctor` PASS, 1,241 tests; new: the start window restores the saved tabs and saves them as they change; a damaged session is kept (and said) and Settings can start at home; a restored remote tab waits for its mount and stays remote. Proved by breaking seven parts (saving, restoring, keeping a damaged file, saving only changes, saying so, Settings' start, the remote tab's wait); each failed.
 - **Not verified:** the window's size between runs (Qt's `window_size`), next.
 - **Waiver:** none
 

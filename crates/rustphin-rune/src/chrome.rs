@@ -55,10 +55,22 @@ pub fn title_bar(t: &Theme, title: &str) -> El {
                     "Maximise or restore",
                     |tx| tx.toggle_maximized(),
                 ))
-                .child(window_button(t, "close", &icons::X, "Close", |tx| {
-                    tx.close_window()
-                })),
+                .child(
+                    window_button(t, "close", &icons::X, "Close", |_| {})
+                        .on_press_tx(|s: &mut Ui, tx: &mut Tx| close(s, tx)),
+                ),
         )
+}
+
+/// Close: asks first when the window has several tabs and Settings,
+/// Confirmations say so, as the Qt window does.
+pub fn close(s: &mut Ui, tx: &mut Tx) {
+    let tabs = s.tabs.workspace().len();
+    if tabs > 1 && crate::prefs::with(|store| store.settings().confirmations().close_tabs) {
+        s.close_asked = Some(rustphin_view::questions::close_window(tabs));
+    } else {
+        tx.close_window();
+    }
 }
 
 fn window_button(

@@ -325,8 +325,11 @@ fn location(s: &Ui, width: f32) -> El {
     let Some(folder) = s.pane().location() else {
         return shell;
     };
-    // The trash's own icon comes with the trash store (W-173f).
-    let glyph = &icons::FOLDER;
+    let glyph = if s.pane().trash_dir().is_some() {
+        &icons::TRASH
+    } else {
+        &icons::FOLDER
+    };
     // Inside a remote folder the trail starts at its address (W-080).
     let remote = crate::remote::root_of(&folder);
     let trail = crumb_trail(

@@ -701,6 +701,7 @@ const PASSWORD: &str = "question/password";
 fn asked(s: &Ui) -> Option<Shown> {
     hub::with(|hub| hub.board.question(&TimeZone::system()))
         .or_else(|| s.launching.as_ref().map(|(_, _, shown)| shown.clone()))
+        .or_else(|| s.close_asked.clone())
 }
 
 /// Answers the question shown with `value`, with the password and the
@@ -710,6 +711,12 @@ pub fn answer(s: &mut Ui, value: Answer) {
         && let Some((path, program, _)) = s.launching.take()
     {
         return crate::pane_ops::carry_out(s, path, program, value);
+    }
+    if hub::with(|hub| hub.board.question(&TimeZone::system()).is_none())
+        && s.close_asked.take().is_some()
+    {
+        s.close_now = value == Answer::Accept;
+        return;
     }
     let asking = std::mem::take(&mut s.asking);
     let password = Some(asking.password.text.clone()).filter(|text| !text.is_empty());
