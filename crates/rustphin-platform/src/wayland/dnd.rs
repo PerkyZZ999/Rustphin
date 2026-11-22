@@ -481,7 +481,9 @@ impl Dispatch<WlDataDevice, ()> for State {
                     .name("rustphin-drop".into())
                     .spawn(move || {
                         let mut body = Vec::new();
-                        let _ = reader.read_to_end(&mut body);
+                        let _ = (&mut reader)
+                            .take(crate::clipboard::OFFER_LIMIT)
+                            .read_to_end(&mut body);
                         if offer.version() >= 3 && action.is_some() {
                             offer.finish();
                         }

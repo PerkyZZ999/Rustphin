@@ -14,6 +14,10 @@ use std::{
     thread,
 };
 
+/// The most read from another application's clipboard offer: far more than
+/// any list of file addresses.
+pub const OFFER_LIMIT: u64 = 16 * 1024 * 1024;
+
 use wl_clipboard_rs::{
     copy::{self, MimeSource, MimeType as CopyMime, Source},
     paste::{self, ClipboardType, MimeType as PasteMime, Seat},
@@ -170,14 +174,16 @@ impl FileClipboard for WaylandClipboard {
             if !offered.contains(mime) {
                 return None;
             }
-            let (mut pipe, _) = paste::get_contents(
+            let (pipe, _) = paste::get_contents(
                 ClipboardType::Regular,
                 Seat::Unspecified,
                 PasteMime::Specific(mime),
             )
             .ok()?;
             let mut body = Vec::new();
-            pipe.read_to_end(&mut body).ok()?;
+            // Another application writes this: bounded, so one that streams
+            // without end cannot fill memory.
+            pipe.take(OFFER_LIMIT).read_to_end(&mut body).ok()?;
             Some(body)
         };
         Ok(clip_from(&mut fetch))
