@@ -405,8 +405,9 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     {
         // Level with its row, moved up as far as it must to stay in the
         // window.
-        let sub_height =
-            (items.iter().map(row_height).sum::<f32>() + CHROME).min(size::MENU_VISIBLE);
+        let sub_height = (items.iter().map(row_height).sum::<f32>() + CHROME)
+            .min(size::MENU_VISIBLE)
+            + 2.0 * HALO;
         let row_top = menu.rows[..state.cursor]
             .iter()
             .map(row_height)
