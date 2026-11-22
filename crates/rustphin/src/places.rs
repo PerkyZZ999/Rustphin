@@ -358,12 +358,12 @@ pub fn apply(ui: &mut Ui, effects: Vec<Effect>) {
                 field.focused = true;
                 ui.places.rename = Some(field);
             }
-            Effect::Menu(json) if json.is_empty() => {
+            Effect::MenuClosed => {
                 if ui.menu.as_ref().is_some_and(crate::menu::Menu::is_places) {
                     ui.menu = None;
                 }
             }
-            Effect::Menu(_) => {
+            Effect::MenuOpened => {
                 let (x, y) = ui.places.menu_at;
                 crate::menu::open_places(ui, x, y);
             }

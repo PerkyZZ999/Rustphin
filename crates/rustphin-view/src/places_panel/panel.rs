@@ -136,8 +136,10 @@ pub enum Effect {
     Focus,
     /// The name field opens on [`PlacesPanel::renaming`], holding this text.
     Rename(String),
-    /// The right-click menu to show, as JSON; empty closes it.
-    Menu(String),
+    /// The right-click menu opened: its rows are [`PlacesPanel::menu_rows`].
+    MenuOpened,
+    /// The right-click menu closed.
+    MenuClosed,
     /// Write the groups to Rustphin's own file (D-008).
     SaveGroups,
     /// Change KDE's shared places file, then tell [`PlacesPanel::edited`].
@@ -701,11 +703,13 @@ impl PlacesPanel {
                 showing_hidden: self.choice.show_hidden,
             }),
         };
-        let json = self.menu.open(entries, row.clone())?;
+        if !self.menu.open(entries, row.clone()) {
+            return None;
+        }
         if row.is_some() {
             self.focused = row;
         }
-        Some(vec![Effect::Menu(json), Effect::Focus])
+        Some(vec![Effect::MenuOpened, Effect::Focus])
     }
 
     /// The open menu's rows, as an interface draws them.
@@ -713,7 +717,7 @@ impl PlacesPanel {
         self.menu.rows()
     }
 
-    /// Runs the menu entry at `path` (as the menu's JSON gives it); an
+    /// Runs the menu entry at `path` (a drawn row's); an
     /// empty path closes the menu. A path from a menu since replaced
     /// does nothing.
     pub fn run_menu(&mut self, path: &str) -> Vec<Effect> {
@@ -725,7 +729,7 @@ impl PlacesPanel {
         };
         let mut effects = Vec::new();
         if !self.menu.is_open() {
-            effects.push(Effect::Menu(String::new()));
+            effects.push(Effect::MenuClosed);
         }
         let Some((command, row)) = chosen else {
             return effects;
@@ -1632,30 +1636,20 @@ mod tests {
         assert!(world.panel.view(&p("home")).unwrap().hidden);
     }
 
-    /// The path of the row labelled `label` in a menu as QML gets it,
-    /// submenus included.
-    fn path_of(json: &str, label: &str) -> String {
-        fn find(rows: &serde_json::Value, label: &str) -> Option<String> {
-            rows.as_array()?.iter().find_map(|row| {
-                if row["label"] == label {
-                    row["path"].as_str().map(str::to_owned)
-                } else {
-                    find(&row["items"], label)
-                }
-            })
-        }
-        find(&serde_json::from_str(json).unwrap(), label).unwrap()
-    }
+    use crate::menu::tests::path_of;
 
     #[test]
     fn a_new_group_takes_the_place_it_was_made_with_and_is_named_at_once() {
         let mut world = world();
         let at = world.at(&p("a"));
         let opened = world.panel.open_menu(Some(at)).unwrap();
-        let Some(Effect::Menu(json)) = opened.first() else {
-            panic!("no menu in {opened:?}");
-        };
-        let effects = world.panel.run_menu(&path_of(json, "New group\u{2026}"));
+        assert_eq!(
+            opened.first(),
+            Some(&Effect::MenuOpened),
+            "no menu in {opened:?}"
+        );
+        let json = world.panel.menu_rows().unwrap();
+        let effects = world.panel.run_menu(&path_of(&json, "New group\u{2026}"));
         world.carry_out(effects);
         assert_eq!(world.saved_group(2), ["a"]);
         assert_eq!(world.panel.renaming(), Some(&Row::Group(2)));
@@ -2343,25 +2337,26 @@ mod tests {
     fn choose(world: &mut World, row: &Row, label: &str) -> Vec<Effect> {
         let at = world.at(row);
         let opened = world.panel.open_menu(Some(at)).unwrap();
-        let Some(Effect::Menu(json)) = opened.first() else {
-            panic!("no menu in {opened:?}");
-        };
-        world.panel.run_menu(&path_of(json, label))
+        assert_eq!(
+            opened.first(),
+            Some(&Effect::MenuOpened),
+            "no menu in {opened:?}"
+        );
+        let json = world.panel.menu_rows().unwrap();
+        world.panel.run_menu(&path_of(&json, label))
     }
 
     fn menu_labels(world: &mut World, row: &Row) -> Vec<String> {
         let at = world.at(row);
         let opened = world.panel.open_menu(Some(at)).unwrap();
-        let Some(Effect::Menu(json)) = opened.first() else {
-            panic!("no menu in {opened:?}");
-        };
-        let rows: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            opened.first(),
+            Some(&Effect::MenuOpened),
+            "no menu in {opened:?}"
+        );
+        let json = world.panel.menu_rows().unwrap();
         world.panel.run_menu("");
-        rows.as_array()
-            .unwrap()
-            .iter()
-            .map(|row| row["label"].as_str().unwrap_or_default().to_owned())
-            .collect()
+        json.into_iter().map(|row| row.label).collect()
     }
 
     #[test]
@@ -2422,7 +2417,7 @@ mod tests {
             Some(&Effect::SafelyRemove(device("stick", None, true)))
         );
         let effects = choose(&mut world, &d("data"), "Unmount");
-        assert_eq!(effects[0], Effect::Menu(String::new()));
+        assert_eq!(effects[0], Effect::MenuClosed);
         assert_eq!(
             effects.last(),
             Some(&Effect::Unmount(device("data", Some("/data"), false)))
@@ -2436,7 +2431,7 @@ mod tests {
         assert_eq!(
             effects,
             [
-                Effect::Menu(String::new()),
+                Effect::MenuClosed,
                 Effect::CopyLocation(PathBuf::from("/data")),
                 Effect::Say("Copied the location of \u{201c}DATA\u{201d}.".to_owned()),
             ]
@@ -2470,14 +2465,13 @@ mod tests {
         for (label, new_tab) in [("Open", false), ("Open in new tab", true)] {
             let at = world.at(&p("a"));
             let opened = world.panel.open_menu(Some(at)).unwrap();
-            let Some(Effect::Menu(json)) = opened.first() else {
-                panic!("no menu");
-            };
-            let effects = world.panel.run_menu(&path_of(json, label));
+            assert_eq!(opened.first(), Some(&Effect::MenuOpened), "no menu");
+            let json = world.panel.menu_rows().unwrap();
+            let effects = world.panel.run_menu(&path_of(&json, label));
             assert_eq!(
                 effects,
                 [
-                    Effect::Menu(String::new()),
+                    Effect::MenuClosed,
                     Effect::Open {
                         opening: Opening::Folder("/a".into()),
                         new_tab
@@ -2493,18 +2487,16 @@ mod tests {
         let mut world = world();
         let at = world.at(&Row::Group(0));
         let opened = world.panel.open_menu(Some(at)).unwrap();
-        let Some(Effect::Menu(json)) = opened.first() else {
-            panic!("no menu");
-        };
-        let effects = world.panel.run_menu(&path_of(json, "Collapse"));
+        assert_eq!(opened.first(), Some(&Effect::MenuOpened), "no menu");
+        let json = world.panel.menu_rows().unwrap();
+        let effects = world.panel.run_menu(&path_of(&json, "Collapse"));
         world.carry_out(effects);
         assert!(world.saved.as_ref().unwrap().groups[0].collapsed);
         let at = world.at(&Row::Group(0));
         let opened = world.panel.open_menu(Some(at)).unwrap();
-        let Some(Effect::Menu(json)) = opened.first() else {
-            panic!("no menu");
-        };
-        let effects = world.panel.run_menu(&path_of(json, "Expand"));
+        assert_eq!(opened.first(), Some(&Effect::MenuOpened), "no menu");
+        let json = world.panel.menu_rows().unwrap();
+        let effects = world.panel.run_menu(&path_of(&json, "Expand"));
         world.carry_out(effects);
         assert!(!world.saved.as_ref().unwrap().groups[0].collapsed);
     }
@@ -2513,10 +2505,9 @@ mod tests {
     fn the_panel_menu_shows_hidden_places() {
         let mut world = world();
         let opened = world.panel.open_menu(None).unwrap();
-        let Some(Effect::Menu(json)) = opened.first() else {
-            panic!("no menu");
-        };
-        let effects = world.panel.run_menu(&path_of(json, "Show hidden places"));
+        assert_eq!(opened.first(), Some(&Effect::MenuOpened), "no menu");
+        let json = world.panel.menu_rows().unwrap();
+        let effects = world.panel.run_menu(&path_of(&json, "Show hidden places"));
         assert!(effects.contains(&Effect::ShowHidden(true)), "{effects:?}");
     }
 
@@ -2678,10 +2669,13 @@ mod tests {
 
     fn choose_on_empty_space(world: &mut World, label: &str) {
         let opened = world.panel.open_menu(None).unwrap();
-        let Some(Effect::Menu(json)) = opened.first() else {
-            panic!("no menu in {opened:?}");
-        };
-        let effects = world.panel.run_menu(&path_of(json, label));
+        assert_eq!(
+            opened.first(),
+            Some(&Effect::MenuOpened),
+            "no menu in {opened:?}"
+        );
+        let json = world.panel.menu_rows().unwrap();
+        let effects = world.panel.run_menu(&path_of(&json, label));
         world.carry_out(effects);
     }
 

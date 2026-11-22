@@ -101,7 +101,7 @@ impl Menu {
 pub fn open(s: &mut Ui, pane: At, x: f32, y: f32, on_selection: bool) {
     let facts = facts(s, pane, on_selection);
     let mut open = OpenMenu::default();
-    if open.open(context_menu(&facts), ()).is_none() {
+    if !open.open(context_menu(&facts), ()) {
         return;
     }
     let rows = open.rows().unwrap_or_default();
@@ -132,7 +132,7 @@ pub fn open_trash(s: &mut Ui, pane: At, x: f32, y: f32) {
         .unwrap_or_default();
     let entries = rustphin_view::menu::trash_actions(!shown.selected_rows().is_empty(), others);
     let mut open = OpenMenu::default();
-    if open.open(entries, ()).is_none() {
+    if !open.open(entries, ()) {
         return;
     }
     let rows = open.rows().unwrap_or_default();
@@ -163,10 +163,7 @@ pub fn open_new(s: &mut Ui, x: f32, y: f32) {
         })
         .collect();
     let mut open = OpenMenu::default();
-    if open
-        .open(rustphin_view::menu::new_menu(&templates), ())
-        .is_none()
-    {
+    if !open.open(rustphin_view::menu::new_menu(&templates), ()) {
         return;
     }
     let rows = open.rows().unwrap_or_default();

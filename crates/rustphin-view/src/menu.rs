@@ -266,56 +266,6 @@ impl<C> MenuEntry<C> {
     }
 }
 
-/// A menu as QML draws it: each entry with its label, key, icon (a Lucide
-/// name or a picture's `file://` address), whether it can be chosen, and
-/// its path ("2" or "3.1") for [`command_at`]. [`OpenMenu`] numbers the paths.
-pub fn to_json<C: Command>(entries: &[MenuEntry<C>]) -> serde_json::Value {
-    json_under(entries, "")
-}
-
-/// [`to_json`] with every path starting `prefix.` (none when empty).
-fn json_under<C: Command>(entries: &[MenuEntry<C>], prefix: &str) -> serde_json::Value {
-    fn walk<C: Command>(entries: &[MenuEntry<C>], prefix: &str) -> Vec<serde_json::Value> {
-        entries
-            .iter()
-            .enumerate()
-            .map(|(index, entry)| {
-                let path = if prefix.is_empty() {
-                    index.to_string()
-                } else {
-                    format!("{prefix}.{index}")
-                };
-                match entry {
-                    MenuEntry::Item {
-                        label,
-                        command,
-                        enabled,
-                    } => serde_json::json!({
-                        "kind": "item",
-                        "label": label,
-                        "shortcut": command.shortcut().unwrap_or_default(),
-                        "icon": icon_text(&command.row_icon()),
-                        "enabled": enabled,
-                        "path": path,
-                    }),
-                    MenuEntry::Submenu { label, icon, items } => serde_json::json!({
-                        "kind": "submenu",
-                        "label": label,
-                        "icon": icon.lucide_name(),
-                        "enabled": entry.enabled_choice(),
-                        "path": path,
-                        "items": walk(items, &path),
-                    }),
-                    MenuEntry::Separator => {
-                        serde_json::json!({ "kind": "separator", "path": path })
-                    }
-                }
-            })
-            .collect()
-    }
-    serde_json::Value::Array(walk(entries, prefix))
-}
-
 /// A menu row as an interface draws it: what [`to_json`] says of it, typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DrawnRow {
@@ -413,14 +363,6 @@ pub fn by_path(rows: &[DrawnRow]) -> Vec<MenuEntry<String>> {
         .collect()
 }
 
-/// How a row's icon is named for QML.
-fn icon_text(icon: &RowIcon) -> String {
-    match icon {
-        RowIcon::Symbol(icon) => icon.lucide_name(),
-        RowIcon::Image(path) => rustphin_platform::uri::file_uri(path),
-    }
-}
-
 /// The command at `path` ("2", "3.1") of a menu, if it can be chosen.
 pub fn command_at<'a, C>(entries: &'a [MenuEntry<C>], path: &str) -> Option<&'a C> {
     let mut entries = entries;
@@ -440,7 +382,7 @@ pub fn command_at<'a, C>(entries: &'a [MenuEntry<C>], path: &str) -> Option<&'a 
 /// (`Ctx`: the row right-clicked, or `()`), until an entry is chosen or
 /// the menu closes (W-131).
 ///
-/// Paths in its JSON carry the menu's number ("4.2.1"), so a choice made
+/// Its rows' paths carry the menu's number ("4.2.1"), so a choice made
 /// in a menu that has since been replaced is not taken for the entry at
 /// the same place in the new one.
 #[derive(Debug, Clone)]
@@ -459,21 +401,19 @@ impl<C, Ctx> Default for OpenMenu<C, Ctx> {
 }
 
 impl<C: Command + Clone, Ctx> OpenMenu<C, Ctx> {
-    /// Opens `entries` for `context`, replacing any menu open, and gives
-    /// the JSON QML draws; `None`, leaving the open menu as it is, when
-    /// there are no entries.
-    pub fn open(&mut self, entries: Vec<MenuEntry<C>>, context: Ctx) -> Option<String> {
+    /// Opens `entries` for `context`, replacing any menu open; false,
+    /// leaving the open menu as it is, when there are no entries.
+    pub fn open(&mut self, entries: Vec<MenuEntry<C>>, context: Ctx) -> bool {
         if entries.is_empty() {
-            return None;
+            return false;
         }
         self.opened = self.opened.wrapping_add(1);
-        let json = json_under(&entries, &self.opened.to_string()).to_string();
         self.shown = Some((self.opened, entries, context));
-        Some(json)
+        true
     }
 
     /// The open menu's rows as an interface draws them, their paths
-    /// carrying the menu's number as the JSON's do.
+    /// carrying the menu's number.
     pub fn rows(&self) -> Option<Vec<DrawnRow>> {
         let (opened, entries, _) = self.shown.as_ref()?;
         Some(drawn(entries, &opened.to_string()))
@@ -937,7 +877,7 @@ pub fn labels<C>(entries: &[MenuEntry<C>]) -> Vec<&str> {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     // That each row shows the command table's key is checked over every
@@ -988,18 +928,17 @@ mod tests {
         })
     }
 
-    /// The icon each submenu row is sent to QML with, by its label.
+    /// The icon each submenu row is drawn with, by its label.
     fn submenu_icons(entries: &[MenuEntry]) -> Vec<(String, String)> {
-        let json = to_json(entries);
-        json.as_array()
-            .unwrap()
-            .iter()
-            .filter(|row| row["kind"] == "submenu")
+        drawn(entries, "")
+            .into_iter()
+            .filter(|row| matches!(row.kind, DrawnKind::Submenu(_)))
             .map(|row| {
-                (
-                    row["label"].as_str().unwrap().to_owned(),
-                    row["icon"].as_str().unwrap_or("").to_owned(),
-                )
+                let icon = match row.icon {
+                    Some(RowIcon::Symbol(icon)) => icon.lucide_name(),
+                    _ => String::new(),
+                };
+                (row.label, icon)
             })
             .collect()
     }
@@ -1507,9 +1446,9 @@ mod tests {
                 ],
             },
         ];
-        let json = to_json(&entries);
-        assert_eq!(json[0]["shortcut"], "Enter");
-        assert_eq!(json[2]["items"][1]["path"], "2.1");
+        let rows = drawn(&entries, "");
+        assert_eq!(rows[0].shortcut, "Enter");
+        assert_eq!(path_of(&rows, "Paste"), "2.1");
         assert_eq!(command_at(&entries, "0"), Some(&MenuCommand::Open));
         assert_eq!(command_at(&entries, "2.0"), Some(&MenuCommand::Copy));
         // Disabled entries, separators and submenus themselves run nothing.
@@ -1520,7 +1459,7 @@ mod tests {
     }
 
     #[test]
-    fn the_drawn_rows_say_what_the_json_says_and_the_keyboard_runs_their_paths() {
+    fn the_drawn_rows_carry_keys_and_paths_and_the_keyboard_runs_them() {
         let entries = vec![
             item("Open", MenuCommand::Open, true),
             MenuEntry::Separator,
@@ -1534,17 +1473,16 @@ mod tests {
             },
         ];
         let mut menu: OpenMenu<MenuCommand> = OpenMenu::default();
-        let json: serde_json::Value =
-            serde_json::from_str(&menu.open(entries, ()).unwrap()).unwrap();
+        assert!(menu.open(entries, ()));
         let rows = menu.rows().unwrap();
         assert_eq!(rows[0].label, "Open");
-        assert_eq!(rows[0].shortcut, json[0]["shortcut"]);
-        assert_eq!(rows[0].path, json[0]["path"]);
+        assert_eq!(rows[0].shortcut, "Enter");
+        assert_eq!(rows[0].path, "1.0", "the menu's number first");
         assert_eq!(rows[1].kind, DrawnKind::Separator);
         let DrawnKind::Submenu(items) = &rows[2].kind else {
             panic!("a submenu");
         };
-        assert_eq!(items[1].path, json[2]["items"][1]["path"]);
+        assert_eq!(items[1].path, "1.2.1");
         assert!(rows[2].enabled && !items[1].enabled);
         // Down, then Enter opens the submenu; Enter runs Copy by its path.
         let keys = by_path(&rows);
@@ -1565,36 +1503,33 @@ mod tests {
         }
     }
 
-    /// The path QML reports for the row labelled `label` of `json`.
-    fn path_of(json: &str, label: &str) -> String {
-        fn find(rows: &serde_json::Value, label: &str) -> Option<String> {
-            rows.as_array()?.iter().find_map(|row| {
-                if row["label"] == label {
-                    row["path"].as_str().map(str::to_owned)
-                } else {
-                    find(&row["items"], label)
-                }
+    /// The path of the row labelled `label`, submenus included.
+    pub(crate) fn path_of(rows: &[DrawnRow], label: &str) -> String {
+        fn find(rows: &[DrawnRow], label: &str) -> Option<String> {
+            rows.iter().find_map(|row| match &row.kind {
+                _ if row.label == label => Some(row.path.clone()),
+                DrawnKind::Submenu(items) => find(items, label),
+                _ => None,
             })
         }
-        find(&serde_json::from_str(json).unwrap(), label).unwrap()
+        find(rows, label).unwrap()
     }
 
     #[test]
     fn an_open_menu_gives_its_choice_and_context_once() {
         let mut menu = OpenMenu::default();
-        let json = menu
-            .open(
-                vec![
-                    item("Open", MenuCommand::Open, true),
-                    MenuEntry::Submenu {
-                        label: "Edit".into(),
-                        icon: crate::icons::Icon::Pencil,
-                        items: vec![item("Copy", MenuCommand::Copy, true)],
-                    },
-                ],
-                "row 3",
-            )
-            .unwrap();
+        assert!(menu.open(
+            vec![
+                item("Open", MenuCommand::Open, true),
+                MenuEntry::Submenu {
+                    label: "Edit".into(),
+                    icon: crate::icons::Icon::Pencil,
+                    items: vec![item("Copy", MenuCommand::Copy, true)],
+                },
+            ],
+            "row 3",
+        ));
+        let json = menu.rows().unwrap();
         let copy = path_of(&json, "Copy");
         assert_eq!(menu.choose(&copy), Some((MenuCommand::Copy, "row 3")));
         assert!(!menu.is_open());
@@ -1604,12 +1539,10 @@ mod tests {
     #[test]
     fn a_choice_from_a_replaced_menu_is_not_taken_from_the_new_one() {
         let mut menu = OpenMenu::default();
-        let first = menu
-            .open(vec![item("Open", MenuCommand::Open, true)], 1)
-            .unwrap();
-        let second = menu
-            .open(vec![item("Cut", MenuCommand::Cut, true)], 2)
-            .unwrap();
+        assert!(menu.open(vec![item("Open", MenuCommand::Open, true)], 1));
+        let first = menu.rows().unwrap();
+        assert!(menu.open(vec![item("Cut", MenuCommand::Cut, true)], 2));
+        let second = menu.rows().unwrap();
         assert_eq!(menu.choose(&path_of(&first, "Open")), None);
         assert!(menu.is_open());
         assert_eq!(
@@ -1621,14 +1554,13 @@ mod tests {
     #[test]
     fn closing_without_choosing_forgets_the_menu() {
         let mut menu = OpenMenu::default();
-        let json = menu
-            .open(vec![item("Open", MenuCommand::Open, true)], ())
-            .unwrap();
+        assert!(menu.open(vec![item("Open", MenuCommand::Open, true)], ()));
+        let json = menu.rows().unwrap();
         menu.close();
         assert!(!menu.is_open());
         assert_eq!(menu.choose(&path_of(&json, "Open")), None);
         // Nothing to offer opens nothing.
-        assert_eq!(menu.open(Vec::new(), ()), None);
+        assert!(!menu.open(Vec::new(), ()));
         assert!(!menu.is_open());
     }
 
@@ -1643,9 +1575,11 @@ mod tests {
                 items: vec![item("Copy", MenuCommand::Copy, true)],
             },
         ];
-        let json = menu.open(entries.clone(), ()).unwrap();
+        assert!(menu.open(entries.clone(), ()));
+        let json = menu.rows().unwrap();
         assert_eq!(menu.choose(&path_of(&json, "Paste")), None);
-        let json = menu.open(entries, ()).unwrap();
+        assert!(menu.open(entries, ()));
+        let json = menu.rows().unwrap();
         assert_eq!(menu.choose(&path_of(&json, "Edit")), None);
     }
 }
