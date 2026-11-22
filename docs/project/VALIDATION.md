@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-22 — W-189 research: how fast folder sizes can be
+- **Phase:** 6 Implement (plan only)
+- **Result:** measured; nothing built
+- **Evidence:** a throwaway C walker over system and build folders, read-only, warm cache, medians of three (the table in FOLDER_SIZES_PLAN.md): 16 threads with large folders split took 44–117 ms where one thread over full paths took 567–1,379 ms, every method agreeing on files and bytes. Dolphin's worker read at its source.
+- **Not verified:** cold cache, ext4, spinning disks, network filesystems, frame times while counting, the same in Rust.
+- **Waiver:** none
+- **Follow-up:** the maintainer's approval of the plan.
+
 ### 2026-11-22 — W-188 Details columns chosen in Settings
 - **Phase:** 6 Implement
 - **Result:** pass

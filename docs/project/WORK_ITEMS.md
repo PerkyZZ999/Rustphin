@@ -32,7 +32,7 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 - [ ] W-186 — An element with `role("text")` and a label has no accessible name over AT-SPI (seen on the preview's footer, fixed there). Five other uses are in `drive_view` and Settings, not yet read over AT-SPI.
 - [x] W-187 — Details view reads Name, Type, Size, Modified (the maintainer, 2026-11-22), Type now showing at the default window's width; and the Settings switches for those columns reach the panes again (broken on RUNE: `Columns::within` was never called).
 - [x] W-188 — Details columns chosen in Settings, Views: add, remove, reorder; Created, Accessed, Permissions, Owner and Group added (R-024, the maintainer's request of 2026-11-22: "go for it"). With it: cells line up with their headings; detail batches are shared between snapshots; freed large blocks go back to the system (R-102).
-- [ ] W-189 — Folder sizes in the Size column: research, measurements and a plan for the maintainer's approval (2026-11-22); not built before that.
+- [ ] W-189 — Folder sizes in the Size column: research, measurements and a plan (FOLDER_SIZES_PLAN.md, done 2026-11-22); open: the maintainer's approval, then the build.
 - [ ] W-179 — S14 packaging: `packaging/arch/PKGBUILD` (`rustphin-git`) and `assets/org.rustphin.Rustphin.service` written 2026-11-22; built with makepkg from the local repository (VALIDATION.md). Open: installing the package and running it (the maintainer's step, with the AUR).
 - [x] W-180 — S15 service menus (SERVICE_MENUS_PLAN.md, R-022, approved as D-044, corrected as D-045):
   - [x] W-180a — finding, parsing and matching, with fixtures and the `service_menu` fuzz target (2026-11-22).

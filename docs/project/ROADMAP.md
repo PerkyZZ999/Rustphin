@@ -287,6 +287,10 @@ QUICK_PREVIEW_PLAN.md with mockup 42, approved as written on 2026-11-22
 (D-044): S15 is built first, then S16. Both were built on 2026-11-22 (W-180,
 W-181; R-023 has one criterion open on W-185).
 
+**Asked during the trial (2026-11-22):** details columns chosen in Settings
+(R-024, built as W-188), and folder sizes in the Size column, researched in
+FOLDER_SIZES_PLAN.md (W-189), which waits for the maintainer's approval.
+
 **Later (v0.3.0 and after, as suggested on 2026-11-15, not yet planned):** search
 by name then by content through Baloo and the information panel (v0.3.0; tags,
 ratings and comments are not wanted, D-041); translations, the light theme, browsing inside archives, native
