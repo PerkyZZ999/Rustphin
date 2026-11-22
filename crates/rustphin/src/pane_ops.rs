@@ -142,10 +142,10 @@ pub fn finish_rename(s: &mut Ui, at: At, apply: bool) {
         return;
     };
     let unchanged = typed.is_empty() || typed == display_name(&old);
-    let path = pane.state().entry_path(&old).or_else(|| {
-        pane.location()
-            .map(|folder| folder.join(std::ffi::OsStr::new(&*display_name(&old))))
-    });
+    let path = pane
+        .state()
+        .entry_path(&old)
+        .or_else(|| pane.location().map(|folder| in_folder(&folder, &old)));
     if let Some(path) = path.filter(|_| apply && !unchanged) {
         pane.state_mut()
             .select_when_seen(typed.clone().into_bytes(), false);
@@ -157,6 +157,12 @@ pub fn finish_rename(s: &mut Ui, at: At, apply: bool) {
             admin,
         );
     }
+}
+
+/// The entry called `name` (its bytes) in `folder`.
+fn in_folder(folder: &std::path::Path, name: &[u8]) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt as _;
+    folder.join(std::ffi::OsStr::from_bytes(name))
 }
 
 /// Puts the selected entries on the clipboard; `cut` moves them on paste.
@@ -416,4 +422,16 @@ pub fn copy_location(s: &mut Ui) {
         format!("Copied the location of \u{201c}{name}\u{201d}."),
         false,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    /// A name that is not UTF-8 keeps its bytes: renaming it must not ask
+    /// for a path spelled with replacement characters (AGENTS.md).
+    #[test]
+    fn an_entry_s_path_keeps_its_name_s_bytes() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let path = super::in_folder(std::path::Path::new("/srv"), b"caf\xe9.txt");
+        assert_eq!(path.as_os_str().as_bytes(), b"/srv/caf\xe9.txt");
+    }
 }
