@@ -4,6 +4,9 @@
 //! rows; with `RUSTPHIN_SCROLL_BENCH` the list also scrolls itself once a
 //! folder of more than 1,000 entries has loaded, and every 1,200 frames a
 //! "scroll benchmark result" line gives `rustphin_view::pane::frame_report`'s
+//! verdict. With `RUSTPHIN_MOTION_BENCH` (MOTION_PLAN.md) the window instead
+//! switches the view and the sort order every second on such a folder, each
+//! change animated, and a "motion benchmark result" line gives the same
 //! verdict. Lines go to stderr, as the Qt app writes them.
 
 use std::{
@@ -12,7 +15,12 @@ use std::{
 };
 
 use rune::{Runtime, Spring, Tx};
-use rustphin_view::pane::frame_report;
+use rustphin_core::SortKey;
+use rustphin_view::{
+    commands::{Action, PaneCommand},
+    layout::ViewMode,
+    pane::frame_report,
+};
 
 use crate::app::Ui;
 
@@ -28,64 +36,100 @@ pub struct Measure {
     pub frame_log: bool,
     /// Scroll the list by itself and log the frame verdict.
     pub scroll_bench: bool,
+    /// Switch the view and the sort order by itself and log the verdict.
+    pub motion_bench: bool,
     glide: Cell<u32>,
     next_glide: Cell<f64>,
-    frames: RefCell<Vec<Instant>>,
+    last_frame: Cell<Option<Instant>>,
+    intervals: RefCell<Vec<f64>>,
 }
 
 impl Measure {
     /// What the environment asks to measure.
     pub fn from_env() -> Self {
         let scroll_bench = std::env::var_os("RUSTPHIN_SCROLL_BENCH").is_some();
+        let motion_bench = std::env::var_os("RUSTPHIN_MOTION_BENCH").is_some();
         Self {
-            frame_log: scroll_bench || std::env::var_os("RUSTPHIN_FRAME_LOG").is_some(),
+            frame_log: scroll_bench
+                || motion_bench
+                || std::env::var_os("RUSTPHIN_FRAME_LOG").is_some(),
             scroll_bench,
+            motion_bench,
             ..Self::default()
         }
     }
 
     /// Keeps the benchmark's list (the active pane's, keyed `list`) moving: a glide of a second, retargeted
     /// before it ends, so the list never rests.
-    pub fn poll(&self, clock: f64, loaded_rows: Option<usize>, list: &str, tx: &mut Tx) {
-        if !self.scroll_bench || clock < self.next_glide.get() {
-            return;
+    /// For the motion benchmark, gives the change the window makes next.
+    pub fn poll(
+        &self,
+        clock: f64,
+        loaded_rows: Option<usize>,
+        list: &str,
+        tx: &mut Tx,
+    ) -> Option<Action> {
+        if !(self.scroll_bench || self.motion_bench) || clock < self.next_glide.get() {
+            return None;
         }
-        if loaded_rows.is_some_and(|rows| rows > 1000) {
-            let glide = self.glide.get() + 1;
-            self.glide.set(glide);
-            self.next_glide.set(clock + 1.0);
-            tx.scroll_to_with(list, 0.0, glide as f32 * BENCH_SPEED, Spring::new(1.2, 0.0));
-            tx.wake_after(std::time::Duration::from_secs(1));
+        if !loaded_rows.is_some_and(|rows| rows > 1000) {
+            return None;
         }
+        let glide = self.glide.get() + 1;
+        self.glide.set(glide);
+        self.next_glide.set(clock + 1.0);
+        tx.wake_after(std::time::Duration::from_secs(1));
+        if self.motion_bench {
+            return Some(Action::Pane(motion_step(glide)));
+        }
+        tx.scroll_to_with(list, 0.0, glide as f32 * BENCH_SPEED, Spring::new(1.2, 0.0));
+        None
     }
 
     /// A frame reached the screen at `at`: counts its interval for the
     /// benchmark.
     fn frame_drawn(&self, at: Instant) {
-        if !self.scroll_bench || self.glide.get() == 0 {
+        if !(self.scroll_bench || self.motion_bench) || self.glide.get() == 0 {
             return;
         }
-        let mut frames = self.frames.borrow_mut();
-        // An idle gap is not a dropped frame: count again from here.
-        if frames
-            .last()
-            .is_some_and(|last| at.duration_since(*last).as_millis() > 250)
-        {
-            frames.clear();
+        // An idle gap (the list at rest between motions) is not a dropped
+        // frame: it is left out.
+        let last = self.last_frame.replace(Some(at));
+        let Some(gap) = last.map(|last| at.duration_since(last).as_secs_f64() * 1e3) else {
+            return;
+        };
+        if gap > 250.0 {
+            return;
         }
-        frames.push(at);
-        if frames.len() == BENCH_FRAMES + 1 {
-            let intervals: Vec<f64> = frames
-                .windows(2)
-                .map(|pair| (pair[1] - pair[0]).as_secs_f64() * 1e3)
-                .collect();
+        let mut intervals = self.intervals.borrow_mut();
+        intervals.push(gap);
+        if intervals.len() == BENCH_FRAMES {
             eprintln!(
-                "rustphin: scroll benchmark result: {}",
+                "rustphin: {} benchmark result: {}",
+                if self.motion_bench {
+                    "motion"
+                } else {
+                    "scroll"
+                },
                 frame_report(&intervals)
             );
-            frames.clear();
+            intervals.clear();
         }
     }
+}
+
+/// The motion benchmark's change number `step`: the three views and the
+/// four sort orders in turn.
+fn motion_step(step: u32) -> PaneCommand {
+    const STEPS: [PaneCommand; 6] = [
+        PaneCommand::Show(ViewMode::Icons),
+        PaneCommand::SortBy(SortKey::Size),
+        PaneCommand::Show(ViewMode::Compact),
+        PaneCommand::SortBy(SortKey::Modified),
+        PaneCommand::Show(ViewMode::Details),
+        PaneCommand::SortBy(SortKey::Name),
+    ];
+    STEPS[step as usize % STEPS.len()]
 }
 
 /// After a frame reaches the screen: logs the first entries of a listing.

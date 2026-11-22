@@ -531,7 +531,9 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         tx.copy(words);
     }
     let list = s.pane().list_key().to_owned();
-    s.measure.poll(clock, s.pane().loaded_rows(), &list, tx);
+    if let Some(action) = s.measure.poll(clock, s.pane().loaded_rows(), &list, tx) {
+        crate::commands::run(s, action, tx);
+    }
     posted = crate::places::follow(s, s.pane().location());
     changed |= posted;
     if s.desktop.take_events() {
