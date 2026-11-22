@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.rustphin.Rustphin
+Exec=/usr/bin/rustphin --background

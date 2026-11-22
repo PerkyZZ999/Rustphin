@@ -1,0 +1,76 @@
+# Arch Linux package of Rustphin from its git repository (S14, L-012).
+# Build: makepkg -si (in this folder). Publishing to the AUR is the
+# maintainer's step.
+#
+# FileManager1 (other applications' "Show in folder") is not claimed here:
+# Dolphin and other file managers ship that service too, and which one
+# answers is each user's choice. To make Rustphin answer it, copy
+# /usr/share/doc/rustphin/org.freedesktop.FileManager1.service to
+# ~/.local/share/dbus-1/services/.
+
+pkgname=rustphin-git
+_pkgname=rustphin
+pkgver=0.1.0.r0.g0000000
+pkgrel=1
+pkgdesc='A file manager for KDE Plasma on Wayland, written in Rust'
+arch=('x86_64')
+url='https://github.com/PerkyZZ999/Rustphin'
+license=('GPL-3.0-or-later')
+# Wayland, Vulkan and xkbcommon are opened at run time, not linked.
+depends=('glibc' 'gcc-libs' 'libarchive' 'wayland' 'libxkbcommon' 'vulkan-icd-loader')
+makedepends=('cargo' 'git')
+optdepends=(
+  'kio-fuse: remote folders (sftp, smb, …)'
+  'kio-admin: administrator mode'
+  '7zip: archives libarchive cannot read (encrypted 7z, RAR, ARJ…)'
+  'unrar: RAR archives when 7-Zip is not installed'
+)
+provides=("$_pkgname")
+conflicts=("$_pkgname")
+# makepkg's LTO flags break the C code some dependencies build.
+options=('!lto')
+source=("$_pkgname::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$_pkgname"
+  git describe --long --tags --abbrev=7 | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+}
+
+prepare() {
+  cd "$_pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$_pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release --package rustphin
+}
+
+check() {
+  cd "$_pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  # The core's tests: the interface's need a Wayland session.
+  cargo test --frozen --release --package rustphin-core --lib
+}
+
+package() {
+  cd "$_pkgname"
+  install -Dm755 target/release/rustphin "$pkgdir/usr/bin/rustphin"
+  install -Dm644 assets/rustphin.desktop "$pkgdir/usr/share/applications/rustphin.desktop"
+  install -Dm644 assets/rustphin.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/rustphin.svg"
+  for icon in assets/icons/hicolor/*/apps/rustphin.png; do
+    install -Dm644 "$icon" "$pkgdir/usr/share/${icon#assets/}"
+  done
+  install -Dm644 assets/org.rustphin.Rustphin.service \
+    "$pkgdir/usr/share/dbus-1/services/org.rustphin.Rustphin.service"
+  printf '[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=/usr/bin/rustphin --background\n' |
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/doc/rustphin/org.freedesktop.FileManager1.service"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/rustphin/README.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 crates/rustphin/icons/LICENSE-LUCIDE "$pkgdir/usr/share/licenses/$pkgname/LICENSE-LUCIDE"
+  install -Dm644 crates/rustphin/fonts/OFL-*.txt -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
