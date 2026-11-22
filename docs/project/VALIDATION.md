@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-22 — W-180a (step 2) Service menus: finding, parsing, matching
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** fixtures shaped as the six installed menus and the rules of SERVICE_MENUS_PLAN.md's table; `a_relative_program_is_refused` found that `run/` passed as a bare name before the commit. 28 hand mutations of the rules (aliases, parents, wildcards, exclusions, every kind, the three count keys, protocols, the executable bit, first name wins, kservices5's filter, English names, escapes, priority, submenu, separators, the relative-program and program-count refusals, the content check): each fails a test.
+- **Fuzzing:** `service_menu`, 120 s on `nightly-2026-11-03` with the recipe's limits and seed: 1,612,031 runs, no finding. `rust-tc fuzz` itself failed first: its `nightly` is 1.97, below the minimum; no toolchain was changed.
+- **Correction to D-045's context:** KIO 6.32 reads types from `ServiceTypes` only, so Dolphin does not show the installed Install Font menu either, and by KIO alone five of the six would be offered. `X-KDE-ServiceTypes` is read as the one addition, so that all six work as the maintainer chose.
+- **Not verified:** the installed menus themselves in the window (W-180d).
+- **Waiver:** none
+- **Follow-up:** W-180b.
+
 ### 2026-11-22 — W-180a (step 1) A list code inside an Exec argument
 - **Phase:** 6 Implement
 - **Result:** pass

@@ -23,6 +23,7 @@ pub mod places;
 pub mod process;
 pub mod properties;
 pub mod remote;
+pub mod service_menus;
 pub mod templates;
 pub mod terminal;
 pub mod thumbnails;

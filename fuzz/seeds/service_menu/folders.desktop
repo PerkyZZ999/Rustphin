@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Service
+MimeType=inode/directory;
+Actions=a;_SEPARATOR_;b;
+X-KDE-Submenu=Tools
+
+[Desktop Action a]
+Name=Open Here
+Exec=term --dir=%F
+
+[Desktop Action b]
+Name=Count\sLines
+Exec=count %f

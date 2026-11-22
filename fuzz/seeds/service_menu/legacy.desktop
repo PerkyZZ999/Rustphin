@@ -1,0 +1,8 @@
+[Desktop Entry]
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin,font/otf
+Actions=install
+X-KDE-RequiredNumberOfUrls=1,2
+X-KDE-Protocol=!trash
+[Desktop Action install]
+Name=Install...
+Exec="run it" %U

@@ -671,7 +671,7 @@ fn merge_mimeapps(text: &str, index: &mut Associations) {
     }
 }
 
-fn merge_subclasses(text: &str, parents: &mut HashMap<String, Vec<String>>) {
+pub(crate) fn merge_subclasses(text: &str, parents: &mut HashMap<String, Vec<String>>) {
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {

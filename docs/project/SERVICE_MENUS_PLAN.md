@@ -35,7 +35,7 @@ Connect's) are not service menus and cannot be loaded.
 | Key | Meaning | Rustphin, as KIO 6.32 unless said |
 |---|---|---|
 | `MimeType` | the types it applies to | every selected entry must match one |
-| `X-KDE-ServiceTypes`, `ServiceTypes` | the older place for types | used when `MimeType` is empty, less `KonqPopupMenu/Plugin`; neither: not offered |
+| `ServiceTypes`, `X-KDE-ServiceTypes` | the older place for types | used when `MimeType` is empty, less `KonqPopupMenu/Plugin`; neither: not offered. `X-KDE-ServiceTypes` is the one addition to KIO, which reads only `ServiceTypes`: Plasma's own Install Font uses it, and the maintainer chose for all six installed menus to work (D-045) |
 | a type | exact, a parent in the MIME database, `group/*`, `all/all` (anything), `all/allfiles`, `allfiles`, `application/octet-stream` (any file) | honoured |
 | `ExcludeServiceTypes` | types it never applies to | no selected entry may match one |
 | `Actions=a;b;` and `[Desktop Action a]` with `Name`, `Icon`, `Exec` | the actions; `_SEPARATOR_` between groups | one item each; names in English, as the rest of Rustphin |
@@ -44,7 +44,8 @@ Connect's) are not service menus and cannot be loaded.
 | `X-KDE-RequiredNumberOfUrls`, `X-KDE-MinNumberOfUrls`, `X-KDE-MaxNumberOfUrls` | how many entries | honoured |
 | `X-KDE-Protocol` (`!` excludes), `X-KDE-Protocols` | URL schemes | offered when `file` passes |
 | `X-KDE-AuthorizeAction` | a Kiosk check, allowed unless an administrator locked it | offered (Kiosk itself is not read) |
-| `Exec` with `%f %F %u %U %i %c %k` | the command | `apps::command_lines`: never a shell (KIO may use one) |
+| `Exec` with `%f %F %u %U %c %k` (`%i` is dropped, as in Open with) | the command | `apps::command_lines`: never a shell (KIO may use one); started in the first file's folder, so a program named by a relative path is refused; at most 500 programs for one choice |
+| a selected file whose name tells no type | KIO reads its content | `mime::by_content`: a program, a script or plain text from the first 4 KiB |
 
 A folder's `.directory` actions are not read: browsing to a folder would then
 decide what programs the menu offers.

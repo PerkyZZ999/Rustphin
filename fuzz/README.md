@@ -9,6 +9,7 @@ rust-tc fuzz desktop
 rust-tc fuzz images
 rust-tc fuzz admin_entry
 rust-tc fuzz archive_entry
+rust-tc fuzz service_menu
 ```
 
 Each campaign defaults to 30 seconds after compilation, a 4,096-byte input
@@ -42,6 +43,10 @@ optional second argument changes the campaign duration, for example
   go to libarchive in the application; this target does not fuzz it.
   Seeds: a plain name with a climbing link target, a name with `..`, a ZIP
   and a TAR.
+- `service_menu`: KDE service menu files (W-180a, R-022). An accepted menu has
+  at most 100 rows and names without control characters; the commands built
+  for its actions (never started) name an absolute or a bare program and hold
+  no NUL. Seeds: a menu for folders and one in the older service-type form.
 
 Reviewed starting inputs live in `seeds/`. The command copies them into the
 ignored mutable `corpus/`; libFuzzer discoveries and crashes stay in ignored

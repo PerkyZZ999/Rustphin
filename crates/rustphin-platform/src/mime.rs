@@ -1,7 +1,8 @@
 //! File types from the shared MIME database, by file name.
 //!
-//! Only names are examined. Reading file contents to tell types apart is left
-//! for later; a name with no known pattern is reported as generic data.
+//! A name with no known pattern is reported as generic data. Where that is
+//! not enough (service menus), [`by_content`] tells a program, a script or
+//! plain text from the file's first bytes.
 
 use std::{
     collections::HashMap,
@@ -154,6 +155,56 @@ fn read_comment(mime_dir: &Path, mime: &str) -> Option<String> {
     Some(text)
 }
 
+/// How much of a file is looked at to tell its type by content.
+const SNIFFED_BYTES: u64 = 4096;
+
+/// The type of the file at `path` by what it starts with, for one whose
+/// name tells nothing ([`UNKNOWN`]): a program, a script or plain text, as
+/// KDE tells them. Reads at most 4 KiB; a pipe or a device is never read.
+/// Call it off the UI thread.
+pub fn by_content(path: &Path) -> &'static str {
+    use std::{
+        io::Read as _,
+        os::unix::fs::{MetadataExt as _, OpenOptionsExt as _},
+    };
+    let flags = rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::NOCTTY;
+    let Ok(flags) = i32::try_from(flags.bits()) else {
+        return UNKNOWN;
+    };
+    let Ok(file) = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(flags)
+        .open(path)
+    else {
+        return UNKNOWN;
+    };
+    let Ok(facts) = file.metadata() else {
+        return UNKNOWN;
+    };
+    if !facts.is_file() {
+        return UNKNOWN;
+    }
+    let mut head = Vec::new();
+    if file.take(SNIFFED_BYTES).read_to_end(&mut head).is_err() {
+        return UNKNOWN;
+    }
+    if head.starts_with(b"\x7fELF") && facts.mode() & 0o111 != 0 {
+        return "application/x-executable";
+    }
+    let text = !head.is_empty()
+        && !head.contains(&0)
+        && match std::str::from_utf8(&head) {
+            Ok(_) => true,
+            // Cut inside a character at the end of what was read.
+            Err(error) => error.error_len().is_none() && head.len() as u64 == SNIFFED_BYTES,
+        };
+    match text {
+        true if head.starts_with(b"#!") => "text/x-shellscript",
+        true => "text/plain",
+        false => UNKNOWN,
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -186,6 +237,34 @@ mod tests {
         .unwrap();
         let db = MimeDb::load(&[dir.path().to_path_buf()]);
         (dir, db)
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)] // a test
+    fn a_file_whose_name_tells_nothing_is_told_by_its_content() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let told = |name: &str, bytes: &[u8], mode: u32| {
+            let path = dir.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+            by_content(&path)
+        };
+        let mut cut = vec![b'a'; 4095];
+        cut.extend("\u{e9}t\u{e9}".as_bytes());
+
+        assert_eq!(
+            told("program", b"\x7fELF\0\0", 0o755),
+            "application/x-executable"
+        );
+        assert_eq!(told("library", b"\x7fELF\0\0", 0o644), UNKNOWN);
+        assert_eq!(told("script", b"#!/bin/sh\n", 0o644), "text/x-shellscript");
+        assert_eq!(told("README", b"Read me\n", 0o644), "text/plain");
+        assert_eq!(told("long", &cut, 0o644), "text/plain");
+        assert_eq!(told("data", b"ab\0cd", 0o644), UNKNOWN);
+        assert_eq!(told("latin", b"caf\xe9", 0o644), UNKNOWN);
+        assert_eq!(told("empty", b"", 0o644), UNKNOWN);
+        assert_eq!(by_content(dir.path()), UNKNOWN);
     }
 
     #[test]

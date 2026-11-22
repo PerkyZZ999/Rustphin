@@ -28,7 +28,7 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 - [x] W-182 — Every test gets a throwaway home, runtime folder and bus address from the runner (2026-11-22): fixing the settings fallback alone had left tests writing thumbnail markers into the real home.
 - [ ] W-179 — S14 packaging: `packaging/arch/PKGBUILD` (`rustphin-git`) and `assets/org.rustphin.Rustphin.service` written 2026-11-22; built with makepkg from the local repository (VALIDATION.md). Open: installing the package and running it (the maintainer's step, with the AUR).
 - [ ] W-180 — S15 service menus (SERVICE_MENUS_PLAN.md, R-022, approved as D-044, corrected as D-045):
-  - [ ] W-180a — finding, parsing and matching, with fixtures and the `service_menu` fuzz target.
+  - [x] W-180a — finding, parsing and matching, with fixtures and the `service_menu` fuzz target (2026-11-22).
   - [ ] W-180b — placement in the context menu and the palette; launching.
   - [ ] W-180c — Settings › Context menu and the saved switches.
   - [ ] W-180d — scenarios SM1–SM4 and the documents.
