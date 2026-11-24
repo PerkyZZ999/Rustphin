@@ -20,6 +20,7 @@
 
 ## Open loops
 - Task: W-205: the first commit of a 500,000-entry folder takes 20–37 ms on the UI thread (R-101).
+- Task: W-210, after the trial: upgrade RUNE, which now takes Wayland file drops itself (drags out still Rustphin's), with W-185.
 - Task: W-185: a symbol in a file name or previewed text stops the UI thread 266–308 ms once per process (RUNE's font loading); R-101's 16 ms criterion and R-023's fourth are open on it. The choices are in FONT_LOADING_PLAN.md, for the maintainer after the trial.
 - Task: R-101 on Qt: per-task times on the Qt thread are not measured separately (only through dropped frames, all views now measured, W-150); nothing measured on a physical display.
 - Task: `rust-tc fuzz` uses `cargo +nightly`, and that toolchain (1.97) is below the 1.100 minimum. The installed `nightly-2026-11-03` (1.101) runs campaigns (`cargo +nightly-2026-11-03 fuzz run …` with the recipe's arguments; W-180a ran `service_menu` so). All seven targets ran 40 seconds each on 2026-11-22 without a finding.

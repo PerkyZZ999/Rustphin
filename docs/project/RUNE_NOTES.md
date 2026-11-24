@@ -62,7 +62,8 @@ Confirmed in the source at `c6df83fe`:
 
 1. **Files dropped in from other applications:** none on Wayland. Rune only
    consumes winit's `DroppedFile`, and the winit fork has no `wl_data_device`
-   on Wayland (X11 only).
+   on Wayland (X11 only). Fixed upstream on `dev` at `1680ee54e` (2026-11-24,
+   anomalyco/rune#171), after the pinned revision: W-210.
 2. **Dragging files out to other applications:** macOS and Windows only
    (`drag_out::SUPPORTED`).
 3. **Blur behind the window:** Rune never asks for it. The winit fork has
