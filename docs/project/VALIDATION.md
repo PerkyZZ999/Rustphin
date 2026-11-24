@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-24 — W-194's tab-behind test made deterministic
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Seen:** `a_tab_behind_counts_only_once_it_is_shown` failed once under `rust-tc doctor` (3500 bytes counted where 1500 were kept) with no code changed; 40 runs alone passed.
+- **Cause:** the test opened a tab and started a copy before any poll, and the poll is what marks the tab behind hidden; `until_said` returns at once when the words already show. The window polls in the turn a tab changes, so the product does not do this (inferred from the code, not measured).
+- **Fix:** the test polls after opening the tab. Still killed by a tab never marked hidden; 0 failures in 6 full parallel runs.
+- **Gate:** `rust-tc doctor` PASS.
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-22 — W-206 to W-209 replayed and installed
 - **Phase:** 7 Validate
 - **Result:** pass

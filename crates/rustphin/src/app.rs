@@ -1899,6 +1899,11 @@ mod tests {
         let folder = dir.path().to_owned();
         rt.update(move |s, _| s.open_tab(folder, Vec::new()));
         assert_ne!(rt.state.tabs.active_at(), behind, "the new tab is in front");
+        // The window polls in the turn a tab changes, which tells the tab
+        // behind it is hidden; `until_said` may return without polling.
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
         until_said(&mut rt, "1.5 KiB");
         let from = tempfile::tempdir().unwrap();
         fs::write(from.path().join("more"), [0; 2000]).unwrap();
