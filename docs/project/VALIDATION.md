@@ -1,5 +1,16 @@
 # Validation evidence
 
+### 2026-11-27 — W-216 Open with hands the application the file's path
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Cause:** for `%u` and `%U` Rustphin passed `file://` URIs. MarkText's entry (`--no-sandbox %U`, an AppImage) takes no URI and opened a new document. KIO passes a local file's path for those codes (`KRunMX2::subst`: `url.isLocalFile()` with no query or fragment gives `toLocalFile()`).
+- **Fix:** `apps::command_lines` passes the path for every file code, alone or inside an argument; service menus share it.
+- **Tests:** three `Exec` tests now expect paths for `%u` and `%U` (non-UTF-8 bytes and `100%` included); all three failed before the fix.
+- **Gate:** `rust-tc doctor` PASS.
+- **Not verified here:** MarkText itself (the maintainer's application); on screen with a stand-in application in the replay.
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-27 — W-215 Scroll bars on the list and the places panel
 - **Phase:** 6 Implement
 - **Result:** pass

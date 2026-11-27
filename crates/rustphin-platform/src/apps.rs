@@ -16,8 +16,6 @@ use std::{
 
 use thiserror::Error;
 
-use crate::uri;
-
 /// Largest desktop file that is read. Anything bigger is treated as unreadable.
 const MAX_DESKTOP_BYTES: u64 = 1_048_576;
 /// How many desktop files are indexed. The rest are ignored.
@@ -783,14 +781,10 @@ fn expand(
     let mut argv = Vec::new();
     for token in tokens {
         match token.as_str() {
-            "%f" => argv.extend(file.map(|file| file.as_os_str().to_owned())),
-            "%u" => argv.extend(file.map(|file| uri::canonical_file_uri(file).into())),
-            "%F" => argv.extend(files.iter().map(|file| file.as_os_str().to_owned())),
-            "%U" => argv.extend(
-                files
-                    .iter()
-                    .map(|file| uri::canonical_file_uri(file).into()),
-            ),
+            // A local file goes as its path for the URI codes too, as KDE
+            // passes it: some applications take no file:// URI (W-216).
+            "%f" | "%u" => argv.extend(file.map(|file| file.as_os_str().to_owned())),
+            "%F" | "%U" => argv.extend(files.iter().map(|file| file.as_os_str().to_owned())),
             "%i" | "%d" | "%D" | "%n" | "%N" | "%v" | "%m" => {}
             "%c" => argv.push(name.into()),
             "%k" => {
@@ -799,7 +793,7 @@ fn expand(
                 }
             }
             _ => match list_code(token) {
-                Some((at, uris)) => argv.extend(expand_list(token, at, uris, files)),
+                Some(at) => argv.extend(expand_list(token, at, files)),
                 None => argv.push(expand_embedded(token, file, name, desktop)),
             },
         }
@@ -807,14 +801,13 @@ fn expand(
     argv
 }
 
-/// Where the first `%F` or `%U` stands inside `token`, and whether it is `%U`.
-fn list_code(token: &str) -> Option<(usize, bool)> {
+/// Where the first `%F` or `%U` stands inside `token`.
+fn list_code(token: &str) -> Option<usize> {
     let mut chars = token.char_indices();
     while let Some((at, char)) = chars.next() {
         if char == '%' {
             match chars.next()?.1 {
-                'F' => return Some((at, false)),
-                'U' => return Some((at, true)),
+                'F' | 'U' => return Some(at),
                 _ => {}
             }
         }
@@ -824,16 +817,10 @@ fn list_code(token: &str) -> Option<(usize, bool)> {
 
 /// `token` around the files of its list code, one argument each: what stands
 /// before it joins the first file, what follows it the last, as KDE does.
-fn expand_list(token: &str, at: usize, uris: bool, files: &[PathBuf]) -> Vec<std::ffi::OsString> {
+fn expand_list(token: &str, at: usize, files: &[PathBuf]) -> Vec<std::ffi::OsString> {
     let mut args: Vec<std::ffi::OsString> = files
         .iter()
-        .map(|file| {
-            if uris {
-                uri::canonical_file_uri(file).into()
-            } else {
-                file.as_os_str().to_owned()
-            }
-        })
+        .map(|file| file.as_os_str().to_owned())
         .collect();
     if args.is_empty() {
         args.push(std::ffi::OsString::new());
@@ -864,14 +851,9 @@ fn expand_embedded(
         let bytes = code.map_or(1, char::len_utf8) + 1;
         match code {
             Some('%') => out.push("%"),
-            Some('f') => {
+            Some('f' | 'u') => {
                 if let Some(file) = file {
                     out.push(file);
-                }
-            }
-            Some('u') => {
-                if let Some(file) = file {
-                    out.push(uri::canonical_file_uri(file));
                 }
             }
             Some('c') => out.push(name),
@@ -969,10 +951,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(argv("term --dir=%F", &files[..1]), ["term", "--dir=/a b"]);
-        assert_eq!(
-            argv("term --open=%U", &files[..1]),
-            ["term", "--open=file:///a%20b"]
-        );
+        assert_eq!(argv("term --open=%U", &files[..1]), ["term", "--open=/a b"]);
         assert_eq!(argv("term [%F]", &files), ["term", "[/a b", "/c]"]);
     }
 
@@ -1159,18 +1138,13 @@ mod tests {
             paths,
             [os(&[b"viewer", b"/srv/caf\xe9.txt", b"/srv/b c.txt"])]
         );
-        assert_eq!(
-            uris,
-            [os(&[
-                b"viewer",
-                b"file:///srv/caf%E9.txt",
-                b"file:///srv/b%20c.txt"
-            ])]
-        );
+        // A local file goes as its path for a URI code too, as KDE passes
+        // it: applications such as MarkText take no file:// URI (W-216).
+        assert_eq!(uris, paths);
     }
 
     #[test]
-    fn a_single_uri_code_starts_one_command_per_file_with_its_uri() {
+    fn a_single_uri_code_starts_one_command_per_file_with_its_path() {
         let files = [
             PathBuf::from(std::ffi::OsString::from_vec(b"/srv/caf\xe9".to_vec())),
             PathBuf::from("/srv/100%"),
@@ -1181,8 +1155,8 @@ mod tests {
         assert_eq!(
             lines,
             [
-                os(&[b"player", b"--open=file:///srv/caf%E9"]),
-                os(&[b"player", b"--open=file:///srv/100%25"]),
+                os(&[b"player", b"--open=/srv/caf\xe9"]),
+                os(&[b"player", b"--open=/srv/100%"]),
             ]
         );
     }

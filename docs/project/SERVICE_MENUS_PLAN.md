@@ -44,7 +44,7 @@ Connect's) are not service menus and cannot be loaded.
 | `X-KDE-RequiredNumberOfUrls`, `X-KDE-MinNumberOfUrls`, `X-KDE-MaxNumberOfUrls` | how many entries | honoured |
 | `X-KDE-Protocol` (`!` excludes), `X-KDE-Protocols` | URL schemes | offered when `file` passes |
 | `X-KDE-AuthorizeAction` | a Kiosk check, allowed unless an administrator locked it | offered (Kiosk itself is not read) |
-| `Exec` with `%f %F %u %U %c %k` (`%i` is dropped, as in Open with) | the command | `apps::command_lines`: never a shell (KIO may use one); started in the first file's folder, so a program named by a relative path is refused; at most 500 programs for one choice |
+| `Exec` with `%f %F %u %U %c %k` (`%i` is dropped, as in Open with; a local file is its path for `%u` and `%U` too, as KIO passes it, W-216) | the command | `apps::command_lines`: never a shell (KIO may use one); started in the first file's folder, so a program named by a relative path is refused; at most 500 programs for one choice |
 | a selected file whose name tells no type | KIO reads its content | `mime::by_content`: a program, a script or plain text from the first 4 KiB |
 
 A folder's `.directory` actions are not read: browsing to a folder would then
