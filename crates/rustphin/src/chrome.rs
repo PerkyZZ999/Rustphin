@@ -14,7 +14,8 @@ use rustphin_view::metrics::{size, space};
 use crate::{app::Ui, icons, theme::Theme};
 
 /// The title bar, `title` centred in it.
-pub fn title_bar(t: &Theme, title: &str) -> El {
+/// `mark` is Rustphin's icon, once the window has its images (W-217).
+pub fn title_bar(t: &Theme, title: &str, mark: Option<rune::Image>) -> El {
     row()
         .key("chrome/title-bar")
         .w_full()
@@ -27,7 +28,13 @@ pub fn title_bar(t: &Theme, title: &str) -> El {
             el().w(size::WINDOW_BUTTON * 3.0)
                 .pl(space::MD)
                 .center_y()
-                .child(icon(&icons::FOLDER_OPEN, size::ICON).color(t.accent)),
+                .child(match mark {
+                    Some(mark) => el()
+                        .key("chrome/mark")
+                        .size(size::ICON, size::ICON)
+                        .pixels(mark.pixels()),
+                    None => icon(&icons::FOLDER_OPEN, size::ICON).color(t.accent),
+                }),
         )
         .child(
             el().grow(1.0).shrink().center().child(

@@ -1,5 +1,16 @@
 # Validation evidence
 
+### 2026-11-27 — W-217 The title bar shows Rustphin's own icon
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Cause:** DESIGN.md asks for the logo, but the RUNE title bar drew Lucide's `folder-open` in `primary-bright`.
+- **Fix:** `types::Icons::mark` draws `assets/rustphin-small.svg` (the drawing made for 16 to 48 px) through RUNE's image cache; `folder-open` stays only until the window has its images.
+- **Tests:** one new: the title bar holds the mark and its image decodes at 16 × 16. A mutation keeping the glyph failed it.
+- **Gate:** `rust-tc doctor` PASS.
+- **Not verified here:** on screen; in the replay.
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-27 — W-216 Open with hands the application the file's path
 - **Phase:** 6 Implement
 - **Result:** pass

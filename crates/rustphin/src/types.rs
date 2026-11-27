@@ -207,6 +207,8 @@ pub struct Icons {
     images: RefCell<HashMap<(PathBuf, u32, u32), Image>>,
     /// Each running operation's speed graph, as last drawn and what from.
     graphs: RefCell<HashMap<String, (Vec<u32>, Image)>>,
+    /// Rustphin's own icon, at the size and scale last asked for.
+    mark: RefCell<Option<((u32, u32), Image)>>,
 }
 
 impl Icons {
@@ -217,6 +219,7 @@ impl Icons {
             paths: RefCell::default(),
             images: RefCell::default(),
             graphs: RefCell::default(),
+            mark: RefCell::default(),
         }
     }
 
@@ -240,6 +243,22 @@ impl Icons {
     /// lives.
     pub fn picture(&self, path: &Path, size: f32, scale: f32) -> Image {
         self.image(path, size, scale)
+    }
+
+    /// Rustphin's own icon at `size` points, for the title bar (W-217): the
+    /// small drawing of `assets/`, made to read at 16 to 48 pixels.
+    pub fn mark(&self, size: f32, scale: f32) -> Image {
+        let key = (size.to_bits(), scale.to_bits());
+        let mut mark = self.mark.borrow_mut();
+        match mark.as_ref() {
+            Some((kept, image)) if *kept == key => image.clone(),
+            _ => {
+                let svg: &[u8] = include_bytes!("../../../assets/rustphin-small.svg");
+                let image = self.cache.svg(svg, size, scale);
+                *mark = Some((key, image.clone()));
+                image
+            }
+        }
     }
 
     /// A picture decoded elsewhere (the quick preview's), straight RGBA.

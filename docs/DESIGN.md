@@ -847,7 +847,8 @@ Everything sits on a 4-pixel grid; use only the `spacing` tokens.
   edge. A new window opens at the size the user last gave a window, and
   maximised if that one was (W-160); the first opens at 1000 × 700 px. It
   cannot be made smaller than 480 × 320 px.
-- **Title bar:** the 16 px logo on the left, the window title ("<folder> —
+- **Title bar:** the 16 px logo on the left (`assets/rustphin-small.svg`, in
+  its own colours, W-217), the window title ("<folder> —
   Rustphin") centred in `body-md` `text-muted`, then Minimise (`minus`),
   Maximise (`square`; Restore, `copy`, when maximised) and Close window (`x`,
   hover on `error-surface`) as 44 × 36 px icon buttons. Dragging it moves the

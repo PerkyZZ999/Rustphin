@@ -725,7 +725,11 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         .motion(crate::motion::snap())
         .hover_motion_within(crate::motion::instant(), crate::motion::hover_out());
     if s.own_title_bar() {
-        window = window.child(chrome::title_bar(t, &s.window_title()));
+        let mark = s
+            .icons
+            .as_ref()
+            .map(|icons| icons.mark(size::ICON, s.scale.get()));
+        window = window.child(chrome::title_bar(t, &s.window_title(), mark));
     }
     // Each pane has its status line; the window's says a drag of files is
     // over it.
@@ -1127,6 +1131,18 @@ mod tests {
         );
         rt.frame(1.0 / 60.0);
         assert!(rt.find("chrome/close").is_none());
+    }
+
+    /// W-217: the title bar starts with Rustphin's own icon, drawn from
+    /// `assets/rustphin-small.svg`, not an interface glyph.
+    #[test]
+    fn the_title_bar_shows_rustphin_s_own_icon() {
+        let (_dir, mut rt) = window();
+        rt.frame(1.0 / 60.0);
+        let mark = rt.find("chrome/mark").unwrap();
+        assert!(mark.0 > 0.0, "drawn in the title bar at {mark:?}");
+        let image = rt.state.icons.as_ref().unwrap().mark(size::ICON, 1.0);
+        assert_eq!(image.wait().ok(), Some([16, 16]), "{:?}", image.error());
     }
 
     fn names_selected(rt: &Runtime<Ui>) -> Vec<String> {
