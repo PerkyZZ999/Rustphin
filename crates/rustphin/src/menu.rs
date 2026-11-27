@@ -494,7 +494,6 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         entry_row(s, row, cursor, Place::Top(index)).key(format!("row-{index}"))
     });
     let card = surface(s, "menu", rows, window[1], Some(&menu.scrolled[0]))
-        .modal(true, close)
         .focusable(true)
         .autofocus()
         .on_key(|s: &mut Ui, ev: &KeyEvent, tx: &mut Tx| key(s, ev, tx))
@@ -504,10 +503,12 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         } else {
             "Context menu"
         });
+    // The submenus are the layer's too: a press in one is not outside.
     let mut layer = el()
         .key("menu/layer")
         .absolute(left, top)
         .w(size::MENU + 2.0 * HALO)
+        .modal(true, close)
         .child(card);
     // The open submenu, beside its row.
     if let Some(state) = state.filter(|state| state.submenu)

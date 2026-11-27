@@ -1345,7 +1345,7 @@ mod tests {
 
     fn place(rt: &Runtime<Ui>, title: &str) -> Option<rune::ElementInfo> {
         rt.elements().into_iter().find(|e| {
-            e.path.contains("/place/")
+            crate::target::unescaped(&e.path).contains("/place/")
                 && e.role == "listitem"
                 && !e.exiting
                 && e.label.as_deref() == Some(title)
@@ -1468,7 +1468,7 @@ places = ["2/0"]
         let drawn = |rt: &Runtime<Ui>| -> Vec<(String, [f32; 4], f32)> {
             rt.elements()
                 .into_iter()
-                .filter(|e| e.path.contains("places"))
+                .filter(|e| crate::target::unescaped(&e.path).contains("places"))
                 .filter_map(|e| Some((e.text?, e.rect, e.opacity)))
                 .collect()
         };
@@ -1542,7 +1542,10 @@ places = ["2/0"]
         let over = rt
             .elements()
             .into_iter()
-            .find(|e| e.text.as_deref() == Some("Music") && e.path.contains("places"))
+            .find(|e| {
+                e.text.as_deref() == Some("Music")
+                    && crate::target::unescaped(&e.path).contains("places")
+            })
             .map_or(0.0, |e| e.opacity);
         assert!(over < 0.01, "Music is drawn over Later at {over}");
     }

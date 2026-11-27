@@ -39,7 +39,9 @@ pub struct FreedesktopTrash {
 }
 
 fn local_time() -> String {
-    jiff::Zoned::now().strftime("%Y-%m-%dT%H:%M:%S").to_string()
+    jiff::ZonedDateTime::now()
+        .strftime("%Y-%m-%dT%H:%M:%S")
+        .to_string()
 }
 
 fn refuse(message: impl Into<String>) -> io::Error {

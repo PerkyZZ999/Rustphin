@@ -42,8 +42,21 @@ pub enum Target {
     Elsewhere,
 }
 
+/// `path` with its keys as written: RUNE writes a key holding `/` as one
+/// segment, `#!` then the key with `%` and `/` escaped as `%25` and `%2F`.
+pub fn unescaped(path: &str) -> String {
+    path.split('/')
+        .map(|segment| match segment.strip_prefix("#!") {
+            Some(key) => key.replace("%2F", "/").replace("%25", "%"),
+            None => segment.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// What the element at `path` points at.
 pub fn target(path: &str) -> Target {
+    let path = unescaped(path);
     let parts: Vec<&str> = path.split('/').collect();
     let after = |name: &str| {
         parts
@@ -97,6 +110,29 @@ mod tests {
             }
         );
         assert_eq!(target("#0/window/toolbar"), Target::Elsewhere);
+    }
+
+    /// RUNE writes a key holding `/` as one escaped segment (since its
+    /// `dev` of 2026-11-23): drops landed nowhere until paths were decoded.
+    #[test]
+    fn a_path_as_rune_writes_it_names_the_same_row() {
+        let list = rune::path_segment(&pane_part(2, "list-ab12/rows"));
+        assert!(list.starts_with("#!"), "escaped: {list}");
+        let picked = format!("#0/window/{}/7/#1", list);
+        assert_eq!(
+            target(&picked),
+            Target::Pane {
+                serial: 2,
+                entry: Some(7)
+            }
+        );
+        let music = Row::Place("1/0".into());
+        let place = rune::path_segment(&place(&music));
+        assert_eq!(
+            target(&format!("#0/window/places/{place}/#0")),
+            Target::Place(place_id(&music))
+        );
+        assert_eq!(unescaped(&rune::path_segment("50%/a")), "50%/a");
     }
 
     #[test]

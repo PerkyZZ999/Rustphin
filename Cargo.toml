@@ -17,14 +17,18 @@ rustphin-view = { path = "crates/rustphin-view" }
 
 # RUNE, the interface toolkit (W-173, D-042): MIT, pinned to
 # one `dev` revision; an upgrade is a work item. Its patches below come from
-# the same revision (RUNE's README, "Depending on Rune").
-rune = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+# the same revision (RUNE's README, "Depending on Rune"), but `naga`, which
+# only its web target builds: Cargo warns of a patch it never uses. Its
+# default features but `wayland-csd-title`: the title a client-drawn frame
+# writes, which KWin never asks of it, brought `ttf-parser`
+# (RUSTSEC-2026-0192, unmaintained) in through `ab_glyph` (W-211).
+rune = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276", default-features = false, features = ["accessibility", "dbus", "embedded-fonts", "hunspell", "metal-backend", "ogg-audio", "png", "svg"] }
 
-jiff = "0.2"
+jiff = "1.0"
 serde = { version = "1", features = ["derive"] }
-toml = "0.9"
-flume = { version = "0.11", default-features = false, features = ["async"] }
-notify = { version = "8", default-features = false }
+toml = "1.2"
+flume = { version = "0.12", default-features = false, features = ["async"] }
+notify = { version = "9", default-features = false }
 rayon = "1"
 thiserror = "2"
 regex = "1"
@@ -46,25 +50,25 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 # does not hand out.
 wayland-sys = { version = "0.31", features = ["client", "libwayland_client_1_23"] }
 roxmltree = "0.21"
-zbus = "5"
+zbus = "5.19"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
-md-5 = "0.10"
+md-5 = "0.11"
 # Properties › Checksums (W-170, D-041): RustCrypto, MIT or Apache-2.0,
 # on the same digest 0.10 line as md-5.
-sha1 = "0.10"
-sha2 = "0.10"
+sha1 = "0.11"
+sha2 = "0.11"
 # Compress and extract (W-111, D-032), in the core's operation engine.
 # Licences checked 2026-11-13: zip MIT; tar, flate2, bzip2 MIT or Apache-2.0;
 # lzma-rust2 and sevenz-rust2 Apache-2.0; zstd BSD-3-Clause. Codecs chosen
 # explicitly: Deflate, Deflate64, BZip2, LZMA/XZ, Zstd, and AES for
 # encrypted archives.
-zip = { version = "9.5", default-features = false, features = ["aes-crypto", "bzip2", "deflate-flate2-zlib-rs", "deflate64", "lzma", "xz", "zstd"] }
+zip = { version = "9.8", default-features = false, features = ["aes-crypto", "bzip2", "deflate-flate2-zlib-rs", "deflate64", "lzma", "xz", "zstd"] }
 tar = "0.4"
 flate2 = "1"
 bzip2 = "0.6"
-lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "encoder", "optimization", "xz"] }
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "encoder", "optimization", "xz"] }
 zstd = "0.14"
-sevenz-rust2 = { version = "0.25", default-features = false, features = ["aes256", "bzip2", "compress", "deflate", "zstd", "util"] }
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["aes256", "bzip2", "compress", "deflate", "zstd", "util"] }
 png = "0.18"
 
 [workspace.lints.rust]
@@ -78,12 +82,13 @@ dbg_macro = "deny"
 todo = "deny"
 
 [patch.crates-io]
-winit = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "c6df83fe495224c5bcd091fda837549edf28e564" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276" }
 
 # Optimise dependencies in debug builds: image decoding, archive codecs and
 # RUNE's renderer are many times slower unoptimised. Workspace crates stay

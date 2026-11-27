@@ -1,5 +1,17 @@
 # Validation evidence
 
+### 2026-11-27 — W-211 Dependencies up to date
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Changed:** RUNE to `dacf5d89` with its patch table (`accesskit_atspi_common` added; `naga` left out, as no crate here builds it); the crates.io dependencies to their newest versions, but zbus (see W-212). jiff 1.0 renamed `Zoned` and `to_zoned`.
+- **Broke, and fixed:** 48 interface tests. RUNE now escapes keys holding `/` in element paths, which `target` reads to tell what a drop or a press landed on: drops on folders and places would have found nothing. And a press in a submenu counted as outside the menu's modal, closing the menu unrun.
+- **Test:** `target` on paths RUNE itself writes (`rune::path_segment`); the three submenu tests fail with the modal back on the card.
+- **Policy:** `cargo deny` found two new crates. `ttf-parser` (RUSTSEC-2026-0192, unmaintained) came in through RUNE's `wayland-csd-title`, the title text of a frame RUNE draws only where the compositor draws none: that feature is off now, and no other path brings it. `xxhash-rust` (through notify 9) is BSL-1.0, which the FSF lists as GPL-compatible: allowed in deny.toml with that reason.
+- **Gate:** `rust-tc doctor` PASS (licences and advisories included).
+- **Not verified here:** on screen, which the replay of this batch covers.
+- **Waiver:** none
+- **Follow-up:** W-212.
+
 ### 2026-11-24 — W-194's tab-behind test made deterministic
 - **Phase:** 6 Implement
 - **Result:** pass

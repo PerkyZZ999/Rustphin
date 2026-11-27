@@ -929,7 +929,11 @@ mod tests {
     fn row_names(rt: &Runtime<Ui>) -> Vec<String> {
         rt.elements()
             .into_iter()
-            .filter(|e| e.role == "listitem" && !e.exiting && e.path.contains("pane/"))
+            .filter(|e| {
+                e.role == "listitem"
+                    && !e.exiting
+                    && crate::target::unescaped(&e.path).contains("pane/")
+            })
             .filter_map(|e| e.label)
             .collect()
     }
@@ -1275,7 +1279,7 @@ mod tests {
                 && e.key
                     .as_deref()
                     .is_some_and(|key| key.contains("/list-") && key.ends_with("/rows"))
-                && e.path.contains("pane/")
+                && crate::target::unescaped(&e.path).contains("pane/")
         })
     }
 
@@ -1354,7 +1358,11 @@ mod tests {
             let fill = rt.state.theme.current;
             rt.elements()
                 .into_iter()
-                .find(|e| e.fill == fill && !e.exiting && e.path.contains("pane/"))
+                .find(|e| {
+                    e.fill == fill
+                        && !e.exiting
+                        && crate::target::unescaped(&e.path).contains("pane/")
+                })
                 .map(|e| e.rect[1])
         };
         focus_on(&mut rt, "Documents");
@@ -1395,7 +1403,7 @@ mod tests {
             let drawn = |rt: &Runtime<Ui>| -> Vec<(String, [f32; 4])> {
                 rt.elements()
                     .into_iter()
-                    .filter(|e| e.path.contains("/list") && !e.exiting)
+                    .filter(|e| crate::target::unescaped(&e.path).contains("/list") && !e.exiting)
                     .filter_map(|e| {
                         let what = match (e.text, e.key.as_deref()) {
                             (Some(words), _) if !words.is_empty() => words,
@@ -1479,7 +1487,11 @@ mod tests {
         let [x, y, _, h] = rt
             .elements()
             .into_iter()
-            .find(|e| e.text.as_deref() == Some(name) && e.path.contains("/list") && !e.exiting)
+            .find(|e| {
+                e.text.as_deref() == Some(name)
+                    && crate::target::unescaped(&e.path).contains("/list")
+                    && !e.exiting
+            })
             .unwrap_or_else(|| panic!("no entry {name}"))
             .rect;
         rt.pointer_move(x + 4.0, y + h / 2.0);
@@ -2060,7 +2072,11 @@ mod tests {
         let tops: Vec<f32> = rt
             .elements()
             .into_iter()
-            .filter(|e| e.role == "listitem" && !e.exiting && e.path.contains("pane/"))
+            .filter(|e| {
+                e.role == "listitem"
+                    && !e.exiting
+                    && crate::target::unescaped(&e.path).contains("pane/")
+            })
             .map(|e| e.rect[1])
             .collect();
         assert_eq!(tops.len(), 3);
@@ -2140,7 +2156,11 @@ mod tests {
     fn shown(rt: &Runtime<Ui>) -> Vec<(String, [f32; 4])> {
         rt.elements()
             .into_iter()
-            .filter(|e| e.role == "listitem" && !e.exiting && e.path.contains("pane/"))
+            .filter(|e| {
+                e.role == "listitem"
+                    && !e.exiting
+                    && crate::target::unescaped(&e.path).contains("pane/")
+            })
             .filter_map(|e| Some((e.label?, e.rect)))
             .collect()
     }
@@ -2204,7 +2224,7 @@ mod tests {
             .find(|e| {
                 e.role == "listitem"
                     && !e.exiting
-                    && e.path.contains("pane/")
+                    && crate::target::unescaped(&e.path).contains("pane/")
                     && e.label.as_deref() == Some(name)
             })
             .map(|e| e.rect)
@@ -2454,7 +2474,7 @@ mod tests {
         let [x, y, w, h] = rt
             .elements()
             .into_iter()
-            .find(|e| e.role == "button" && e.path.ends_with(&key))
+            .find(|e| e.role == "button" && crate::target::unescaped(&e.path).ends_with(&key))
             .unwrap_or_else(|| panic!("no {key} button"))
             .rect;
         rt.pointer_down(x + w / 2.0, y + h / 2.0);
@@ -2888,11 +2908,18 @@ mod tests {
         let drawn = rt.elements();
         let row = drawn
             .iter()
-            .find(|e| e.role == "listitem" && e.item_selected && e.path.contains("/rows/"))
+            .find(|e| {
+                e.role == "listitem"
+                    && e.item_selected
+                    && crate::target::unescaped(&e.path).contains("/rows/")
+            })
             .unwrap();
         let words: Vec<_> = drawn
             .iter()
-            .filter(|e| e.path.starts_with(&format!("{}/", row.path)))
+            .filter(|e| {
+                crate::target::unescaped(&e.path)
+                    .starts_with(&format!("{}/", crate::target::unescaped(&row.path)))
+            })
             .filter(|e| e.text.as_deref().is_some_and(|words| !words.is_empty()))
             .collect();
         assert!(words.len() >= 3, "the name and its data");
@@ -3152,7 +3179,11 @@ mod tests {
     fn state_heading(rt: &Runtime<Ui>) -> Option<String> {
         rt.elements()
             .into_iter()
-            .find(|e| e.role == "heading" && !e.exiting && e.path.contains("/state"))
+            .find(|e| {
+                e.role == "heading"
+                    && !e.exiting
+                    && crate::target::unescaped(&e.path).contains("/state")
+            })
             .and_then(|e| e.text.or(e.label))
     }
 
@@ -3799,7 +3830,11 @@ mod tests {
         let elements = rt.elements();
         let card = elements
             .iter()
-            .find(|e| e.role == "group" && e.path.contains("transfers/cards/") && e.label.is_some())
+            .find(|e| {
+                e.role == "group"
+                    && crate::target::unescaped(&e.path).contains("transfers/cards/")
+                    && e.label.is_some()
+            })
             .unwrap_or_else(|| panic!("no card for the move"));
         let label = card.label.clone().unwrap_or_default();
         assert!(label.starts_with("Moving"), "{label}");
@@ -4079,7 +4114,9 @@ mod tests {
         let rows: Vec<String> = rt
             .elements()
             .into_iter()
-            .filter(|e| e.role == "listitem" && e.path.contains("batch/row/"))
+            .filter(|e| {
+                e.role == "listitem" && crate::target::unescaped(&e.path).contains("batch/row/")
+            })
             .filter_map(|e| e.label)
             .collect();
         assert!(

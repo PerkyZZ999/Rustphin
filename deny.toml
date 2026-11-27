@@ -38,6 +38,9 @@ allow = [
     "0BSD",
     "CC0-1.0",
     "MPL-2.0",
+    # xxhash-rust, through notify 9 (W-211): the Boost Software License,
+    # which the FSF lists as compatible with the GPL.
+    "BSL-1.0",
     # Rustphin's own crates.
     "GPL-3.0-or-later",
 ]

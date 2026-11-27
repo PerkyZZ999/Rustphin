@@ -102,6 +102,16 @@ Learned in W-202:
 - A focused field that goes away passes the keyboard to the next control:
   `Tx::blur` when the list should have it.
 
+Learned in W-211 (the upgrade to `dacf5d89`, 2026-11-27):
+
+- A key holding `/` is now one escaped path segment: `#!` then the key with
+  `%` and `/` as `%25` and `%2F`. Read picked paths through
+  `target::unescaped`. `rune::path_segment` writes a key as RUNE does.
+- A press outside a `modal` element is outside even when it lands on a sibling
+  drawn beside it: the menu's modal is its whole layer, submenus included.
+- RUNE has its own `wl_data_device` per seat now (for `El::on_drop_files`),
+  beside Rustphin's (W-206).
+
 Learned in W-208:
 
 - What leaves a scroll viewport is drawn at the viewport's current offset, and

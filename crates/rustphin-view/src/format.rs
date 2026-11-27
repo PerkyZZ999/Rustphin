@@ -152,9 +152,9 @@ pub fn timestamp_in(seconds: i64, zone: &TimeZone, style: Dates, now: Timestamp)
     let Ok(instant) = Timestamp::from_second(seconds) else {
         return String::new();
     };
-    let when = instant.to_zoned(zone.clone());
+    let when = instant.to_zoned_datetime(zone.clone());
     if style == Dates::Relative {
-        let today = now.to_zoned(zone.clone()).date();
+        let today = now.to_zoned_datetime(zone.clone()).date();
         let day = when.date();
         let name = if day == today {
             Some("Today")
@@ -177,7 +177,12 @@ pub fn timestamp_precise(seconds: i64, zone: &TimeZone) -> String {
 
 fn formatted(seconds: i64, zone: &TimeZone, format: &str) -> String {
     Timestamp::from_second(seconds)
-        .map(|instant| instant.to_zoned(zone.clone()).strftime(format).to_string())
+        .map(|instant| {
+            instant
+                .to_zoned_datetime(zone.clone())
+                .strftime(format)
+                .to_string()
+        })
         .unwrap_or_default()
 }
 
