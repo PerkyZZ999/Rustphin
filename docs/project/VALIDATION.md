@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-27 — Trial build of 8bfbbbd installed
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** `rust-tc build` (release) of `8bfbbbd`, binary sha256 `aa298fce4403898e…`; the same binary opened a 200-file folder in an isolated KWin session with the logo and the list's scroll bar. The maintainer's Rustphin was idle (no CPU or disk activity over 10 s), was backed up as `rustphin.pre-w211-backup`, quit with `--quit`, and replaced atomically.
+- **Not verified here:** the glass theme on the real desktop; the places panel's bar overflowing.
+- **Waiver:** none
+- **Follow-up:** the maintainer's next week of use.
+
 ### 2026-11-27 — Replay of W-213 to W-217 in an isolated KWin session
 - **Phase:** 6 Implement
 - **Result:** pass, after one fix found here
