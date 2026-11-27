@@ -178,6 +178,20 @@ pub fn rolling(key: &str, words: &str, font: rune::TextStyle, color: Color) -> E
         }))
 }
 
+/// DESIGN.md's `scrollbar-thumb`: `size::SCROLLBAR` thick, `SCROLLBAR_INSET`
+/// from the edge it runs along, `text-muted` at half opacity and 65 % under
+/// the pointer or held, no track, shown whenever there is more than fits.
+/// Its strip takes room beside the viewport, so nothing runs under it.
+pub fn scroll_bar(t: &Theme) -> rune_kit::ScrollBarStyle {
+    rune_kit::ScrollBarStyle::native(t.text_muted.alpha(0.5), t.text_muted.alpha(0.65))
+        .webkit_parts(
+            size::SCROLLBAR + 2.0 * size::SCROLLBAR_INSET,
+            size::SCROLLBAR_INSET,
+            size::SCROLLBAR_INSET,
+        )
+        .always_visible()
+}
+
 /// A hairline across its container.
 pub fn divider(t: &Theme) -> El {
     el().w_full().h(size::HAIRLINE).fill(t.border)

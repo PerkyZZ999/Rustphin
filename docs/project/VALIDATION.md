@@ -1,5 +1,16 @@
 # Validation evidence
 
+### 2026-11-27 — W-215 Scroll bars on the list and the places panel
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Cause:** since W-173i the list and the places panel drew no scroll bar at all, though DESIGN.md described one.
+- **Fix:** `rune-kit`'s scroll bar (MIT, the pinned RUNE revision, without its syntax highlighter), styled from DESIGN.md's `scrollbar-thumb` in `widgets::scroll_bar`: on the list (vertical, horizontal in compact) in a strip of its own, and over the places panel's edge.
+- **Tests:** one new: an overflowing list has an upright thumb whose drag scrolls the first row away, and a sideways one in compact. Two mutations (no bar; no `horizontal`), both killed once the test asked for a thumb of some height.
+- **Gate:** `rust-tc doctor` PASS; `cargo deny` accepts `rune-kit` and what it brings.
+- **Not verified here:** on screen; in the replay.
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-27 — W-214 A rename is kept when its field is left
 - **Phase:** 6 Implement
 - **Result:** pass

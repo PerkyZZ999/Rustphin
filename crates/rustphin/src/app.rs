@@ -1566,6 +1566,56 @@ mod tests {
         assert_eq!(shines(&rt).len(), 1, "back in view");
     }
 
+    /// The list's thumb, the one bar not in the places panel.
+    fn list_thumb(rt: &Runtime<Ui>) -> Option<rune::ElementInfo> {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("thumb") && !e.path.contains("places"))
+    }
+
+    /// W-215: the list shows a scroll bar whose thumb drags the list along;
+    /// the compact view's runs along the bottom.
+    #[test]
+    fn the_list_s_scroll_bar_drags_it_and_runs_sideways_in_compact() {
+        let (_dir, mut rt) = big_window(300, (900.0, 600.0));
+        until(&mut rt, |s| s.pane().status().starts_with("300 items"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let thumb = list_thumb(&rt).unwrap().rect;
+        assert!(
+            thumb[3] > thumb[2],
+            "upright in the details view: {thumb:?}"
+        );
+        let (x, y) = (thumb[0] + thumb[2] / 2.0, thumb[1] + thumb[3] / 2.0);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_move(x, y + 50.0);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_move(x, y + 100.0);
+        rt.pointer_up(x, y + 100.0);
+        rt.frame(1.0 / 60.0);
+        let first = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.label.as_deref() == Some("file0000.txt") && e.role == "listitem");
+        assert!(
+            first.as_ref().is_none_or(|row| row.rect[1] < 0.0),
+            "dragging the thumb scrolled the first row away: {first:?}"
+        );
+        rt.update(|s, _| {
+            s.pane_mut()
+                .set_mode(rustphin_view::layout::ViewMode::Compact)
+        });
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        let thumb = list_thumb(&rt).unwrap().rect;
+        assert!(
+            thumb[3] > 0.0 && thumb[2] > thumb[3],
+            "along the bottom in compact: {thumb:?}"
+        );
+    }
+
     #[test]
     fn under_reduced_motion_no_row_shines() {
         let (_dir, mut rt) = window();

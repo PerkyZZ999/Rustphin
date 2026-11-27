@@ -880,3 +880,15 @@ preview is the one that can stall.
 | QP2 | Move on through the other files; Page Down on the large text | The small picture at most twice its size; the damaged one says it could not be read, with facts; source and the extensionless file as text; the 1 GiB text as fast, "Showing the first 256 KiB."; the `.iso` and the SVG say "No preview for this type."; the text scrolls a page |
 | QP3 | Escape; Home; Space; Space; then Space on the text and Enter | The focus is on the entry previewed last; the folder shows "30 items" and 20 names; Space closes; Enter starts the fixture with that one file and closes |
 | QP4 | With the accessibility bus on: open, read the tree, press Tab | A focused dialog "Preview of <name>"; Open with and Close are named buttons and Tab reaches them; the footer's keys have a name |
+
+## Scroll bars (W-215)
+
+Fixture: the mockup home, plus a folder of 300 files and twenty places added to
+the panel (or a window short enough that the panel overflows).
+
+| ID | Steps | Expect |
+|---|---|---|
+| SB1 | Open the 300 files in details, then icons | An 8 px `text-muted` thumb at the list's right edge, brighter under the pointer; dragging it scrolls; pressing below it pages down while held |
+| SB2 | Switch to compact | The thumb runs along the bottom and drags sideways; the last row of each column is not hidden under it |
+| SB3 | A folder that fits; a places panel that fits | No thumb |
+| SB4 | Overflow the places panel | A thumb over the panel's right edge, inside the rows' padding; dragging it scrolls the panel |

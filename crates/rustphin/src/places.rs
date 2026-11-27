@@ -682,7 +682,7 @@ pub fn view(s: &Ui) -> El {
             ),
         );
     }
-    col()
+    let panel = col()
         .key("places")
         .w(side.width)
         .h_full()
@@ -704,7 +704,10 @@ pub fn view(s: &Ui) -> El {
             let effects = s.places.panel.focus_on(None);
             apply(s, effects);
         })
-        .child(list)
+        .child(list);
+    // Over the panel's edge, in the rows' own padding, so the chrome's
+    // fill runs under it.
+    rune_kit::ScrollBar::scroll_bar_styled(panel, crate::widgets::scroll_bar(t).inside())
 }
 
 /// One row: a place, a volume, a heading or a separator.

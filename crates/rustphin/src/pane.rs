@@ -2224,6 +2224,12 @@ fn with_band(s: &Ui, at: At, viewport: El) -> El {
             s.focus_pane(at);
             crate::menu::open(s, at, p.x, p.y, false);
         });
+    let bar = crate::widgets::scroll_bar(t);
+    let bar = match pane.mode {
+        ViewMode::Compact => bar.horizontal(),
+        _ => bar,
+    };
+    let viewport = rune_kit::ScrollBar::scroll_bar_styled(viewport, bar);
     let mut area = col().w_full().grow(1.0).min_h(0.0).child(viewport);
     if let Some(band) = pane.band {
         let [sx, sy] = pane.scrolled.get();

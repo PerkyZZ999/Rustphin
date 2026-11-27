@@ -1609,11 +1609,15 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   outside leaves the files where they are.
   Places are dragged as a `drag-chip` with the place's name.
 - **Rubber band:** a 1 px `primary-bright` outline over `hover`.
-- **Scrollbars** (RUNE's scroll views): a thumb 8 px thick, 2 px from the edge
-  it runs along, in `text-muted` at half opacity (65 % under the pointer,
-  80 % while dragged), with no track; shown whenever there is more than
-  fits: vertical in the details and icons views and in every list that
-  scrolls, horizontal in the compact view.
+- **Scrollbars** (RUNE's `rune-kit` scroll bars, W-215): a thumb 8 px thick,
+  2 px from the edge it runs along, in `text-muted` at half opacity (65 %
+  under the pointer or while dragged), with no track drawn; shown whenever
+  there is more than fits: vertical in the details and icons views,
+  horizontal in the compact view, each in a 12 px strip of its own beside
+  the list, and vertical over the places panel's right edge, in its rows'
+  padding. Dragging the thumb scrolls; pressing beside it pages towards the
+  press, again while held. Other scrolling lists (menus, dialogs, the
+  palette) keep RUNE's own bars.
 - **Interface icons:** the bundled Lucide SVGs (`crates/rustphin/icons`),
   drawn through `image://lucide/<name>/<colour>` in a token colour, 16 px by
   default, 12 px for chevrons and badges, 20 px in palette results, 32 px in
@@ -1734,9 +1738,9 @@ Where the build differs from this document today:
 
 - **Mockups' column order:** the mockups draw Name, Size, Modified, Type; the
   maintainer chose Name, Type, Size, Modified (W-187).
-- **Since the switch to RUNE (W-173i):** tooltips and scrollbars are RUNE's
-  own (`help`, its scroll views); their delay, size and colours were not
-  checked against this document. The screens were compared with the Qt
+- **Since the switch to RUNE (W-173i):** tooltips are RUNE's own (`help`);
+  their delay, size and colours were not checked against this document.
+  The list's and the places panel's scrollbars follow it since W-215. The screens were compared with the Qt
   build while it was built (W-173b–h) but not yet with the mockups
   (UI_SCENARIOS.md, "Mockup comparison"). Menus are drawn inside the window,
   so a menu near an edge stays within it.

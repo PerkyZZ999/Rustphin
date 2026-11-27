@@ -17,6 +17,7 @@ rustphin-view.workspace = true
 flume.workspace = true
 jiff.workspace = true
 rune.workspace = true
+rune-kit.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
