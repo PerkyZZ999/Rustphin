@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-11-27 — Trial build of 49e0017 installed
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** `rust-tc build` (release) of `49e0017` (zbus 6), sha256 `38502337d05bbe65…`; in an isolated KWin session the same binary opened a folder, a second launch handed its folder over as a tab and exited, and `--quit` ended it. The maintainer's Rustphin was idle over 10 s, backed up as `rustphin.pre-w212-backup`, quit with `--quit` and replaced atomically.
+- **Waiver:** none
+- **Follow-up:** the maintainer's week of use.
+
 ### 2026-11-27 — W-212 zbus 6
 - **Phase:** 6 Implement
 - **Result:** pass
