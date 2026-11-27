@@ -251,10 +251,15 @@ pub mod size {
     pub const TOOL_BUTTON: f32 = 32.;
     /// A toolbar button that opens a menu: its icon and a chevron.
     pub const TOOL_MENU_BUTTON: f32 = 48.;
-    /// Thickness of a scrollbar's thumb.
-    pub const SCROLLBAR: f32 = 8.;
+    /// Thickness of a scrollbar's thumb (W-218: 8 until the maintainer
+    /// asked for thinner).
+    pub const SCROLLBAR: f32 = 4.;
+    /// A scrollbar's thumb under the pointer or held: wider, to grab.
+    pub const SCROLLBAR_HOVER: f32 = 8.;
     /// Gap between a scrollbar's thumb and the edge it runs along.
-    pub const SCROLLBAR_INSET: f32 = 2.;
+    /// Clear of the window's [`RESIZE_EDGE`](Self::RESIZE_EDGE), which
+    /// would take a press on a thumb under it (W-218).
+    pub const SCROLLBAR_INSET: f32 = 4.;
 }
 
 /// Type scale in pixels (D-026).

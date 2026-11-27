@@ -1602,6 +1602,7 @@ mod tests {
             thumb[3] > thumb[2] && thumb[0] + thumb[2] <= 900.0,
             "upright in the details view, inside the window: {thumb:?}"
         );
+        assert_eq!(thumb[2], size::SCROLLBAR, "the token's width at rest");
         let (x, y) = (thumb[0] + thumb[2] / 2.0, thumb[1] + thumb[3] / 2.0);
         rt.pointer_move(x, y);
         rt.pointer_down(x, y);

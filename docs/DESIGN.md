@@ -632,7 +632,7 @@ components:
   scrollbar-thumb:
     backgroundColor: "{colors.text-muted}"
     rounded: "{rounded.sm}"
-    width: 8px
+    width: 4px
   drag-chip:
     backgroundColor: "{colors.selection}"
     textColor: "{colors.on-selection}"
@@ -1610,8 +1610,9 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   outside leaves the files where they are.
   Places are dragged as a `drag-chip` with the place's name.
 - **Rubber band:** a 1 px `primary-bright` outline over `hover`.
-- **Scrollbars** (RUNE's `rune-kit` scroll bars, W-215): a thumb 8 px thick,
-  2 px from the edge it runs along, in `text-muted` at half opacity (65 %
+- **Scrollbars** (RUNE's `rune-kit` scroll bars, W-215, W-218): a thumb 4 px
+  thick, 8 px under the pointer or while dragged,
+  4 px from the edge it runs along (clear of the window's 4 px resize edge), in `text-muted` at half opacity (65 %
   under the pointer or while dragged), with no track drawn; shown whenever
   there is more than fits: vertical in the details and icons views,
   horizontal in the compact view, and vertical in the places panel, each

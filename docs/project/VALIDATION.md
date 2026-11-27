@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-27 — W-218 Thinner scroll bars
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Change:** the thumb is 4 px thick at rest (was 8) and 8 px under the pointer or held, asked for by the maintainer. At 2 px from the edge the thin thumb lay half under the window's 4 px resize edge, which took the press, so it sits 4 px in now (`SCROLLBAR_INSET`).
+- **Tests:** the W-215 test asks for the token's width at rest; with the old 2 px inset its drag at the thumb's centre fails, as seen.
+- **Seen (debug build, isolated KWin session, opaque):** a 4 px thumb at rest, 8 px and brighter under the pointer; dragging it scrolled 300 entries to entry 146.
+- **Gate:** `rust-tc doctor` PASS.
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-27 — Trial build of 8bfbbbd installed
 - **Phase:** 6 Implement
 - **Result:** pass

@@ -178,9 +178,10 @@ pub fn rolling(key: &str, words: &str, font: rune::TextStyle, color: Color) -> E
         }))
 }
 
-/// DESIGN.md's `scrollbar-thumb`: `size::SCROLLBAR` thick, `SCROLLBAR_INSET`
-/// from the edge it runs along, `text-muted` at half opacity and 65 % under
-/// the pointer or held, no track, shown whenever there is more than fits.
+/// DESIGN.md's `scrollbar-thumb`: `size::SCROLLBAR` thick (`SCROLLBAR_HOVER`
+/// under the pointer or held), `SCROLLBAR_INSET` from the edge it runs
+/// along, `text-muted` at half opacity and 65 % under the pointer or held,
+/// no track, shown whenever there is more than fits.
 /// Drawn over the viewport's end edge, which the rows' padding leaves
 /// clear: `rune-kit` would draw it beside the viewport otherwise, outside.
 pub fn scroll_bar(t: &Theme) -> rune_kit::ScrollBarStyle {
@@ -190,6 +191,7 @@ pub fn scroll_bar(t: &Theme) -> rune_kit::ScrollBarStyle {
             size::SCROLLBAR_INSET,
             size::SCROLLBAR_INSET,
         )
+        .hover_width(size::SCROLLBAR_HOVER)
         .always_visible()
         .inside()
 }
