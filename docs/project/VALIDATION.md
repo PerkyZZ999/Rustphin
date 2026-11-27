@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-11-27 — Trial build of 33103f3 installed
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** `rust-tc build` (release) of `33103f3`, sha256 `1b7520dd9887094f…`; the same binary opened a 200-file folder in an isolated KWin session with the thin scroll bar. The maintainer's Rustphin was idle over 10 s, backed up as `rustphin.pre-w218-backup`, quit with `--quit` and replaced atomically.
+- **Waiver:** none
+- **Follow-up:** the maintainer's week of use.
+
 ### 2026-11-27 — W-218 Thinner scroll bars
 - **Phase:** 6 Implement
 - **Result:** pass
