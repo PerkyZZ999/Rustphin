@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-11-27 — Replay of W-213 to W-217 in an isolated KWin session
+- **Phase:** 6 Implement
+- **Result:** pass, after one fix found here
+- **Found:** the list's scroll bar was not on screen: `rune-kit` draws a native bar's strip beside the viewport, which filled the pane, so the thumb lay outside the window (headless, at x = 902 in a 900-point window). Every bar is drawn over the viewport's edge now (`inside`), and the W-215 test asks for a thumb inside the window; without `inside` it fails.
+- **Seen (debug build, isolated home, opaque theme):** SB1: an 8 px thumb at the right edge of 300 entries in details; dragging it scrolled to entry 145; a press below it paged one screen. SB2: in compact the thumb runs along the bottom, the last row clear of it, and dragging it moved the columns. The title bar's left icon is Rustphin's logo. Open with on `read me.md` listed a stand-in application whose entry asks for `%U`; it received `--no-sandbox` and the file's path, space included, as one argument. Dragging the file onto a folder opened Move here / Copy here / Cancel at the drop; Move here moved it. F2, a new name, then a click on empty space renamed the folder.
+- **Not seen:** a drop from another application (Dolphin) since W-211; the places panel overflowing (SB4); Extract to…'s portal; the glass theme.
+- **Gate:** `rust-tc doctor` PASS.
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-27 — W-217 The title bar shows Rustphin's own icon
 - **Phase:** 6 Implement
 - **Result:** pass

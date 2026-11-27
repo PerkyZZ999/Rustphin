@@ -1614,9 +1614,8 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   2 px from the edge it runs along, in `text-muted` at half opacity (65 %
   under the pointer or while dragged), with no track drawn; shown whenever
   there is more than fits: vertical in the details and icons views,
-  horizontal in the compact view, each in a 12 px strip of its own beside
-  the list, and vertical over the places panel's right edge, in its rows'
-  padding. Dragging the thumb scrolls; pressing beside it pages towards the
+  horizontal in the compact view, and vertical in the places panel, each
+  over the end edge of what scrolls, in the rows' own padding. Dragging the thumb scrolls; pressing beside it pages towards the
   press, again while held. Other scrolling lists (menus, dialogs, the
   palette) keep RUNE's own bars.
 - **Interface icons:** the bundled Lucide SVGs (`crates/rustphin/icons`),

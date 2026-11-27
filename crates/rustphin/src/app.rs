@@ -1599,8 +1599,8 @@ mod tests {
         rt.frame(1.0 / 60.0);
         let thumb = list_thumb(&rt).unwrap().rect;
         assert!(
-            thumb[3] > thumb[2],
-            "upright in the details view: {thumb:?}"
+            thumb[3] > thumb[2] && thumb[0] + thumb[2] <= 900.0,
+            "upright in the details view, inside the window: {thumb:?}"
         );
         let (x, y) = (thumb[0] + thumb[2] / 2.0, thumb[1] + thumb[3] / 2.0);
         rt.pointer_move(x, y);
@@ -1627,7 +1627,7 @@ mod tests {
         }
         let thumb = list_thumb(&rt).unwrap().rect;
         assert!(
-            thumb[3] > 0.0 && thumb[2] > thumb[3],
+            thumb[3] > 0.0 && thumb[2] > thumb[3] && thumb[1] + thumb[3] <= 600.0,
             "along the bottom in compact: {thumb:?}"
         );
     }

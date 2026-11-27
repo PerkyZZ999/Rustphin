@@ -705,9 +705,7 @@ pub fn view(s: &Ui) -> El {
             apply(s, effects);
         })
         .child(list);
-    // Over the panel's edge, in the rows' own padding, so the chrome's
-    // fill runs under it.
-    rune_kit::ScrollBar::scroll_bar_styled(panel, crate::widgets::scroll_bar(t).inside())
+    rune_kit::ScrollBar::scroll_bar_styled(panel, crate::widgets::scroll_bar(t))
 }
 
 /// One row: a place, a volume, a heading or a separator.

@@ -888,7 +888,7 @@ the panel (or a window short enough that the panel overflows).
 
 | ID | Steps | Expect |
 |---|---|---|
-| SB1 | Open the 300 files in details, then icons | An 8 px `text-muted` thumb at the list's right edge, brighter under the pointer; dragging it scrolls; pressing below it pages down while held |
+| SB1 | Open the 300 files in details, then icons | An 8 px `text-muted` thumb over the list's right edge, brighter under the pointer; dragging it scrolls; pressing below it pages down while held |
 | SB2 | Switch to compact | The thumb runs along the bottom and drags sideways; the last row of each column is not hidden under it |
 | SB3 | A folder that fits; a places panel that fits | No thumb |
 | SB4 | Overflow the places panel | A thumb over the panel's right edge, inside the rows' padding; dragging it scrolls the panel |
