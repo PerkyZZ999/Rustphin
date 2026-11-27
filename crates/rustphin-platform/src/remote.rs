@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 
-use zbus::blocking::Connection;
+use zbus::Connection;
 
 use crate::uri::{percent_decode, percent_encode};
 
@@ -177,23 +177,20 @@ pub enum RemoteError {
 
 impl From<zbus::Error> for RemoteError {
     fn from(error: zbus::Error) -> Self {
+        if let Some((name, message)) = crate::bus::reply_error(&error) {
+            return match name.rsplit('.').next() {
+                Some("ServiceUnknown" | "NameHasNoOwner" | "UnknownObject") => Self::Unavailable,
+                Some("SchemeNotSupported") => Self::Unsupported(String::new()),
+                // kio-fuse writes "KIOFuse failed to mount <url>: <reason>".
+                _ => Self::Failed(
+                    message
+                        .rsplit_once(": ")
+                        .map_or(message.as_str(), |(_, reason)| reason)
+                        .to_owned(),
+                ),
+            };
+        }
         match &error {
-            zbus::Error::MethodError(name, message, _) => {
-                let message = message.clone().unwrap_or_default();
-                match name.as_str().rsplit('.').next() {
-                    Some("ServiceUnknown" | "NameHasNoOwner" | "UnknownObject") => {
-                        Self::Unavailable
-                    }
-                    Some("SchemeNotSupported") => Self::Unsupported(String::new()),
-                    // kio-fuse writes "KIOFuse failed to mount <url>: <reason>".
-                    _ => Self::Failed(
-                        message
-                            .rsplit_once(": ")
-                            .map_or(message.as_str(), |(_, reason)| reason)
-                            .to_owned(),
-                    ),
-                }
-            }
             zbus::Error::InputOutput(io) if io.kind() == std::io::ErrorKind::TimedOut => {
                 Self::TimedOut
             }
@@ -241,20 +238,26 @@ impl KioFuse {
         }
     }
 
-    fn connection(&self) -> Result<Connection, RemoteError> {
+    async fn connection(&self) -> Result<Connection, RemoteError> {
         match &self.connection {
             Some(connection) => Ok(connection.clone()),
-            None => zbus::blocking::connection::Builder::session()
-                .and_then(|builder| builder.method_timeout(MOUNT_TIMEOUT).build())
+            None => zbus::connection::Builder::session()
+                .method_timeout(MOUNT_TIMEOUT)
+                .build()
+                .await
                 .map_err(|_| RemoteError::Unavailable),
         }
     }
 
     fn call(&self, method: &str, argument: &str) -> Result<String, RemoteError> {
-        let reply =
-            self.connection()?
-                .call_method(Some(SERVICE), PATH, Some(VFS), method, &(argument,))?;
-        Ok(reply.body().deserialize::<String>()?)
+        zbus::block_on(async {
+            let reply = self
+                .connection()
+                .await?
+                .call_method(Some(SERVICE), PATH, Some(VFS), method, &(argument,))
+                .await?;
+            Ok(reply.body().deserialize::<String>()?)
+        })
     }
 
     /// Mounts `address` and returns the local folder that shows it.
@@ -345,12 +348,11 @@ fn readable_path(bytes: &[u8]) -> String {
 mod tests {
     use std::{
         ffi::OsStr,
-        os::unix::{ffi::OsStrExt as _, net::UnixStream},
+        os::unix::ffi::OsStrExt as _,
         sync::{Arc, Mutex},
-        thread,
     };
 
-    use zbus::{blocking::connection::Builder, interface};
+    use zbus::interface;
 
     use super::*;
 
@@ -430,23 +432,12 @@ mod tests {
     }
 
     fn client_for<T: zbus::object_server::Interface>(service: T, timeout: Duration) -> KioFuse {
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let guid = zbus::Guid::generate();
-        let builder = Builder::async_io_unix_stream(theirs)
-            .server(guid)
-            .unwrap()
-            .p2p()
-            .serve_at(PATH, service)
-            .unwrap();
-        // Both ends shake hands at the same time.
-        let service = thread::spawn(move || builder.build().unwrap());
-        let client = Builder::async_io_unix_stream(ours)
-            .p2p()
-            .method_timeout(timeout)
-            .build()
-            .unwrap();
+        let (service, client) = crate::bus::pair(
+            move |server| server.serve_at(PATH, service),
+            move |client| client.method_timeout(timeout),
+        );
         // Keep the service end alive for the rest of the test process.
-        std::mem::forget(service.join().unwrap());
+        std::mem::forget(service);
         KioFuse::on(client)
     }
 

@@ -27,8 +27,7 @@ use std::{
 };
 
 use zbus::{
-    ObjectServer, blocking::connection::Builder, interface, object_server::SignalEmitter,
-    zvariant::OwnedObjectPath,
+    ObjectServer, OwnedObjectPath, connection::Builder, interface, object_server::SignalEmitter,
 };
 
 const UDS_STRING: u32 = 0x0100_0000;
@@ -190,16 +189,16 @@ impl Helper {
             pending: Arc::new(Mutex::new(None)),
         };
         match interface_name {
-            "ListDirCommand" => server.at(path.as_str(), ListDir(command)).await?,
-            "StatCommand" => server.at(path.as_str(), Stat(command)).await?,
-            "GetCommand" => server.at(path.as_str(), Get(command)).await?,
-            "PutCommand" => server.at(path.as_str(), Put(command)).await?,
-            "MkdirCommand" => server.at(path.as_str(), Mkdir(command)).await?,
-            "DelCommand" => server.at(path.as_str(), Del(command)).await?,
-            "RenameCommand" => server.at(path.as_str(), Rename(command)).await?,
-            "CopyCommand" => server.at(path.as_str(), Copy(command)).await?,
-            "ChmodCommand" => server.at(path.as_str(), Chmod(command)).await?,
-            _ => server.at(path.as_str(), Chown(command)).await?,
+            "ListDirCommand" => server.at(path.as_str(), ListDir(command)).await.map(drop)?,
+            "StatCommand" => server.at(path.as_str(), Stat(command)).await.map(drop)?,
+            "GetCommand" => server.at(path.as_str(), Get(command)).await.map(drop)?,
+            "PutCommand" => server.at(path.as_str(), Put(command)).await.map(drop)?,
+            "MkdirCommand" => server.at(path.as_str(), Mkdir(command)).await.map(drop)?,
+            "DelCommand" => server.at(path.as_str(), Del(command)).await.map(drop)?,
+            "RenameCommand" => server.at(path.as_str(), Rename(command)).await.map(drop)?,
+            "CopyCommand" => server.at(path.as_str(), Copy(command)).await.map(drop)?,
+            "ChmodCommand" => server.at(path.as_str(), Chmod(command)).await.map(drop)?,
+            _ => server.at(path.as_str(), Chown(command)).await.map(drop)?,
         };
         OwnedObjectPath::try_from(path).map_err(|error| zbus::fdo::Error::Failed(error.to_string()))
     }
@@ -761,14 +760,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         refuse: std::env::var_os("FAKE_ADMIN_REFUSE").is_some(),
         counter: AtomicU64::new(0),
     };
-    let _connection = Builder::session()?
-        .name("org.kde.kio.admin")?
-        .serve_at("/", helper)?
-        .build()?;
-    eprintln!("fake kio-admin helper serving {}", sandbox.display());
-    loop {
-        std::thread::park();
-    }
+    // zbus 6 serves only while a thread is inside `block_on`: this one, for ever.
+    zbus::block_on(async {
+        let _connection = Builder::session()
+            .name("org.kde.kio.admin")
+            .serve_at("/", helper)
+            .build()
+            .await?;
+        eprintln!("fake kio-admin helper serving {}", sandbox.display());
+        std::future::pending::<Result<(), Box<dyn std::error::Error>>>().await
+    })
 }
 
 #[cfg(test)]

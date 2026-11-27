@@ -12,7 +12,7 @@
 //! minimise a borderless window, so [`minimise`] asks "Window Minimize"
 //! (W-198).
 
-use zbus::blocking::{Connection, Proxy};
+use zbus::{Connection, Proxy};
 
 /// The bus name of KDE's global shortcut service.
 pub const SERVICE: &str = "org.kde.kglobalaccel";
@@ -38,7 +38,7 @@ pub enum WindowMenuError {
 
 /// Asks KWin, over the session bus, for the active window's menu.
 pub fn open() -> Result<(), WindowMenuError> {
-    open_over(&Connection::session()?, SERVICE)
+    on_session(SHORTCUT)
 }
 
 /// [`open`] over `connection`, asking the owner of `service`.
@@ -49,12 +49,20 @@ pub fn open_over(connection: &Connection, service: &str) -> Result<(), WindowMen
 /// Asks KWin, over the session bus, to resize the active window
 /// interactively.
 pub fn resize() -> Result<(), WindowMenuError> {
-    invoke_over(&Connection::session()?, SERVICE, RESIZE)
+    on_session(RESIZE)
 }
 
 /// Asks KWin, over the session bus, to minimise the active window.
 pub fn minimise() -> Result<(), WindowMenuError> {
-    minimise_over(&Connection::session()?, SERVICE)
+    on_session(MINIMISE)
+}
+
+/// Runs KWin's shortcut `name` over a session connection made for it.
+fn on_session(name: &str) -> Result<(), WindowMenuError> {
+    zbus::block_on(async {
+        let connection = Connection::session().await?;
+        invoke(&connection, SERVICE, name).await
+    })
 }
 
 /// [`minimise`] over `connection`, asking the owner of `service`.
@@ -69,17 +77,21 @@ pub fn invoke_over(
     service: &str,
     name: &str,
 ) -> Result<(), WindowMenuError> {
-    let proxy = Proxy::new(connection, service.to_owned(), PATH, INTERFACE)?;
-    proxy.call::<_, _, ()>("invokeShortcut", &(name,))?;
+    zbus::block_on(invoke(connection, service, name))
+}
+
+async fn invoke(connection: &Connection, service: &str, name: &str) -> Result<(), WindowMenuError> {
+    let proxy = Proxy::new(connection, service.to_owned(), PATH, INTERFACE).await?;
+    proxy.call::<_, _, ()>("invokeShortcut", &(name,)).await?;
     Ok(())
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use std::{os::unix::net::UnixStream, thread, time::Duration};
+    use std::time::Duration;
 
-    use zbus::{blocking::connection::Builder, interface};
+    use zbus::interface;
 
     use super::*;
 
@@ -97,26 +109,14 @@ mod tests {
     }
 
     /// A client joined to a stand-in for the service at `path`.
-    fn pair(path: &str) -> (Connection, Connection, flume::Receiver<String>) {
+    fn pair(path: &str) -> (zbus::Connection, zbus::Connection, flume::Receiver<String>) {
         let (invoked, incoming) = flume::unbounded();
-        let (server_stream, client_stream) = UnixStream::pair().unwrap();
-        let guid = zbus::Guid::generate();
         let path = path.to_owned();
-        let server = thread::spawn(move || {
-            Builder::async_io_unix_stream(server_stream)
-                .server(guid)
-                .unwrap()
-                .p2p()
-                .serve_at(path, Component { invoked })
-                .unwrap()
-                .build()
-                .unwrap()
-        });
-        let client = Builder::async_io_unix_stream(client_stream)
-            .p2p()
-            .build()
-            .unwrap();
-        (server.join().unwrap(), client, incoming)
+        let (server, client) = crate::bus::pair(
+            move |server| server.serve_at(path, Component { invoked }),
+            |c| c,
+        );
+        (server, client, incoming)
     }
 
     #[test]

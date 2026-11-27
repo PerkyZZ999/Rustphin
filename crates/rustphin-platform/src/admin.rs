@@ -25,11 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use zbus::{
-    blocking::{Connection, MessageIterator},
-    message::Type,
-    zvariant::OwnedObjectPath,
-};
+use zbus::{MessageStream, OwnedObjectPath, message::Type};
 
 use crate::uri::percent_encode;
 
@@ -190,8 +186,8 @@ impl From<AdminError> for std::io::Error {
 
 impl From<zbus::Error> for AdminError {
     fn from(error: zbus::Error) -> Self {
-        match &error {
-            zbus::Error::MethodError(name, _, _) => match name.as_str().rsplit('.').next() {
+        if let Some((name, _)) = crate::bus::reply_error(&error) {
+            return match name.rsplit('.').next() {
                 Some("ServiceUnknown" | "NameHasNoOwner" | "UnknownObject" | "UnknownMethod") => {
                     Self::Unavailable
                 }
@@ -199,7 +195,9 @@ impl From<zbus::Error> for AdminError {
                     Self::Denied
                 }
                 _ => Self::Protocol(error.to_string()),
-            },
+            };
+        }
+        match &error {
             zbus::Error::InputOutput(io) if io.kind() == std::io::ErrorKind::TimedOut => {
                 Self::TimedOut
             }
@@ -478,7 +476,7 @@ struct Signal {
 
 /// KDE's kio-admin helper on the system bus.
 pub struct AdminHelper {
-    connection: Connection,
+    connection: zbus::Connection,
     signals: flume::Receiver<Signal>,
     /// One operation at a time: signals are matched to the command running.
     busy: Mutex<()>,
@@ -489,9 +487,13 @@ impl AdminHelper {
     /// Connects to the system bus. Nothing is asked of the helper (so no
     /// password is asked for) until the first operation.
     pub fn system() -> Result<Self, AdminError> {
-        let connection = zbus::blocking::connection::Builder::system()
-            .and_then(|builder| builder.method_timeout(ADMIN_TIMEOUT).build())
-            .map_err(|_| AdminError::Unavailable)?;
+        let connection = zbus::block_on(async {
+            zbus::connection::Builder::system()
+                .method_timeout(ADMIN_TIMEOUT)
+                .build()
+                .await
+        })
+        .map_err(|_| AdminError::Unavailable)?;
         Self::on(connection, ADMIN_TIMEOUT)
     }
 
@@ -501,34 +503,49 @@ impl AdminHelper {
         if !test_bus() {
             return Self::system();
         }
-        let connection = zbus::blocking::connection::Builder::session()
-            .and_then(|builder| builder.method_timeout(ADMIN_TIMEOUT).build())
-            .map_err(|_| AdminError::Unavailable)?;
+        let connection = zbus::block_on(async {
+            zbus::connection::Builder::session()
+                .method_timeout(ADMIN_TIMEOUT)
+                .build()
+                .await
+        })
+        .map_err(|_| AdminError::Unavailable)?;
         Self::on(connection, ADMIN_TIMEOUT)
     }
 
     /// Uses the helper reachable over `connection`; `timeout` bounds each
     /// wait for a signal. Fails only when the reader thread cannot start.
-    pub fn on(connection: Connection, timeout: Duration) -> Result<Self, AdminError> {
+    pub fn on(connection: zbus::Connection, timeout: Duration) -> Result<Self, AdminError> {
         // kio-admin addresses its signals to the caller, which needs no
         // subscription; should a version broadcast them instead, this
         // subscription still brings them. A private connection has no bus
         // to ask, which is fine.
-        if let Ok(builder) = zbus::MatchRule::builder()
+        if let Ok(rule) = zbus::MatchRule::builder()
             .msg_type(Type::Signal)
             .sender(SERVICE)
-            && let Ok(bus) = zbus::blocking::fdo::DBusProxy::new(&connection)
+            .build()
         {
-            let _ = bus.add_match_rule(builder.build());
+            let _ = zbus::block_on(async {
+                zbus::fdo::DBusProxy::new(&connection)
+                    .await?
+                    .add_match_rule(rule)
+                    .await
+            });
         }
         let (send, signals) = flume::unbounded();
-        let incoming = MessageIterator::from(connection.clone());
+        let incoming = MessageStream::from(&connection);
         // One reader for the connection's lifetime: it forwards the
-        // helper's signals and ends when the connection closes.
+        // helper's signals and ends when the connection closes or this
+        // helper is dropped.
         let spawned = thread::Builder::new()
             .name("rustphin-admin".into())
             .spawn(move || {
-                for message in incoming.flatten() {
+                use zbus::export::futures_core::Stream;
+                let mut incoming = std::pin::pin!(incoming);
+                while let Some(message) =
+                    zbus::block_on(std::future::poll_fn(|cx| incoming.as_mut().poll_next(cx)))
+                {
+                    let Ok(message) = message else { continue };
                     if message.message_type() != Type::Signal {
                         continue;
                     }
@@ -631,13 +648,13 @@ impl AdminHelper {
                             &[]
                         })
                     };
-                    connection.call_method(
+                    zbus::block_on(connection.call_method(
                         Some(SERVICE),
                         signal.path.as_str(),
                         Some("org.kde.kio.admin.PutCommand"),
                         "data",
                         &(piece,),
-                    )?;
+                    ))?;
                 }
                 Ok(())
             },
@@ -707,38 +724,42 @@ impl AdminHelper {
         mut each: impl FnMut(&Signal) -> Result<(), AdminError>,
     ) -> Result<(), AdminError>
     where
-        B: zbus::export::serde::Serialize + zbus::zvariant::DynamicType,
+        B: zbus::export::serde::Serialize + zbus::DynamicType,
     {
         let _one_at_a_time = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
         // Signals of earlier commands are of no use any more.
         self.signals.drain();
         // The call may make KDE's polkit agent ask for the password: say so,
         // as the D-Bus specification asks of such calls.
-        let helper =
-            zbus::blocking::proxy::Builder::<zbus::blocking::Proxy<'_>>::new(&self.connection)
-                .destination(SERVICE)?
-                .path(ROOT_PATH)?
-                .interface(INTERFACE)?
+        let path: Option<OwnedObjectPath> = zbus::block_on(async {
+            let helper = zbus::proxy::Builder::<zbus::Proxy<'_>>::new(&self.connection)
+                .destination(SERVICE)
+                .path(ROOT_PATH)
+                .interface(INTERFACE)
                 .cache_properties(zbus::proxy::CacheProperties::No)
-                .build()?;
-        let path: Option<OwnedObjectPath> = helper.call_with_flags(
-            method,
-            zbus::proxy::MethodFlags::AllowInteractiveAuth.into(),
-            arguments,
-        )?;
+                .build()
+                .await?;
+            helper
+                .call_with_flags(
+                    method,
+                    zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH,
+                    arguments,
+                )
+                .await
+        })?;
         let path = path.unwrap_or_default();
         if path.as_str().len() <= 1 {
             // The helper answers a refused authorisation with no object.
             return Err(AdminError::Denied);
         }
         let interface = format!("org.kde.kio.admin.{command}");
-        self.connection.call_method(
+        zbus::block_on(self.connection.call_method(
             Some(SERVICE),
             path.as_str(),
             Some(interface.as_str()),
             "start",
             &(),
-        )?;
+        ))?;
         let deadline = Instant::now() + self.timeout;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -1055,7 +1076,6 @@ impl rustphin_core::Fs for AdminFs {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use std::{
-        os::unix::net::UnixStream,
         path::PathBuf,
         sync::{
             Arc,
@@ -1063,10 +1083,7 @@ mod tests {
         },
     };
 
-    use zbus::{
-        blocking::connection::Builder, interface, object_server::SignalEmitter,
-        zvariant::OwnedObjectPath,
-    };
+    use zbus::{OwnedObjectPath, interface, object_server::SignalEmitter};
 
     use super::*;
 
@@ -1267,7 +1284,7 @@ mod tests {
             let interactive = header
                 .primary()
                 .flags()
-                .contains(zbus::message::Flags::AllowInteractiveAuth);
+                .contains(zbus::message::Flags::ALLOW_INTERACTIVE_AUTH);
             let note = if interactive {
                 ""
             } else {
@@ -1555,19 +1572,10 @@ mod tests {
     fn serve(fake: FakeHelper, timeout: Duration) -> Setup {
         let written = Arc::clone(&fake.written);
         let asked = Arc::clone(&fake.asked);
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let guid = zbus::Guid::generate();
-        let builder = Builder::async_io_unix_stream(theirs)
-            .server(guid)
-            .unwrap()
-            .p2p()
-            .serve_at(ROOT_PATH, fake)
-            .unwrap();
-        // Both ends shake hands at the same time.
-        let service = thread::spawn(move || builder.build().unwrap());
-        let client = Builder::async_io_unix_stream(ours).p2p().build().unwrap();
+        let (service, client) =
+            crate::bus::pair(move |server| server.serve_at(ROOT_PATH, fake), |c| c);
         // Keep the service end alive for the rest of the test process.
-        std::mem::forget(service.join().unwrap());
+        std::mem::forget(service);
         Setup {
             helper: AdminHelper::on(client, timeout).unwrap(),
             written,

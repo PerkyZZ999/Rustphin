@@ -11,16 +11,17 @@ all-features = true
 
 [advisories]
 yanked = "deny"
-# Informational lifecycle notices, not vulnerability exceptions. The zbus 5
-# stack backs our UDisks2, FileManager1 and instance services; these crates
-# were merged into zbus 6. Re-check at the next zbus upgrade. (The notices
-# the GPUI toolkit brought in went with it in W-114i.)
+# Informational lifecycle notices, not vulnerability exceptions. Rustphin's
+# own D-Bus code is on zbus 6 since W-212; zbus 5 stays only through RUNE's
+# accessibility (AccessKit's AT-SPI bridge, `accesskit_unix`), whose crates
+# were merged into zbus 6. Re-check at each RUNE upgrade. (The notices the
+# GPUI toolkit brought in went with it in W-114i.)
 ignore = [
     # Approved by the maintainer on 2026-10-18: upstream merged these
     # standalone crates into zbus 6.
-    { id = "RUSTSEC-2026-0370", reason = "zvariant: retained by our zbus 5 integrations; review at zbus upgrade" },
-    { id = "RUSTSEC-2026-0371", reason = "zbus_names: retained by our zbus 5 integrations; review at zbus upgrade" },
-    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: retained through zvariant in zbus 5; review at zbus upgrade" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant: retained by RUNE's AccessKit AT-SPI bridge (zbus 5); review at RUNE upgrade" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names: retained by RUNE's AccessKit AT-SPI bridge (zbus 5); review at RUNE upgrade" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: retained through zvariant in zbus 5 (RUNE's AccessKit); review at RUNE upgrade" },
 ]
 
 [licenses]

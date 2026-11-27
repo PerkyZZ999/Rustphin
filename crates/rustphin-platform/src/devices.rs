@@ -12,8 +12,8 @@ use std::{
 };
 
 use zbus::{
-    blocking::{Connection, MessageIterator, fdo::ObjectManagerProxy},
-    zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value},
+    MessageStream, ObjectPath, OwnedObjectPath, OwnedVariant as OwnedValue, Variant as Value,
+    fdo::ObjectManagerProxy,
 };
 
 const SERVICE: &str = "org.freedesktop.UDisks2";
@@ -91,18 +91,20 @@ pub enum DeviceError {
 
 impl From<zbus::Error> for DeviceError {
     fn from(error: zbus::Error) -> Self {
-        match &error {
-            zbus::Error::MethodError(name, message, _) => {
-                let message = message.clone().unwrap_or_else(|| name.to_string());
-                match name.as_str().rsplit('.').next() {
-                    Some("DeviceBusy") => Self::Busy(message),
-                    Some("NotAuthorized" | "NotAuthorizedCanObtain" | "NotAuthorizedDismissed") => {
-                        Self::NotAuthorized(message)
-                    }
-                    _ => Self::Other(message),
-                }
+        let Some((name, message)) = crate::bus::reply_error(&error) else {
+            return Self::Other(error.to_string());
+        };
+        let message = if message.is_empty() {
+            name.clone()
+        } else {
+            message
+        };
+        match name.rsplit('.').next() {
+            Some("DeviceBusy") => Self::Busy(message),
+            Some("NotAuthorized" | "NotAuthorizedCanObtain" | "NotAuthorizedDismissed") => {
+                Self::NotAuthorized(message)
             }
-            _ => Self::Other(error.to_string()),
+            _ => Self::Other(message),
         }
     }
 }
@@ -163,7 +165,7 @@ impl Devices for NoDevices {
 
 /// The UDisks2 service.
 pub struct UDisks2 {
-    connection: Connection,
+    connection: zbus::Connection,
 }
 
 type Properties = HashMap<String, OwnedValue>;
@@ -234,11 +236,13 @@ fn flag(properties: &Properties, name: &str) -> bool {
 impl UDisks2 {
     /// Connects to the service on the system bus.
     pub fn connect() -> Result<Self, DeviceError> {
-        Ok(Self::on(Connection::system()?))
+        Ok(Self::on(zbus::block_on(async {
+            zbus::Connection::system().await
+        })?))
     }
 
     /// Uses the service reachable over `connection`.
-    pub fn on(connection: Connection) -> Self {
+    pub fn on(connection: zbus::Connection) -> Self {
         Self { connection }
     }
 
@@ -250,24 +254,28 @@ impl UDisks2 {
         method: &str,
     ) -> Result<zbus::Message, DeviceError> {
         let no_options: HashMap<&str, Value<'_>> = HashMap::new();
-        Ok(self.connection.call_method(
+        Ok(zbus::block_on(self.connection.call_method(
             Some(SERVICE),
             path,
             Some(interface),
             method,
             &(no_options,),
-        )?)
+        ))?)
     }
 }
 
 impl Devices for UDisks2 {
     fn list(&self) -> Result<Vec<Device>, DeviceError> {
-        let objects = ObjectManagerProxy::builder(&self.connection)
-            .destination(SERVICE)?
-            .path(ROOT)?
-            .build()?
-            .get_managed_objects()
-            .map_err(zbus::Error::from)?;
+        let objects = zbus::block_on(async {
+            ObjectManagerProxy::builder(&self.connection)
+                .destination(SERVICE)
+                .path(ROOT)
+                .build()
+                .await?
+                .get_managed_objects()
+                .await
+                .map_err(zbus::Error::from)
+        })?;
         let interface = |path: &str, name: &str| -> Option<&Properties> {
             let path = ObjectPath::try_from(path).ok()?;
             objects
@@ -360,16 +368,23 @@ impl Devices for UDisks2 {
         // (a volume being mounted elsewhere), all arrive as signals below the
         // service's root.
         let rule = format!("type='signal',path_namespace='{ROOT}'");
-        let signals = MessageIterator::for_match_rule(rule.as_str(), &self.connection, None)?;
+        let signals = zbus::block_on(MessageStream::for_match_rule(
+            rule.as_str(),
+            &self.connection,
+            None,
+        ))?;
         thread::Builder::new()
             .name("rustphin-devices".to_owned())
             .spawn(move || {
-                for signal in signals {
-                    if signal.is_err() {
-                        break;
+                use zbus::export::futures_core::Stream;
+                let mut signals = std::pin::pin!(signals);
+                zbus::block_on(async {
+                    while let Some(Ok(_)) =
+                        std::future::poll_fn(|cx| signals.as_mut().poll_next(cx)).await
+                    {
+                        on_change();
                     }
-                    on_change();
-                }
+                });
             })
             .map_err(|error| DeviceError::Other(error.to_string()))?;
         Ok(())
@@ -417,12 +432,12 @@ fn mount_point_in(table: &[u8], path: &Path) -> Option<PathBuf> {
 mod tests {
     use std::{
         ffi::OsString,
-        os::unix::{ffi::OsStringExt, net::UnixStream},
+        os::unix::ffi::OsStringExt,
         sync::{Arc, Mutex, mpsc},
         time::Duration,
     };
 
-    use zbus::{blocking::connection::Builder, fdo::ObjectManager, interface};
+    use zbus::{fdo::ObjectManager, interface};
 
     use super::*;
 
@@ -592,7 +607,7 @@ mod tests {
     /// A pretend UDisks2 with an internal disk, a USB stick, a volume to
     /// ignore and a disk image, reached over a private connection.
     struct Mock {
-        service: Connection,
+        service: zbus::Connection,
         client: UDisks2,
         stick: Arc<Mutex<Volume>>,
         powered_off: Arc<Mutex<bool>>,
@@ -603,7 +618,6 @@ mod tests {
     }
 
     fn mock() -> Mock {
-        let (ours, theirs) = UnixStream::pair().unwrap();
         let stick = Arc::new(Mutex::new(Volume::default()));
         let internal = Arc::new(Mutex::new(Volume {
             mounted_at: Some("/mnt/data".into()),
@@ -622,85 +636,70 @@ mod tests {
             uuid: "",
             read_only: false,
         };
-        let guid = zbus::Guid::generate();
-        let builder = Builder::async_io_unix_stream(theirs)
-            .server(guid)
-            .unwrap()
-            .p2p()
-            .serve_at(ROOT, ObjectManager)
-            .unwrap()
-            .serve_at(
-                format!("{ROOT}/block_devices/sdb1"),
-                MockBlock {
-                    id_type: "exfat",
-                    device: "/dev/sdb1",
-                    uuid: "1A2B-3C4D",
-                    read_only: true,
-                    ..block("STICK", "", "/org/freedesktop/UDisks2/drives/usb", false)
-                },
-            )
-            .unwrap()
-            .serve_at(format!("{ROOT}/block_devices/sdb1"), fs(&stick))
-            .unwrap()
-            // The cleartext side of an unlocked LUKS container on sda2.
-            .serve_at(
-                format!("{ROOT}/block_devices/dm_2d0"),
-                MockBlock {
-                    id_type: "btrfs",
-                    crypto_backing: "/org/freedesktop/UDisks2/block_devices/sda2",
-                    ..block("", "Data", "/org/freedesktop/UDisks2/drives/ssd", false)
-                },
-            )
-            .unwrap()
-            .serve_at(format!("{ROOT}/block_devices/dm_2d0"), fs(&internal))
-            .unwrap()
-            .serve_at(
-                format!("{ROOT}/block_devices/sda1"),
-                block("EFI", "", "/org/freedesktop/UDisks2/drives/ssd", true),
-            )
-            .unwrap()
-            .serve_at(format!("{ROOT}/block_devices/sda1"), fs(&Arc::default()))
-            .unwrap()
-            .serve_at(
-                format!("{ROOT}/block_devices/loop0"),
-                block("image", "", "/", false),
-            )
-            .unwrap()
-            .serve_at(format!("{ROOT}/block_devices/loop0"), fs(&Arc::default()))
-            .unwrap()
-            .serve_at(format!("{ROOT}/block_devices/loop0"), MockLoop)
-            .unwrap()
-            .serve_at(
-                format!("{ROOT}/drives/usb"),
-                MockDrive {
-                    removable: true,
-                    can_power_off: true,
-                    powered_off: Arc::clone(&powered_off),
-                    vendor: "SanDisk ",
-                    model: "Ultra",
-                    bus: "usb",
-                    rotation: 0,
-                },
-            )
-            .unwrap()
-            .serve_at(
-                format!("{ROOT}/drives/ssd"),
-                MockDrive {
-                    removable: false,
-                    can_power_off: false,
-                    powered_off: Arc::default(),
-                    vendor: "",
-                    model: "",
-                    bus: "",
-                    rotation: -1,
-                },
-            )
-            .unwrap();
-        // Both ends shake hands at the same time.
-        let service = thread::spawn(move || builder.build().unwrap());
-        let client = Builder::async_io_unix_stream(ours).p2p().build().unwrap();
+        let (served_stick, served_power) = (Arc::clone(&stick), Arc::clone(&powered_off));
+        let serve = move |server: zbus::connection::Builder<'static>| {
+            server
+                .serve_at(ROOT, ObjectManager)
+                .serve_at(
+                    format!("{ROOT}/block_devices/sdb1"),
+                    MockBlock {
+                        id_type: "exfat",
+                        device: "/dev/sdb1",
+                        uuid: "1A2B-3C4D",
+                        read_only: true,
+                        ..block("STICK", "", "/org/freedesktop/UDisks2/drives/usb", false)
+                    },
+                )
+                .serve_at(format!("{ROOT}/block_devices/sdb1"), fs(&served_stick))
+                // The cleartext side of an unlocked LUKS container on sda2.
+                .serve_at(
+                    format!("{ROOT}/block_devices/dm_2d0"),
+                    MockBlock {
+                        id_type: "btrfs",
+                        crypto_backing: "/org/freedesktop/UDisks2/block_devices/sda2",
+                        ..block("", "Data", "/org/freedesktop/UDisks2/drives/ssd", false)
+                    },
+                )
+                .serve_at(format!("{ROOT}/block_devices/dm_2d0"), fs(&internal))
+                .serve_at(
+                    format!("{ROOT}/block_devices/sda1"),
+                    block("EFI", "", "/org/freedesktop/UDisks2/drives/ssd", true),
+                )
+                .serve_at(format!("{ROOT}/block_devices/sda1"), fs(&Arc::default()))
+                .serve_at(
+                    format!("{ROOT}/block_devices/loop0"),
+                    block("image", "", "/", false),
+                )
+                .serve_at(format!("{ROOT}/block_devices/loop0"), fs(&Arc::default()))
+                .serve_at(format!("{ROOT}/block_devices/loop0"), MockLoop)
+                .serve_at(
+                    format!("{ROOT}/drives/usb"),
+                    MockDrive {
+                        removable: true,
+                        can_power_off: true,
+                        powered_off: Arc::clone(&served_power),
+                        vendor: "SanDisk ",
+                        model: "Ultra",
+                        bus: "usb",
+                        rotation: 0,
+                    },
+                )
+                .serve_at(
+                    format!("{ROOT}/drives/ssd"),
+                    MockDrive {
+                        removable: false,
+                        can_power_off: false,
+                        powered_off: Arc::default(),
+                        vendor: "",
+                        model: "",
+                        bus: "",
+                        rotation: -1,
+                    },
+                )
+        };
+        let (service, client) = crate::bus::pair(serve, |c| c);
         Mock {
-            service: service.join().unwrap(),
+            service,
             client: UDisks2::on(client),
             stick,
             powered_off,
@@ -900,28 +899,28 @@ mod tests {
             .unwrap();
 
         // A new volume appears on the service.
-        mock.service
-            .object_server()
-            .at(
-                format!("{ROOT}/block_devices/sdc1"),
-                MockBlock {
-                    label: "NEW",
-                    hint_name: "",
-                    size: 1,
-                    drive: "/",
-                    ignore: false,
-                    id_type: "",
-                    crypto_backing: "/",
-                    device: "/dev/sdc1",
-                    uuid: "",
-                    read_only: false,
-                },
-            )
-            .unwrap();
-        mock.service
-            .object_server()
-            .at(format!("{ROOT}/block_devices/sdc1"), fs(&Arc::default()))
-            .unwrap();
+        zbus::block_on(mock.service.object_server().at(
+            format!("{ROOT}/block_devices/sdc1"),
+            MockBlock {
+                label: "NEW",
+                hint_name: "",
+                size: 1,
+                drive: "/",
+                ignore: false,
+                id_type: "",
+                crypto_backing: "/",
+                device: "/dev/sdc1",
+                uuid: "",
+                read_only: false,
+            },
+        ))
+        .unwrap();
+        zbus::block_on(
+            mock.service
+                .object_server()
+                .at(format!("{ROOT}/block_devices/sdc1"), fs(&Arc::default())),
+        )
+        .unwrap();
 
         notices.recv_timeout(Duration::from_secs(20)).unwrap();
         let labels: Vec<_> = mock

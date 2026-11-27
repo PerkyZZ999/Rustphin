@@ -1,5 +1,18 @@
 # Validation evidence
 
+### 2026-11-27 — W-212 zbus 6
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Change:** zbus 5.19 to 6.5 for Rustphin's own D-Bus code (asked for by the maintainer). Its blocking API is gone: the KWin calls, kio-fuse, the single-instance hand-over, FileManager1, UDisks2 (with its change signals) and the administrator helper run their calls and connection builds in `zbus::block_on`; the two stand-in services (`fake_admin_helper`, `fake_udisks2`) stay inside it. Standard `org.freedesktop.DBus.Error.*` replies now come as `Error::FDO`, so `bus::reply_error` reads the name from either variant.
+- **Learnt:** a first port held each lasting connection on a thread of its own inside `block_on`, as zbus's FAQ suggests. A mutation that let that thread end survived: zruntime starts a helper thread of its own for work left once `block_on` returns (its `driver` module), so the holding threads were dropped. `bus::tests` checks that a service answers a no-reply call while no thread here is in `block_on`; with the server end dropped it fails.
+- **Tests:** 314 platform tests pass; two failed on the first run (a refused password and a missing kio-fuse came back as `Error::FDO`) and pass after `reply_error`. Test pairs are built at once (`bus::pair`): built one after the other, the handshakes waited on each other and every D-Bus test hung.
+- **Seen (debug build, isolated KWin session, the stand-in helper on the session's bus):** AD1–AD3 (the helper was asked `stat` and `listDir`, the red bar and title, a subfolder listed through the helper, Stop); a second launch with a folder handed it over as a new tab and exited; a right-click on the title bar opened KWin's window menu; `rustphin --quit` ended the running one.
+- **Not seen:** UDisks2 on screen (the mock over a private connection covers listing, mounting, power-off and change signals); kio-fuse with a real server.
+- **Still on zbus 5:** RUNE's accessibility (AccessKit's AT-SPI bridge); the three advisory ignores in `deny.toml` now name it.
+- **Gate:** `rust-tc doctor` PASS.
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-27 — Trial build of 33103f3 installed
 - **Phase:** 6 Implement
 - **Result:** pass

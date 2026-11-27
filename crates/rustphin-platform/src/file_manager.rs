@@ -151,7 +151,7 @@ impl Service {
 /// A running service and the requests it receives.
 pub struct ServiceHandle {
     requests: flume::Receiver<Call>,
-    _connection: zbus::blocking::Connection,
+    _connection: zbus::Connection,
 }
 
 impl ServiceHandle {
@@ -161,14 +161,14 @@ impl ServiceHandle {
     /// owns the name. The caller keeps this value: dropping it disconnects.
     pub fn session() -> Option<Self> {
         let (requests, incoming) = flume::unbounded();
-        let connection = zbus::blocking::connection::Builder::session()
-            .ok()?
-            .name(NAME)
-            .ok()?
-            .serve_at(PATH, Service { requests })
-            .ok()?
-            .build()
-            .ok()?;
+        let connection = zbus::block_on(async {
+            zbus::connection::Builder::session()
+                .name(NAME)
+                .serve_at(PATH, Service { requests })
+                .build()
+                .await
+        })
+        .ok()?;
         Some(Self {
             requests: incoming,
             _connection: connection,
@@ -189,13 +189,9 @@ impl ServiceHandle {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use std::{
-        os::unix::{ffi::OsStringExt, net::UnixStream},
-        thread,
-        time::Duration,
-    };
+    use std::{os::unix::ffi::OsStringExt, time::Duration};
 
-    use zbus::blocking::{Proxy, connection::Builder};
+    use zbus::Proxy;
 
     use super::*;
     use crate::uri::file_uri;
@@ -326,41 +322,27 @@ mod tests {
         let file = dir.path().join("picked.txt");
         std::fs::write(&file, b"x").unwrap();
         let (requests, incoming) = flume::unbounded();
-        let (server_stream, client_stream) = UnixStream::pair().unwrap();
-        let guid = zbus::Guid::generate();
-        let server = thread::spawn(move || {
-            Builder::async_io_unix_stream(server_stream)
-                .server(guid)
-                .unwrap()
-                .p2p()
-                .serve_at(PATH, Service { requests })
-                .unwrap()
-                .build()
-                .unwrap()
-        });
-        let client = Builder::async_io_unix_stream(client_stream)
-            .p2p()
-            .build()
-            .unwrap();
+        let (server, client) = crate::bus::pair(
+            move |server| server.serve_at(PATH, Service { requests }),
+            |c| c,
+        );
         let handle = ServiceHandle {
             requests: incoming,
-            _connection: server.join().unwrap(),
+            _connection: server,
         };
         let incoming = handle.receiver();
 
-        let proxy = Proxy::new(&client, NAME, PATH, NAME).unwrap();
-        proxy
-            .call::<_, _, ()>(
-                "ShowItems",
-                &(vec![file_uri(&file)], "chrome-token-1".to_owned()),
-            )
-            .unwrap();
-        proxy
-            .call::<_, _, ()>(
-                "ShowItemProperties",
-                &(vec![file_uri(&file)], "chrome-token-2".to_owned()),
-            )
-            .unwrap();
+        let proxy = zbus::block_on(Proxy::new(&client, NAME, PATH, NAME)).unwrap();
+        zbus::block_on(proxy.call::<_, _, ()>(
+            "ShowItems",
+            &(vec![file_uri(&file)], "chrome-token-1".to_owned()),
+        ))
+        .unwrap();
+        zbus::block_on(proxy.call::<_, _, ()>(
+            "ShowItemProperties",
+            &(vec![file_uri(&file)], "chrome-token-2".to_owned()),
+        ))
+        .unwrap();
         // The service has queued both by the time the calls return.
         let Some(Call::Show { shown, activation }) = handle.try_recv() else {
             panic!("expected a show request");
@@ -373,12 +355,11 @@ mod tests {
             panic!("expected a properties request");
         };
         assert_eq!(paths, std::slice::from_ref(&file));
-        proxy
-            .call::<_, _, ()>(
-                "ShowFolders",
-                &(vec![file_uri(dir.path())], "chrome-token-3".to_owned()),
-            )
-            .unwrap();
+        zbus::block_on(proxy.call::<_, _, ()>(
+            "ShowFolders",
+            &(vec![file_uri(dir.path())], "chrome-token-3".to_owned()),
+        ))
+        .unwrap();
         let folders = incoming.recv_timeout(Duration::from_secs(2)).unwrap();
         drop(handle);
         assert_eq!(

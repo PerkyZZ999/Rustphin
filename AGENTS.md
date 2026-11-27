@@ -124,7 +124,7 @@ Hard rules:
 - Do not add `cargo-audit` (`cargo-deny` owns advisories). Do not invoke the separate `rust-doctor` binary. Do not add SonarQube.
 - Do not blanket-allow lints. An `allow` needs an understood, intentional reason, the narrowest scope, and a comment when not obvious.
 - Do not invent fuzz targets to satisfy the toolchain.
-- `deny.toml` is reviewed for this project. Its three advisory ignores record reviewed "unmaintained" notices for crates retained by the zbus 5 integrations; re-check them at every zbus upgrade. New licences, exceptions or ignores need a comment saying why; a banned network, TLS or telemetry crate needs a new decision (D-018).
+- `deny.toml` is reviewed for this project. Its three advisory ignores record reviewed "unmaintained" notices for zbus 5 crates that only RUNE's accessibility (AccessKit's AT-SPI bridge) still brings, Rustphin itself being on zbus 6 (W-212); re-check them at every RUNE upgrade. New licences, exceptions or ignores need a comment saying why; a banned network, TLS or telemetry crate needs a new decision (D-018).
 - `rust-tc miri` is expected for changes to the `unsafe` code in `rustphin-platform` where it can run.
 
 ## Development workflow

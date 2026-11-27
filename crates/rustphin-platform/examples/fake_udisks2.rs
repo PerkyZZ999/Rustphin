@@ -23,11 +23,8 @@ use std::{
 };
 
 use zbus::{
-    blocking::connection::Builder,
-    fdo::ObjectManager,
-    interface,
-    object_server::SignalEmitter,
-    zvariant::{ObjectPath, OwnedObjectPath, OwnedValue},
+    ObjectPath, OwnedObjectPath, OwnedVariant as OwnedValue, connection::Builder,
+    fdo::ObjectManager, interface, object_server::SignalEmitter,
 };
 
 const ROOT: &str = "/org/freedesktop/UDisks2";
@@ -327,10 +324,10 @@ fn specs() -> Vec<Spec> {
     ]
 }
 
-fn serve(root: &Path) -> Result<zbus::blocking::Connection, Box<dyn std::error::Error>> {
-    let mut builder = Builder::system()?
-        .name("org.freedesktop.UDisks2")?
-        .serve_at(ROOT, ObjectManager)?;
+async fn serve(root: &Path) -> Result<zbus::Connection, Box<dyn std::error::Error>> {
+    let mut builder = Builder::system()
+        .name("org.freedesktop.UDisks2")
+        .serve_at(ROOT, ObjectManager);
     for spec in specs() {
         let name = if spec.block.label.is_empty() {
             "System"
@@ -352,8 +349,8 @@ fn serve(root: &Path) -> Result<zbus::blocking::Connection, Box<dyn std::error::
         }));
         let path = format!("{ROOT}/block_devices/{}", spec.object);
         builder = builder
-            .serve_at(path.clone(), spec.block)?
-            .serve_at(path, Filesystem(volume))?;
+            .serve_at(path.clone(), spec.block)
+            .serve_at(path, Filesystem(volume));
     }
     for (path, name, removable, can_power_off, vendor, model, bus, rotation) in [
         (NVME, "nvme", false, false, "", "Example NVMe SSD", "", 0),
@@ -389,9 +386,9 @@ fn serve(root: &Path) -> Result<zbus::blocking::Connection, Box<dyn std::error::
                 bus,
                 rotation,
             },
-        )?;
+        );
     }
-    Ok(builder.build()?)
+    Ok(builder.build().await?)
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -405,9 +402,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(PathBuf::from)
         .ok_or("usage: fake_udisks2 <folder for the mount points>")?;
     std::fs::create_dir_all(&root)?;
-    let _connection = serve(&root.canonicalize()?)?;
-    log(&format!("fake UDisks2 serving under {}", root.display()));
-    loop {
-        std::thread::park();
-    }
+    let root = root.canonicalize()?;
+    // zbus 6 serves only while a thread is inside `block_on`: this one, for ever.
+    zbus::block_on(async {
+        let _connection = serve(&root).await?;
+        log(&format!("fake UDisks2 serving under {}", root.display()));
+        std::future::pending::<Result<(), Box<dyn std::error::Error>>>().await
+    })
 }

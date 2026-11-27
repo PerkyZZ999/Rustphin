@@ -53,7 +53,7 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 # does not hand out.
 wayland-sys = { version = "0.31", features = ["client", "libwayland_client_1_23"] }
 roxmltree = "0.21"
-zbus = "5.19"
+zbus = "6.5"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 md-5 = "0.11"
 # Properties › Checksums (W-170, D-041): RustCrypto, MIT or Apache-2.0,

@@ -82,7 +82,7 @@ pub enum ClaimError {
 /// Dropping it gives the name up.
 pub struct Instance {
     requests: flume::Receiver<Request>,
-    _connection: zbus::blocking::Connection,
+    _connection: zbus::Connection,
 }
 
 impl std::fmt::Debug for Instance {
@@ -100,24 +100,28 @@ impl Instance {
     /// Claims `name`, unless another process has it.
     pub fn claim_as(name: &'static str) -> Result<Self, ClaimError> {
         let (requests, incoming) = flume::unbounded();
-        let connection = zbus::blocking::connection::Builder::session()?
-            .serve_at(PATH, Service { requests })?
-            .build()?;
+        let connection = zbus::block_on(async {
+            zbus::connection::Builder::session()
+                .serve_at(PATH, Service { requests })
+                .build()
+                .await
+        })?;
         Self::claim_on(connection, name, incoming)
     }
 
     fn claim_on(
-        connection: zbus::blocking::Connection,
+        connection: zbus::Connection,
         name: &'static str,
         requests: flume::Receiver<Request>,
     ) -> Result<Self, ClaimError> {
-        let reply =
-            match connection.request_name_with_flags(name, RequestNameFlags::DoNotQueue.into()) {
-                Ok(reply) => reply,
-                // zbus reports an owned name with `DoNotQueue` as this error.
-                Err(zbus::Error::NameTaken) => return Err(ClaimError::Taken),
-                Err(error) => return Err(error.into()),
-            };
+        let reply = match zbus::block_on(
+            connection.request_name_with_flags(name, RequestNameFlags::DO_NOT_QUEUE),
+        ) {
+            Ok(reply) => reply,
+            // zbus reports an owned name with `DoNotQueue` as this error.
+            Err(zbus::Error::NameTaken) => return Err(ClaimError::Taken),
+            Err(error) => return Err(error.into()),
+        };
         match reply {
             RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner => Ok(Self {
                 requests,
@@ -154,7 +158,11 @@ pub fn hand_over(request: &Request, wait: Duration) -> HandOver {
 /// [`hand_over`] to the Rustphin owning `name`.
 pub fn hand_over_to(name: &'static str, request: &Request, wait: Duration) -> HandOver {
     hand_over_with(
-        || zbus::blocking::Connection::session().map_err(|error| error.to_string()),
+        || async {
+            zbus::Connection::session()
+                .await
+                .map_err(|error| error.to_string())
+        },
         name,
         request,
         wait,
@@ -163,13 +171,16 @@ pub fn hand_over_to(name: &'static str, request: &Request, wait: Duration) -> Ha
 }
 
 /// [`hand_over`] over the connection `connect` makes.
-fn hand_over_with(
-    connect: impl FnOnce() -> Result<zbus::blocking::Connection, String> + Send + 'static,
+fn hand_over_with<F>(
+    connect: impl FnOnce() -> F + Send + 'static,
     name: &'static str,
     request: &Request,
     wait: Duration,
     check_owner: bool,
-) -> HandOver {
+) -> HandOver
+where
+    F: std::future::Future<Output = Result<zbus::Connection, String>>,
+{
     let request = request.clone();
     let (answer, answered) = mpsc::channel();
     // The call runs on its own thread so a running Rustphin that hangs
@@ -177,8 +188,10 @@ fn hand_over_with(
     let spawned = thread::Builder::new()
         .name("hand-over".into())
         .spawn(move || {
-            let result =
-                connect().and_then(|connection| send(&connection, name, &request, check_owner));
+            let result = zbus::block_on(async {
+                let connection = connect().await?;
+                send(&connection, name, &request, check_owner).await
+            });
             let _ = answer.send(result);
         });
     if let Err(error) = spawned {
@@ -194,20 +207,23 @@ fn hand_over_with(
 
 /// Sends `request` over `connection` to `name`'s owner; `false` when nobody
 /// owns it (checked first when `check_owner`, as on the session bus).
-fn send(
-    connection: &zbus::blocking::Connection,
+async fn send(
+    connection: &zbus::Connection,
     name: &'static str,
     request: &Request,
     check_owner: bool,
 ) -> Result<bool, String> {
     if check_owner {
-        let bus = zbus::blocking::fdo::DBusProxy::new(connection).map_err(|e| e.to_string())?;
+        let bus = zbus::fdo::DBusProxy::new(connection)
+            .await
+            .map_err(|e| e.to_string())?;
         let owner = zbus::names::BusName::try_from(name).map_err(|e| e.to_string())?;
-        if !bus.name_has_owner(owner).map_err(|e| e.to_string())? {
+        if !bus.name_has_owner(owner).await.map_err(|e| e.to_string())? {
             return Ok(false);
         }
     }
-    let proxy = zbus::blocking::Proxy::new(connection, name, PATH, NAME)
+    let proxy = zbus::Proxy::new(connection, name, PATH, NAME)
+        .await
         .map_err(|error| error.to_string())?;
     match request {
         Request::Open {
@@ -221,11 +237,13 @@ fn send(
             let token = activation.clone().unwrap_or_default();
             proxy
                 .call::<_, _, ()>("Open", &(folders, token))
+                .await
                 .map_err(|error| error.to_string())?;
         }
         Request::Quit => {
             proxy
                 .call::<_, _, ()>("Quit", &())
+                .await
                 .map_err(|error| error.to_string())?;
         }
     }
@@ -235,36 +253,16 @@ fn send(
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use std::os::unix::net::UnixStream;
-
-    use zbus::blocking::connection::Builder;
-
     use super::*;
 
     /// A service and a client joined by a private connection.
-    fn pair() -> (
-        zbus::blocking::Connection,
-        zbus::blocking::Connection,
-        flume::Receiver<Request>,
-    ) {
+    fn pair() -> (zbus::Connection, zbus::Connection, flume::Receiver<Request>) {
         let (requests, incoming) = flume::unbounded();
-        let (server_stream, client_stream) = UnixStream::pair().unwrap();
-        let guid = zbus::Guid::generate();
-        let server = thread::spawn(move || {
-            Builder::async_io_unix_stream(server_stream)
-                .server(guid)
-                .unwrap()
-                .p2p()
-                .serve_at(PATH, Service { requests })
-                .unwrap()
-                .build()
-                .unwrap()
-        });
-        let client = Builder::async_io_unix_stream(client_stream)
-            .p2p()
-            .build()
-            .unwrap();
-        (server.join().unwrap(), client, incoming)
+        let (server, client) = crate::bus::pair(
+            move |server| server.serve_at(PATH, Service { requests }),
+            |c| c,
+        );
+        (server, client, incoming)
     }
 
     #[test]
@@ -275,7 +273,10 @@ mod tests {
             folders: vec![PathBuf::from("/home/someone/Documents"), odd],
             activation: Some("token-1".into()),
         };
-        assert_eq!(send(&client, NAME, &request, false), Ok(true));
+        assert_eq!(
+            zbus::block_on(send(&client, NAME, &request, false)),
+            Ok(true)
+        );
         assert_eq!(
             incoming.recv_timeout(Duration::from_secs(2)).unwrap(),
             request
@@ -289,8 +290,8 @@ mod tests {
             folders: Vec::new(),
             activation: None,
         };
-        send(&client, NAME, &open, false).unwrap();
-        send(&client, NAME, &Request::Quit, false).unwrap();
+        zbus::block_on(send(&client, NAME, &open, false)).unwrap();
+        zbus::block_on(send(&client, NAME, &Request::Quit, false)).unwrap();
         assert_eq!(incoming.recv_timeout(Duration::from_secs(2)).unwrap(), open);
         assert_eq!(
             incoming.recv_timeout(Duration::from_secs(2)).unwrap(),
@@ -301,7 +302,14 @@ mod tests {
     #[test]
     fn a_hand_over_reaches_the_running_rustphin() {
         let (server, client, incoming) = pair();
-        let answer = hand_over_with(move || Ok(client), NAME, &Request::Quit, ANSWER_TIME, false);
+        let connection = client.clone();
+        let answer = hand_over_with(
+            move || async move { Ok(connection) },
+            NAME,
+            &Request::Quit,
+            ANSWER_TIME,
+            false,
+        );
         assert_eq!(answer, HandOver::Taken);
         assert_eq!(
             incoming.recv_timeout(Duration::from_secs(2)).unwrap(),
@@ -316,7 +324,7 @@ mod tests {
         let (_keep, never) = mpsc::channel::<()>();
         let started = std::time::Instant::now();
         let answer = hand_over_with(
-            move || {
+            move || async move {
                 let _ = never.recv();
                 Err("unreachable".into())
             },
@@ -334,7 +342,7 @@ mod tests {
     #[test]
     fn a_bus_that_fails_says_why() {
         let answer = hand_over_with(
-            || Err("no session bus".into()),
+            || async { Err("no session bus".into()) },
             NAME,
             &Request::Quit,
             ANSWER_TIME,
