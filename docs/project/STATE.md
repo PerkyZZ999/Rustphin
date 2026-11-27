@@ -15,13 +15,13 @@
 
 ## Current evidence
 - Latest passed gate: 5 Architecture (2026-10-12)
-- Latest validation entry: VALIDATION.md, 2026-11-27 — trial build of 49e0017 installed
+- Latest validation entry: VALIDATION.md, 2026-11-27 — W-185 re-measured and reported upstream
 - Acceptance: ACCEPTANCE.md lists every open criterion and who can close it (re-mapped 2026-11-14 for the Qt interface; since W-173i its interface rows need a replay on RUNE).
 
 ## Open loops
 - Task: W-205: the first commit of a 500,000-entry folder takes 20–37 ms on the UI thread (R-101).
 - Task: W-210, after the trial: upgrade RUNE, which now takes Wayland file drops itself (drags out still Rustphin's), with W-185.
-- Task: W-185: a symbol in a file name or previewed text stops the UI thread 266–308 ms once per process (RUNE's font loading); R-101's 16 ms criterion and R-023's fourth are open on it. The choices are in FONT_LOADING_PLAN.md, for the maintainer after the trial.
+- Task: W-185: a character the bundled fonts lack in a file name or previewed text stops the UI thread 240–400 ms once per process (RUNE's font loading); R-101's 16 ms criterion and R-023's fourth are open on it. The maintainer chose FONT_LOADING_PLAN.md's A; reported upstream as anomalyco/rune#2657 (2026-11-27), waiting for their answer.
 - Task: R-101 on Qt: per-task times on the Qt thread are not measured separately (only through dropped frames, all views now measured, W-150); nothing measured on a physical display.
 - Task: `rust-tc fuzz` uses `cargo +nightly`, and that toolchain (1.97) is below the 1.100 minimum. The installed `nightly-2026-11-03` (1.101) runs campaigns (`cargo +nightly-2026-11-03 fuzz run …` with the recipe's arguments; W-180a ran `service_menu` so). All seven targets ran 40 seconds each on 2026-11-22 without a finding.
 - Task: remote folders (W-080–W-080c) not tried against a real sftp or smb server, nor replayed on Qt (no kio-fuse mount in the test session).

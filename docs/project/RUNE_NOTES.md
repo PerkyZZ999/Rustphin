@@ -76,12 +76,13 @@ Confirmed in the source at `c6df83fe`:
 6. **Interactive layer-shell overlays:** unavailable on Wayland (not needed).
 7. **Media playback and recording:** none on Linux (not needed today).
 8. **System fonts load on the UI thread:** the first text with a character
-   in U+2100–2BFF (arrows, ✓, ★; also when a bundled face covers it) or
-   one the bundled faces lack has fontconfig's collection made in a
-   thread-local of `fonts/system_fonts/fontconfig.rs`: 257–308 ms, once per
-   process. A worker cannot warm a thread-local, and walking the font
-   folders first changes nothing (W-184). Rustphin's own words use icons for
-   such characters; file names and file contents wait on W-185.
+   the bundled faces lack has fontconfig's collection made in a
+   thread-local of `fonts/system_fonts/fontconfig.rs`: 240–400 ms, once per
+   process (on `c6df83fe` also → and ✓, 257–308 ms; on `dacf5d89` they are
+   covered and cost 1–2 ms, while ☃ costs 304 ms and 漢 239 ms). A worker
+   cannot warm a thread-local, and walking the font folders first changes
+   nothing (W-184). Rustphin's own words use icons for such characters; file
+   names and file contents wait on W-185, reported as anomalyco/rune#2657.
 
 Rustphin closes 1–3 itself in `rustphin-platform`, on Rune's own Wayland
 connection, the way D-010 did for GPUI: `ext-background-effect-v1` for blur

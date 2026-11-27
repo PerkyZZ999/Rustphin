@@ -191,7 +191,7 @@ RUNE:
 - `virtual_rows` asks every row's key whenever the row count changes: keys must not allocate per row (the pane lends keys made on the model's thread), and nothing in the view may walk all entries per commit (cache it).
 - The headless `rune::Runtime` carries no modifier state with pointer presses and runs no `poll` or `on_key` by itself: tests call `app::poll`, `app::on_key` and the press handling through `rt.update`.
 - AT-SPI shows RUNE windows only once the session's accessibility bus is enabled (`busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true` on the isolated session's bus).
-- Never put a character of U+2100–2BFF (arrows, check marks, stars) in the interface's own text: the first one makes RUNE load system fonts on the UI thread, about 260 ms (W-184). Draw a bundled icon.
+- Never put a character the bundled fonts lack (stars, most symbols, CJK) in the interface's own text: the first one makes RUNE load system fonts on the UI thread, 240–400 ms (W-184, W-185; anomalyco/rune#2657). Since W-211 the bundled faces cover → and ✓, but draw a bundled icon anyway.
 - A `role("text")` loses its label over AT-SPI, and an element that is words stays a text whatever role it is given: put the label on a `role("group")` container around it (W-186).
 - `RUNE_COMMIT_BUDGET_MS=16` prints every commit over budget with where its time went.
 - Rustphin serves `org.rustphin.Rustphin` and `FileManager1`: test it only in an isolated kwin-mcp session, which has its own session bus, so it never answers the maintainer's desktop.

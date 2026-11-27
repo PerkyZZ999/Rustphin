@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-11-27 — W-185 re-measured on RUNE dacf5d89, reported upstream
+- **Phase:** 6 Implement
+- **Result:** open (upstream)
+- **Measured:** a throwaway headless test (one `text`, the first `frame` timed, each case a fresh process; not kept): `plain` 0.8 ms, `arrow →` 1.0 ms, `check ✓` 1.9 ms, `snow ☃` 304 ms, `han 漢` 239 ms; `☃ 漢` first 397 ms, after `☃` 22 ms. The bundled faces now cover arrows and check marks; anything they lack still builds fontconfig's collection on the laying-out thread (still a `thread_local` in `fontconfig.rs`).
+- **Done:** the maintainer chose FONT_LOADING_PLAN.md's A and asked for the report to be posted: anomalyco/rune#2657 (no duplicate found among the repository's font issues), proposing one collection per process and a public warm-up call, with a pull request offered.
+- **Waiver:** none
+- **Follow-up:** W-185 waits on the answer there.
+
 ### 2026-11-27 — Trial build of 49e0017 installed
 - **Phase:** 6 Implement
 - **Result:** pass
