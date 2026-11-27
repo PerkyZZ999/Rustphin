@@ -1,5 +1,16 @@
 # Validation evidence
 
+### 2026-11-27 — W-219 RUNE a146fdc89 and the system fonts warmed at start
+- **Phase:** 6 Implement
+- **Result:** pass; W-185 narrowed, still open
+- **Change:** RUNE `dacf5d89` to `a146fdc89` (3 commits: anomalyco/rune#2660, the answer to #2657; a macOS keyboard fix; wheel builders). Nothing else needed code. `main` calls `rune::text::prewarm_system_fonts()` once the instance claim says this process shows the windows.
+- **Measured, headless (throwaway test, a fresh process each, not kept):** first frame without warm-up ☃ 303–351 ms, 漢 243–244 ms; with warm-up and 0.5 s or 3 s before the first text, ☃ 85–98 ms, 漢 22–30 ms; plain text 0.9 ms either way. The rest is the fallback family's files, loaded on the laying-out thread.
+- **Measured on screen (debug builds, isolated KWin session, `RUSTPHIN_FRAME_LOG`, `RUNE_COMMIT_BUDGET_MS=16`), a folder holding `snow ☃.txt` and `漢字.txt`:** as the folder opened at launch, 376 ms to its rows (a 362 ms commit, text 359 ms) without warm-up and 289 ms (282 ms commit) with it, the first frame coming before the background build ends; opened later in a running Rustphin, 405 and 372 ms without warm-up, 146 and 142 ms with it.
+- **Tests:** none new: one call at start, whose effect is the timing above; no test can see a thread RUNE starts.
+- **Gate:** `rust-tc doctor` PASS.
+- **Waiver:** none
+- **Follow-up:** W-185 (the per-family load), reported on anomalyco/rune#2657.
+
 ### 2026-11-27 — W-185 re-measured on RUNE dacf5d89, reported upstream
 - **Phase:** 6 Implement
 - **Result:** open (upstream)

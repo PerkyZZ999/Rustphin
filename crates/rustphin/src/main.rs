@@ -148,6 +148,10 @@ fn main() -> ExitCode {
             None
         }
     };
+    // This process shows the windows: fontconfig's list of system fonts is
+    // built on a thread of RUNE's now, not on the UI thread when a name first
+    // holds a character the bundled fonts lack (W-185, anomalyco/rune#2657).
+    rune::text::prewarm_system_fonts();
     // The desktop matches windows to rustphin.desktop (its icon, its taskbar
     // entry) by this id.
     rune::set_app_id("rustphin");

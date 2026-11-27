@@ -22,10 +22,10 @@ rustphin-view = { path = "crates/rustphin-view" }
 # default features but `wayland-csd-title`: the title a client-drawn frame
 # writes, which KWin never asks of it, brought `ttf-parser`
 # (RUSTSEC-2026-0192, unmaintained) in through `ab_glyph` (W-211).
-rune = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276", default-features = false, features = ["accessibility", "dbus", "embedded-fonts", "hunspell", "metal-backend", "ogg-audio", "png", "svg"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "a146fdc89d5dc362557feac966c663ae8af6966c", default-features = false, features = ["accessibility", "dbus", "embedded-fonts", "hunspell", "metal-backend", "ogg-audio", "png", "svg"] }
 # RUNE's components, for their scroll bars (W-215), without the syntax
 # highlighter Rustphin has no use for.
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276", default-features = false }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "a146fdc89d5dc362557feac966c663ae8af6966c", default-features = false }
 
 jiff = "1.0"
 serde = { version = "1", features = ["derive"] }
@@ -85,13 +85,13 @@ dbg_macro = "deny"
 todo = "deny"
 
 [patch.crates-io]
-winit = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "dacf5d89ba56939c5ff2565c7e6a2983f7f7e276" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "a146fdc89d5dc362557feac966c663ae8af6966c" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "a146fdc89d5dc362557feac966c663ae8af6966c" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "a146fdc89d5dc362557feac966c663ae8af6966c" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "a146fdc89d5dc362557feac966c663ae8af6966c" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "a146fdc89d5dc362557feac966c663ae8af6966c" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "a146fdc89d5dc362557feac966c663ae8af6966c" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "a146fdc89d5dc362557feac966c663ae8af6966c" }
 
 # Optimise dependencies in debug builds: image decoding, archive codecs and
 # RUNE's renderer are many times slower unoptimised. Workspace crates stay

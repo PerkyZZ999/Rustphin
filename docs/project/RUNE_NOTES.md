@@ -83,6 +83,11 @@ Confirmed in the source at `c6df83fe`:
    cannot warm a thread-local, and walking the font folders first changes
    nothing (W-184). Rustphin's own words use icons for such characters; file
    names and file contents wait on W-185, reported as anomalyco/rune#2657.
+   Since `a146fdc89` the collection is one per process and
+   `rune::text::prewarm_system_fonts()` builds it on a thread of RUNE's;
+   Rustphin calls it at start (W-219). What stays on the laying-out thread is
+   the fallback family's own files: about 90 ms for ☃ (DejaVu Sans), 23 ms
+   for 漢, once per family.
 
 Rustphin closes 1–3 itself in `rustphin-platform`, on Rune's own Wayland
 connection, the way D-010 did for GPUI: `ext-background-effect-v1` for blur
