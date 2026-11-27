@@ -1,5 +1,16 @@
 # Validation evidence
 
+### 2026-11-27 — W-214 A rename is kept when its field is left
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Cause:** nothing finished a rename but Enter and Escape, though DESIGN.md said leaving the field keeps the name.
+- **Fix:** the window's poll finishes a name field the keyboard left (list and places panel); an unusable name is cancelled and its reason shown, since a field left open without the keyboard could not be corrected.
+- **Tests:** two new, the list's failing before; three mutations, killed.
+- **Gate:** `rust-tc doctor` PASS.
+- **Not verified here:** on screen; in the replay.
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-27 — W-213 A drop asks Move or Copy in a menu
 - **Phase:** 6 Implement
 - **Result:** pass

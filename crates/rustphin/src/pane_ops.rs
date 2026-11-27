@@ -130,6 +130,34 @@ pub fn rename_name(s: &mut Ui, at: At, name: Vec<u8>) {
 
 /// Ends renaming in the pane `at`: renames the entry when `apply` and the
 /// name changed, then selects it under its new name.
+/// A name field the keyboard left (a click elsewhere, Tab) keeps what was
+/// typed, as Enter does; a name that cannot be used is cancelled and said
+/// why, not left open without the keyboard (W-214). True when one closed.
+pub fn follow_renames(s: &mut Ui) -> bool {
+    let mut closed = false;
+    for at in s.tabs.ats() {
+        let left = s
+            .tabs
+            .at(at)
+            .rename
+            .as_ref()
+            .is_some_and(|field| !field.focused);
+        if !left {
+            continue;
+        }
+        finish_rename(s, at, true);
+        if s.tabs.at(at).rename.is_some() {
+            let why = s.tabs.at_mut(at).rename_problem.take();
+            finish_rename(s, at, false);
+            if let Some(why) = why {
+                s.say(why, true);
+            }
+        }
+        closed = true;
+    }
+    closed
+}
+
 pub fn finish_rename(s: &mut Ui, at: At, apply: bool) {
     let admin = s.admin();
     let pane = s.tabs.at_mut(at);

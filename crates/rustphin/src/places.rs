@@ -1237,6 +1237,15 @@ fn renamed(s: &Ui, at: usize) -> Option<El> {
 /// The name field's key.
 pub const RENAME: &str = "places/rename";
 
+/// A place's name field the keyboard left keeps what was typed (W-214).
+pub fn follow_rename(s: &mut Ui) -> bool {
+    let left = s.places.rename.as_ref().is_some_and(|field| !field.focused);
+    if left {
+        finish_rename(s, true);
+    }
+    left
+}
+
 /// Ends editing a name: keeps what was typed when `apply_it`.
 fn finish_rename(s: &mut Ui, apply_it: bool) {
     let typed = s
@@ -1600,6 +1609,28 @@ places = ["2/0"]
         rt.frame(1.0 / 60.0);
         assert!(rt.state.places.rename.is_none());
         until(&mut rt, |rt| titles(rt).contains(&"Tunes".to_owned()));
+        let saved = std::fs::read_to_string(dir.path().join("user-places.xbel")).unwrap();
+        assert!(saved.contains("<title>Tunes</title>"), "{saved}");
+    }
+
+    /// W-214: a place's new name is kept when its field is left too.
+    #[test]
+    fn a_place_s_new_name_is_kept_when_its_field_is_left() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Music").is_some());
+        let at = centre(&mut rt, "Music");
+        rt.pointer_move(at.0, at.1);
+        rt.secondary_down(at.0, at.1);
+        rt.secondary_up(at.0, at.1);
+        rt.frame(1.0 / 60.0);
+        choose(&mut rt, "Rename");
+        rt.update(|s, _| s.places.rename.as_mut().unwrap().replace_text("Tunes"));
+        rt.frame(1.0 / 60.0);
+        rt.pointer_down(700.0, 500.0);
+        rt.pointer_up(700.0, 500.0);
+        rt.frame(1.0 / 60.0);
+        until(&mut rt, |rt| titles(rt).contains(&"Tunes".to_owned()));
+        assert!(rt.state.places.rename.is_none());
         let saved = std::fs::read_to_string(dir.path().join("user-places.xbel")).unwrap();
         assert!(saved.contains("<title>Tunes</title>"), "{saved}");
     }

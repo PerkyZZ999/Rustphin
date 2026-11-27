@@ -538,6 +538,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         }
     }
     changed |= crate::toolbar::follow_editing(s, tx);
+    changed |= crate::pane_ops::follow_renames(s) | crate::places::follow_rename(s);
     changed |= crate::place_icon_view::poll(s, tx);
     let mut moved = false;
     for (pane, shown) in s.tabs.all_mut_shown() {
@@ -3623,6 +3624,48 @@ mod tests {
         tab_to(&mut rt, "Cancel (Esc)");
         press_key(&mut rt, Key::Enter);
         assert!(rt.state.dialogs.open.is_none(), "Cancel cancels");
+    }
+
+    /// W-214: a name field kept what was typed only on Enter. A click
+    /// elsewhere keeps it too; a name that cannot be used is not left open
+    /// without the keyboard, but cancelled and said why.
+    #[test]
+    fn a_rename_is_kept_when_the_field_is_left_and_refused_when_unusable() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let rename_to = |rt: &mut Runtime<Ui>, name: &'static str| {
+            key(rt, Key::Function(2), Mods::default());
+            rt.frame(1.0 / 60.0);
+            until_typing(rt, "/rename");
+            rt.update(|s, _| s.pane_mut().rename.as_mut().unwrap().replace_text(name));
+            rt.frame(1.0 / 60.0);
+            // Below the rows: the list's empty space.
+            rt.pointer_down(700.0, 520.0);
+            rt.pointer_up(700.0, 520.0);
+            for _ in 0..3 {
+                rt.update(|s, tx| {
+                    poll(s, 0.0, tx);
+                });
+                rt.frame(1.0 / 60.0);
+            }
+        };
+        select_named(&mut rt, "notes.txt");
+        rename_to(&mut rt, "plans.txt");
+        until(&mut rt, |_| dir.path().join("plans.txt").exists());
+        assert!(rt.state.pane().rename.is_none(), "the field is gone");
+
+        until(&mut rt, |s| s.pane().id_of("plans.txt").is_some());
+        select_named(&mut rt, "plans.txt");
+        rename_to(&mut rt, "a/b");
+        assert!(rt.state.pane().rename.is_none(), "not left open");
+        assert!(
+            rt.state
+                .notice()
+                .is_some_and(|(words, error)| error && words.contains("/")),
+            "{:?}",
+            rt.state.notice()
+        );
+        assert!(dir.path().join("plans.txt").exists(), "kept its name");
     }
 
     #[test]

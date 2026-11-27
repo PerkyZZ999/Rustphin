@@ -202,6 +202,14 @@ impl Tabs {
             .flat_map(move |(&tab, panes)| panes.iter_mut().map(move |pane| (pane, tab == active)))
     }
 
+    /// Where every pane of every tab is.
+    pub fn ats(&self) -> Vec<At> {
+        self.panes
+            .iter()
+            .flat_map(|(&tab, panes)| (0..panes.len()).map(move |side| At { tab, side }))
+            .collect()
+    }
+
     /// Every pane of every tab, to change.
     pub fn all_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
         self.panes.values_mut().flatten()

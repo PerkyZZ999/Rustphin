@@ -1592,7 +1592,9 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
 - **Rename field:** 28 px inside the row, on `content` with a 2 px
   `primary-bright` outline, the name in its list size, the stem selected
   (`selection` with `on-selection`). Enter or leaving the field keeps the name; Escape
-  cancels.
+  cancels. A name that cannot be used stays open under Enter, saying why;
+  left, it is cancelled and the reason shown as an error notice (W-214).
+  A place's name field in the panel does the same.
 - **Tooltips** (RUNE's `help`): after 600 ms of hover, the label then the key in
   parentheses, in `body-md` `text` on `surface-raised` with a 1 px
   `border-strong` outline and 8 px padding; a long one wraps at 440 px. It
