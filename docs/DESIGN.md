@@ -1483,7 +1483,7 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
 - **Question dialogs** (`ops_view`, wording from
   `rustphin_view::questions`): an icon and the title, which states the
   question or the fact ("“IMG_4821.jpg” already exists", "Couldn't copy
-  “IMG_4821.jpg”", "Run “setup.sh”?", "Move or copy?", "Delete for good?",
+  “IMG_4821.jpg”", "Run “setup.sh”?", "Delete for good?",
   "Move to the trash?", "Empty the trash?", "Close the window?", "Wrong
   password for “x.zip”"); the sentence in `text-muted`; the facts (labels in
   `body-sm` `text-muted`, values in `data-md`); the names it is about; the
@@ -1493,7 +1493,6 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   (A)". A failed entry: Stop (Esc), Skip (S), Try again (Enter). "Run …?":
   Cancel is the Enter default (Dolphin focuses Cancel), Open (O) and Run (R);
   all three are outlined, since a filled button would claim Enter.
-  Move or copy: Cancel (Esc), Copy here (C), Move here (Enter).
 - **Problems dialog** (`ops_view`): opened by Details on the
   notice line after an operation left entries out, or from the keyboard by
   the palette's "Files: Show what the last operation left out" (which says
@@ -1602,7 +1601,10 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
 - **Dragging:** entries leave as a system drag of their URIs, shown by the
   first entry's type icon (32 px); a folder under the pointer takes `hover`,
   and a drop on the folder itself outlines the pane in 2 px `primary-bright`.
-  A drop asks "Move or copy?" unless Ctrl (copy) or Shift (move) is held.
+  A drop without Ctrl (copy) or Shift (move) opens a menu where it landed,
+  as Dolphin's does (W-213): Move here (`folder-input`, "Shift"), Copy here
+  (`copy`, "Ctrl"), a separator, Cancel (`x`, "Esc"). Escape or a click
+  outside leaves the files where they are.
   Places are dragged as a `drag-chip` with the place's name.
 - **Rubber band:** a 1 px `primary-bright` outline over `hover`.
 - **Scrollbars** (RUNE's scroll views): a thumb 8 px thick, 2 px from the edge

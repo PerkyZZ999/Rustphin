@@ -10,8 +10,9 @@ use rune::{El, Key, KeyEvent, Tx, col, el, icon, row, text};
 use rustphin_view::{
     commands::Action,
     menu::{
-        DrawnKind, DrawnRow, MenuCommand, MenuEffect, MenuEntry, MenuFacts, MenuKey, MenuState,
-        OpenMenu, RowIcon, by_path, column_height, context_menu, initial, on_key, opens_upward,
+        DrawnKind, DrawnRow, DropChoice, MenuCommand, MenuEffect, MenuEntry, MenuFacts, MenuKey,
+        MenuState, OpenMenu, RowIcon, by_path, column_height, context_menu, drop_menu, initial,
+        on_key, opens_upward,
     },
     metrics::{size, space},
 };
@@ -31,6 +32,27 @@ pub enum Owner {
     Pane(At, OpenMenu<MenuCommand>),
     /// The places panel's menu (`PlacesPanel::run_menu`).
     Places,
+    /// The menu of a drop no key decided (W-213).
+    Drop(OpenMenu<DropChoice, Dropping>),
+}
+
+/// Files dropped on a folder, waiting for Move or Copy.
+pub struct Dropping {
+    /// The files, none of them already there.
+    pub sources: Vec<std::path::PathBuf>,
+    /// The folder they landed on.
+    pub into: std::path::PathBuf,
+    /// Dropped in a window acting as administrator.
+    pub admin: bool,
+}
+
+/// Asks at the window point (`x`, `y`) whether to move or copy `dropping`.
+pub fn open_drop(s: &mut Ui, x: f32, y: f32, dropping: Dropping) {
+    let mut open = OpenMenu::default();
+    if open.open(drop_menu(), dropping) {
+        let rows = open.rows().unwrap_or_default();
+        s.menu = Some(Menu::new(rows, (x, y), Owner::Drop(open)));
+    }
 }
 
 /// An open menu: its rows, where the keyboard is, where it opened and who
@@ -344,6 +366,20 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
         Owner::Places => {
             let effects = s.places.panel.run_menu(path);
             crate::places::apply(s, effects);
+        }
+        Owner::Drop(mut open) => {
+            if let Some((choice, dropping)) = open.choose(path) {
+                let Dropping {
+                    sources,
+                    into,
+                    admin,
+                } = dropping;
+                match choice {
+                    DropChoice::Move => crate::hub::drop_files(sources, into, false, admin),
+                    DropChoice::Copy => crate::hub::drop_files(sources, into, true, admin),
+                    DropChoice::Cancel => {}
+                }
+            }
         }
         Owner::Pane(pane, mut open) => {
             s.tabs.focus(pane);

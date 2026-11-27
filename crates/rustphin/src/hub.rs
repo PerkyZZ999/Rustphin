@@ -347,21 +347,10 @@ pub fn set_admin(fs: Arc<dyn rustphin_core::Fs>) {
 /// Copies or moves dropped `sources` into `into`; asks which when `action`
 /// is `None`. Dropped in a window acting as administrator (`admin`), it runs
 /// with those rights.
-pub fn drop_files(
-    sources: Vec<PathBuf>,
-    into: PathBuf,
-    action: Option<rustphin_platform::wayland::dnd::DropAction>,
-    admin: bool,
-) {
-    let sources = rustphin_view::operations::droppable(sources, &into);
-    if sources.is_empty() {
-        return;
-    }
-    let copy = action.map(|action| action == rustphin_platform::wayland::dnd::DropAction::Copy);
+pub fn drop_files(sources: Vec<PathBuf>, into: PathBuf, copy: bool, admin: bool) {
     with(|hub| {
-        if let Some(launch) = hub.board.drop_files(sources, into, copy, admin) {
-            hub.launch(launch);
-        }
+        let launch = hub.board.drop_files(sources, into, copy, admin);
+        hub.launch(launch);
         changed(hub);
     });
 }

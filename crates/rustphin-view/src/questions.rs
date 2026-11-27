@@ -55,15 +55,6 @@ pub enum Question {
         /// with those rights.
         admin: bool,
     },
-    /// Entries were dropped without a key saying whether to copy or move.
-    Drop {
-        /// The dropped entries.
-        sources: Vec<PathBuf>,
-        /// The folder they were dropped on.
-        into: PathBuf,
-        /// Dropped in a window acting as administrator.
-        admin: bool,
-    },
     /// Moving to the trash, when Settings asks to be asked (W-106e).
     ConfirmTrash {
         /// What would be moved.
@@ -404,31 +395,6 @@ pub fn show(question: &Question, verb: &str, zone: &TimeZone) -> Shown {
                 ),
             ],
             password: true,
-            ..blank
-        },
-        Question::Drop { sources, into, .. } => Shown {
-            icon: "arrow-left-right",
-            title: "Move or copy?".to_owned(),
-            sentence: format!(
-                "Move or copy {} into \u{201c}{}\u{201d}?",
-                what(sources),
-                label(into)
-            ),
-            description: "Choose move or copy, or Cancel to keep the files where they are."
-                .to_owned(),
-            names: names(sources, &[]),
-            note: "Hold Shift while dropping to move, Ctrl to copy, without being asked."
-                .to_owned(),
-            buttons: vec![
-                button(Answer::Cancel, "Cancel (Esc)", "", Style::Plain),
-                button(Answer::Copy, "Copy here (C)", "copy", Style::Plain),
-                button(
-                    Answer::Accept,
-                    "Move here (Enter)",
-                    "folder-input",
-                    Style::Primary,
-                ),
-            ],
             ..blank
         },
         Question::ConfirmDelete { paths, listed, .. } => Shown {

@@ -1,5 +1,17 @@
 # Validation evidence
 
+### 2026-11-27 — W-213 A drop asks Move or Copy in a menu
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Reported:** dragging files onto a folder copied them; it should ask.
+- **Cause:** Rustphin's drop target told KWin it preferred Copy, so a drag without a key was a copy; and an Ask from the source was read as Move.
+- **Fix:** the target prefers Ask (Shift still moves, Ctrl still copies); Rustphin's own drags offer Ask too; a drop without a decided action opens the drop menu at the point it landed. The board's drop question is removed.
+- **Tests:** two new or changed, failing before (the protocol's preferred action; the menu, Escape, and Move here); four mutations, killed, and one of mine thrown out as equivalent.
+- **Gate:** `rust-tc doctor` PASS.
+- **Not verified here:** on screen, with Dolphin as the source; in the replay.
+- **Waiver:** none
+- **Follow-up:** none.
+
 ### 2026-11-27 — W-211 Dependencies up to date
 - **Phase:** 6 Implement
 - **Result:** pass

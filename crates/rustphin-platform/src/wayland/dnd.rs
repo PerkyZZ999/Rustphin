@@ -555,9 +555,11 @@ impl Dispatch<WlDataDevice, ()> for State {
                 if files {
                     offer.accept(serial, Some(URI_LIST.into()));
                     if offer.version() >= 3 {
+                        // Ask unless a key says otherwise: KWin then picks
+                        // Move for Shift and Copy for Ctrl (W-213).
                         offer.set_actions(
                             DndAction::Copy | DndAction::Move | DndAction::Ask,
-                            DndAction::Copy,
+                            DndAction::Ask,
                         );
                     }
                     state.emit(window, DndEvent::Entered { x, y });

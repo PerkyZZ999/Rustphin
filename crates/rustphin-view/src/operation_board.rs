@@ -416,27 +416,20 @@ impl OperationBoard {
         }
     }
 
-    /// Copies or moves `sources` dropped on `into` as `copy` says, or asks
-    /// which when it is `None`; as administrator when dropped in a window
-    /// acting as one (`admin`).
+    /// Copies or moves `sources` dropped on `into` as `copy` says, as
+    /// administrator when dropped in a window acting as one (`admin`). When
+    /// no key said which, the window's drop menu asked (W-213).
     pub fn drop_files(
-        &mut self,
+        &self,
         sources: Vec<PathBuf>,
         into: PathBuf,
-        copy: Option<bool>,
+        copy: bool,
         admin: bool,
-    ) -> Option<Launch> {
-        match copy {
-            Some(true) => Some(Launch::plain(Request::Copy { sources, into }, admin)),
-            Some(false) => Some(Launch::plain(Request::Move { sources, into }, admin)),
-            None => {
-                self.questions.push_back(Question::Drop {
-                    sources,
-                    into,
-                    admin,
-                });
-                None
-            }
+    ) -> Launch {
+        if copy {
+            Launch::plain(Request::Copy { sources, into }, admin)
+        } else {
+            Launch::plain(Request::Move { sources, into }, admin)
         }
     }
 
@@ -483,22 +476,6 @@ impl OperationBoard {
                 Reply::Start(Launch::plain(Request::Trash { paths }, false))
             }
             (Question::ConfirmEmpty { paths, .. }, Answer::Accept) => Reply::Start(emptying(paths)),
-            (
-                Question::Drop {
-                    sources,
-                    into,
-                    admin,
-                },
-                Answer::Accept,
-            ) => Reply::Start(Launch::plain(Request::Move { sources, into }, admin)),
-            (
-                Question::Drop {
-                    sources,
-                    into,
-                    admin,
-                },
-                Answer::Copy,
-            ) => Reply::Start(Launch::plain(Request::Copy { sources, into }, admin)),
             _ => return None,
         })
     }
@@ -1252,29 +1229,9 @@ mod tests {
         board.delete(paths(), listed(), false);
         assert!(!started(board.answer(Answer::Accept, false, None)));
 
-        // A drop, asked or not, and a paste.
-        assert!(board.drop_files(paths(), "/b".into(), None, true).is_none());
-        assert!(started(board.answer(Answer::Copy, false, None)));
-        assert!(board.drop_files(paths(), "/b".into(), None, true).is_none());
-        assert!(started(board.answer(Answer::Accept, false, None)));
-        assert!(
-            board
-                .drop_files(paths(), "/b".into(), None, false)
-                .is_none()
-        );
-        assert!(!started(board.answer(Answer::Accept, false, None)));
-        assert!(
-            board
-                .drop_files(paths(), "/b".into(), Some(true), true)
-                .unwrap()
-                .admin
-        );
-        assert!(
-            !board
-                .drop_files(paths(), "/b".into(), Some(false), false)
-                .unwrap()
-                .admin
-        );
+        // A drop and a paste.
+        assert!(board.drop_files(paths(), "/b".into(), true, true).admin);
+        assert!(!board.drop_files(paths(), "/b".into(), false, false).admin);
         let clip = || FileClip {
             paths: paths(),
             cut: false,
@@ -1478,48 +1435,10 @@ mod tests {
     }
 
     #[test]
-    fn a_drop_answered_accept_moves_and_copy_copies() {
-        let sources = || vec![PathBuf::from("/a/report.pdf")];
-        let mut board = OperationBoard::new();
-        assert!(
-            board
-                .drop_files(sources(), "/b".into(), None, false)
-                .is_none()
-        );
-        assert_eq!(
-            started_request(board.answer(Answer::Accept, false, None)),
-            Some(Request::Move {
-                sources: sources(),
-                into: "/b".into()
-            })
-        );
-        assert!(
-            board
-                .drop_files(sources(), "/b".into(), None, false)
-                .is_none()
-        );
-        assert_eq!(
-            started_request(board.answer(Answer::Copy, false, None)),
-            Some(Request::Copy {
-                sources: sources(),
-                into: "/b".into()
-            })
-        );
-        assert!(
-            board
-                .drop_files(sources(), "/b".into(), None, false)
-                .is_none()
-        );
-        assert!(board.answer(Answer::Cancel, false, None).is_none());
-    }
-
-    #[test]
     fn a_drop_with_a_known_choice_starts_at_once() {
         let sources = || vec![PathBuf::from("/a/report.pdf")];
-        let mut board = OperationBoard::new();
-        let copied = board
-            .drop_files(sources(), "/b".into(), Some(true), false)
-            .unwrap();
+        let board = OperationBoard::new();
+        let copied = board.drop_files(sources(), "/b".into(), true, false);
         assert_eq!(
             copied.request,
             Request::Copy {
@@ -1527,9 +1446,7 @@ mod tests {
                 into: "/b".into()
             }
         );
-        let moved = board
-            .drop_files(sources(), "/b".into(), Some(false), false)
-            .unwrap();
+        let moved = board.drop_files(sources(), "/b".into(), false, false);
         assert_eq!(
             moved.request,
             Request::Move {

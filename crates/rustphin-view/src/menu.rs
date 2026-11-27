@@ -28,6 +28,54 @@ pub enum RowIcon {
     Image(Arc<Path>),
 }
 
+/// What the menu shown at a drop chooses (W-213).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DropChoice {
+    /// Move the files here.
+    Move,
+    /// Copy them here.
+    Copy,
+    /// Leave them where they are.
+    Cancel,
+}
+
+impl Command for DropChoice {
+    fn shortcut(&self) -> Option<String> {
+        // The key that does it while dropping, as Dolphin's menu shows.
+        Some(
+            match self {
+                Self::Move => "Shift",
+                Self::Copy => "Ctrl",
+                Self::Cancel => "Esc",
+            }
+            .to_owned(),
+        )
+    }
+
+    fn row_icon(&self) -> RowIcon {
+        RowIcon::Symbol(match self {
+            Self::Move => crate::icons::Icon::FolderInput,
+            Self::Copy => crate::icons::Icon::Copy,
+            Self::Cancel => crate::icons::Icon::X,
+        })
+    }
+}
+
+/// The menu a drop without Shift or Ctrl opens where it landed.
+pub fn drop_menu() -> Vec<MenuEntry<DropChoice>> {
+    let item = |label: &str, command| MenuEntry::Item {
+        label: label.to_owned(),
+        command,
+        enabled: true,
+    };
+    vec![
+        item("Move here", DropChoice::Move),
+        item("Copy here", DropChoice::Copy),
+        MenuEntry::Separator,
+        item("Cancel", DropChoice::Cancel),
+    ]
+}
+
 /// An operation the menu can run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuCommand {

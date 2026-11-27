@@ -273,7 +273,29 @@ pub fn drop_at(s: &mut Ui, picked: Option<&str>, dropped: crate::desktop::Droppe
     // shortcut: a row's key is its entry id in the details view only; in the
     // icons and compact views a drop goes into the folder shown.
     let into = row_folder(&snapshot, entry).unwrap_or_else(|| snapshot.path().to_owned());
-    hub::drop_files(dropped.paths, into, dropped.action, admin);
+    let sources = rustphin_view::operations::droppable(dropped.paths, &into);
+    if sources.is_empty() {
+        return;
+    }
+    use rustphin_platform::wayland::dnd::DropAction;
+    match dropped.action {
+        Some(DropAction::Copy) => hub::drop_files(sources, into, true, admin),
+        Some(DropAction::Move) => hub::drop_files(sources, into, false, admin),
+        // No key said which: ask where it landed, as Dolphin does (W-213).
+        Some(DropAction::Ask) | None => {
+            let (x, y) = dropped.at;
+            crate::menu::open_drop(
+                s,
+                x,
+                y,
+                crate::menu::Dropping {
+                    sources,
+                    into,
+                    admin,
+                },
+            );
+        }
+    }
 }
 
 /// The folder of the row with entry id `entry`, when it is one.

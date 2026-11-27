@@ -412,7 +412,7 @@ fn a_file_drag_over_the_window_is_accepted_and_its_drop_gives_the_paths() {
         seen[1],
         Seen::Actions {
             offered: (Action::Copy | Action::Move | Action::Ask).bits(),
-            preferred: Action::Copy.bits(),
+            preferred: Action::Ask.bits(),
         }
     );
     assert!(
@@ -469,7 +469,7 @@ fn a_drag_out_starts_from_the_press_and_gives_the_uri_list() {
     for _ in 0..500 {
         started = dnd.drag_out(
             &[PathBuf::from("/tmp/a b"), PathBuf::from("/tmp/c")],
-            &[DropAction::Copy, DropAction::Move],
+            &[DropAction::Copy, DropAction::Move, DropAction::Ask],
         );
         if started != Err(DndError::NoPress) {
             break;
@@ -482,7 +482,7 @@ fn a_drag_out_starts_from_the_press_and_gives_the_uri_list() {
         seen,
         vec![
             Seen::SourceOffers(URI_LIST.into()),
-            Seen::SourceActions((Action::Copy | Action::Move).bits()),
+            Seen::SourceActions((Action::Copy | Action::Move | Action::Ask).bits()),
             Seen::StartDrag {
                 serial: 77,
                 on_first_surface: true,

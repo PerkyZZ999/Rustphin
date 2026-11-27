@@ -4537,6 +4537,60 @@ mod tests {
         assert!(!outside.path().join("b.txt").exists(), "moved");
     }
 
+    /// W-213: a plain drag became a copy. Without Shift or Ctrl a small
+    /// menu at the drop asks, as in Dolphin; Escape leaves all as it was.
+    #[test]
+    fn a_drop_without_a_key_asks_move_or_copy_in_a_menu() {
+        use rustphin_platform::wayland::dnd::DropAction;
+        let (dir, mut rt) = window();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("a.txt"), "a").unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, w, h] = rect_of(&rt, "Documents");
+        let at = (x + w / 4.0, y + h / 2.0);
+        for action in [Some(DropAction::Ask), None, Some(DropAction::Ask)] {
+            let paths = vec![outside.path().join("a.txt")];
+            rt.update(move |s, _| {
+                s.desktop.dropped = Some(crate::desktop::Dropped { at, paths, action });
+            });
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            rt.frame(1.0 / 60.0);
+            assert_eq!(
+                rt.state.menu.as_ref().map(|m| m.labels()),
+                Some(vec!["Move here", "Copy here", "", "Cancel"]),
+                "{action:?}"
+            );
+            if action.is_none() {
+                press_key(&mut rt, Key::Escape);
+                assert!(rt.state.menu.is_none(), "Escape cancels");
+            }
+        }
+        assert!(outside.path().join("a.txt").exists(), "nothing done yet");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.role == "menuitem"
+                    && e.label
+                        .as_deref()
+                        .is_some_and(|l| l.starts_with("Move here"))
+            })
+            .unwrap()
+            .rect;
+        rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        rt.frame(1.0 / 60.0);
+        until(&mut rt, |_| dir.path().join("Documents/a.txt").exists());
+        assert!(!outside.path().join("a.txt").exists(), "moved");
+    }
+
     /// Two programs opened together: each one's run question comes in
     /// turn, none lost.
     #[test]

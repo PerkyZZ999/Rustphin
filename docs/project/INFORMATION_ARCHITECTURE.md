@@ -81,7 +81,7 @@ opens a tab or a window as Settings, General says.
     - Compress to…
     - Extract to… (the desktop's folder dialog, starting in the folder shown)
     - Questions (`QuestionDialog.qml`): name conflict, failed entry, archive
-      password (and wrong password), Move or copy?, Run "…"?, Move to the
+      password (and wrong password), Run "…"?, Move to the
       trash? (when Settings asks), Delete for good?, Empty the trash?, Close
       the window? (several tabs, when Settings asks)
     - Problems (what an operation left out, and why)
@@ -257,7 +257,7 @@ groups separated by hairlines:
 1. User presses F3 for split view and opens the destination in the other pane.
 2. User drags the selection across, or uses Copy/Cut and Paste, or Shift+F5 /
    Shift+F6 (copy or move to the other view).
-   - Drop without a modifier → *Move or copy?*
+   - Drop without a modifier → a menu where it landed: Move here, Copy here, Cancel (W-213)
 3. After 300 ms the activity line shows progress, counts, speed, the time
    remaining, Details and Stop.
    - Details, or "Files: Show running operations" in the palette →
@@ -449,7 +449,7 @@ drawn (33); [`../DESIGN.md`](../DESIGN.md) says what is built.
     would change.
 17. Name conflict for a file (Skip, Replace, Keep both, "Do the same for all").
 18. Failed entry (Skip, Try again, Stop).
-19. Move or copy? after a drop.
+19. The drop menu (Move here, Copy here, Cancel) after a drop.
 20. Run this file? for an executable (Cancel, Open, Run).
 21. Empty the trash? with its count.
 22. Delete for good? for three items.

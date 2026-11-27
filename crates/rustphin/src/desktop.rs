@@ -169,7 +169,10 @@ impl Desktop {
     pub fn drag_out(&self, paths: &[PathBuf]) {
         use rustphin_platform::wayland::dnd::DropAction;
         if let Some(dnd) = &self.dnd
-            && let Err(error) = dnd.drag_out(paths, &[DropAction::Copy, DropAction::Move])
+            && let Err(error) = dnd.drag_out(
+                paths,
+                &[DropAction::Copy, DropAction::Move, DropAction::Ask],
+            )
         {
             eprintln!("rustphin: {error}");
         }
