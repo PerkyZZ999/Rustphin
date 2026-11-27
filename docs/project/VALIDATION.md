@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-11-27 — Trial build of d8c121f installed; Linux numbers posted upstream
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** `rust-tc build` (release) of `d8c121f`, sha256 `e27bfcc71e07e511…`; in an isolated KWin session the same binary started on a plain folder, took a second launch's symbol folder as a tab (179 ms to its rows) and quit on `--quit`. The maintainer's Rustphin was idle over 10 s, backed up as `rustphin.pre-w219-backup`, quit with `--quit` and replaced atomically. At the maintainer's request the W-219 measurements went to anomalyco/rune#2657 as a comment (text in `upstream/rune-system-font-collection-followup.md`), with the per-family load that remains.
+- **Waiver:** none
+- **Follow-up:** W-185 waits on the answer there.
+
 ### 2026-11-27 — W-219 RUNE a146fdc89 and the system fonts warmed at start
 - **Phase:** 6 Implement
 - **Result:** pass; W-185 narrowed, still open
