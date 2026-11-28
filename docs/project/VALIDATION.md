@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-11-27 — Trial build of ccd8a49 installed; numbers posted on rune#2657
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** `rust-tc build` (release) of `ccd8a49`, sha256 `ef3cb517e43497b7…`; in an isolated KWin session the same binary opened the ☃/漢 folder as its first window in 28.9 ms with no commit over 16 ms, took a hand-over launch as a tab and quit on `--quit`. The maintainer's Rustphin was not running; the previous build was backed up as `rustphin.pre-w220-backup` and replaced atomically. At the maintainer's request W-220's numbers went to anomalyco/rune#2657 (text in `upstream/rune-system-font-collection-followup-2.md`).
+- **Waiver:** none
+- **Follow-up:** the maintainer's week of use.
+
 ### 2026-11-27 — W-220 RUNE 8711d6404; W-185 closed
 - **Phase:** 6 Implement
 - **Result:** pass
