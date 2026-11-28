@@ -236,7 +236,9 @@ Conventions:
     damaged picture says it could not be read; no read blocks the UI thread
     over 16 ms (R-101's rule). (Facts, damage and every read seen without a
     commit over 16 ms, W-181c; open on W-185: laying out a text that holds an
-    arrow or another symbol took 266 ms, once per process.)
+    arrow or another symbol took 266 ms, once per process. Since W-220 a file
+    name with ☃ or 漢 lays out in 13–24 ms; a previewed text has not been
+    re-measured.)
   - [x] The card is announced as a dialog named for the entry; every control
     has a name and the keys work without a pointer (R-107).
 - **Validation:** headless window tests (opening, moving, closing, the
@@ -281,7 +283,7 @@ Conventions:
   - [x] First entries are visible within 200 ms of opening (warm cache) and the UI accepts input throughout loading. (D-022: opening a folder in a running window; application startup is outside this. W-073g: 59–78 ms in every view mode; input during loading W-073e. Qt interface: 91.9 ms (W-114d) and 136.2 ms (W-114h).)
   - [x] Re-sorting by any column completes within 500 ms once the sizes and dates it needs have been read. The first read has no fixed limit, but the list is shown in name order with a loading indicator while it runs, and details appear from the top of the list first. (Reworded 2026-10-12 with the user's agreement: on a cold disk cache the read is bounded by the disk, 5.3 s for 500,000 files.) (W-078: rust-tc bench-listing, slowest re-sort 92.7 ms in W-077b; name order with loading indicator and details from the top in W-023/W-073c. Qt interface: re-sort by size 129.9 ms (W-114d) and 88.0 ms (W-114h) to the frame showing all 500,000 rows.)
   - [x] Scrolling holds 60 frames per second: no more than 5% of frame intervals during sustained scrolling exceed 1.5 × the refresh period, in each view mode. (Reworded 2026-11-08 by D-019 with the maintainer's agreement; previously "at the 95th percentile".) (W-085 on GPUI: details 3 dropped (0.25%), icons 1 (0.08%), compact 0 of 1,199 intervals. Qt interface, details: 0 of 1,200 dropped (W-114d, W-114h), 2 of 1,200 (0.17%) while details loaded during a mode switch (W-114d); icons 2 (0.17%, the interval with the switch) then 0, compact 1 (0.08%) then 0 of 1,200 (W-150, 2026-11-15). Isolated KWin at 60 Hz; not measured on a physical display.)
-  - [ ] No UI-thread task exceeds 16 ms in listing, sorting, metadata or thumbnail code paths. (Reopened on RUNE 2026-11-22, W-185: the first file name with a symbol such as → in a process took a 308 ms commit, and its folder's first entries 380.7 ms. Before that: D-022: application startup is outside this. Measured on GPUI: model callback 0.8 ms (W-073e), thumbnail updates 0.56 ms and draws 9.3 ms while 2,000 were made (W-073f). Qt interface: listing, sorting and metadata still run on the core's workers; task times on the Qt thread are not measured separately (W-114d), only through the dropped-frame counts above; the theme icon provider draws icons on the Qt thread (W-116a, not re-measured).)
+  - [ ] No UI-thread task exceeds 16 ms in listing, sorting, metadata or thumbnail code paths. (Reopened on RUNE 2026-11-22, W-185: the first file name with a symbol such as → in a process took a 308 ms commit, and its folder's first entries 380.7 ms; since W-220 (2026-11-27) such a folder shows in 13–24 ms with no commit over 16 ms, and W-205 is what keeps this open. Before that: D-022: application startup is outside this. Measured on GPUI: model callback 0.8 ms (W-073e), thumbnail updates 0.56 ms and draws 9.3 ms while 2,000 were made (W-073f). Qt interface: listing, sorting and metadata still run on the core's workers; task times on the Qt thread are not measured separately (W-114d), only through the dropped-frame counts above; the theme icon provider draws icons on the Qt thread (W-116a, not re-measured).)
 - **Validation:** bench (headless core), ui-test with frame timing
 
 ### R-102 — Memory

@@ -1,6 +1,7 @@
 # Plan: the first symbol's font loading (W-185)
 
-**Status: proposed on 2026-11-22; on 2026-11-27 the maintainer chose A, and
+**Status: done (2026-11-27, W-219, W-220; anomalyco/rune#2660 and #2679).**
+Proposed on 2026-11-22; on 2026-11-27 the maintainer chose A, and
 it went upstream as anomalyco/rune#2657 (the text is in
 `upstream/rune-system-font-collection.md`).** Nothing here is built. Since
 RUNE `dacf5d89` (W-211) the bundled faces cover → and ✓; the pause below

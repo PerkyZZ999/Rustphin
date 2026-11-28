@@ -1,5 +1,16 @@
 # Validation evidence
 
+### 2026-11-27 — W-220 RUNE 8711d6404; W-185 closed
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Change:** RUNE `a146fdc89` to `8711d6404` (12 commits: anomalyco/rune#2679, the answer to our Linux numbers on #2657; two paint fixes for modals and unchanged subtrees; macOS, web and test fixes). No code changed; `rust-tc doctor` PASS with 1,438 tests.
+- **Measured, headless (throwaway test, fresh process each, not kept):** without warm-up ☃ 290–337 ms, 漢 217–221 ms (headless runtimes stay synchronous by design); with `prewarm_system_fonts()` and 0.5 s or 3 s before the text, ☃ 2.7–2.9 ms, 漢 1.0–1.1 ms (85–98 and 22–30 ms on `a146fdc89`).
+- **Measured on screen (debug build, isolated KWin session, `RUSTPHIN_FRAME_LOG`, `RUNE_COMMIT_BUDGET_MS=16`), a folder of `snow ☃.txt` and `漢字.txt`:** as the first window at launch, 13.0 ms to its rows (289 ms on `a146fdc89`, 376 ms before W-219); opened later in a running Rustphin, 21.0 and 24.3 ms (142–146, and 372–405). No commit over 16 ms was reported. Both names drew with their characters, not missing-glyph boxes.
+- **Replayed on screen:** the context menu and its Compress submenu (a press in it ran Compress to "note.zip"); Properties with Alt+Enter, compared with the previous build on the same scene (identical); the drop menu and Copy here; F2 and a click elsewhere renamed; the 4 px scroll bar dragged through 120 entries; a launch handed over as a tab; `--quit`.
+- **Against R-101 and R-023:** the stall of W-185 is gone in what was measured; R-101's 16 ms criterion and R-023's fourth no longer wait on it.
+- **Waiver:** none
+- **Follow-up:** the numbers went to anomalyco/rune#2657.
+
 ### 2026-11-27 — Trial build of d8c121f installed; Linux numbers posted upstream
 - **Phase:** 6 Implement
 - **Result:** pass

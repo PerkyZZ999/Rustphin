@@ -49,7 +49,7 @@ REQUIREMENTS.md says per criterion what was and was not repeated on Qt.
 
 | Requirement · criterion | What the code does | Needed |
 |---|---|---|
-| R-101 · no UI-thread task over 16 ms; R-023 · no read blocks the UI thread | RUNE loads system fonts on the UI thread at the first symbol in a file name or previewed text: 266–308 ms, once per process (W-181c) | W-185: the maintainer chooses after the trial (FONT_LOADING_PLAN.md) |
+| R-023 · no read blocks the UI thread | The first symbol's font load is off the UI thread since W-219/W-220 (file names: 13–24 ms, W-185 closed); a previewed text holding ☃ or 漢 has not been re-measured | Replay QP1–QP2 with such a text under `RUNE_COMMIT_BUDGET_MS=16` |
 | R-019 · each page's settings do what SETTINGS_PLAN.md describes | Look and Title bar, which the Qt interface ignored, work on RUNE (W-203) | A pass over the other settings on RUNE |
 | R-101 · no UI-thread task over 16 ms | The first commit of 500,000 entries: 20–37 ms in details and icons, once per opening; none over while scrolling (W-204) | W-205 |
 | R-109 · a missing optional service degrades with a visible notice | Blur seen on RUNE, both ways and without an input (W-200, AP6); UDisks2 and data-control were seen on the Qt interface | Those two replayed on RUNE |
