@@ -121,6 +121,7 @@ Details view, name order, hidden files off: folders Documents, empty, locked, on
 | C2 | Start `dolphin <fixture>/Documents` in the session, click its view, Ctrl+V | The file is in Documents and gone from the fixture, name intact |
 | C3 | In Dolphin, Ctrl+X on that file; click Rustphin's title bar, Ctrl+V | The file is back in the fixture: "Moved “…” to “ops-fixture”." |
 | G1 | Drag a file by its name onto a folder row (waypoints, about 100 ms each) | A chip with the name follows the pointer; the folder row is highlighted; on release a menu where it landed: Move here (Shift), Copy here (Ctrl), Cancel (Esc); Move here moves it, Escape leaves it (W-213) |
+| G1b | Drag a file from a Dolphin window into the list, then one from the list into Dolphin | The same menu where it landed, and Move here moves it out of Dolphin's folder (W-221a); Dolphin shows its own menu for the one dragged out |
 | G2 | The same drag holding Ctrl | The file is copied without a question; the original stays. Cannot be replayed with kwin-mcp (a modifier held during a drag is refused) |
 | G3 | F3, then drag a file from the left pane onto a folder in the right pane holding Shift | The file is moved without a question. Cannot be replayed with kwin-mcp, as G2 |
 | G4 | With Dolphin open on a folder, drag a file from Dolphin onto Rustphin's list | The same move-or-copy dialog; `C` copies it into the folder shown |

@@ -1607,7 +1607,9 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   A drop without Ctrl (copy) or Shift (move) opens a menu where it landed,
   as Dolphin's does (W-213): Move here (`folder-input`, "Shift"), Copy here
   (`copy`, "Ctrl"), a separator, Cancel (`x`, "Esc"). Escape or a click
-  outside leaves the files where they are.
+  outside leaves the files where they are. A drop from an application that
+  cannot ask (Dolphin, any Qt application) opens the menu for Ctrl too:
+  KWin answers Copy both for Ctrl and for no key there (W-221a).
   Places are dragged as a `drag-chip` with the place's name.
 - **Rubber band:** a 1 px `primary-bright` outline over `hover`.
 - **Scrollbars** (RUNE's `rune-kit` scroll bars, W-215, W-218): a thumb 4 px

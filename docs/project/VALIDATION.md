@@ -1,5 +1,18 @@
 # Validation evidence
 
+### 2026-12-02 — W-221a A drop from Dolphin copied without asking
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Found (isolated KWin session, Dolphin beside the build of `ccd8a49`'s code):** a file dragged from Dolphin into the list was copied at once: "Copied "from-dolphin.txt" to "Dst"", no menu. W-213 was only seen with drags that start in Rustphin, whose source offers Ask.
+- **Cause:** Dolphin's (Qt's) drag source offers Copy and Move but not Ask. KWin's `chooseDndAction` (read in its source) then skips Rustphin's preferred Ask and falls back to Copy, the answer it also gives for Ctrl. RUNE's own data device, there since W-211, took no part: Rustphin's device answered.
+- **Fix:** the offer's `source_actions` are kept; a Copy from a source that offered Move too and could not ask is reported as Ask (`dnd::settled`). Shift's Move, a source that only copies, and a source that can ask stay as they were. The cost: Ctrl with a Qt source opens the menu too.
+- **Tests:** one new over the in-process compositor, four cases; failing before (Copy for Ask).
+- **Seen after the fix:** the same drag opened Move here / Copy here / Cancel where it landed, and Move here moved the file out of Dolphin's folder; a file dragged from the list into Dolphin got Dolphin's own menu.
+- **Not seen:** Shift or Ctrl held during a drag from Dolphin (kwin-mcp cannot hold a key through a drag).
+- **Gate:** `rust-tc doctor` PASS.
+- **Waiver:** none
+- **Follow-up:** W-221b.
+
 ### 2026-12-02 — W-221 planned; sha2 0.11.2 yanked
 - **Phase:** 6 Implement
 - **Result:** pass after the fix

@@ -444,6 +444,19 @@ type Waker = Arc<dyn Fn() + Send + Sync>;
 struct OfferData {
     mimes: Mutex<Vec<String>>,
     action: Mutex<Option<DropAction>>,
+    /// Whether the source offers Move beside Copy and cannot ask.
+    cannot_ask: Mutex<bool>,
+}
+
+/// The action of a drop, given what its source could offer. A source that
+/// offers Copy and Move but not Ask (Qt's, so Dolphin's) makes KWin fall back
+/// to Copy when no key is held, the answer it also gives for Ctrl: that Copy
+/// is asked about, as the drop of a source that can ask is (W-221a).
+fn settled(action: Option<DropAction>, cannot_ask: bool) -> Option<DropAction> {
+    match action {
+        Some(DropAction::Copy) if cannot_ask => Some(DropAction::Ask),
+        other => other,
+    }
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
@@ -499,6 +512,16 @@ impl Dispatch<WlDataOffer, OfferData> for State {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .push(mime_type);
+            }
+            wl_data_offer::Event::SourceActions {
+                source_actions: WEnum::Value(source),
+            } => {
+                *data
+                    .cannot_ask
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = source
+                    .contains(DndAction::Copy | DndAction::Move)
+                    && !source.contains(DndAction::Ask);
             }
             wl_data_offer::Event::Action {
                 dnd_action: WEnum::Value(action),
@@ -620,6 +643,12 @@ impl Dispatch<WlDataDevice, ()> for State {
                     point: (x, y),
                     ..
                 } = current;
+                let cannot_ask = offer.data::<OfferData>().is_some_and(|data| {
+                    *data
+                        .cannot_ask
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                });
                 let _ = thread::Builder::new()
                     .name("rustphin-drop".into())
                     .spawn(move || {
@@ -638,7 +667,7 @@ impl Dispatch<WlDataDevice, ()> for State {
                                 x,
                                 y,
                                 paths,
-                                action,
+                                action: settled(action, cannot_ask),
                             })
                             .is_ok()
                         {

@@ -364,6 +364,12 @@ fn next(events: &flume::Receiver<DndEvent>) -> DndEvent {
 
 /// Offers a drag of `mimes` entering surface `on` at (10, 20).
 fn offer_drag(server: &Server, mimes: &[&str], on: usize, action: Option<Action>) {
+    offer_drag_from(server, mimes, on, action.map(|action| (action, action)));
+}
+
+/// [`offer_drag`] from a source offering the first actions, of which the
+/// compositor chose the second.
+fn offer_drag_from(server: &Server, mimes: &[&str], on: usize, actions: Option<(Action, Action)>) {
     let mimes: Vec<String> = mimes.iter().map(|m| (*m).to_owned()).collect();
     server.step(move |state, handle| {
         let device = state.devices[0].clone();
@@ -375,9 +381,9 @@ fn offer_drag(server: &Server, mimes: &[&str], on: usize, action: Option<Action>
         for mime in &mimes {
             offer.offer(mime.clone());
         }
-        if let Some(action) = action {
-            offer.source_actions(action);
-            offer.action(action);
+        if let Some((source, chosen)) = actions {
+            offer.source_actions(source);
+            offer.action(chosen);
         }
         device.enter(40, &state.surfaces[on], 10.0, 20.0, Some(&offer));
     });
@@ -418,6 +424,36 @@ fn a_file_drag_over_the_window_is_accepted_and_its_drop_gives_the_paths() {
     assert!(
         seen.contains(&Seen::Finish),
         "the drop is finished: {seen:?}"
+    );
+}
+
+/// W-221a: Dolphin's drags offer Copy and Move but not Ask, so KWin falls
+/// back to Copy when no key is held, the same answer as for Ctrl. Such a
+/// drop asks, as one from a source that can ask does; Shift's Move and a
+/// source that only copies stay as they are.
+#[test]
+fn a_copy_chosen_for_want_of_asking_is_asked_about() {
+    let dropped = |source: Action, chosen: Action| {
+        let (server, _dnd, events) = window(1);
+        offer_drag_from(&server, &[URI_LIST], 0, Some((source, chosen)));
+        next(&events);
+        server.step(|state, _| {
+            state.body = b"file:///tmp/a\r\n".to_vec();
+            state.devices[0].drop();
+        });
+        match next(&events) {
+            DndEvent::Dropped { action, .. } => action,
+            other => panic!("{other:?}"),
+        }
+    };
+    let both = Action::Copy | Action::Move;
+    assert_eq!(dropped(both, Action::Copy), Some(DropAction::Ask));
+    assert_eq!(dropped(both, Action::Move), Some(DropAction::Move));
+    assert_eq!(dropped(Action::Copy, Action::Copy), Some(DropAction::Copy));
+    assert_eq!(
+        dropped(both | Action::Ask, Action::Copy),
+        Some(DropAction::Copy),
+        "a source that can ask was told Copy by a key"
     );
 }
 
