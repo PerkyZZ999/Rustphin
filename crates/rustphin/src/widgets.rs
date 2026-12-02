@@ -249,6 +249,14 @@ pub fn dialog_card(
         .transition(crate::motion::dialog())
 }
 
+/// `card` as a modal that opens with the keyboard on the card itself, where
+/// its own keys are read. RUNE starts a modal on a control inside it, never
+/// on the modal (W-221b): on a dialog's first button, which Enter would then
+/// press. So the modal is a wrapper of the card's size.
+pub fn modal(card: El) -> El {
+    el().child(card.focusable(true).autofocus())
+}
+
 /// `card` centred over the window on a scrim that fades in and out.
 pub fn on_scrim(t: &Theme, key: impl Into<String>, card: El) -> El {
     col()

@@ -574,10 +574,8 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         format!("Preview of {}", preview.name),
         content,
     )
-    .modal_tx(true, dismiss)
-    .focusable(true)
-    .autofocus()
     .on_key(|s: &mut Ui, ev: &KeyEvent, tx: &mut Tx| key(s, ev, tx));
+    let card = widgets::modal(card).modal_tx(true, dismiss);
     Some(widgets::on_scrim(t, "preview/scrim", card))
 }
 

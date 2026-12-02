@@ -110,6 +110,20 @@ Learned in W-202:
 - A focused field that goes away passes the keyboard to the next control:
   `Tx::blur` when the list should have it.
 
+Learned in W-221b (the upgrade to `bbfb54de`, 2026-12-02; 539 commits):
+
+- A modal opens with the keyboard on its `autofocus` control, else its first
+  Tab stop, and never on itself any more: `autofocus` on the modal element is
+  ignored. A dialog whose card reads its own keys got its first button
+  focused, which Enter then pressed (the icon picker's Enter cancelled). The
+  modal is now a wrapper around the card (`widgets::modal`), and the card
+  takes the focus.
+- Return still does not press a focused button unless `Cx::press_on_return`
+  or `El::press_on_return` says so; Rustphin keeps `dialog_button` (W-202).
+- RUNE patches `accesskit_unix` too: it joins the patch table.
+- RUNE's drop target (`on_drop_files`) accepts Copy only and reports neither
+  the action nor the keys; Rustphin's own data device stays (W-221, W-210).
+
 Learned in W-211 (the upgrade to `dacf5d89`, 2026-11-27):
 
 - A key holding `/` is now one escaped path segment: `#!` then the key with

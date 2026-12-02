@@ -184,6 +184,7 @@ RUNE:
 
 - `rune::Color` is linear light; DESIGN.md's tokens are sRGB. Convert through `theme::color` (it decodes), never by writing the token's numbers into a `Color`.
 - Return does not press a focused button (Space does): in anything with an Enter default use `widgets::dialog_button` or `dialog_icon_button`, or Enter on a focused Cancel runs the default (W-202).
+- A modal never starts with the keyboard on itself: RUNE focuses its `autofocus` control or first Tab stop. A dialog that reads its own keys wraps its card in `widgets::modal` so the card takes the focus, or Enter presses the first button (W-221b).
 - `on_press` runs on release inside the element. Anything that must act while the button is held (a window edge, a drag out) uses `on_drag` with `Phase::Down` or the first `Phase::Move` (an element that drags out to other applications gets no `Phase::Down`).
 - Never let a Wayland object that receives new-id events (a data device) die with its window on RUNE's connection: the next event ends the process (W-206).
 - `El::pin` takes (left, top, right, bottom).

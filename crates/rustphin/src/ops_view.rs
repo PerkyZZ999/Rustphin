@@ -436,10 +436,8 @@ pub fn question(s: &Ui) -> Option<El> {
     let width = size::DIALOG;
     let card = widgets::dialog_card(t, "question", width, shown.title.clone(), content)
         .description(shown.description.clone())
-        .modal(false, |_: &mut Ui| {})
-        .focusable(true)
-        .autofocus()
         .on_key(move |s: &mut Ui, ev: &KeyEvent, _: &mut Tx| question_key(s, ev));
+    let card = widgets::modal(card).modal(false, |_: &mut Ui| {});
     Some(widgets::on_scrim(t, "question/scrim", card))
 }
 
@@ -480,10 +478,8 @@ pub fn dialog(s: &Ui, window: [f32; 2]) -> Option<El> {
             true,
             |s: &mut Ui, _| s.ops_dialog = None,
         )));
-    let card = widgets::dialog_card(t, key, width, title, content)
-        .modal(true, |s: &mut Ui| s.ops_dialog = None)
-        .focusable(true)
-        .autofocus();
+    let card = widgets::modal(widgets::dialog_card(t, key, width, title, content))
+        .modal(true, |s: &mut Ui| s.ops_dialog = None);
     Some(widgets::on_scrim(t, format!("{key}/scrim"), card))
 }
 

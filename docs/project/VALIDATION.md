@@ -1,5 +1,16 @@
 # Validation evidence
 
+### 2026-12-02 — W-221b RUNE bbfb54de and the crates.io updates
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Change:** RUNE `8711d6404` to `bbfb54de` (539 commits, `dev`'s head of the day), `accesskit_unix` added to the patch table as RUNE has it; `cargo update`: jiff 1.1.0, zbus 6.6.0, zip 9.9.0, image-webp 0.2.5 and transitive ones. `deny.toml`'s three zbus 5 ignores re-checked: still RUNE's AccessKit bridge. libc 1.0 is an alpha and not taken.
+- **Broke, and why:** three tests. RUNE's `modal_initial_focus` now leaves the modal itself out of the search for `autofocus`, so the five dialogs whose card read its own keys opened with the first button focused: the icon picker's Enter cancelled, and a test helper took that unseen focus for a Tab stop reached. Fixed by `widgets::modal` (the modal is a wrapper, the card takes the focus) at the five places, and the helper asks for a visible focus.
+- **Gate:** `rust-tc doctor` PASS, 1,439 tests (a first whole-workspace run had six more interface tests time out at 20 s under load; alone and in doctor they pass).
+- **Replayed on screen (debug build, isolated KWin session, opaque):** quick preview opened with Space, closed with Space and with a click on the scrim, nothing started; Delete for good? then Tab (ring on Cancel) and Return deleted nothing; the context menu and its Compress submenu made `note.zip`; the drop menu and Move here; F2 and a click elsewhere renamed; a second launch added two tabs; the scroll bar dragged 120 entries; `snow ☃.txt` and `漢字.txt` showed in 12.0 ms, no commit over 16 ms; a file dropped from Dolphin opened the menu and Copy here copied it.
+- **Not seen:** the glass theme; a drive's Properties (real drives are not test data: its dialog is one of the five, covered by its headless tests).
+- **Waiver:** none
+- **Follow-up:** W-221c.
+
 ### 2026-12-02 — W-221a A drop from Dolphin copied without asking
 - **Phase:** 6 Implement
 - **Result:** pass

@@ -252,10 +252,8 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         "{}. Arrows choose, Enter applies, Escape cancels.",
         picker.says()
     ))
-    .modal(false, cancel)
-    .focusable(true)
-    .autofocus()
     .on_key(key);
+    let card = widgets::modal(card).modal(false, cancel);
     Some(widgets::on_scrim(t, "place-icon/scrim", card))
 }
 

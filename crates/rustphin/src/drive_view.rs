@@ -222,9 +222,6 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         content,
     )
     .description(description)
-    .modal(true, |s: &mut Ui| s.drive = None)
-    .focusable(true)
-    .autofocus()
     .on_key(|s: &mut Ui, ev: &KeyEvent, _: &mut Tx| {
         // Enter closes too, as in the Qt dialog.
         if ev.key == Key::Enter {
@@ -233,5 +230,6 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         }
         false
     });
+    let card = widgets::modal(card).modal(true, |s: &mut Ui| s.drive = None);
     Some(widgets::on_scrim(t, "drive/scrim", card))
 }

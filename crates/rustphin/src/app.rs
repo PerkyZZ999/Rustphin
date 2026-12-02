@@ -3557,7 +3557,7 @@ mod tests {
             let there = rt
                 .elements()
                 .iter()
-                .any(|e| e.focused && e.label.as_deref() == Some(label));
+                .any(|e| e.focused && e.focus_visible && e.label.as_deref() == Some(label));
             if there {
                 return;
             }
