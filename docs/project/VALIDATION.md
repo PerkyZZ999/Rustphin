@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-12-02 — W-221 planned; sha2 0.11.2 yanked
+- **Phase:** 6 Implement
+- **Result:** pass after the fix
+- **Found:** `rust-tc doctor` failed in `cargo deny`: sha2 0.11.2, in the lock file since W-211, has been yanked upstream. The plan's commit (`9438e09`, documents only) went in before this was read, against the rule; this entry and the next commit put it right.
+- **Fix:** `cargo update -p sha2` to 0.11.3 (compatible). `rust-tc doctor` PASS, 1,438 tests.
+- **Also measured for the plan (UPGRADE_PLAN_2026-12.md):** Rustphin against RUNE `dev` `e598e8f9b` in a throwaway worktree: compiles unchanged with `accesskit_unix` patched; 1,435 of 1,438 tests pass (three on Return over a focused button). crates.io: only compatible updates; libc 1.0 is an alpha.
+- **Waiver:** none
+- **Follow-up:** W-221.
+
 ### 2026-11-27 — Trial build of ccd8a49 installed; numbers posted on rune#2657
 - **Phase:** 6 Implement
 - **Result:** pass
