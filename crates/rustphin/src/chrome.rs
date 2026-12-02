@@ -14,8 +14,14 @@ use rustphin_view::metrics::{size, space};
 use crate::{app::Ui, icons, theme::Theme};
 
 /// The title bar, `title` centred in it.
-/// `mark` is Rustphin's icon, once the window has its images (W-217).
-pub fn title_bar(t: &Theme, title: &str, mark: Option<rune::Image>) -> El {
+/// `mark` is Rustphin's icon, once the window has its images (W-217);
+/// `maximised` is the window's own state, for the middle button (W-221c).
+pub fn title_bar(t: &Theme, title: &str, mark: Option<rune::Image>, maximised: bool) -> El {
+    let (restore, says) = if maximised {
+        (&icons::COPY, "Restore")
+    } else {
+        (&icons::SQUARE, "Maximise")
+    };
     row()
         .key("chrome/title-bar")
         .w_full()
@@ -49,14 +55,13 @@ pub fn title_bar(t: &Theme, title: &str, mark: Option<rune::Image>) -> El {
                 .w(size::WINDOW_BUTTON * 3.0)
                 .h_full()
                 .child(
-                    // Not `Tx::minimize`: RUNE ignores it in a borderless
-                    // window, which this is (W-198).
-                    window_button(t, "minimise", &icons::MINUS, "Minimise").on_press(
-                        |s: &mut Ui| crate::launch::launch(s, crate::launch::Launch::Minimise),
-                    ),
+                    // RUNE minimises a borderless window itself since
+                    // anomalyco/rune#1998 (W-221c; KWin was asked before).
+                    window_button(t, "minimise", &icons::MINUS, "Minimise")
+                        .on_press_tx(|_: &mut Ui, tx: &mut Tx| tx.minimize()),
                 )
                 .child(
-                    window_button(t, "maximise", &icons::SQUARE, "Maximise or restore")
+                    window_button(t, "maximise", restore, says)
                         .on_press_tx(|_: &mut Ui, tx: &mut Tx| tx.toggle_maximized()),
                 )
                 .child(

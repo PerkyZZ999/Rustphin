@@ -170,7 +170,8 @@ Learned in W-198:
 - `Tx::minimize` does nothing in a `borderless` window (logged only by a debug
   build). Rustphin's own title bar asks KWin ("Window Minimize") instead;
   look again at a RUNE upgrade. Fixed upstream at `d792f566` (2026-11-24,
-  anomalyco/rune#1998), with `Cx::is_maximized`: W-210.
+  anomalyco/rune#1998), with `Cx::is_maximized`; since W-221c the title bar
+  calls `Tx::minimize` and KWin is no longer asked.
 
 Learned in W-195:
 

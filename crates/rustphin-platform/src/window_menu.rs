@@ -8,9 +8,9 @@
 //!
 //! RUNE cannot resize a window that draws its own title bar from its edges
 //! (W-173, D-042), so [`resize`] asks KWin's "Window Resize" shortcut the
-//! same way: KWin then resizes the active window interactively. Nor does it
-//! minimise a borderless window, so [`minimise`] asks "Window Minimize"
-//! (W-198).
+//! same way: KWin then resizes the active window interactively. (Minimise
+//! went the same way from W-198 until RUNE minimised a borderless window
+//! itself, W-221c.)
 
 use zbus::{Connection, Proxy};
 
@@ -23,9 +23,6 @@ const INTERFACE: &str = "org.kde.kglobalaccel.Component";
 pub const SHORTCUT: &str = "Window Operations Menu";
 /// The name KWin gives the shortcut that resizes the active window.
 pub const RESIZE: &str = "Window Resize";
-
-/// The name KWin gives the shortcut that minimises the active window.
-pub const MINIMISE: &str = "Window Minimize";
 
 /// Why KWin could not be asked.
 #[derive(Debug, thiserror::Error)]
@@ -52,22 +49,12 @@ pub fn resize() -> Result<(), WindowMenuError> {
     on_session(RESIZE)
 }
 
-/// Asks KWin, over the session bus, to minimise the active window.
-pub fn minimise() -> Result<(), WindowMenuError> {
-    on_session(MINIMISE)
-}
-
 /// Runs KWin's shortcut `name` over a session connection made for it.
 fn on_session(name: &str) -> Result<(), WindowMenuError> {
     zbus::block_on(async {
         let connection = Connection::session().await?;
         invoke(&connection, SERVICE, name).await
     })
-}
-
-/// [`minimise`] over `connection`, asking the owner of `service`.
-pub fn minimise_over(connection: &Connection, service: &str) -> Result<(), WindowMenuError> {
-    invoke_over(connection, service, MINIMISE)
 }
 
 /// Runs KWin's shortcut `name` over `connection`, asking the owner of
@@ -136,16 +123,6 @@ mod tests {
         assert_eq!(
             incoming.recv_timeout(Duration::from_secs(2)).unwrap(),
             "Window Resize"
-        );
-    }
-
-    #[test]
-    fn minimise_asks_kwin_to_minimise_the_window() {
-        let (_server, client, incoming) = pair(PATH);
-        minimise_over(&client, SERVICE).unwrap();
-        assert_eq!(
-            incoming.recv_timeout(Duration::from_secs(2)).unwrap(),
-            "Window Minimize"
         );
     }
 

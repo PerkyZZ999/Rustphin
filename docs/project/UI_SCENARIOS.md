@@ -310,7 +310,7 @@ filename contains a build hash. The child is an ignored test, so run it with
 | T3 | The same from the bottom-right corner | The window resizes |
 | T4 | Double-click the title bar, then click the middle button | Maximised without the frame, the middle button shows Restore; Restore brings the earlier size and place back |
 | T5 | Right-click the title bar, Escape | KWin's window menu (Maximize, Minimize, Keep Above Others, More Actions, Close) opens at the window's top-left corner, not under the pointer (KWin's "Window Operations Menu" shortcut, asked for over D-Bus); Escape closes it and nothing else changes. Where KWin does not answer, a right-click does nothing and the log says why |
-| T5a | Click Minimise (the first button), then Alt+Tab; again from a maximised window | The window leaves the screen each time; Alt+Tab brings it back as it was (KWin's "Window Minimize", W-198) |
+| T5a | Click Minimise (the first button), then Alt+Tab; again from a maximised window | The window leaves the screen each time; Alt+Tab brings it back as it was (RUNE's `Tx::minimize` since W-221c; KWin's "Window Minimize" before, W-198). The middle button shows `copy` and says Restore while the window is maximised |
 | T6 | Click Close | The window closes and the session is saved, as with Ctrl+Q |
 | T7 | In an isolated home, resize the window from its corner (T3), close it, end Rustphin, start it again | `window.toml` in the state folder holds the new size within a second of the resize, and the window opens at it (W-160) |
 | T9 | With two tabs, point at the inactive one, then move onto its X and click | The X shows on the hovered tab and stays while the pointer is on it, lit as a button; the click closes that tab (W-171) |

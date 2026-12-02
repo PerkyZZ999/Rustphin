@@ -729,7 +729,12 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
             .icons
             .as_ref()
             .map(|icons| icons.mark(size::ICON, s.scale.get()));
-        window = window.child(chrome::title_bar(t, &s.window_title(), mark));
+        window = window.child(chrome::title_bar(
+            t,
+            &s.window_title(),
+            mark,
+            cx.is_maximized(),
+        ));
     }
     // Each pane has its status line; the window's says a drag of files is
     // over it.
@@ -1472,24 +1477,22 @@ mod tests {
         }
     }
 
-    /// W-198: RUNE ignores `Tx::minimize` in a borderless window, which a
-    /// window with Rustphin's own title bar is, so KWin is asked instead.
+    /// W-221c: the middle title bar button says what it will do, from the
+    /// window's own state: Maximise, or Restore once it is maximised.
     #[test]
-    fn minimise_asks_kwin_as_the_window_is_borderless() {
+    fn the_maximise_button_says_restore_while_maximised() {
         let (_dir, mut rt) = window();
-        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
-        rt.settle_all();
         rt.frame(1.0 / 60.0);
-        let [x, y, w, h] = rt
-            .elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some("chrome/minimise"))
-            .unwrap()
-            .rect;
-        rt.pointer_down(x + w / 2.0, y + h / 2.0);
-        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        let said = |rt: &Runtime<Ui>| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some("chrome/maximise"))
+                .and_then(|e| e.label)
+        };
+        assert_eq!(said(&rt).as_deref(), Some("Maximise"));
+        rt.set_maximized(true);
         rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.launched, vec![crate::launch::Launch::Minimise]);
+        assert_eq!(said(&rt).as_deref(), Some("Restore"));
     }
 
     /// The shines drawn now, leaving ones aside.

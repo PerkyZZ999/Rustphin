@@ -1,5 +1,16 @@
 # Validation evidence
 
+### 2026-12-02 — W-221c Minimise and Maximise through RUNE
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Change:** the title bar's Minimise calls `Tx::minimize` (RUNE minimises a resizable borderless window since anomalyco/rune#1998); `Launch::Minimise`, `window_menu::minimise` and their tests are deleted. The middle button draws `copy` and says Restore while `Cx::is_maximized`, `square` and Maximise otherwise, as DESIGN.md already said.
+- **Tests:** one new (the button's name before and after `set_maximized`); a mutation ignoring the state failed it. No headless hook shows a minimise request, so that half rests on the screen.
+- **Seen (debug build, isolated KWin session):** Maximise filled the screen and the button turned to the Restore icon; Minimise from there left the screen empty.
+- **Not seen:** the window coming back: a second launch did not restore it in the test session, which has no panel and no activation token (the same limit as W-198's check; Alt+Tab or the panel on the real desktop).
+- **Gate:** `rust-tc doctor` PASS.
+- **Waiver:** none
+- **Follow-up:** the maintainer's use.
+
 ### 2026-12-02 — W-221b RUNE bbfb54de and the crates.io updates
 - **Phase:** 6 Implement
 - **Result:** pass
