@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-03 — Trial build of 877523d installed
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** `rust-tc build` (release) of `877523d`, sha256 `54a29e86d2dfa53b…`; in an isolated KWin session the same binary showed the ☃/漢 folder in 23.0 ms, took a second launch's folder as a tab and quit on `--quit`. The maintainer's Rustphin was idle over 10 s, backed up as `rustphin.pre-w222-backup`, quit with `--quit` and replaced atomically.
+- **Waiver:** none
+- **Follow-up:** the reply on anomalyco/rune#3458.
+
 ### 2026-12-03 — W-222 RUNE 852f162f
 - **Phase:** 6 Implement
 - **Result:** pass
