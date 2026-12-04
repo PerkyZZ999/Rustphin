@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-12-03 — W-222 RUNE 852f162f
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Change:** RUNE `bbfb54de` to `852f162f` (101 commits: focus handoff when a modal returns focus to nothing, built-in keyboard scrolling without a view rebuild, in-app drag previews and edge auto-scroll, text layout invalidation on font fallback, iOS and macOS work); patch table unchanged. `cargo update`: futures-lite 2.7, polling 3.12 and other compatible ones. No code changed.
+- **Gate:** `rust-tc doctor` PASS, 1,438 tests; `cargo deny` clean.
+- **Replayed on screen (debug build, isolated KWin session, opaque):** quick preview opened and closed with Space; Delete for good?, Tab to Cancel, Return deleted nothing; the drop menu opened where the file was dropped and Escape left it; F2 and a click elsewhere renamed; a second launch added two tabs; the scroll bar dragged 120 entries; no commit over 16 ms.
+- **Also:** anomalyco/rune#3458 got a reply (2026-12-04) with two design questions; answers drafted in `upstream/rune-drop-target-actions-reply.md`, not posted yet (the maintainer's call). The reply named `finish` with Ask selected as a protocol error: KWin's `data_offer_finish` does not check the action (read in its source), so Rustphin's drop target, which does that, is not at risk on Plasma.
+- **Waiver:** none
+- **Follow-up:** the reply on #3458.
+
 ### 2026-12-02 — Trial build of 793b0f2 installed
 - **Phase:** 6 Implement
 - **Result:** pass
