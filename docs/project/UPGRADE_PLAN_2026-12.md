@@ -1,6 +1,6 @@
 # Plan: dependencies to their latest, and what RUNE's drag and drop changes (W-221)
 
-**Status: proposed on 2026-12-02, for the maintainer.** Nothing here is built.
+**Status: done (2026-12-02/03).** The maintainer approved all of it; W-221a to W-221c are installed, and the request is anomalyco/rune#3458.
 The maintainer asked for the dependencies at their latest and for the best
 plan after anomalyco/rune#171 closed (Linux drag and drop complete in RUNE).
 

@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-02 — Trial build of 793b0f2 installed
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** `rust-tc build` (release) of `793b0f2` (W-221a to W-221c), sha256 `1299a071fb78e8d2…`; in an isolated KWin session the same binary showed the ☃/漢 folder in 24.1 ms, took a second launch's folder as a tab and quit on `--quit`. The maintainer's Rustphin was idle over 10 s, backed up as `rustphin.pre-w221-backup`, quit with `--quit` and replaced atomically; on 2026-12-03 the running Rustphin was that binary.
+- **Waiver:** none
+- **Follow-up:** the RUNE request of W-221 (drop target actions).
+
 ### 2026-12-02 — W-221c Minimise and Maximise through RUNE
 - **Phase:** 6 Implement
 - **Result:** pass
