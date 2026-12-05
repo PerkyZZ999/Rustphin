@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-12-05 — W-223b Performance pass Phase 2: archive multi-threading, streaming pipeline & zero-copy staging
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Change:** `Cargo.toml` (`zstd` `zstdmt` feature), `rustphin-core` (`archive.rs`, `ops/archive.rs`, `ops/archive_tests.rs`), `rustphin-platform` (`archive_tool.rs`). Added parallel ZIP extraction over contiguous entry ranges using `std::thread::scope` (keeping `Controller` on the engine thread, preserving all W-133 path/link checks, cancellation, and sequential fallback for small, encrypted or colliding-path archives); enabled `lzma_rust2::XzReaderMt` & `XzWriterMt` (4 MiB blocks), `zstd` `multithread` (≥ 4 MiB) and `sevenz_rust2::Lzma2Options::from_level_mt` (≥ 8 MiB); added a bounded 4-writer producer-consumer pipeline with recycled buffers for streaming TAR/Foreign small files; added `EntryData::Staged` + `ForeignReader::read_entries_staged` so 7-Zip/unrar stages in the destination parent and moves regular files via same-filesystem `rename_new` without copying bytes twice.
+- **Tests:** `rust-tc doctor` PASS (all workspace tests, doctests, clippy, deny, shear, features, layers, MSRV 1.100, fuzz-check). New tests: `parallel_zip_extraction_preserves_contents_links_and_rejects_hostile_entries`, `parallel_zip_falls_back_cleanly_on_duplicate_normalized_paths`, `parallel_zip_cancels_cleanly_leaving_no_partial_result`, `streaming_tar_pipeline_handles_many_files_and_duplicate_override`, `staged_foreign_reader_moves_file_in_place_and_strips_setid_bits`.
+- **Benchmarks (`bench_archive` & `bench_platform`, release, before vs Phase 2):**
+  - XFS: `zip-2000-small` extract `5,489.1 ms → 202.5 ms` (**27.1×**); `zip-16x2m` extract `139.3 ms → 23.4 ms` (**6.0×**); `tarzst-16x2m` extract `104.8 ms → 48.3 ms` (**2.2×**); `foreign-5000-ext` (libarchive) `9,359.0 ms → 171.5–263.9 ms` (**35×–54×**).
+  - Btrfs (`/home` scratch): `zip-2000-small` extract `2,874.1 ms → 80.6–220.4 ms` (**13×–36×**); `zip-16x2m` extract `84.3 ms → 18.7–45.1 ms`; `tarxz-8x2m` compress `588.0 ms → 296.0 ms` (**2.0×**), extract `132.0 ms → 56.8 ms` (**2.3×**); `tarzst-16x2m` compress `87.2 ms → 57.4 ms` (**1.5×**).
+- **Waiver:** none
+
 ### 2026-12-05 — W-223a Performance pass Phase 1: archive extraction & compression fast wins
 - **Phase:** 6 Implement
 - **Result:** pass

@@ -28,7 +28,7 @@ use std::{
 
 use rustphin_core::{
     ReadSeek,
-    archive::{ForeignReader, Header, Kind, ReadError, Visit},
+    archive::{EntryData, ForeignReader, Header, Kind, ReadError, Visit, VisitStaged},
 };
 
 use crate::libarchive;
@@ -175,15 +175,56 @@ impl ForeignReader for ForeignArchives {
         password: Option<&str>,
         visit: Visit<'_>,
     ) -> Result<(), ReadError> {
+        self.read_impl(
+            path,
+            source,
+            password,
+            None,
+            &mut |header, data| match data {
+                EntryData::Stream(content) => visit(header, content),
+                EntryData::Staged(staged) => {
+                    let mut file = fs::File::open(staged)?;
+                    visit(header, &mut file)
+                }
+            },
+        )
+    }
+
+    fn read_entries_staged(
+        &self,
+        path: &Path,
+        source: Box<dyn ReadSeek>,
+        password: Option<&str>,
+        staging_parent: &Path,
+        visit: VisitStaged<'_>,
+    ) -> Result<(), ReadError> {
+        self.read_impl(path, source, password, Some(staging_parent), visit)
+    }
+}
+
+impl ForeignArchives {
+    fn read_impl(
+        &self,
+        path: &Path,
+        source: Box<dyn ReadSeek>,
+        password: Option<&str>,
+        staging_parent: Option<&Path>,
+        visit: VisitStaged<'_>,
+    ) -> Result<(), ReadError> {
         let name = path.file_name().map(OsStr::as_bytes).unwrap_or_default();
-        let reason = match libarchive::try_read_entries(name, source, password, visit)? {
-            None => return Ok(()),
-            Some(reason) => reason,
-        };
+        let reason =
+            match libarchive::try_read_entries(name, source, password, &mut |header, content| {
+                visit(header, EntryData::Stream(content))
+            })? {
+                None => return Ok(()),
+                Some(reason) => reason,
+            };
         let (tool, work) = match &self.fallback {
             Fallback::Installed => (
                 find(std::env::var_os("PATH").as_deref()),
-                crate::xdg::cache_home().map(|cache| cache.join("rustphin")),
+                staging_parent
+                    .map(Path::to_path_buf)
+                    .or_else(|| crate::xdg::cache_home().map(|cache| cache.join("rustphin"))),
             ),
             Fallback::Given { tool, work } => (tool.clone(), work.clone()),
             Fallback::Refused => {
@@ -197,7 +238,17 @@ impl ForeignReader for ForeignArchives {
                 "{reason}, and 7-Zip is not installed to open it"
             )));
         };
-        read_with_tool(&tool, path, password, visit, &work)
+        let fallback_cache = matches!(self.fallback, Fallback::Installed)
+            .then(|| crate::xdg::cache_home().map(|cache| cache.join("rustphin")))
+            .flatten();
+        read_with_tool(
+            &tool,
+            path,
+            password,
+            visit,
+            &work,
+            fallback_cache.as_deref(),
+        )
     }
 }
 
@@ -237,11 +288,20 @@ fn read_with_tool(
     tool: &Tool,
     archive: &Path,
     password: Option<&str>,
-    visit: Visit<'_>,
+    visit: VisitStaged<'_>,
     work: &Path,
+    fallback_work: Option<&Path>,
 ) -> Result<(), ReadError> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let folder = work_folder(work, &NEXT)?;
+    let folder = match work_folder(work, &NEXT) {
+        Ok(folder) => folder,
+        Err(_) if fallback_work.is_some_and(|fb| fb != work) => {
+            // Destination staging folder could not be created; fall back to cache.
+            let fb = fallback_work.unwrap_or(work);
+            work_folder(fb, &NEXT)?
+        }
+        Err(error) => return Err(error.into()),
+    };
     let program = match tool {
         Tool::SevenZip(program) | Tool::Unrar(program) => program,
     };
@@ -285,7 +345,11 @@ fn read_with_tool(
 }
 
 /// Hands every entry under `root/relative` to `visit`, in name order.
-fn walk(root: &Path, relative: &Path, visit: Visit<'_>) -> Result<ControlFlow<()>, ReadError> {
+fn walk(
+    root: &Path,
+    relative: &Path,
+    visit: VisitStaged<'_>,
+) -> Result<ControlFlow<()>, ReadError> {
     let mut names: Vec<OsString> = fs::read_dir(root.join(relative))?
         .map(|entry| entry.map(|entry| entry.file_name()))
         .collect::<io::Result<_>>()?;
@@ -315,10 +379,9 @@ fn walk(root: &Path, relative: &Path, visit: Visit<'_>) -> Result<ControlFlow<()
             },
         };
         let flow = if kind == Kind::File {
-            let mut content = fs::File::open(&full)?;
-            visit(&header, &mut content)?
+            visit(&header, EntryData::Staged(&full))?
         } else {
-            visit(&header, &mut io::empty())?
+            visit(&header, EntryData::Stream(&mut io::empty()))?
         };
         if flow.is_break() {
             return Ok(ControlFlow::Break(()));

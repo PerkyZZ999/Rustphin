@@ -1199,3 +1199,228 @@ fn the_foreign_reader_gets_the_password_the_user_gives() {
     assert_eq!(archivist.asked_passwords, [false, true]);
     assert_eq!(read(d.dst.join("locked/sub/deep.txt")), "deep");
 }
+
+#[test]
+fn parallel_zip_extraction_preserves_contents_links_and_rejects_hostile_entries() {
+    let d = dirs();
+    let mut bytes = Vec::new();
+    {
+        let mut zip = zip::ZipWriter::new(Cursor::new(&mut bytes));
+        let opts = zip::write::SimpleFileOptions::default().unix_permissions(0o755);
+        for i in 0..32 {
+            let name = format!("pkg/sub{}/f_{i:02}.txt", i % 4);
+            zip.start_file(&name, opts).unwrap();
+            zip.write_all(format!("payload-{i}").as_bytes()).unwrap();
+        }
+        zip.add_symlink("pkg/inside_link", "sub0/f_00.txt", opts)
+            .unwrap();
+        zip.add_symlink("pkg/escape_link", "../../../etc/passwd", opts)
+            .unwrap();
+        zip.start_file("../escape.txt", opts).unwrap();
+        zip.write_all(b"evil").unwrap();
+        zip.finish().unwrap();
+    }
+    fs::write(d.src.join("many.zip"), bytes).unwrap();
+
+    let outcome = run(
+        &RealFs,
+        &NoTrash,
+        &NoForeignReader,
+        &extract(&d.src.join("many.zip"), &d.dst, Layout::Here),
+        &mut Archivist::default(),
+    )
+    .unwrap();
+
+    assert!(outcome.completed);
+    assert_eq!(outcome.skipped.len(), 2);
+    for i in 0..32 {
+        assert_eq!(
+            read(d.dst.join(format!("pkg/sub{}/f_{i:02}.txt", i % 4))),
+            format!("payload-{i}")
+        );
+    }
+    assert_eq!(
+        fs::read_link(d.dst.join("pkg/inside_link")).unwrap(),
+        PathBuf::from("sub0/f_00.txt")
+    );
+    assert!(!d.dst.join("pkg/escape_link").exists());
+    assert!(!d.dst.join("escape.txt").exists());
+}
+
+#[test]
+fn parallel_zip_falls_back_cleanly_on_duplicate_normalized_paths() {
+    let d = dirs();
+    let mut bytes = Vec::new();
+    {
+        let mut zip = zip::ZipWriter::new(Cursor::new(&mut bytes));
+        let opts = zip::write::SimpleFileOptions::default();
+        for i in 0..20 {
+            zip.start_file(format!("pkg/f_{i:02}.txt"), opts).unwrap();
+            zip.write_all(b"ok").unwrap();
+        }
+        // Two different raw names that normalize to the same relative path:
+        // must fall back to sequential so the later entry wins deterministically.
+        zip.start_file("pkg/./dup.txt", opts).unwrap();
+        zip.write_all(b"first").unwrap();
+        zip.start_file("pkg/dup.txt", opts).unwrap();
+        zip.write_all(b"second").unwrap();
+        zip.finish().unwrap();
+    }
+    fs::write(d.src.join("dup.zip"), bytes).unwrap();
+
+    let outcome = run(
+        &RealFs,
+        &NoTrash,
+        &NoForeignReader,
+        &extract(&d.src.join("dup.zip"), &d.dst, Layout::Here),
+        &mut Archivist::default(),
+    )
+    .unwrap();
+
+    assert!(outcome.completed);
+    assert_eq!(read(d.dst.join("pkg/dup.txt")), "second");
+}
+
+#[test]
+fn parallel_zip_cancels_cleanly_leaving_no_partial_result() {
+    let d = dirs();
+    let mut bytes = Vec::new();
+    {
+        let mut zip = zip::ZipWriter::new(Cursor::new(&mut bytes));
+        let opts = zip::write::SimpleFileOptions::default();
+        let big = vec![b'a'; 200_000];
+        for i in 0..24 {
+            zip.start_file(format!("pkg/big_{i:02}.bin"), opts).unwrap();
+            zip.write_all(&big).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    fs::write(d.src.join("bigmany.zip"), bytes).unwrap();
+    let mut archivist = Archivist {
+        cancel_after: Some(2),
+        ..Archivist::default()
+    };
+
+    let outcome = run(
+        &RealFs,
+        &NoTrash,
+        &NoForeignReader,
+        &extract(&d.src.join("bigmany.zip"), &d.dst, Layout::Here),
+        &mut archivist,
+    )
+    .unwrap();
+
+    assert!(!outcome.completed);
+    assert!(names(&d.dst).is_empty());
+    assert!(outcome.changes.is_empty());
+}
+
+#[test]
+fn streaming_tar_pipeline_handles_many_files_and_duplicate_override() {
+    let d = dirs();
+    let mut tar_gz = Vec::new();
+    {
+        let enc = flate2::write::GzEncoder::new(&mut tar_gz, flate2::Compression::fast());
+        let mut tar = tar::Builder::new(enc);
+        for i in 0..48 {
+            let data = format!("entry-{i}");
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            tar.append_data(
+                &mut header,
+                format!("bundle/d{}/f_{i:02}.txt", i % 4),
+                data.as_bytes(),
+            )
+            .unwrap();
+        }
+        // Duplicate path after the pipeline threshold: later entry must win.
+        let override_data = b"override-winner";
+        let mut header = tar::Header::new_gnu();
+        header.set_size(override_data.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append_data(&mut header, "bundle/d0/f_20.txt", &override_data[..])
+            .unwrap();
+        tar.into_inner().unwrap().finish().unwrap();
+    }
+    fs::write(d.src.join("many.tar.gz"), tar_gz).unwrap();
+
+    let outcome = run(
+        &RealFs,
+        &NoTrash,
+        &NoForeignReader,
+        &extract(&d.src.join("many.tar.gz"), &d.dst, Layout::Here),
+        &mut Archivist::default(),
+    )
+    .unwrap();
+
+    assert!(outcome.completed);
+    assert!(outcome.skipped.is_empty());
+    assert_eq!(read(d.dst.join("bundle/d0/f_20.txt")), "override-winner");
+    assert_eq!(read(d.dst.join("bundle/d3/f_47.txt")), "entry-47");
+}
+
+#[test]
+fn staged_foreign_reader_moves_file_in_place_and_strips_setid_bits() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    struct StagedForeign;
+    impl ForeignReader for StagedForeign {
+        fn read_entries(
+            &self,
+            _: &Path,
+            _: Box<dyn crate::ReadSeek>,
+            _: Option<&str>,
+            _: crate::archive::Visit<'_>,
+        ) -> Result<(), crate::archive::ReadError> {
+            unreachable!("engine should call read_entries_staged")
+        }
+
+        fn read_entries_staged(
+            &self,
+            _: &Path,
+            _: Box<dyn crate::ReadSeek>,
+            _: Option<&str>,
+            staging_parent: &Path,
+            visit: crate::archive::VisitStaged<'_>,
+        ) -> Result<(), crate::archive::ReadError> {
+            let staged_dir = staging_parent.join(".test-staged-tool");
+            fs::create_dir_all(&staged_dir)?;
+            let staged_file = staged_dir.join("payload.bin");
+            fs::write(&staged_file, b"moved-zero-copy")?;
+            let header = crate::archive::Header {
+                name: b"payload.bin".to_vec(),
+                kind: crate::archive::Kind::File,
+                mode: Some(0o4755),
+                modified: None,
+                size: 15,
+            };
+            let _ = visit(&header, crate::archive::EntryData::Staged(&staged_file))?;
+            // File was renamed out of the staging folder without copying.
+            assert!(!staged_file.exists());
+            let _ = fs::remove_dir_all(&staged_dir);
+            Ok(())
+        }
+    }
+
+    let d = dirs();
+    fs::write(d.src.join("packed.rar"), b"fake").unwrap();
+    let outcome = run(
+        &RealFs,
+        &NoTrash,
+        &StagedForeign,
+        &extract(&d.src.join("packed.rar"), &d.dst, Layout::Here),
+        &mut Archivist::default(),
+    )
+    .unwrap();
+
+    assert!(outcome.completed);
+    let landed = d.dst.join("payload.bin");
+    assert_eq!(read(&landed), "moved-zero-copy");
+    assert_eq!(
+        fs::metadata(&landed).unwrap().permissions().mode() & 0o7777,
+        0o755
+    );
+}

@@ -22,6 +22,11 @@ use std::{
     ops::ControlFlow,
     os::unix::ffi::OsStrExt as _,
     path::{Path, PathBuf},
+    sync::{
+        Condvar, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 
 use super::{
@@ -30,7 +35,7 @@ use super::{
 };
 use crate::{
     EntryKind, FileInfo,
-    archive::{self, Format, Kind, Level, ReadError, Source},
+    archive::{self, EntryData, Format, Kind, Level, ReadError, Source},
 };
 
 /// How Extract lays out what it unpacks.
@@ -50,6 +55,15 @@ const PASSWORD_TRIES: u32 = 3;
 const CHUNK: usize = 128 * 1024;
 /// Buffer size for archive compression reads and writes.
 const IO_BUFFER: usize = 256 * 1024;
+/// Minimum entries or uncompressed bytes before ZIP extraction fans out across
+/// worker threads.
+const PARALLEL_ZIP_MIN_ENTRIES: u64 = 16;
+const PARALLEL_ZIP_MIN_BYTES: u64 = 2 * 1024 * 1024;
+/// Streaming TAR/Foreign writer pipeline bounds (max ~16 MiB queued in RAM).
+const PIPELINE_MIN_FILES: usize = 16;
+const PIPELINE_FILE_MAX: usize = 256 * 1024;
+const PIPELINE_QUEUE: usize = 64;
+const PIPELINE_WRITERS: usize = 4;
 /// Errors that stop an extraction rather than leave one entry out: the
 /// disk or the quota is full.
 const FULL: [i32; 2] = [28, 122];
@@ -125,7 +139,7 @@ impl Engine<'_> {
         let (temp, tops) = loop {
             let temp = into.join(temp_name());
             self.fs.create_dir(&temp, 0o700).map_err(io_error(&temp))?;
-            let unpacked = self.unpack(archive, format, &temp, password.as_deref(), free);
+            let unpacked = self.unpack(archive, format, into, &temp, password.as_deref(), free);
             if let Unpacked::Done(tops) = unpacked {
                 break (temp, tops);
             }
@@ -184,6 +198,7 @@ impl Engine<'_> {
         &mut self,
         archive: &Path,
         format: Format,
+        into: &Path,
         temp: &Path,
         password: Option<&str>,
         free: Option<u64>,
@@ -197,6 +212,401 @@ impl Engine<'_> {
             ..Progress::default()
         };
         self.controller.progress(&self.progress);
+
+        if format == Format::Zip && password.is_none() && archive::archive_threads() > 1 {
+            if let Some(result) = self.try_unpack_zip_parallel(archive, temp, source, free) {
+                return result;
+            }
+            // Re-open because `try_unpack_zip_parallel` inspected the archive
+            // and declined the parallel path (small, encrypted or duplicate).
+            let source = match self.fs.open_read(archive) {
+                Ok(source) => source,
+                Err(error) => return Unpacked::Failed(ReadError::Io(error)),
+            };
+            return self.unpack_sequential_or_pipelined(
+                archive, format, into, temp, source, password, free,
+            );
+        }
+
+        self.unpack_sequential_or_pipelined(archive, format, into, temp, source, password, free)
+    }
+
+    /// Parallel ZIP extraction fast path. Returns `None` without touching
+    /// `temp` if the archive is small, encrypted, or has colliding paths so
+    /// the caller falls back cleanly to the sequential path.
+    fn try_unpack_zip_parallel(
+        &mut self,
+        archive: &Path,
+        temp: &Path,
+        source: Box<dyn crate::ReadSeek>,
+        free: Option<u64>,
+    ) -> Option<Unpacked> {
+        let mut initial = match archive::ZipWorker::open(source) {
+            Ok(worker) => worker,
+            Err(error) => return Some(Unpacked::Failed(error)),
+        };
+        let count = initial.len();
+        if count == 0 || initial.has_duplicate_names() {
+            return None;
+        }
+        let mut metas = Vec::with_capacity(count);
+        let mut total_bytes = 0u64;
+        for index in 0..count {
+            let meta = match initial.entry_meta(index) {
+                Ok(meta) => meta,
+                Err(error) => return Some(Unpacked::Failed(error)),
+            };
+            if meta.encrypted {
+                return None;
+            }
+            total_bytes = total_bytes.saturating_add(meta.size);
+            metas.push(meta);
+        }
+        if let Some(free) = free
+            && total_bytes > free
+        {
+            return Some(Unpacked::NoSpace {
+                needed: total_bytes,
+                free,
+            });
+        }
+        if (count as u64) < PARALLEL_ZIP_MIN_ENTRIES && total_bytes < PARALLEL_ZIP_MIN_BYTES {
+            return None;
+        }
+
+        // Pre-validate normalized paths for collisions before touching disk:
+        // duplicate normalized paths (e.g. `./a` and `a`) or file/dir clashes
+        // stay on the sequential "later entry wins" path.
+        let mut seen_paths: HashSet<PathBuf> = HashSet::with_capacity(count);
+        let mut parsed: Vec<Result<PathBuf, &'static str>> = Vec::with_capacity(count);
+        for meta in &metas {
+            let rel = archive::entry_path(&meta.name);
+            if let Ok(ref relative) = rel {
+                if !meta.is_dir && !seen_paths.insert(relative.clone()) {
+                    return None;
+                }
+                if meta.is_dir && seen_paths.contains(relative) {
+                    return None;
+                }
+                if meta.is_dir {
+                    seen_paths.insert(relative.clone());
+                }
+            }
+            parsed.push(rel);
+        }
+
+        self.progress.items_total = count as u64;
+        self.progress.bytes_total = total_bytes;
+        self.controller.progress(&self.progress);
+
+        let mut made: HashSet<PathBuf> = HashSet::new();
+        let mut last_parent = PathBuf::new();
+        let mut tops: HashSet<Vec<u8>> = HashSet::new();
+        let mut folders: Vec<(PathBuf, Option<u32>, Option<i64>)> = Vec::new();
+        struct ZipJob {
+            index: usize,
+            shown: PathBuf,
+            path: PathBuf,
+            mode: u32,
+        }
+        let mut jobs: Vec<ZipJob> = Vec::with_capacity(count);
+
+        for (index, (meta, rel)) in metas.into_iter().zip(parsed).enumerate() {
+            if self.controller.cancelled() {
+                return Some(Unpacked::Stopped);
+            }
+            let shown = archive.join(OsStr::from_bytes(&meta.name));
+            let relative = match rel {
+                Ok(relative) => {
+                    if let Some(top) = relative.components().next() {
+                        let bytes = top.as_os_str().as_bytes();
+                        if !tops.contains(bytes) {
+                            tops.insert(bytes.to_vec());
+                        }
+                    }
+                    relative
+                }
+                Err(reason) => {
+                    self.skipped.push(Skipped {
+                        path: shown,
+                        reason: format!("it was left out because {reason}"),
+                    });
+                    self.finished(1);
+                    continue;
+                }
+            };
+            let path = temp.join(&relative);
+            if meta.is_dir {
+                let modified = initial
+                    .read_dir_modified(index)
+                    .ok()
+                    .flatten()
+                    .or(meta.modified);
+                match self.make_folders(temp, &relative, &mut made, &mut last_parent) {
+                    Ok(()) => folders.push((path, meta.mode, modified)),
+                    Err(error)
+                        if error
+                            .raw_os_error()
+                            .is_some_and(|code| FULL.contains(&code)) =>
+                    {
+                        return Some(Unpacked::Failed(ReadError::Io(error)));
+                    }
+                    Err(error) => {
+                        self.skipped.push(Skipped {
+                            path: shown,
+                            reason: format!("it could not be written: {error}"),
+                        });
+                    }
+                }
+                self.finished(1);
+            } else if meta.is_symlink {
+                let target = match initial.read_symlink_target(index) {
+                    Ok(target) => target,
+                    Err(error) => return Some(Unpacked::Failed(error)),
+                };
+                if archive::link_stays_inside(&relative, &target) {
+                    match self
+                        .make_parents(temp, &relative, &mut made, &mut last_parent)
+                        .and_then(|()| {
+                            self.fs
+                                .symlink(Path::new(OsStr::from_bytes(&target)), &path)
+                        }) {
+                        Ok(()) => {}
+                        Err(error)
+                            if error
+                                .raw_os_error()
+                                .is_some_and(|code| FULL.contains(&code)) =>
+                        {
+                            return Some(Unpacked::Failed(ReadError::Io(error)));
+                        }
+                        Err(error) => {
+                            self.skipped.push(Skipped {
+                                path: shown,
+                                reason: format!("it could not be written: {error}"),
+                            });
+                        }
+                    }
+                } else {
+                    self.skipped.push(Skipped {
+                        path: shown,
+                        reason: "it was left out because its link points outside the folder".into(),
+                    });
+                }
+                self.finished(1);
+            } else if meta.is_special {
+                self.skipped.push(Skipped {
+                    path: shown,
+                    reason: "it was left out because it is a device, a pipe or a hard link".into(),
+                });
+                self.finished(1);
+            } else {
+                match self.make_parents(temp, &relative, &mut made, &mut last_parent) {
+                    Ok(()) => {
+                        let mode = (meta.mode.unwrap_or(0o644) & 0o777) | 0o600;
+                        jobs.push(ZipJob {
+                            index,
+                            shown,
+                            path,
+                            mode,
+                        });
+                    }
+                    Err(error)
+                        if error
+                            .raw_os_error()
+                            .is_some_and(|code| FULL.contains(&code)) =>
+                    {
+                        return Some(Unpacked::Failed(ReadError::Io(error)));
+                    }
+                    Err(error) => {
+                        self.skipped.push(Skipped {
+                            path: shown,
+                            reason: format!("it could not be written: {error}"),
+                        });
+                        self.finished(1);
+                    }
+                }
+            }
+        }
+
+        if !jobs.is_empty() {
+            let worker_count = (archive::archive_threads() as usize).min(jobs.len());
+            let chunk_len = jobs.len().div_ceil(worker_count);
+            let stop = AtomicBool::new(false);
+            let fatal: Mutex<Option<ReadError>> = Mutex::new(None);
+            let skipped: Mutex<Vec<Skipped>> = Mutex::new(Vec::new());
+            let (prog_tx, prog_rx) = flume::bounded::<(u64, u64, Option<PathBuf>)>(128);
+            let fs = self.fs;
+            let stop_ref = &stop;
+            let fatal_ref = &fatal;
+            let skipped_ref = &skipped;
+            let mut initial_slot = Some(initial);
+
+            std::thread::scope(|scope| {
+                for (worker_id, slice) in jobs.chunks(chunk_len).enumerate() {
+                    let tx = prog_tx.clone();
+                    let preopened = if worker_id == 0 {
+                        initial_slot.take()
+                    } else {
+                        None
+                    };
+                    scope.spawn(move || {
+                        let mut worker = match preopened {
+                            Some(w) => w,
+                            None => match fs
+                                .open_read(archive)
+                                .map_err(ReadError::Io)
+                                .and_then(archive::ZipWorker::open)
+                            {
+                                Ok(w) => w,
+                                Err(error) => {
+                                    stop_ref.store(true, Ordering::Relaxed);
+                                    let mut guard =
+                                        fatal_ref.lock().unwrap_or_else(|e| e.into_inner());
+                                    if guard.is_none() {
+                                        *guard = Some(error);
+                                    }
+                                    return;
+                                }
+                            },
+                        };
+                        let mut buffer = vec![0u8; CHUNK];
+                        let mut pending_bytes = 0u64;
+                        let mut pending_items = 0u64;
+                        let mut last_shown: Option<PathBuf> = None;
+                        for job in slice {
+                            if stop_ref.load(Ordering::Relaxed) {
+                                break;
+                            }
+                            let mut entry_bytes = 0u64;
+                            let res = worker.read_file_entry(job.index, |modified, content| {
+                                write_stream_to_file(
+                                    fs,
+                                    &job.path,
+                                    job.mode,
+                                    modified,
+                                    content,
+                                    &mut buffer,
+                                    stop_ref,
+                                    &mut |n| {
+                                        entry_bytes += n;
+                                        if entry_bytes >= CHUNK as u64 {
+                                            let _ = tx.try_send((entry_bytes, 0, None));
+                                            entry_bytes = 0;
+                                        }
+                                    },
+                                )
+                            });
+                            match res {
+                                Ok(()) => {
+                                    pending_bytes += entry_bytes;
+                                    pending_items += 1;
+                                    last_shown = Some(job.shown.clone());
+                                    if pending_items >= 16 || pending_bytes >= CHUNK as u64 {
+                                        let _ = tx.try_send((
+                                            pending_bytes,
+                                            pending_items,
+                                            last_shown.take(),
+                                        ));
+                                        pending_bytes = 0;
+                                        pending_items = 0;
+                                    }
+                                }
+                                Err(ReadError::Io(error)) if archive::is_stopped(&error) => {
+                                    break;
+                                }
+                                Err(ReadError::Io(error))
+                                    if !error
+                                        .raw_os_error()
+                                        .is_some_and(|code| FULL.contains(&code)) =>
+                                {
+                                    skipped_ref.lock().unwrap_or_else(|e| e.into_inner()).push(
+                                        Skipped {
+                                            path: job.shown.clone(),
+                                            reason: format!("it could not be written: {error}"),
+                                        },
+                                    );
+                                    pending_items += 1;
+                                }
+                                Err(error) => {
+                                    stop_ref.store(true, Ordering::Relaxed);
+                                    let mut guard =
+                                        fatal_ref.lock().unwrap_or_else(|e| e.into_inner());
+                                    if guard.is_none() {
+                                        *guard = Some(error);
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                        if pending_bytes > 0 || pending_items > 0 {
+                            let _ = tx.send((pending_bytes, pending_items, last_shown));
+                        }
+                    });
+                }
+                drop(prog_tx);
+
+                loop {
+                    match prog_rx.recv_timeout(Duration::from_millis(20)) {
+                        Ok((bytes, items, shown)) => {
+                            self.progress.bytes_done =
+                                self.progress.bytes_done.saturating_add(bytes).min(
+                                    self.progress
+                                        .bytes_total
+                                        .max(self.progress.bytes_done + bytes),
+                                );
+                            self.progress.items_done =
+                                self.progress.items_done.saturating_add(items);
+                            if let Some(path) = shown {
+                                self.progress.current = path;
+                            }
+                            self.controller.progress(&self.progress);
+                            if self.controller.cancelled() {
+                                stop_ref.store(true, Ordering::Relaxed);
+                            }
+                        }
+                        Err(flume::RecvTimeoutError::Timeout) => {
+                            if self.controller.cancelled() {
+                                stop_ref.store(true, Ordering::Relaxed);
+                            }
+                        }
+                        Err(flume::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            });
+
+            self.skipped
+                .extend(skipped.into_inner().unwrap_or_else(|e| e.into_inner()));
+            if let Some(error) = fatal.into_inner().unwrap_or_else(|e| e.into_inner()) {
+                return Some(Unpacked::Failed(error));
+            }
+            if stop.load(Ordering::Relaxed) || self.controller.cancelled() {
+                return Some(Unpacked::Stopped);
+            }
+        }
+
+        // Folders get their own times and modes last: adding their
+        // contents changed them. Deepest first.
+        for (path, mode, modified) in folders.into_iter().rev() {
+            let mode = (mode.unwrap_or(0o755) & 0o777) | 0o700;
+            let modified_ns = modified.map(|seconds| i128::from(seconds) * 1_000_000_000);
+            let _ = self
+                .fs
+                .set_dir_attributes_unsynced(&path, mode, modified_ns);
+        }
+        Some(Unpacked::Done(tops))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn unpack_sequential_or_pipelined(
+        &mut self,
+        archive: &Path,
+        format: Format,
+        into: &Path,
+        temp: &Path,
+        source: Box<dyn crate::ReadSeek>,
+        password: Option<&str>,
+        free: Option<u64>,
+    ) -> Unpacked {
         let declared = Cell::new(None);
         let short = Cell::new(None);
         let stopped = Cell::new(false);
@@ -205,74 +615,354 @@ impl Engine<'_> {
         let mut buffer = vec![0u8; CHUNK];
         let mut tops: HashSet<Vec<u8>> = HashSet::new();
         let mut folders: Vec<(PathBuf, Option<u32>, Option<i64>)> = Vec::new();
-        let read = archive::read_entries(
-            format,
-            archive,
-            source,
-            password,
-            self.foreign,
-            &mut |items, bytes| {
-                declared.set(Some((items, bytes)));
-                match free {
-                    Some(free) if bytes > free => {
-                        short.set(Some((bytes, free)));
-                        ControlFlow::Break(())
-                    }
-                    _ => ControlFlow::Continue(()),
-                }
-            },
-            &mut |header, content| {
-                if let Some((items, bytes)) = declared.take() {
-                    self.progress.items_total = items;
-                    self.progress.bytes_total = bytes;
-                }
-                if self.controller.cancelled() {
-                    stopped.set(true);
-                    return Ok(ControlFlow::Break(()));
-                }
-                let relative = match archive::entry_path(&header.name) {
-                    Ok(relative) => {
-                        // The layout follows the archive, not what could be written.
-                        if let Some(top) = relative.components().next() {
-                            let bytes = top.as_os_str().as_bytes();
-                            if !tops.contains(bytes) {
-                                tops.insert(bytes.to_vec());
+
+        // For streaming formats (TAR.*, Foreign), overlap CPU decompression
+        // with parallel kernel file creation/writes via a bounded writer pool
+        // once an archive has more than `PIPELINE_MIN_FILES` regular files.
+        let use_pipeline = format != Format::Zip && archive::archive_threads() > 1;
+        struct WriteJob {
+            path: PathBuf,
+            shown: PathBuf,
+            mode: u32,
+            modified: Option<i64>,
+            data: Vec<u8>,
+        }
+        let writer_count = (archive::archive_threads() as usize).clamp(1, PIPELINE_WRITERS);
+        let stop = AtomicBool::new(false);
+        let in_flight = (Mutex::new(0usize), Condvar::new());
+        let worker_fatal: Mutex<Option<io::Error>> = Mutex::new(None);
+        let worker_skipped: Mutex<Vec<Skipped>> = Mutex::new(Vec::new());
+        let (job_tx, job_rx) = flume::bounded::<WriteJob>(PIPELINE_QUEUE);
+        let (buf_tx, buf_rx) = flume::bounded::<Vec<u8>>(PIPELINE_QUEUE + writer_count);
+        let mut seen_paths: HashSet<PathBuf> = HashSet::new();
+        let mut regular_files_seen = 0usize;
+
+        let wait_idle = |in_flight: &(Mutex<usize>, Condvar)| {
+            let mut guard = in_flight.0.lock().unwrap_or_else(|e| e.into_inner());
+            while *guard > 0 {
+                guard = in_flight.1.wait(guard).unwrap_or_else(|e| e.into_inner());
+            }
+        };
+
+        let fs = self.fs;
+        let stop_ref = &stop;
+        let in_flight_ref = &in_flight;
+        let fatal_ref = &worker_fatal;
+        let skipped_ref = &worker_skipped;
+        let read = std::thread::scope(|scope| {
+            if use_pipeline {
+                for _ in 0..writer_count {
+                    let rx = job_rx.clone();
+                    let recycle = buf_tx.clone();
+                    scope.spawn(move || {
+                        while let Ok(job) = rx.recv() {
+                            if !stop_ref.load(Ordering::Relaxed) {
+                                let res = write_bytes_to_file(
+                                    fs,
+                                    &job.path,
+                                    job.mode,
+                                    job.modified,
+                                    &job.data,
+                                );
+                                match res {
+                                    Ok(()) => {}
+                                    Err(error)
+                                        if error
+                                            .raw_os_error()
+                                            .is_some_and(|code| FULL.contains(&code)) =>
+                                    {
+                                        stop_ref.store(true, Ordering::Relaxed);
+                                        let mut guard =
+                                            fatal_ref.lock().unwrap_or_else(|e| e.into_inner());
+                                        if guard.is_none() {
+                                            *guard = Some(error);
+                                        }
+                                    }
+                                    Err(error) => {
+                                        skipped_ref.lock().unwrap_or_else(|e| e.into_inner()).push(
+                                            Skipped {
+                                                path: job.shown,
+                                                reason: format!("it could not be written: {error}"),
+                                            },
+                                        );
+                                    }
+                                }
+                            }
+                            let mut buf = job.data;
+                            buf.clear();
+                            let _ = recycle.try_send(buf);
+                            let mut guard =
+                                in_flight_ref.0.lock().unwrap_or_else(|e| e.into_inner());
+                            *guard = guard.saturating_sub(1);
+                            if *guard == 0 {
+                                in_flight_ref.1.notify_all();
                             }
                         }
-                        Some(relative)
-                    }
-                    Err(reason) => {
-                        self.skipped.push(Skipped {
-                            path: archive.join(OsStr::from_bytes(&header.name)),
-                            reason: format!("it was left out because {reason}"),
-                        });
-                        None
-                    }
-                };
-                if let Some(relative) = relative {
-                    match self.unpack_entry(
-                        archive,
-                        temp,
-                        &relative,
-                        header,
-                        content,
-                        &mut made,
-                        &mut last_parent,
-                        &mut buffer,
-                        &mut folders,
-                    ) {
-                        Ok(()) => {}
-                        Err(error) if archive::is_stopped(&error) => {
-                            stopped.set(true);
-                            return Ok(ControlFlow::Break(()));
-                        }
-                        Err(error) => return Err(error),
-                    }
+                    });
                 }
-                self.finished(1);
-                Ok(ControlFlow::Continue(()))
-            },
+            }
+            drop(job_rx);
+            drop(buf_tx);
+
+            let res = archive::read_entries_staged(
+                format,
+                archive,
+                source,
+                password,
+                self.foreign,
+                Some(into),
+                &mut |items, bytes| {
+                    declared.set(Some((items, bytes)));
+                    match free {
+                        Some(free) if bytes > free => {
+                            short.set(Some((bytes, free)));
+                            ControlFlow::Break(())
+                        }
+                        _ => ControlFlow::Continue(()),
+                    }
+                },
+                &mut |header, data| {
+                    if let Some((items, bytes)) = declared.take() {
+                        self.progress.items_total = items;
+                        self.progress.bytes_total = bytes;
+                    }
+                    if self.controller.cancelled() || stop_ref.load(Ordering::Relaxed) {
+                        stopped.set(self.controller.cancelled());
+                        stop_ref.store(true, Ordering::Relaxed);
+                        return Ok(ControlFlow::Break(()));
+                    }
+                    let relative = match archive::entry_path(&header.name) {
+                        Ok(relative) => {
+                            // The layout follows the archive, not what could be written.
+                            if let Some(top) = relative.components().next() {
+                                let bytes = top.as_os_str().as_bytes();
+                                if !tops.contains(bytes) {
+                                    tops.insert(bytes.to_vec());
+                                }
+                            }
+                            Some(relative)
+                        }
+                        Err(reason) => {
+                            self.skipped.push(Skipped {
+                                path: archive.join(OsStr::from_bytes(&header.name)),
+                                reason: format!("it was left out because {reason}"),
+                            });
+                            None
+                        }
+                    };
+                    if let Some(relative) = relative {
+                        let path = temp.join(&relative);
+                        // Fast pipeline path for disjoint small streamed files.
+                        if use_pipeline
+                            && header.kind == Kind::File
+                            && let EntryData::Stream(content) = data
+                        {
+                            regular_files_seen += 1;
+                            if regular_files_seen >= PIPELINE_MIN_FILES
+                                && header.size <= PIPELINE_FILE_MAX as u64
+                                && !seen_paths.contains(&path)
+                            {
+                                let shown = archive.join(OsStr::from_bytes(&header.name));
+                                self.progress.current = shown.clone();
+                                match self.make_parents(
+                                    temp,
+                                    &relative,
+                                    &mut made,
+                                    &mut last_parent,
+                                ) {
+                                    Ok(()) => {
+                                        let mut buf = buf_rx.try_recv().unwrap_or_else(|_| {
+                                            Vec::with_capacity(
+                                                (header.size as usize).min(PIPELINE_FILE_MAX),
+                                            )
+                                        });
+                                        buf.clear();
+                                        let mut overflowed = false;
+                                        let mut read_err = None;
+                                        loop {
+                                            let read = match content.read(&mut buffer) {
+                                                Ok(0) => break,
+                                                Ok(read) => read,
+                                                Err(error)
+                                                    if error.kind()
+                                                        == io::ErrorKind::Interrupted =>
+                                                {
+                                                    continue;
+                                                }
+                                                Err(error) => {
+                                                    read_err = Some(error);
+                                                    break;
+                                                }
+                                            };
+                                            self.progress.bytes_done =
+                                                self.progress
+                                                    .bytes_done
+                                                    .saturating_add(read as u64)
+                                                    .min(self.progress.bytes_total.max(
+                                                        self.progress.bytes_done + read as u64,
+                                                    ));
+                                            if buf.len() + read <= PIPELINE_FILE_MAX {
+                                                buf.extend_from_slice(&buffer[..read]);
+                                            } else {
+                                                // Header understated size: finish this file inline.
+                                                overflowed = true;
+                                                let mode =
+                                                    (header.mode.unwrap_or(0o644) & 0o777) | 0o600;
+                                                wait_idle(in_flight_ref);
+                                                let mut chained = io::Cursor::new(&buf[..]).chain(
+                                                    io::Cursor::new(&buffer[..read])
+                                                        .chain(&mut *content),
+                                                );
+                                                if let Err(error) = self.unpack_file_stream(
+                                                    &path,
+                                                    mode,
+                                                    header.modified,
+                                                    &mut chained,
+                                                    &mut [0u8; 0],
+                                                ) {
+                                                    read_err = Some(error);
+                                                }
+                                                break;
+                                            }
+                                        }
+                                        if let Some(error) = read_err {
+                                            if archive::is_stopped(&error) {
+                                                stopped.set(true);
+                                                stop_ref.store(true, Ordering::Relaxed);
+                                                return Ok(ControlFlow::Break(()));
+                                            }
+                                            if error
+                                                .raw_os_error()
+                                                .is_some_and(|code| FULL.contains(&code))
+                                            {
+                                                stop_ref.store(true, Ordering::Relaxed);
+                                                return Err(error);
+                                            }
+                                            self.skipped.push(Skipped {
+                                                path: shown,
+                                                reason: format!("it could not be written: {error}"),
+                                            });
+                                        } else if !overflowed {
+                                            seen_paths.insert(path.clone());
+                                            let mode =
+                                                (header.mode.unwrap_or(0o644) & 0o777) | 0o600;
+                                            {
+                                                let mut guard = in_flight_ref
+                                                    .0
+                                                    .lock()
+                                                    .unwrap_or_else(|e| e.into_inner());
+                                                *guard += 1;
+                                            }
+                                            if job_tx
+                                                .send(WriteJob {
+                                                    path,
+                                                    shown,
+                                                    mode,
+                                                    modified: header.modified,
+                                                    data: buf,
+                                                })
+                                                .is_err()
+                                            {
+                                                let mut guard = in_flight_ref
+                                                    .0
+                                                    .lock()
+                                                    .unwrap_or_else(|e| e.into_inner());
+                                                *guard = guard.saturating_sub(1);
+                                            }
+                                        }
+                                        self.finished(1);
+                                        return Ok(ControlFlow::Continue(()));
+                                    }
+                                    Err(error)
+                                        if error
+                                            .raw_os_error()
+                                            .is_some_and(|code| FULL.contains(&code)) =>
+                                    {
+                                        stop_ref.store(true, Ordering::Relaxed);
+                                        return Err(error);
+                                    }
+                                    Err(error) => {
+                                        self.skipped.push(Skipped {
+                                            path: shown,
+                                            reason: format!("it could not be written: {error}"),
+                                        });
+                                        self.finished(1);
+                                        return Ok(ControlFlow::Continue(()));
+                                    }
+                                }
+                            }
+                            // Large file or duplicate path: drain any in-flight writes first.
+                            if use_pipeline && seen_paths.contains(&path) {
+                                wait_idle(in_flight_ref);
+                            }
+                            seen_paths.insert(path.clone());
+                            match self.unpack_entry(
+                                archive,
+                                temp,
+                                &relative,
+                                header,
+                                EntryData::Stream(content),
+                                &mut made,
+                                &mut last_parent,
+                                &mut buffer,
+                                &mut folders,
+                            ) {
+                                Ok(()) => {}
+                                Err(error) if archive::is_stopped(&error) => {
+                                    stopped.set(true);
+                                    stop_ref.store(true, Ordering::Relaxed);
+                                    return Ok(ControlFlow::Break(()));
+                                }
+                                Err(error) => {
+                                    stop_ref.store(true, Ordering::Relaxed);
+                                    return Err(error);
+                                }
+                            }
+                        } else {
+                            if use_pipeline && seen_paths.contains(&path) {
+                                wait_idle(in_flight_ref);
+                            }
+                            seen_paths.insert(path);
+                            match self.unpack_entry(
+                                archive,
+                                temp,
+                                &relative,
+                                header,
+                                data,
+                                &mut made,
+                                &mut last_parent,
+                                &mut buffer,
+                                &mut folders,
+                            ) {
+                                Ok(()) => {}
+                                Err(error) if archive::is_stopped(&error) => {
+                                    stopped.set(true);
+                                    stop_ref.store(true, Ordering::Relaxed);
+                                    return Ok(ControlFlow::Break(()));
+                                }
+                                Err(error) => {
+                                    stop_ref.store(true, Ordering::Relaxed);
+                                    return Err(error);
+                                }
+                            }
+                        }
+                    }
+                    self.finished(1);
+                    Ok(ControlFlow::Continue(()))
+                },
+            );
+            drop(job_tx);
+            res
+        });
+
+        self.skipped.extend(
+            worker_skipped
+                .into_inner()
+                .unwrap_or_else(|e| e.into_inner()),
         );
+        if let Some(error) = worker_fatal.into_inner().unwrap_or_else(|e| e.into_inner()) {
+            return Unpacked::Failed(ReadError::Io(error));
+        }
         if let Some((needed, free)) = short.get() {
             return Unpacked::NoSpace { needed, free };
         }
@@ -303,7 +993,7 @@ impl Engine<'_> {
         temp: &Path,
         relative: &Path,
         header: &archive::Header,
-        content: &mut dyn Read,
+        data: EntryData<'_>,
         made: &mut HashSet<PathBuf>,
         last_parent: &mut PathBuf,
         buffer: &mut [u8],
@@ -323,7 +1013,7 @@ impl Engine<'_> {
                 relative,
                 &path,
                 header,
-                content,
+                data,
                 made,
                 last_parent,
                 buffer,
@@ -428,7 +1118,7 @@ impl Engine<'_> {
         relative: &Path,
         path: &Path,
         header: &archive::Header,
-        content: &mut dyn Read,
+        data: EntryData<'_>,
         made: &mut HashSet<PathBuf>,
         last_parent: &mut PathBuf,
         buffer: &mut [u8],
@@ -436,6 +1126,84 @@ impl Engine<'_> {
         self.make_parents(temp, relative, made, last_parent)?;
         // Owner can always read and write; set-ID and sticky bits are dropped.
         let mode = (header.mode.unwrap_or(0o644) & 0o777) | 0o600;
+        match data {
+            EntryData::Staged(staged_path) => {
+                // Zero-copy same-filesystem move from an external tool's
+                // private staging folder; falls back to copying across devices.
+                let moved = match self.fs.rename_new(staged_path, path) {
+                    Ok(()) => Ok(true),
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                        if self.fs.info(path)?.kind == EntryKind::Directory {
+                            return Err(io::Error::new(
+                                io::ErrorKind::AlreadyExists,
+                                "a folder of the same name is in the way",
+                            ));
+                        }
+                        self.fs.remove_file(path)?;
+                        match self.fs.rename_new(staged_path, path) {
+                            Ok(()) => Ok(true),
+                            Err(e)
+                                if matches!(
+                                    e.kind(),
+                                    io::ErrorKind::CrossesDevices | io::ErrorKind::Unsupported
+                                ) =>
+                            {
+                                Ok(false)
+                            }
+                            Err(e) => Err(e),
+                        }
+                    }
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            io::ErrorKind::CrossesDevices | io::ErrorKind::Unsupported
+                        ) =>
+                    {
+                        Ok(false)
+                    }
+                    Err(error) => Err(error),
+                }?;
+                if moved {
+                    // Enforce owner r/w and strip any set-ID/sticky bits.
+                    if header.mode != Some(mode) {
+                        let _ = self.fs.set_mode(path, mode);
+                    }
+                    self.progress.bytes_done =
+                        self.progress.bytes_done.saturating_add(header.size).min(
+                            self.progress
+                                .bytes_total
+                                .max(self.progress.bytes_done + header.size),
+                        );
+                    self.controller.progress(&self.progress);
+                    if self.controller.cancelled() {
+                        return Err(io::Error::other(archive::Stopped));
+                    }
+                    return Ok(());
+                }
+                let mut file = std::fs::File::open(staged_path)?;
+                self.unpack_file_stream(path, mode, header.modified, &mut file, buffer)
+            }
+            EntryData::Stream(content) => {
+                self.unpack_file_stream(path, mode, header.modified, content, buffer)
+            }
+        }
+    }
+
+    fn unpack_file_stream(
+        &mut self,
+        path: &Path,
+        mode: u32,
+        modified: Option<i64>,
+        content: &mut dyn Read,
+        buffer: &mut [u8],
+    ) -> io::Result<()> {
+        let mut owned_buf;
+        let buf = if buffer.is_empty() {
+            owned_buf = vec![0u8; CHUNK];
+            &mut owned_buf[..]
+        } else {
+            buffer
+        };
         // Optimistically create the file directly; only check and replace if
         // an earlier archive entry already wrote the same name (as in tar).
         let mut out = match self.fs.create_new_file(path, mode) {
@@ -453,13 +1221,13 @@ impl Engine<'_> {
             Err(error) => return Err(error),
         };
         loop {
-            let read = match content.read(buffer) {
+            let read = match content.read(buf) {
                 Ok(0) => break,
                 Ok(read) => read,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error),
             };
-            out.write_all(&buffer[..read])?;
+            out.write_all(&buf[..read])?;
             self.progress.bytes_done = self.progress.bytes_done.saturating_add(read as u64).min(
                 self.progress
                     .bytes_total
@@ -470,29 +1238,7 @@ impl Engine<'_> {
                 return Err(io::Error::other(archive::Stopped));
             }
         }
-        let mut fallback_mtime = None;
-        if let Some(seconds) = header.modified {
-            let ns = i128::from(seconds) * 1_000_000_000;
-            match out.set_modified(ns) {
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::Unsupported => {
-                    fallback_mtime = Some(ns);
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        out.finish_unsynced()?;
-        if let Some(modified_ns) = fallback_mtime {
-            let info = self.fs.info(path)?;
-            self.fs.set_attributes(
-                path,
-                &FileInfo {
-                    modified_ns,
-                    ..info
-                },
-            )?;
-        }
-        Ok(())
+        finish_staged_file(self.fs, path, out, modified)
     }
 
     /// Gives what was unpacked in `temp` its place in `into`; `tops` is how
@@ -767,4 +1513,77 @@ impl Engine<'_> {
             self.collect(child, path, entries);
         }
     }
+}
+
+fn finish_staged_file(
+    fs: &dyn crate::Fs,
+    path: &Path,
+    mut out: Box<dyn crate::NewFile>,
+    modified: Option<i64>,
+) -> io::Result<()> {
+    let mut fallback_mtime = None;
+    if let Some(seconds) = modified {
+        let ns = i128::from(seconds) * 1_000_000_000;
+        match out.set_modified(ns) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+                fallback_mtime = Some(ns);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    out.finish_unsynced()?;
+    if let Some(modified_ns) = fallback_mtime {
+        let info = fs.info(path)?;
+        fs.set_attributes(
+            path,
+            &FileInfo {
+                modified_ns,
+                ..info
+            },
+        )?;
+    }
+    Ok(())
+}
+
+fn write_bytes_to_file(
+    fs: &dyn crate::Fs,
+    path: &Path,
+    mode: u32,
+    modified: Option<i64>,
+    data: &[u8],
+) -> io::Result<()> {
+    let mut out = fs.create_new_file(path, mode)?;
+    if !data.is_empty() {
+        out.write_all(data)?;
+    }
+    finish_staged_file(fs, path, out, modified)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_stream_to_file(
+    fs: &dyn crate::Fs,
+    path: &Path,
+    mode: u32,
+    modified: Option<i64>,
+    content: &mut dyn Read,
+    buffer: &mut [u8],
+    stop: &AtomicBool,
+    on_bytes: &mut dyn FnMut(u64),
+) -> io::Result<()> {
+    let mut out = fs.create_new_file(path, mode)?;
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return Err(io::Error::other(archive::Stopped));
+        }
+        let read = match content.read(buffer) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        out.write_all(&buffer[..read])?;
+        on_bytes(read as u64);
+    }
+    finish_staged_file(fs, path, out, modified)
 }

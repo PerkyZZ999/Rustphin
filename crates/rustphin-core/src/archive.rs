@@ -23,6 +23,19 @@ use crate::fs::ReadSeek;
 const IO_BUFFER: usize = 256 * 1024;
 /// Buffer size for copying file payloads into new archives.
 const COPY_BUFFER: usize = 128 * 1024;
+/// Minimum uncompressed size before multi-threaded encoders spin up workers
+/// (must be large enough to split into multiple blocks).
+const MT_ENCODE_THRESHOLD: u64 = 4 * 1024 * 1024;
+/// Minimum uncompressed size before 7Z LZMA2 spawns multi-threaded encoders.
+const MT_SEVENZ_THRESHOLD: u64 = 8 * 1024 * 1024;
+/// Independent block/chunk size for multi-threaded XZ and 7Z compression.
+const MT_BLOCK_SIZE: u64 = 4 * 1024 * 1024;
+
+/// Worker thread count for parallel archive decoding/encoding, capped to keep
+/// memory bounded while saturating multi-core CPUs.
+pub(crate) fn archive_threads() -> u32 {
+    std::thread::available_parallelism().map_or(1, |count| (count.get() as u32).clamp(1, 8))
+}
 
 /// A seek-aware buffered reader for random-access archive formats (ZIP, 7Z).
 ///
@@ -418,6 +431,20 @@ pub type Totals<'a> = &'a mut dyn FnMut(u64, u64) -> ControlFlow<()>;
 /// Called for each entry with its header and its content.
 pub type Visit<'a> = &'a mut dyn FnMut(&Header, &mut dyn Read) -> io::Result<ControlFlow<()>>;
 
+/// How a reader hands a regular file's payload to the extraction engine.
+pub enum EntryData<'a> {
+    /// Bytes streamed from a codec or libarchive.
+    Stream(&'a mut dyn Read),
+    /// A regular file already extracted on disk in a private temporary folder
+    /// (for example by 7-Zip or unrar). The engine can move it into place on
+    /// the same filesystem without copying its bytes a second time, and falls
+    /// back to reading it otherwise.
+    Staged(&'a Path),
+}
+
+/// Called for each entry when a reader may supply already-staged files.
+pub type VisitStaged<'a> = &'a mut dyn FnMut(&Header, EntryData<'_>) -> io::Result<ControlFlow<()>>;
+
 /// Reads archives of [`Format::Foreign`], the formats Rustphin does not
 /// read itself (D-036). The application hands one to the engine beside its
 /// `Fs` and `Trash`, so the core keeps no C dependency of its own.
@@ -440,6 +467,23 @@ pub trait ForeignReader: Send + Sync {
         password: Option<&str>,
         visit: Visit<'_>,
     ) -> Result<(), ReadError>;
+
+    /// Like [`Self::read_entries`], but tells the reader which destination
+    /// directory (`staging_parent`) the extraction is staging into so an
+    /// external tool can stage on the same filesystem and hand regular files
+    /// over as [`EntryData::Staged`] for zero-copy moves.
+    fn read_entries_staged(
+        &self,
+        path: &Path,
+        source: Box<dyn ReadSeek>,
+        password: Option<&str>,
+        _staging_parent: &Path,
+        visit: VisitStaged<'_>,
+    ) -> Result<(), ReadError> {
+        self.read_entries(path, source, password, &mut |header, content| {
+            visit(header, EntryData::Stream(content))
+        })
+    }
 }
 
 /// No reader of other formats: Rustphin reads only its own.
@@ -476,39 +520,200 @@ pub fn read_entries(
     totals: Totals<'_>,
     visit: Visit<'_>,
 ) -> Result<(), ReadError> {
+    read_entries_staged(
+        format,
+        path,
+        source,
+        password,
+        foreign,
+        None,
+        totals,
+        &mut |header, data| match data {
+            EntryData::Stream(content) => visit(header, content),
+            EntryData::Staged(staged) => {
+                let mut file = std::fs::File::open(staged)?;
+                visit(header, &mut file)
+            }
+        },
+    )
+}
+
+/// Like [`read_entries`], but passes `staging_parent` to [`ForeignReader`] so
+/// external archive tools can stage on the destination filesystem and deliver
+/// regular files via [`EntryData::Staged`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn read_entries_staged(
+    format: Format,
+    path: &Path,
+    source: Box<dyn ReadSeek>,
+    password: Option<&str>,
+    foreign: &dyn ForeignReader,
+    staging_parent: Option<&Path>,
+    totals: Totals<'_>,
+    visit: VisitStaged<'_>,
+) -> Result<(), ReadError> {
+    if format == Format::Foreign {
+        return match staging_parent {
+            Some(parent) => foreign.read_entries_staged(path, source, password, parent, visit),
+            None => foreign.read_entries(path, source, password, &mut |header, content| {
+                visit(header, EntryData::Stream(content))
+            }),
+        };
+    }
+    let mut stream_visit =
+        |header: &Header, content: &mut dyn Read| -> io::Result<ControlFlow<()>> {
+            visit(header, EntryData::Stream(content))
+        };
     match format {
-        Format::Foreign => foreign.read_entries(path, source, password, visit),
+        Format::Foreign => unreachable!(),
         Format::Zip => read_zip(
             SeekBufReader::with_capacity(IO_BUFFER, source),
             password,
             &TimeZone::system(),
             totals,
-            visit,
+            &mut stream_visit,
         ),
         Format::SevenZ => read_seven_z(
             SeekBufReader::with_capacity(IO_BUFFER, source),
             password,
             totals,
-            visit,
+            &mut stream_visit,
         ),
-        Format::Tar => read_tar(BufReader::with_capacity(IO_BUFFER, source), visit),
+        Format::Tar => read_tar(
+            BufReader::with_capacity(IO_BUFFER, source),
+            &mut stream_visit,
+        ),
         Format::TarGz => read_tar(
             flate2::bufread::MultiGzDecoder::new(BufReader::with_capacity(IO_BUFFER, source)),
-            visit,
+            &mut stream_visit,
         ),
         Format::TarBz2 => read_tar(
             bzip2::bufread::MultiBzDecoder::new(BufReader::with_capacity(IO_BUFFER, source)),
-            visit,
+            &mut stream_visit,
         ),
-        Format::TarXz => read_tar(
-            lzma_rust2::XzReader::new(BufReader::with_capacity(IO_BUFFER, source), true),
-            visit,
-        ),
+        Format::TarXz => {
+            let threads = archive_threads();
+            if threads > 1 {
+                let buffered = SeekBufReader::with_capacity(IO_BUFFER, source);
+                match lzma_rust2::XzReaderMt::new(buffered, true, threads) {
+                    Ok(reader) => read_tar(reader, &mut stream_visit),
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
+                        ) =>
+                    {
+                        Err(ReadError::Damaged(error.to_string()))
+                    }
+                    Err(error) => Err(ReadError::Io(error)),
+                }
+            } else {
+                read_tar(
+                    lzma_rust2::XzReader::new(BufReader::with_capacity(IO_BUFFER, source), true),
+                    &mut stream_visit,
+                )
+            }
+        }
         Format::TarZst => read_tar(
             zstd::stream::read::Decoder::with_buffer(BufReader::with_capacity(IO_BUFFER, source))
                 .map_err(ReadError::Io)?,
-            visit,
+            &mut stream_visit,
         ),
+    }
+}
+
+/// Central-directory metadata of one ZIP entry, read without disk seeks.
+pub(crate) struct ZipEntryMeta {
+    pub name: Vec<u8>,
+    pub size: u64,
+    pub is_dir: bool,
+    pub is_symlink: bool,
+    pub is_special: bool,
+    pub encrypted: bool,
+    pub mode: Option<u32>,
+    pub modified: Option<i64>,
+}
+
+/// A buffered ZIP archive handle for parallel extraction workers.
+pub(crate) struct ZipWorker {
+    archive: zip::ZipArchive<SeekBufReader<Box<dyn ReadSeek>>>,
+    zone: TimeZone,
+}
+
+impl ZipWorker {
+    pub(crate) fn open(source: Box<dyn ReadSeek>) -> Result<Self, ReadError> {
+        let archive = zip::ZipArchive::new(SeekBufReader::with_capacity(IO_BUFFER, source))
+            .map_err(|error| ReadError::Damaged(error.to_string()))?;
+        Ok(Self {
+            archive,
+            zone: TimeZone::system(),
+        })
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.archive.len()
+    }
+
+    pub(crate) fn has_duplicate_names(&self) -> bool {
+        self.archive.has_duplicate_names()
+    }
+
+    pub(crate) fn entry_meta(&self, index: usize) -> Result<ZipEntryMeta, ReadError> {
+        let entry = self
+            .archive
+            .by_index_data(index)
+            .map_err(|error| ReadError::Damaged(error.to_string()))?;
+        let mode = entry.unix_mode();
+        let is_dir = entry.is_dir();
+        let is_symlink = !is_dir && entry.is_symlink();
+        let is_special = !is_dir
+            && !is_symlink
+            && mode.is_some_and(|m| m & 0o170_000 != 0 && m & 0o170_000 != 0o100_000);
+        let modified = entry
+            .last_modified()
+            .and_then(|time| zip_time(time, &self.zone));
+        Ok(ZipEntryMeta {
+            name: entry.name_raw().to_vec(),
+            size: entry.size(),
+            is_dir,
+            is_symlink,
+            is_special,
+            encrypted: entry.encrypted(),
+            mode: mode.map(|m| m & 0o7777),
+            modified,
+        })
+    }
+
+    pub(crate) fn read_dir_modified(&mut self, index: usize) -> Result<Option<i64>, ReadError> {
+        let file = self
+            .archive
+            .by_index(index)
+            .map_err(|error| ReadError::Damaged(error.to_string()))?;
+        Ok(modified_of(&file, &self.zone))
+    }
+
+    pub(crate) fn read_symlink_target(&mut self, index: usize) -> Result<Vec<u8>, ReadError> {
+        let mut file = self
+            .archive
+            .by_index(index)
+            .map_err(|error| ReadError::Damaged(error.to_string()))?;
+        let mut target = Vec::new();
+        (&mut file).take(4096).read_to_end(&mut target)?;
+        Ok(target)
+    }
+
+    pub(crate) fn read_file_entry(
+        &mut self,
+        index: usize,
+        f: impl FnOnce(Option<i64>, &mut dyn Read) -> io::Result<()>,
+    ) -> Result<(), ReadError> {
+        let mut file = self
+            .archive
+            .by_index(index)
+            .map_err(|error| ReadError::Damaged(error.to_string()))?;
+        let modified = modified_of(&file, &self.zone);
+        f(modified, &mut file)?;
+        Ok(())
     }
 }
 
@@ -790,14 +995,29 @@ pub fn write_archive<W: Write + Seek>(
                 .map(drop)
         }
         Format::TarXz => {
-            let options = lzma_rust2::XzOptions::with_preset(xz_preset(level));
-            let encoder = lzma_rust2::XzWriter::new(out, options)?;
-            write_tar(encoder, entries, open, written)?
-                .finish()
-                .map(drop)
+            let mut options = lzma_rust2::XzOptions::with_preset(xz_preset(level));
+            let total_bytes: u64 = entries.iter().map(|entry| entry.size).sum();
+            let threads = archive_threads();
+            if threads > 1 && total_bytes >= MT_ENCODE_THRESHOLD {
+                options.set_block_size(std::num::NonZeroU64::new(MT_BLOCK_SIZE));
+                let encoder = lzma_rust2::XzWriterMt::new(out, options, threads)?;
+                write_tar(encoder, entries, open, written)?
+                    .finish()
+                    .map(drop)
+            } else {
+                let encoder = lzma_rust2::XzWriter::new(out, options)?;
+                write_tar(encoder, entries, open, written)?
+                    .finish()
+                    .map(drop)
+            }
         }
         Format::TarZst => {
-            let encoder = zstd::stream::write::Encoder::new(out, zstd_level(level))?;
+            let mut encoder = zstd::stream::write::Encoder::new(out, zstd_level(level))?;
+            let total_bytes: u64 = entries.iter().map(|entry| entry.size).sum();
+            let threads = archive_threads();
+            if threads > 1 && total_bytes >= MT_ENCODE_THRESHOLD {
+                let _ = encoder.multithread(threads);
+            }
             write_tar(encoder, entries, open, written)?
                 .finish()
                 .map(drop)
@@ -1006,9 +1226,16 @@ fn write_seven_z<W: Write + Seek>(
 ) -> io::Result<()> {
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter, encoder_options::Lzma2Options};
     let preset = xz_preset(level);
+    let total_bytes: u64 = entries.iter().map(|entry| entry.size).sum();
+    let threads = archive_threads();
     let mut archive =
         ArchiveWriter::new(out).map_err(|error| io::Error::other(error.to_string()))?;
-    archive.set_content_methods(vec![Lzma2Options::from_level(preset).into()]);
+    let lzma2 = if threads > 1 && total_bytes >= MT_SEVENZ_THRESHOLD {
+        Lzma2Options::from_level_mt(preset, threads, MT_BLOCK_SIZE)
+    } else {
+        Lzma2Options::from_level(preset)
+    };
+    archive.set_content_methods(vec![lzma2.into()]);
     for entry in entries {
         let Ok(name) = std::str::from_utf8(&entry.name) else {
             left_out(entry, "7Z archives need names that are valid text");
