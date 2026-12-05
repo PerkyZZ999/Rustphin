@@ -212,7 +212,7 @@ fn button(t: &Theme, item: &Item, reload_turns: u32) -> Option<El> {
 fn admin_button(s: &Ui) -> El {
     let t = &s.theme;
     let (admin, pending) = (s.admin(), crate::admin::pending());
-    let installed = rustphin_platform::admin::installed();
+    let installed = crate::admin::installed();
     let label = if admin {
         "Stop acting as administrator"
     } else if pending {

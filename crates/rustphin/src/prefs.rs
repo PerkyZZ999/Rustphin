@@ -12,7 +12,21 @@ use rustphin_view::preferences::{Loaded, Store};
 thread_local! {
     static STORE: RefCell<Option<Store>> = const { RefCell::new(None) };
     static REVISION: Cell<u64> = const { Cell::new(0) };
-    static WATCHERS: RefCell<Vec<rune::Waker>> = const { RefCell::new(Vec::new()) };
+    static NEXT_WATCHER: Cell<u64> = const { Cell::new(1) };
+    static WATCHERS: RefCell<Vec<(u64, rune::Waker)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Removes a window's settings watcher when dropped (on window close).
+pub struct WatchGuard(u64);
+
+impl Drop for WatchGuard {
+    fn drop(&mut self) {
+        let _ = WATCHERS.try_with(|watchers| {
+            if let Ok(mut watchers) = watchers.try_borrow_mut() {
+                watchers.retain(|(id, _)| *id != self.0);
+            }
+        });
+    }
 }
 
 /// The settings' revision: it changes with every change made in Settings.
@@ -20,16 +34,23 @@ pub fn revision() -> u64 {
     REVISION.with(Cell::get)
 }
 
-/// Wakes the window of `wake` whenever the settings change.
-pub fn watch(wake: rune::Waker) {
-    WATCHERS.with(|watchers| watchers.borrow_mut().push(wake));
+/// Wakes the window of `wake` whenever the settings change. Dropping the
+/// returned guard unregisters the watcher.
+pub fn watch(wake: rune::Waker) -> WatchGuard {
+    let id = NEXT_WATCHER.with(|next| {
+        let id = next.get();
+        next.set(id.wrapping_add(1));
+        id
+    });
+    WATCHERS.with(|watchers| watchers.borrow_mut().push((id, wake)));
+    WatchGuard(id)
 }
 
 /// The settings changed: every window takes the change up.
 pub fn changed() {
     REVISION.with(|revision| revision.set(revision.get().wrapping_add(1)));
     WATCHERS.with(|watchers| {
-        for wake in watchers.borrow().iter() {
+        for (_, wake) in watchers.borrow().iter() {
             wake();
         }
     });
@@ -72,5 +93,23 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+
+    #[test]
+    fn dropping_watch_guard_stops_waking_closed_windows() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&hits);
+        let guard = super::watch(Arc::new(move || {
+            counter.fetch_add(1, Ordering::Relaxed);
+        }));
+        super::changed();
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
+        drop(guard);
+        super::changed();
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
     }
 }

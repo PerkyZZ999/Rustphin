@@ -36,6 +36,8 @@ pub struct Types {
     theme: IconTheme,
     /// Type descriptions already looked up, by type.
     descriptions: std::sync::Mutex<HashMap<String, Arc<str>>>,
+    /// Background lookup channel so uncached MIME XML reads never block the UI thread.
+    desc_tx: flume::Sender<(String, Option<Waker>)>,
     apps: Associations,
     app_icons: HashMap<String, PathBuf>,
     /// Defaults the user set during this run (W-169), type to desktop id:
@@ -84,6 +86,7 @@ pub fn load(wake: Waker) {
     let spawned = std::thread::Builder::new()
         .name("rustphin-types".into())
         .spawn(move || {
+            crate::admin::check_installed();
             let data_dirs = xdg::data_dirs();
             let theme = xdg::config_home()
                 .and_then(|config| rustphin_platform::icons::system_theme_name(&config))
@@ -97,16 +100,35 @@ pub fn load(wake: Waker) {
                     Some((app.id.clone(), icon))
                 })
                 .collect();
-            let types = Types {
+            let (desc_tx, desc_rx) = flume::unbounded::<(String, Option<Waker>)>();
+            let types = Arc::new(Types {
                 mimes: MimeDb::load(&data_dirs),
                 accounts: Accounts::load(),
                 theme,
                 descriptions: std::sync::Mutex::default(),
+                desc_tx,
                 apps,
                 app_icons,
                 chosen_defaults: std::sync::Mutex::default(),
-            };
-            let _ = TYPES.set(Arc::new(types));
+            });
+            let _ = TYPES.set(Arc::clone(&types));
+            let _ = std::thread::Builder::new()
+                .name("rustphin-mime-desc".into())
+                .spawn(move || {
+                    while let Ok((mime, wake)) = desc_rx.recv() {
+                        let text: Arc<str> = types.mimes.description(&mime).into();
+                        let mut known = types
+                            .descriptions
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let changed = known.get(&mime).is_none_or(|prev| prev != &text);
+                        known.insert(mime, text);
+                        drop(known);
+                        if changed && let Some(wake) = wake {
+                            wake();
+                        }
+                    }
+                });
             #[cfg(not(test))]
             crate::services::read();
             let woken = std::mem::take(&mut *waiting());
@@ -169,16 +191,37 @@ impl Types {
         self.mimes.mime_type(name, is_folder)
     }
 
-    /// What `mime` is called ("PNG image"), for the Type column.
+    /// What `mime` is called ("PNG image"), reading XML synchronously when not
+    /// cached yet. Prefer [`Self::description_nonblocking`] on the UI thread.
     pub fn description(&self, mime: &str) -> Arc<str> {
         let mut known = self
             .descriptions
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        known
-            .entry(mime.to_owned())
-            .or_insert_with(|| self.mimes.description(mime).into())
-            .clone()
+        if let Some(found) = known.get(mime) {
+            return Arc::clone(found);
+        }
+        let text: Arc<str> = self.mimes.description(mime).into();
+        known.insert(mime.to_owned(), Arc::clone(&text));
+        text
+    }
+
+    /// UI-thread lookup for the Type column: returns the cached description
+    /// with zero heap allocation on a hit, or queues the XML read off the UI
+    /// thread and wakes the window when it arrives.
+    pub fn description_nonblocking(&self, mime: &str, wake: Option<&Waker>) -> Arc<str> {
+        let mut known = self
+            .descriptions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(found) = known.get(mime) {
+            return Arc::clone(found);
+        }
+        let placeholder: Arc<str> = Arc::from(mime);
+        known.insert(mime.to_owned(), Arc::clone(&placeholder));
+        drop(known);
+        let _ = self.desc_tx.send((mime.to_owned(), wake.cloned()));
+        placeholder
     }
 
     /// The theme's icon file for `mime` at `size` pixels: the type's own
@@ -199,12 +242,19 @@ pub fn generic_icon(is_folder: bool) -> &'static str {
     }
 }
 
+type PathCache = HashMap<(bool, u32), HashMap<String, Option<PathBuf>>>;
+type ImageMap = HashMap<(u32, u32), HashMap<PathBuf, Image>>;
+
 /// One window's loaded icons: the theme file of each (type, size) and its
 /// image, kept alive while the window lives.
 pub struct Icons {
     cache: ImageCache,
-    paths: RefCell<HashMap<(String, bool, u32), Option<PathBuf>>>,
-    images: RefCell<HashMap<(PathBuf, u32, u32), Image>>,
+    /// Two-level cache keyed by `(is_folder, pixels)` then `mime` so lookups
+    /// take `&str` with zero heap allocation on cache hits.
+    paths: RefCell<PathCache>,
+    /// Two-level cache keyed by `(size_bits, scale_bits)` then `PathBuf` so
+    /// lookups take `&Path` with zero heap allocation on cache hits.
+    images: RefCell<ImageMap>,
     /// Each running operation's speed graph, as last drawn and what from.
     graphs: RefCell<HashMap<String, (Vec<u32>, Image)>>,
     /// Rustphin's own icon, at the size and scale last asked for.
@@ -226,17 +276,41 @@ impl Icons {
     /// The icon of an entry named `name` at `size` points and `scale`
     /// device pixels per point, once the types are read and the theme has
     /// one; `None` means drawing the interface's own icon instead.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn entry(&self, name: &[u8], is_folder: bool, size: f32, scale: f32) -> Option<Image> {
         let types = get()?;
+        let mime = types.mime(name, is_folder);
+        self.entry_for_mime(types, mime, is_folder, size, scale)
+    }
+
+    /// Like [`Self::entry`], reusing an already-resolved MIME type so a row
+    /// does not classify its name multiple times per frame.
+    pub fn entry_for_mime(
+        &self,
+        types: &Types,
+        mime: &str,
+        is_folder: bool,
+        size: f32,
+        scale: f32,
+    ) -> Option<Image> {
         let pixels = (size * scale).round().max(1.0) as u32;
-        let mime = types.mime(name, is_folder).to_owned();
-        let path = self
-            .paths
+        let bucket_key = (is_folder, pixels);
+        {
+            let paths = self.paths.borrow();
+            if let Some(found) = paths.get(&bucket_key).and_then(|bucket| bucket.get(mime)) {
+                return found.as_deref().map(|path| self.image(path, size, scale));
+            }
+        }
+        let resolved = types.icon_path(mime, is_folder, pixels);
+        let image = resolved
+            .as_deref()
+            .map(|path| self.image(path, size, scale));
+        self.paths
             .borrow_mut()
-            .entry((mime, is_folder, pixels))
-            .or_insert_with_key(|(mime, folder, pixels)| types.icon_path(mime, *folder, *pixels))
-            .clone()?;
-        Some(self.image(&path, size, scale))
+            .entry(bucket_key)
+            .or_default()
+            .insert(mime.to_owned(), resolved);
+        image
     }
 
     /// A picture file (a thumbnail) at `size` points, kept while the window
@@ -302,19 +376,18 @@ impl Icons {
         let stroke_points = stroke;
         let stroke = stroke * scale;
         let permille = used.map(|used| (used.clamp(0.0, 1.0) * 1000.0).round() as u32);
-        let key = (
-            PathBuf::from(format!(
-                "ring:{permille:?}:{}:{:?}:{:?}",
-                stroke_points,
-                (fill.r.to_bits(), fill.g.to_bits(), fill.b.to_bits()),
-                (track.r.to_bits(), track.g.to_bits(), track.b.to_bits())
-            )),
-            side.to_bits(),
-            scale.to_bits(),
-        );
+        let size_key = (side.to_bits(), scale.to_bits());
+        let ring_key = PathBuf::from(format!(
+            "ring:{permille:?}:{}:{:?}:{:?}",
+            stroke_points,
+            (fill.r.to_bits(), fill.g.to_bits(), fill.b.to_bits()),
+            (track.r.to_bits(), track.g.to_bits(), track.b.to_bits())
+        ));
         self.images
             .borrow_mut()
-            .entry(key)
+            .entry(size_key)
+            .or_default()
+            .entry(ring_key)
             .or_insert_with(|| {
                 let used = permille.map(|permille| f64::from(permille) / 1000.0);
                 let rgba = crate::ring::pixels(pixels, stroke, used, track, fill);
@@ -362,12 +435,20 @@ impl Icons {
     }
 
     fn image(&self, path: &Path, size: f32, scale: f32) -> Image {
-        let key = (path.to_owned(), size.to_bits(), scale.to_bits());
+        let size_key = (size.to_bits(), scale.to_bits());
+        {
+            let images = self.images.borrow();
+            if let Some(found) = images.get(&size_key).and_then(|bucket| bucket.get(path)) {
+                return found.clone();
+            }
+        }
+        let loaded = self.cache.file(path, size, scale);
         self.images
             .borrow_mut()
-            .entry(key)
-            .or_insert_with(|| self.cache.file(path, size, scale))
-            .clone()
+            .entry(size_key)
+            .or_default()
+            .insert(path.to_owned(), loaded.clone());
+        loaded
     }
 }
 

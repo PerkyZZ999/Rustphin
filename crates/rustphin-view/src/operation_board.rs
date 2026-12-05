@@ -517,6 +517,11 @@ impl OperationBoard {
         self.clip_serial += 1;
     }
 
+    /// Whether any entries are currently cut (fast check before building paths).
+    pub fn has_cut(&self) -> bool {
+        !self.cut_paths.is_empty()
+    }
+
     /// Whether `path` was cut and waits to be pasted somewhere.
     pub fn is_cut(&self, path: &Path) -> bool {
         path.parent()

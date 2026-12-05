@@ -5,12 +5,46 @@
 //! connection is shared by the process. Nothing asks for a password until
 //! the user turns the mode on; the helper's own dialog asks.
 
-use std::{cell::RefCell, collections::HashSet, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::HashSet,
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+    },
+};
 
 use rustphin_core::Fs;
 use rustphin_platform::admin::{AdminError, AdminFs, AdminHelper};
 
 use crate::{app::Ui, hub};
+
+/// Cached result of `rustphin_platform::admin::installed()` checked off the UI
+/// thread: 0 = not yet checked, 1 = absent, 2 = installed.
+static INSTALLED: AtomicU8 = AtomicU8::new(0);
+
+/// Checks whether KDE's kio-admin helper is installed and caches the result.
+/// Call off the UI thread (from `types::load`).
+pub fn check_installed() {
+    let found = rustphin_platform::admin::installed();
+    INSTALLED.store(if found { 2 } else { 1 }, Ordering::Release);
+}
+
+/// Whether KDE's kio-admin helper is available, without doing filesystem I/O
+/// on the UI thread. In test sessions (`RUSTPHIN_ADMIN_BUS=session`), checks
+/// the environment variable dynamically so admin UI tests work immediately.
+pub fn installed() -> bool {
+    if std::env::var_os(rustphin_platform::admin::TEST_BUS_VARIABLE)
+        .is_some_and(|bus| bus == "session")
+    {
+        return true;
+    }
+    match INSTALLED.load(Ordering::Acquire) {
+        2 => true,
+        1 => false,
+        _ => false,
+    }
+}
 
 #[derive(Default)]
 struct State {
@@ -75,7 +109,7 @@ pub fn toggle(s: &Ui) {
         hub::say("No longer acting as administrator.".into(), false);
         return;
     }
-    if pending() || !rustphin_platform::admin::installed() {
+    if pending() || !installed() {
         return;
     }
     STATE.with(|state| state.borrow_mut().pending = true);

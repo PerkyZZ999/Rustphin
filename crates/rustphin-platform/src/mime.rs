@@ -86,12 +86,26 @@ impl MimeDb {
         if is_dir {
             return DIRECTORY;
         }
-        let name = String::from_utf8_lossy(name).to_lowercase();
-        if let Some((_, mime)) = self.literals.get(&name) {
+        // Zero-allocation fast path for ordinary ASCII names up to 256 bytes.
+        if name.len() <= 256 && name.is_ascii() {
+            let mut stack = [0u8; 256];
+            for (dst, &src) in stack.iter_mut().zip(name.iter()) {
+                *dst = src.to_ascii_lowercase();
+            }
+            if let Ok(lower) = std::str::from_utf8(&stack[..name.len()]) {
+                return self.lookup_lower(lower);
+            }
+        }
+        let lower = String::from_utf8_lossy(name).to_lowercase();
+        self.lookup_lower(&lower)
+    }
+
+    fn lookup_lower(&self, lower: &str) -> &str {
+        if let Some((_, mime)) = self.literals.get(lower) {
             return mime;
         }
         // Try the longest suffix first, so "archive.tar.gz" matches "tar.gz".
-        let mut rest = name.as_str();
+        let mut rest = lower;
         while let Some((_, suffix)) = rest.split_once('.') {
             if let Some((_, mime)) = self.suffixes.get(suffix) {
                 return mime;
@@ -123,15 +137,16 @@ impl MimeDb {
             .descriptions
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        cache
-            .entry(mime.to_owned())
-            .or_insert_with(|| {
-                self.mime_dirs
-                    .iter()
-                    .find_map(|dir| read_comment(dir, mime))
-            })
-            .clone()
-            .unwrap_or_else(|| mime.to_owned())
+        if let Some(found) = cache.get(mime) {
+            return found.clone().unwrap_or_else(|| mime.to_owned());
+        }
+        let found = self
+            .mime_dirs
+            .iter()
+            .find_map(|dir| read_comment(dir, mime));
+        let answer = found.clone().unwrap_or_else(|| mime.to_owned());
+        cache.insert(mime.to_owned(), found);
+        answer
     }
 }
 

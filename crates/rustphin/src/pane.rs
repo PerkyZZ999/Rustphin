@@ -26,7 +26,7 @@ use rustphin_view::{
     metrics::{size, space},
     pane::{
         Failure, PreviewPlace, StatusFacts, TypeAhead, Way, empty_state, entry_opacity,
-        status_parts, total_size,
+        status_parts,
     },
     pane_state::PaneState,
     thumbs::{Thumbs, has_thumbnail},
@@ -34,21 +34,82 @@ use rustphin_view::{
 
 use crate::{app::Ui, icons, tabs::At, theme::Theme};
 
+/// Number of entry-id keys packed into one contiguous string buffer.
+const KEY_CHUNK: usize = 16_384;
+
+/// A contiguous slab of `KEY_CHUNK` numeric row keys with zero per-key heap
+/// allocations, shared process-wide across every pane, tab and window.
+struct KeyChunk {
+    text: Box<str>,
+    offsets: Box<[u32]>,
+}
+
+impl KeyChunk {
+    fn new(chunk_index: usize) -> Arc<Self> {
+        use std::fmt::Write as _;
+        let start = chunk_index * KEY_CHUNK;
+        let mut text = String::with_capacity(KEY_CHUNK * 7);
+        let mut offsets = Vec::with_capacity(KEY_CHUNK + 1);
+        offsets.push(0);
+        for id in start..start + KEY_CHUNK {
+            let _ = write!(text, "{id}");
+            offsets.push(text.len() as u32);
+        }
+        Arc::new(Self {
+            text: text.into_boxed_str(),
+            offsets: offsets.into_boxed_slice(),
+        })
+    }
+
+    fn get(&self, local: usize) -> &str {
+        let a = self.offsets[local] as usize;
+        let b = self.offsets[local + 1] as usize;
+        &self.text[a..b]
+    }
+}
+
+/// Process-wide cache of numeric row key chunks so growing a 500,000-entry
+/// listing never clones or allocates individual `Box<str>` keys.
+#[derive(Default)]
+struct KeyTable {
+    chunks: Vec<Arc<KeyChunk>>,
+}
+
+impl KeyTable {
+    fn get(&self, id: usize) -> Option<&str> {
+        self.chunks
+            .get(id / KEY_CHUNK)
+            .map(|chunk| chunk.get(id % KEY_CHUNK))
+    }
+
+    fn len(&self) -> usize {
+        self.chunks.len() * KEY_CHUNK
+    }
+}
+
 /// Each entry id's row key, as text, indexed by id. Made on the model's
 /// thread, so the UI thread lends RUNE a key per row without allocating one:
 /// RUNE asks for every row's key whenever a listing grows (R-101: no
 /// UI-thread task over 16 ms).
-type Keys = Arc<Vec<Box<str>>>;
+type Keys = Arc<KeyTable>;
 
 /// `keys` with every entry id of `snapshot` in it.
 fn keys_for(keys: &Keys, snapshot: &Snapshot) -> Keys {
+    static SHARED: std::sync::Mutex<Vec<Arc<KeyChunk>>> = std::sync::Mutex::new(Vec::new());
     let highest = (0..snapshot.len()).map(|row| snapshot.entry_id(row)).max();
     match highest {
         Some(id) if id as usize >= keys.len() => {
-            let mut grown = Vec::with_capacity(id as usize + 1);
-            grown.extend(keys.iter().cloned());
-            grown.extend((keys.len()..=id as usize).map(|id| id.to_string().into_boxed_str()));
-            Arc::new(grown)
+            let needed = (id as usize) / KEY_CHUNK + 1;
+            let mut shared = SHARED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            while shared.len() < needed {
+                let next = shared.len();
+                shared.push(KeyChunk::new(next));
+            }
+            Arc::new(KeyTable {
+                chunks: shared[..needed].to_vec(),
+            })
         }
         _ => keys.clone(),
     }
@@ -148,9 +209,6 @@ pub struct Pane {
     /// summing 500,000 sizes on every commit would cost the UI thread more
     /// than a frame (R-101).
     status: std::cell::RefCell<Option<(StatusKey, String)>>,
-    /// The folder's total size, per listing snapshot: summing 500,000
-    /// entries on every selection change would break R-101's 16 ms.
-    shown_size: std::cell::RefCell<Option<(std::sync::Weak<Snapshot>, Option<u64>)>>,
     /// When the listing on its way was asked for, and its generation.
     asked: Cell<Option<(Instant, u64)>>,
     /// The zoom level, `0..ZOOM_LEVELS`.
@@ -162,11 +220,6 @@ pub struct Pane {
     /// Entries to a line of the grid (a column in compact), as the last view
     /// measured them.
     lanes: Cell<usize>,
-    /// Compact: the column at the left edge, as the scroll last left it (the
-    /// scroll handler writes it and wakes the window), and the one the view
-    /// was built from.
-    compact_seen: Rc<Cell<usize>>,
-    compact_first: usize,
     /// Compact: whole columns the viewport shows.
     compact_visible: Cell<usize>,
     /// Wakes the window from the scroll handler.
@@ -266,14 +319,11 @@ impl Pane {
             totals_before: None,
             told_in_view: (0, 0, 0),
             status: std::cell::RefCell::new(None),
-            shown_size: std::cell::RefCell::new(None),
             asked: Cell::new(None),
             zoom: DEFAULT_ZOOM,
             wheel_zoom: 0.0,
             mode: ViewMode::Details,
             lanes: Cell::new(1),
-            compact_seen: Rc::default(),
-            compact_first: 0,
             compact_visible: Cell::new(1),
             wake: None,
             list_rect: Cell::new([0.0; 4]),
@@ -505,13 +555,10 @@ impl Pane {
         snapshot.folder_count(row, newest.map(|totals| &**totals))
     }
 
-    /// Takes the compact column the scroll reached; true when the columns
-    /// built must change.
+    /// Takes the compact column the scroll reached; compact now uses RUNE's
+    /// `virtual_cols` directly so horizontal scroll needs no view rebuild.
     pub fn take_scroll(&mut self) -> bool {
-        let seen = self.compact_seen.get();
-        let changed = self.mode == ViewMode::Compact && seen != self.compact_first;
-        self.compact_first = seen;
-        changed
+        false
     }
 
     /// Takes what the model said since the last frame; true when the view
@@ -702,14 +749,19 @@ impl Pane {
         self.visited.take()
     }
 
+    /// The folder whose entries are shown, if any, borrowed without cloning.
+    pub fn location_path(&self) -> Option<&std::path::Path> {
+        if let Some(failure) = self.failure_in_place() {
+            return Some(failure.path.as_path());
+        }
+        self.state.snapshot().map(|s| s.path())
+    }
+
     /// The folder whose entries are shown, if any: the snapshot's, not the
     /// model's, so the title never names a folder before its entries show;
     /// a folder that could not be opened, while it is said in place.
     pub fn location(&self) -> Option<PathBuf> {
-        if let Some(failure) = self.failure_in_place() {
-            return Some(failure.path.clone());
-        }
-        self.state.snapshot().map(|s| s.path().to_owned())
+        self.location_path().map(std::path::Path::to_path_buf)
     }
 
     /// Remembers when the listing of `generation` was asked for; older
@@ -1335,7 +1387,7 @@ impl Pane {
         let pitch = layout.cell_width.unwrap_or(1.0);
         let column = row / self.lanes.get().max(1);
         let visible = self.compact_visible.get().max(1);
-        let first = self.compact_first;
+        let first = (self.scrolled.get()[0].max(0.0) / pitch) as usize;
         if column < first {
             tx.scroll_to_x(self.list.clone(), column as f32 * pitch);
         } else if column + 1 > first + visible {
@@ -1347,9 +1399,7 @@ impl Pane {
     fn line_key(&self, row: usize) -> Option<&str> {
         let snapshot = self.state.snapshot()?;
         let first = row - row % self.lanes.get().max(1);
-        self.keys
-            .get(snapshot.entry_id(first) as usize)
-            .map(|key| &**key)
+        self.keys.get(snapshot.entry_id(first) as usize)
     }
 
     /// The rows selected, in order.
@@ -1424,31 +1474,41 @@ impl Pane {
         words
     }
 
-    /// The listed entries' total size, summed once per snapshot (a new one
-    /// arrives whenever sizes do).
-    fn shown_size(&self, snapshot: &Arc<Snapshot>) -> Option<u64> {
-        // A Weak keeps the old snapshot's allocation from being reused, so
-        // a new snapshot never passes for the one summed.
-        if let Some((of, size)) = &*self.shown_size.borrow()
-            && std::sync::Weak::ptr_eq(of, &Arc::downgrade(snapshot))
-        {
-            return *size;
-        }
-        let size = total_size(snapshot, 0..snapshot.len());
-        *self.shown_size.borrow_mut() = Some((Arc::downgrade(snapshot), size));
-        size
-    }
-
     fn status_words(&self, snapshot: &Arc<Snapshot>) -> String {
-        let selected = self.state.selection().rows(snapshot);
+        let selection = self.state.selection();
+        let shown_size = snapshot.shown_size();
+        let (selected_count, selected_size) = if selection.is_empty() {
+            (0, None)
+        } else if selection.len() == snapshot.len()
+            && (snapshot.is_empty() || selection.contains(snapshot, 0))
+        {
+            // O(1) fast path for Ctrl+A on 500,000 entries: reuse the total
+            // precomputed off the UI thread without allocating a 4 MB Vec.
+            (snapshot.len(), shown_size)
+        } else {
+            let mut count = 0usize;
+            let mut total = None;
+            for row in 0..snapshot.len() {
+                if !selection.contains(snapshot, row) {
+                    continue;
+                }
+                count += 1;
+                if !snapshot.is_container(row)
+                    && let Some(meta) = snapshot.metadata(row)
+                {
+                    total = Some(total.unwrap_or(0) + meta.size);
+                }
+            }
+            (count, total)
+        };
         let parts = status_parts(&StatusFacts {
             shown: snapshot.len(),
             unfiltered: snapshot.unfiltered_len(),
             total: snapshot.total(),
-            selected: selected.len(),
+            selected: selected_count,
             loading: snapshot.is_loading(),
-            shown_size: self.shown_size(snapshot),
-            selected_size: total_size(snapshot, selected.iter().copied()),
+            shown_size,
+            selected_size,
             reloaded: self.reloaded_until().is_some(),
             ..StatusFacts::default()
         });
@@ -1622,6 +1682,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     if let Some(field) = &pane.filter {
         frame = frame.child(filter_bar(s, at, field));
     }
+    let status = pane.status();
     frame.child(
         row()
             .key(pane.part("status"))
@@ -1632,14 +1693,14 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
             .fill(t.chrome)
             .role("status")
             // Read whole, though its digits are elements of their own.
-            .label(pane.status())
+            .label(status.clone())
             .child({
                 // Its figures roll as they change (W-174c), within one folder:
                 // another's words replace these, never mix with them (W-208).
                 let folder = pane.snapshot().map(|snapshot| snapshot.path());
                 let words = crate::widgets::rolling(
                     &pane.part("status/words"),
-                    &pane.status(),
+                    &status,
                     t.small_data(),
                     t.text_muted,
                 )
@@ -2074,6 +2135,7 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
                 }
             },
         )
+        .virtual_overscan(0.75, 0.4)
         .virtual_rows_version((generation, pane.zoom, lanes, pane.mode == ViewMode::Icons));
     let mut shown = col().w_full().grow(1.0).min_h(0.0).fill(t.content);
     if pane.mode == ViewMode::Details {
@@ -2153,9 +2215,8 @@ fn folder_key(folder: Option<&std::path::Path>) -> u64 {
 }
 
 /// The compact view: entries down each column, the columns side by side,
-/// scrolling sideways. RUNE virtualises vertical lists only, so only the
-/// columns in view (and one either side) are built, between spacers as
-/// wide as the columns left out.
+/// scrolling sideways through RUNE's `virtual_cols` (remounting columns on
+/// horizontal scroll without rebuilding the view).
 fn compact(s: &Ui, at: At, width: f32, height: f32) -> El {
     let pane = s.tabs.at(at);
     let layout = pane.layout();
@@ -2166,22 +2227,20 @@ fn compact(s: &Ui, at: At, width: f32, height: f32) -> El {
     let columns = count.div_ceil(lanes);
     let visible = ((width / pitch).floor() as usize).max(1);
     pane.compact_visible.set(visible);
-    let first = pane.compact_first.saturating_sub(1).min(columns);
-    let last = (pane.compact_first + visible + 1).min(columns);
-    let seen = pane.compact_seen.clone();
+    let generation = pane.state.snapshot().map_or(0, |s| s.generation());
     let scrolled = pane.scrolled.clone();
-    let wake = pane.wake.clone();
     let strip = row()
         .key(pane.part("columns"))
         .h_full()
-        .w(columns as f32 * pitch)
         .py(space::XS)
-        .child(el().w(first as f32 * pitch))
-        .children((first..last).map(|column| {
-            col().key(format!("c{column}")).w(pitch).children(
-                (column * lanes..((column + 1) * lanes).min(count)).map(|i| compact_cell(s, at, i)),
-            )
-        }));
+        .virtual_cols(
+            columns,
+            pitch,
+            move |s: &Ui, column| line_key(s, at, column),
+            move |s: &Ui, column| compact_column(s, at, column),
+        )
+        .virtual_overscan(0.75, 0.4)
+        .virtual_rows_version((generation, pane.zoom, lanes));
     col()
         .key(pane.list_key())
         .w_full()
@@ -2191,17 +2250,24 @@ fn compact(s: &Ui, at: At, width: f32, height: f32) -> El {
         .role("list")
         .label("Folder contents")
         .scroll_x()
-        .on_scroll_offset(move |at| {
-            scrolled.set(at.offset);
-            let column = (at.offset[0].max(0.0) / pitch) as usize;
-            if seen.get() != column {
-                seen.set(column);
-                if let Some(wake) = &wake {
-                    wake();
-                }
-            }
-        })
+        .on_scroll_offset(move |at| scrolled.set(at.offset))
         .child(strip)
+}
+
+/// Column `column` of the compact view: its entries stacked vertically.
+fn compact_column(s: &Ui, at: At, column: usize) -> El {
+    let pane = s.tabs.at(at);
+    let Some(snapshot) = pane.state.snapshot() else {
+        return el();
+    };
+    let layout = pane.layout();
+    let pitch = layout.cell_width.unwrap_or(1.0);
+    let lanes = pane.lanes.get().max(1);
+    let start = column * lanes;
+    let end = (start + lanes).min(snapshot.len());
+    col()
+        .w(pitch)
+        .children((start..end).map(|i| compact_cell(s, at, i)))
 }
 
 /// The list's scroll viewport with what its empty space does: a press clears
@@ -2260,14 +2326,18 @@ fn compact_cell(s: &Ui, at: At, i: usize) -> El {
     let id = snapshot.entry_id(i);
     let name = String::from_utf8_lossy(snapshot.name(i)).into_owned();
     let selected = pane.state.selection().contains(snapshot, i);
-    let focused = pane.state.selection().focus_row(snapshot) == Some(i);
+    let focused = pane.state.selection().is_focused(snapshot, i);
     let fill = match (selected, focused) {
         (true, _) => t.selection,
         (false, true) => t.current,
         (false, false) => Color::TRANSPARENT,
     };
-    let cut = crate::hub::is_cut(&snapshot.entry_path(i));
+    let cut = crate::hub::has_cut() && crate::hub::is_cut(&snapshot.entry_path(i));
     let opacity = entry_opacity(snapshot.is_hidden(i), cut, selected, pane.hidden_opacity);
+    let folder = snapshot.is_container(i);
+    let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
+    let types = crate::types::get().map(Arc::as_ref);
+    let mime = types.map(|types| types.mime(typed, folder));
     let entry = row()
         .key(format!("e{id}"))
         .w(layout.cell_width.unwrap_or(1.0) - space::SM)
@@ -2282,7 +2352,16 @@ fn compact_cell(s: &Ui, at: At, i: usize) -> El {
         .role("listitem")
         .label(name.clone())
         .focus_selected(selected)
-        .child(entry_glyph(s, at, i, layout.icon, selected))
+        .child(entry_glyph(
+            s,
+            at,
+            i,
+            layout.icon,
+            selected,
+            focused,
+            types,
+            mime,
+        ))
         .child(name_or_field(s, at, i, || {
             text(name)
                 .font(rune::TextStyle::new(layout.name_text * t.text_scale, 400.0))
@@ -2307,7 +2386,7 @@ fn line_key(s: &Ui, at: At, line: usize) -> Cow<'_, str> {
         .state
         .snapshot()
         .and_then(|snapshot| pane.keys.get(snapshot.entry_id(first) as usize));
-    Cow::Borrowed(key.map_or("", |key| &**key))
+    Cow::Borrowed(key.unwrap_or(""))
 }
 
 /// Whether one click opens entries (Settings, or KDE's choice).
@@ -2351,18 +2430,28 @@ fn entry_handlers(entry: El, at: At, id: u32) -> El {
 }
 
 /// An entry's theme icon at `side` points, or the interface's own.
-fn entry_glyph(s: &Ui, at: At, i: usize, side: f32, selected: bool) -> El {
+#[allow(clippy::too_many_arguments)]
+fn entry_glyph(
+    s: &Ui,
+    at: At,
+    i: usize,
+    side: f32,
+    selected: bool,
+    focused: bool,
+    types: Option<&crate::types::Types>,
+    mime: Option<&str>,
+) -> El {
     // The focused entry's icon flies into the quick preview and back
     // (S16). The box is there on every row, so moving the focus remounts
     // nothing and nothing flies between rows.
-    let flies = s.tabs.active_at() == at && s.tabs.at(at).focus_row() == Some(i);
+    let flies = focused && s.tabs.active_at() == at;
     if flies && s.preview.is_some() {
         return el().key("glyph-away").size(side, side);
     }
     let glyph = el()
         .key("glyph")
         .size(side, side)
-        .child(glyph_drawn(s, at, i, side, selected));
+        .child(glyph_drawn(s, at, i, side, selected, types, mime));
     if flies {
         glyph
             .matched(crate::preview::FLIGHT)
@@ -2372,15 +2461,21 @@ fn entry_glyph(s: &Ui, at: At, i: usize, side: f32, selected: bool) -> El {
     }
 }
 
-fn glyph_drawn(s: &Ui, at: At, i: usize, side: f32, selected: bool) -> El {
+fn glyph_drawn(
+    s: &Ui,
+    at: At,
+    i: usize,
+    side: f32,
+    selected: bool,
+    types: Option<&crate::types::Types>,
+    mime: Option<&str>,
+) -> El {
     let t = &s.theme;
     let Some(snapshot) = s.tabs.at(at).state.snapshot() else {
         return el();
     };
     let folder = snapshot.is_container(i);
-    // A link looks like what it points to, as in Dolphin.
-    let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
-    if let Some(picture) = thumbnail(s, at, i, typed, side) {
+    if let Some(picture) = thumbnail(s, at, i, mime, side) {
         // The picture takes the type icon's place with a cross-fade and a
         // small scale (W-174d).
         return el()
@@ -2392,8 +2487,11 @@ fn glyph_drawn(s: &Ui, at: At, i: usize, side: f32, selected: bool) -> El {
     match s
         .icons
         .as_ref()
-        .and_then(|icons| icons.entry(typed, folder, side, s.scale.get()))
-    {
+        .zip(types)
+        .zip(mime)
+        .and_then(|((icons, types), mime)| {
+            icons.entry_for_mime(types, mime, folder, side, s.scale.get())
+        }) {
         Some(image) => el().size(side, side).pixels(image.pixels()),
         None => icon(if folder { &icons::FOLDER } else { &icons::FILE }, side).color(if selected {
             t.on_selection
@@ -2405,7 +2503,7 @@ fn glyph_drawn(s: &Ui, at: At, i: usize, side: f32, selected: bool) -> El {
 
 /// Entry `i`'s thumbnail at `side` points, when it may have one and it is
 /// made; asking makes it (`Thumbs::get`).
-fn thumbnail(s: &Ui, at: At, i: usize, typed: &[u8], side: f32) -> Option<rune::Image> {
+fn thumbnail(s: &Ui, at: At, i: usize, mime: Option<&str>, side: f32) -> Option<rune::Image> {
     let pane = s.tabs.at(at);
     let snapshot = pane.state.snapshot()?;
     let place = PreviewPlace {
@@ -2415,7 +2513,7 @@ fn thumbnail(s: &Ui, at: At, i: usize, typed: &[u8], side: f32) -> Option<rune::
         in_trash: pane.trash_dir().is_some(),
         as_admin: false,
     };
-    if !place.may_preview() || !has_thumbnail(crate::types::get()?.mime(typed, false)) {
+    if !place.may_preview() || !has_thumbnail(mime?) {
         return None;
     }
     let size = ThumbSize::for_edge((side * s.scale.get()).round() as u32);
@@ -2451,14 +2549,18 @@ fn icon_cell(s: &Ui, at: At, i: usize) -> El {
     let id = snapshot.entry_id(i);
     let name = String::from_utf8_lossy(snapshot.name(i)).into_owned();
     let selected = pane.state.selection().contains(snapshot, i);
-    let focused = pane.state.selection().focus_row(snapshot) == Some(i);
+    let focused = pane.state.selection().is_focused(snapshot, i);
     let fill = match (selected, focused) {
         (true, _) => t.selection,
         (false, true) => t.current,
         (false, false) => Color::TRANSPARENT,
     };
-    let cut = crate::hub::is_cut(&snapshot.entry_path(i));
+    let cut = crate::hub::has_cut() && crate::hub::is_cut(&snapshot.entry_path(i));
     let opacity = entry_opacity(snapshot.is_hidden(i), cut, selected, pane.hidden_opacity);
+    let folder = snapshot.is_container(i);
+    let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
+    let types = crate::types::get().map(Arc::as_ref);
+    let mime = types.map(|types| types.mime(typed, folder));
     let entry = col()
         .key(format!("e{id}"))
         .w(cell - space::SM)
@@ -2476,7 +2578,16 @@ fn icon_cell(s: &Ui, at: At, i: usize) -> El {
         .role("listitem")
         .label(name.clone())
         .focus_selected(selected)
-        .child(entry_glyph(s, at, i, layout.icon, selected))
+        .child(entry_glyph(
+            s,
+            at,
+            i,
+            layout.icon,
+            selected,
+            focused,
+            types,
+            mime,
+        ))
         .child(name_or_field(s, at, i, || {
             text(name)
                 .font(rune::TextStyle::new(layout.name_text * t.text_scale, 400.0))
@@ -2522,7 +2633,10 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
     let name = String::from_utf8_lossy(snapshot.name(i)).into_owned();
     let folder = snapshot.is_container(i);
     let selected = pane.state.selection().contains(snapshot, i);
-    let focused = pane.state.selection().focus_row(snapshot) == Some(i);
+    let focused = pane.state.selection().is_focused(snapshot, i);
+    let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
+    let types = crate::types::get().map(Arc::as_ref);
+    let mime = types.map(|types| types.mime(typed, folder));
     let ink = if selected { t.on_selection } else { t.text };
     let fill = if selected {
         t.selection
@@ -2567,8 +2681,8 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
     // both; never under reduced motion (D-043).
     let shine = (selected && focused && !crate::prefs::with(|store| store.motion()).reduced)
         .then(|| shine(t));
-    let glyph = entry_glyph(s, at, i, layout.icon, selected);
-    let cut = crate::hub::is_cut(&snapshot.entry_path(i));
+    let glyph = entry_glyph(s, at, i, layout.icon, selected, focused, types, mime);
+    let cut = crate::hub::has_cut() && crate::hub::is_cut(&snapshot.entry_path(i));
     let opacity = entry_opacity(snapshot.is_hidden(i), cut, selected, pane.hidden_opacity);
     let mut line = row()
         .w_full()
@@ -2614,6 +2728,8 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
             snapshot,
             i,
             column,
+            types,
+            mime,
             layout.data_text,
             if selected {
                 t.on_selection
@@ -2665,28 +2781,31 @@ fn shine(t: &Theme) -> El {
 }
 
 /// One entry's cell in `column`.
+#[allow(clippy::too_many_arguments)]
 fn column_cell(
     t: &Theme,
     pane: &Pane,
     snapshot: &Snapshot,
     i: usize,
     column: Column,
+    types: Option<&crate::types::Types>,
+    mime: Option<&str>,
     data_size: f32,
     ink: Color,
 ) -> El {
     let folder = snapshot.is_container(i);
     let metadata = snapshot.metadata(i);
-    let types = crate::types::get();
     // A folder being counted: a link to one is not.
     let counted =
         (column == Column::Size && pane.sizing && snapshot.kind(i) == EntryKind::Directory)
             .then(|| pane.folder_count(snapshot, i));
     let words = match column {
         Column::Size if counted.is_some() => counted.map(format::folder_size),
-        Column::Type => {
-            let typed = snapshot.link_target_name(i).unwrap_or(snapshot.name(i));
-            types.map(|types| types.description(types.mime(typed, folder)).to_string())
-        }
+        Column::Type => types.zip(mime).map(|(types, mime)| {
+            types
+                .description_nonblocking(mime, pane.wake.as_ref())
+                .to_string()
+        }),
         Column::Owner => types
             .zip(metadata)
             .map(|(types, found)| types.accounts.user(found.uid)),
@@ -2892,7 +3011,7 @@ mod tests {
         let keys = keys_for(&Keys::default(), &snapshot);
         for row in 0..snapshot.len() {
             let id = snapshot.entry_id(row);
-            assert_eq!(&*keys[id as usize], id.to_string());
+            assert_eq!(keys.get(id as usize), Some(id.to_string().as_str()));
         }
         let again = keys_for(&keys, &snapshot);
         assert!(Arc::ptr_eq(&keys, &again), "shared, not copied");

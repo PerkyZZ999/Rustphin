@@ -135,6 +135,12 @@ impl Selection {
         self.row_in(snapshot, self.focus)
     }
 
+    /// Whether `row` is the focused entry keyboard movement continues from.
+    /// Runs in O(1), unlike [`Self::focus_row`].
+    pub fn is_focused(&self, snapshot: &Snapshot, row: usize) -> bool {
+        self.listing == snapshot.listing() && self.focus == Some(snapshot.entry_id(row))
+    }
+
     /// The selected rows of `snapshot`, in display order.
     pub fn rows(&self, snapshot: &Snapshot) -> Vec<usize> {
         if self.listing != snapshot.listing() {
@@ -294,5 +300,46 @@ impl Selection {
         } else {
             self.count -= 1;
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::sync::Arc;
+
+    use crate::{DirectoryModel, ModelEvent, RealFs};
+
+    use super::*;
+
+    #[test]
+    fn is_focused_matches_focus_row_in_constant_time() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        let (mut model, events) = DirectoryModel::new(Arc::new(RealFs)).unwrap();
+        let gen_id = model.open(dir.path());
+        let snapshot = loop {
+            if let ModelEvent::Snapshot(s) = events.recv().unwrap()
+                && s.generation() == gen_id
+                && !s.is_loading()
+            {
+                break s;
+            }
+        };
+        let mut selection = Selection::default();
+        for row in 0..snapshot.len() {
+            assert!(!selection.is_focused(&snapshot, row));
+        }
+        selection.select_only(&snapshot, 2);
+        for row in 0..snapshot.len() {
+            assert_eq!(
+                selection.is_focused(&snapshot, row),
+                selection.focus_row(&snapshot) == Some(row)
+            );
+        }
+        assert!(selection.is_focused(&snapshot, 2));
+        assert!(!selection.is_focused(&snapshot, 0));
     }
 }

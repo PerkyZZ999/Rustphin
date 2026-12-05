@@ -9,12 +9,21 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
 };
 
 /// The theme every lookup ends in.
 const FALLBACK_THEME: &str = "hicolor";
 const EXTENSIONS: [&str; 2] = ["svg", "png"];
+
+#[derive(Debug, Clone, Copy)]
+struct IconHit {
+    dir: u32,
+    /// Index into `EXTENSIONS`: 0 = svg, 1 = png.
+    ext: u8,
+    /// Symlinks are verified lazily with `is_file()` so broken symlinks are
+    /// ignored without issuing `stat()` on every file during `IconTheme::load`.
+    symlink: bool,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sizing {
@@ -55,8 +64,9 @@ impl ThemeDir {
 #[derive(Debug, Default)]
 pub struct IconTheme {
     dirs: Vec<ThemeDir>,
-    themes: usize,
-    cache: Mutex<HashMap<(String, u32), Option<PathBuf>>>,
+    /// Pre-indexed map from icon stem (without `.svg`/`.png`) to every
+    /// directory in `dirs` where a matching file was found during `load`.
+    index: HashMap<String, Vec<IconHit>>,
 }
 
 impl IconTheme {
@@ -102,15 +112,49 @@ impl IconTheme {
                 pending.push(FALLBACK_THEME.to_owned());
             }
         }
-        Self {
-            dirs,
-            themes: chain.len(),
-            cache: Mutex::default(),
+        let mut index: HashMap<String, Vec<IconHit>> = HashMap::new();
+        for (dir_idx, dir) in dirs.iter().enumerate() {
+            let Ok(dir_id) = u32::try_from(dir_idx) else {
+                break;
+            };
+            let Ok(entries) = fs::read_dir(&dir.path) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let file_name = entry.file_name();
+                let Some(file_name) = file_name.to_str() else {
+                    continue;
+                };
+                let (stem, ext) = if let Some(stem) = file_name.strip_suffix(".svg") {
+                    (stem, 0u8)
+                } else if let Some(stem) = file_name.strip_suffix(".png") {
+                    (stem, 1u8)
+                } else {
+                    continue;
+                };
+                let symlink = match entry.file_type() {
+                    Ok(ft) if ft.is_file() => false,
+                    Ok(ft) if ft.is_symlink() => true,
+                    Ok(_) => continue,
+                    Err(_) => true,
+                };
+                let hit = IconHit {
+                    dir: dir_id,
+                    ext,
+                    symlink,
+                };
+                if let Some(list) = index.get_mut(stem) {
+                    list.push(hit);
+                } else {
+                    index.insert(stem.to_owned(), vec![hit]);
+                }
+            }
         }
+        Self { dirs, index }
     }
 
     /// Finds the file for the first of `names` the theme has, drawn at `size`
-    /// pixels. Results are remembered.
+    /// pixels. Lock-free and zero-syscall for regular icon files.
     pub fn find(&self, names: &[String], size: u32) -> Option<PathBuf> {
         names.iter().find_map(|name| self.find_one(name, size))
     }
@@ -136,36 +180,42 @@ impl IconTheme {
     }
 
     fn find_one(&self, name: &str, size: u32) -> Option<PathBuf> {
-        let key = (name.to_owned(), size);
-        let mut cache = self
-            .cache
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(found) = cache.get(&key) {
-            return found.clone();
+        let hits = self.index.get(name)?;
+        let rank = |hit: &IconHit| {
+            let dir = &self.dirs[hit.dir as usize];
+            // Same priority as the Icon Theme spec: theme inheritance rank,
+            // closest size distance, exact size before scalable, larger size
+            // before smaller, theme section order, then svg before png.
+            (
+                dir.theme,
+                dir.distance(size),
+                dir.size != size,
+                u32::MAX - dir.size,
+                hit.dir,
+                hit.ext,
+            )
+        };
+        // Fast path: when no candidate is a symlink (or the best candidate is
+        // valid), avoid sorting/allocating a Vec completely.
+        let best = hits.iter().min_by_key(|hit| rank(hit))?;
+        let candidate_path = |hit: &IconHit| {
+            let dir = &self.dirs[hit.dir as usize];
+            dir.path
+                .join(format!("{name}.{}", EXTENSIONS[hit.ext as usize]))
+        };
+        let best_path = candidate_path(best);
+        if !best.symlink || best_path.is_file() {
+            return Some(best_path);
         }
-        let found = (0..self.themes).find_map(|theme| {
-            let mut candidates: Vec<&ThemeDir> =
-                self.dirs.iter().filter(|dir| dir.theme == theme).collect();
-            // Closest size first; among equals, a directory of exactly that
-            // size (as the specification's first match would be), then the
-            // larger one, which scales down better.
-            candidates
-                .sort_by_key(|dir| (dir.distance(size), dir.size != size, u32::MAX - dir.size));
-            candidates
-                .into_iter()
-                .find_map(|dir| icon_file(&dir.path, name))
-        });
-        cache.insert(key, found.clone());
-        found
+        // Fallback when the winning candidate was a broken symlink: check
+        // remaining candidates in exact priority order.
+        let mut ordered: Vec<IconHit> = hits.clone();
+        ordered.sort_by_key(|hit| rank(hit));
+        ordered.into_iter().find_map(|hit| {
+            let path = candidate_path(&hit);
+            (!hit.symlink || path.is_file()).then_some(path)
+        })
     }
-}
-
-fn icon_file(dir: &Path, name: &str) -> Option<PathBuf> {
-    EXTENSIONS
-        .iter()
-        .map(|extension| dir.join(format!("{name}.{extension}")))
-        .find(|path| path.is_file())
 }
 
 /// Reads an `index.theme`: the inherited themes and, for each scale-1 icon
@@ -455,6 +505,21 @@ mod tests {
         assert_eq!(
             system_theme_name(config.path()).as_deref(),
             Some("breeze-dark")
+        );
+    }
+
+    #[test]
+    fn broken_symlink_is_skipped_in_favor_of_valid_fallback() {
+        let root = tempfile::tempdir().unwrap();
+        theme(root.path(), "base", BASE, &["mime/32/doc.svg"]);
+        let bad_dir = root.path().join("icons/base/mime/16");
+        fs::create_dir_all(&bad_dir).unwrap();
+        std::os::unix::fs::symlink("/nonexistent/icon.svg", bad_dir.join("doc.svg")).unwrap();
+        let icons = IconTheme::load("base", &[root.path().to_path_buf()]);
+
+        assert_eq!(
+            relative(root.path(), icons.find(&names(&["doc"]), 16)).as_deref(),
+            Some("base/mime/32/doc.svg")
         );
     }
 }

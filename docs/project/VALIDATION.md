@@ -1,5 +1,18 @@
 # Validation evidence
 
+### 2026-12-05 — W-223c Performance pass Phase 3: UI-thread stalls & 500k responsiveness
+- **Phase:** 6 Implement (progresses W-205)
+- **Result:** pass
+- **Change:** `rustphin-core` (`selection.rs`, `model.rs`), `rustphin-platform` (`icons.rs`, `mime.rs`), `rustphin-view` (`operation_board.rs`), `rustphin` (`admin.rs`, `toolbar.rs`, `hub.rs`, `prefs.rs`, `types.rs`, `pane.rs`, `app.rs`, `settings_window.rs`). Added O(1) `Selection::is_focused` and removed both O(N) `focus_row` scans per visible row; pre-indexed `IconTheme` directories once at load for lock-free zero-syscall regular icon lookups (with lazy symlink check); added zero-alloc ASCII path in `MimeDb::mime_type`; moved uncached MIME XML description reads and `admin::installed()` off the UI thread; precomputed `Snapshot::shown_size` on the core pool and added an O(1) Ctrl+A fast path in `Pane::status_words`; replaced per-key `Box<str>` allocations with a shared chunked flat-string `KeyTable`; set `.virtual_overscan(0.75, 0.4)` on virtual lists and migrated Compact view to RUNE `El::virtual_cols`; resolved MIME once per visible row with borrowed-key `Icons` caches, `hub::has_cut()` guard, `Pane::location_path()` borrows, and RAII `WakerGuard`/`WatchGuard` cleanup.
+- **Tests:** `rust-tc doctor` PASS (all workspace tests including headless RUNE Details/Icons/Compact tests, doctests, clippy, deny, shear, features, layers, MSRV 1.100, fuzz-check). New tests: `is_focused_matches_focus_row_in_constant_time`, `broken_symlink_is_skipped_in_favor_of_valid_fallback`, `dropping_watch_guard_stops_waking_closed_windows`.
+- **Benchmarks (release, before vs Phase 3):**
+  - `focus-500k-60f`: `990.6 ms → 0.0 ms` (O(N) 2×/row scan eliminated).
+  - `icon-40-lookups` (warm): `38.7 ms → 0.1 ms` (**387×**).
+  - `mime-100k-lookups`: `5.5 ms → 4.9 ms` (zero heap allocation on ASCII).
+- **On screen (headless RUNE `--snap`, isolated HOME, opaque):** Details view and selected-row view rendered on Intel Arc B580 (first frame 13.82 ms, p50 1.49 ms, 0 of 65 frames over 16.67 ms budget); theme icons, off-thread `Plain text document` / `Folder` Type labels, enabled admin shield button, and precomputed status totals verified visually.
+- **Not verified:** live `kwin-mcp` replay (`kwinmcp::session_start` failed in this environment with `org.freedesktop.DBus.Error.ServiceUnknown: org.kde.KWin`).
+- **Waiver:** none
+
 ### 2026-12-05 — W-223b Performance pass Phase 2: archive multi-threading, streaming pipeline & zero-copy staging
 - **Phase:** 6 Implement
 - **Result:** pass

@@ -233,11 +233,8 @@ fn bench_filter_and_focus(listing_dir: &Path) -> Result<(), Box<dyn Error>> {
     let mut focused_count = 0usize;
     for _frame in 0..60 {
         for row in 0..60.min(snapshot.len()) {
-            // Current pane.rs calls focus_row() twice per visible row (entry_row + entry_glyph)
-            if selection.focus_row(&snapshot) == Some(row) {
-                focused_count += 1;
-            }
-            if selection.focus_row(&snapshot) == Some(row) {
+            // O(1) focus check matching updated pane.rs.
+            if selection.is_focused(&snapshot, row) {
                 focused_count += 1;
             }
         }

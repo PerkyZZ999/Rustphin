@@ -116,6 +116,9 @@ pub struct Snapshot {
     /// The name filter applied, and how many rows there were before it.
     filter: Option<Arc<NameFilter>>,
     unfiltered: usize,
+    /// Precomputed total byte size of non-container rows with known metadata,
+    /// calculated off the UI thread when the snapshot is published.
+    shown_size: Option<u64>,
 }
 
 impl Snapshot {
@@ -206,6 +209,12 @@ impl Snapshot {
     /// Whether there are no visible rows.
     pub fn is_empty(&self) -> bool {
         self.order.is_empty()
+    }
+
+    /// Total byte size of all shown non-container entries with known metadata,
+    /// computed off the UI thread when this snapshot was built.
+    pub fn shown_size(&self) -> Option<u64> {
+        self.shown_size
     }
 
     /// Number of entries listed so far, including ones hidden by the options.
@@ -413,6 +422,24 @@ impl Shared {
                     .collect()
             });
         }
+        let shown_size = listing.details.as_deref().and_then(|details| {
+            let store = &listing.store;
+            self.pool.install(|| {
+                order
+                    .par_iter()
+                    .filter(|&&index| !store.is_container(index))
+                    .filter_map(|&index| details.get(index).map(|meta| meta.size))
+                    .map(Some)
+                    .reduce(
+                        || None,
+                        |a, b| match (a, b) {
+                            (Some(x), Some(y)) => Some(x.saturating_add(y)),
+                            (Some(x), None) | (None, Some(x)) => Some(x),
+                            (None, None) => None,
+                        },
+                    )
+            })
+        });
         let snapshot = Snapshot {
             path: request.path.clone(),
             generation: request.generation,
@@ -425,6 +452,7 @@ impl Shared {
             order,
             filter: request.filter.clone(),
             unfiltered,
+            shown_size,
         };
         // The consumer having gone away is not an error for a worker.
         let _ = self.events.send(ModelEvent::Snapshot(Arc::new(snapshot)));

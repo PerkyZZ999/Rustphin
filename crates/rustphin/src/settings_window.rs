@@ -78,6 +78,7 @@ pub struct SettingsUi {
     /// The icons of service menus' actions, as loaded for this window.
     icons: Option<crate::types::Icons>,
     scale: std::cell::Cell<f32>,
+    _prefs_guard: Option<crate::prefs::WatchGuard>,
 }
 
 impl SettingsUi {
@@ -128,6 +129,7 @@ impl SettingsUi {
             revision: crate::prefs::revision(),
             icons: None,
             scale: std::cell::Cell::new(1.0),
+            _prefs_guard: None,
         }
     }
 
@@ -330,7 +332,7 @@ pub fn run_tools(rune_args: Vec<String>) {
 fn setup(s: &mut SettingsUi, waker: Waker) {
     s.inbox = Inbox::new(Some(waker.clone()));
     s.icons = Some(crate::types::Icons::new(waker.clone()));
-    crate::prefs::watch(waker);
+    s._prefs_guard = Some(crate::prefs::watch(waker));
     s.read_facts();
     if s.page == Page::ContextMenu {
         s.read_services();

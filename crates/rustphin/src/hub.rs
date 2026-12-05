@@ -15,7 +15,10 @@
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -41,8 +44,23 @@ use rustphin_view::{
 /// Work handed to the hub from another thread.
 type Job = Box<dyn FnOnce(&mut Hub) + Send>;
 
-/// Wakes the windows, from any thread.
-type Wakers = Arc<Mutex<Vec<rune::Waker>>>;
+/// Wakes the windows, from any thread, keyed by registration id so closed
+/// windows unregister cleanly instead of leaking wakers across a session.
+type Wakers = Arc<Mutex<Vec<(u64, rune::Waker)>>>;
+
+/// Removes a window's hub waker when dropped (on window close).
+pub struct WakerGuard {
+    id: u64,
+    wakers: Wakers,
+}
+
+impl Drop for WakerGuard {
+    fn drop(&mut self) {
+        if let Ok(mut wakers) = self.wakers.lock() {
+            wakers.retain(|(id, _)| *id != self.id);
+        }
+    }
+}
 
 /// Something the hub has to do later.
 enum Timer {
@@ -248,19 +266,24 @@ impl Hub {
 /// Wakes every window.
 fn wake(wakers: &Wakers) {
     if let Ok(wakers) = wakers.lock() {
-        for wake in wakers.iter() {
+        for (_, wake) in wakers.iter() {
             wake();
         }
     }
 }
 
 /// Lets a window be woken when the operations or the clipboard change.
-pub fn register(waker: rune::Waker) {
-    with(|hub| {
+/// Dropping the returned guard removes the waker when the window closes.
+pub fn register(waker: rune::Waker) -> WakerGuard {
+    static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let wakers = with(|hub| {
         if let Ok(mut wakers) = hub.wakers.lock() {
-            wakers.push(waker);
+            wakers.push((id, waker));
         }
+        Arc::clone(&hub.wakers)
     });
+    WakerGuard { id, wakers }
 }
 
 /// Takes the engine's events, the workers' answers and the timers that are
@@ -370,6 +393,16 @@ fn forward(events: flume::Receiver<OpEvent>, into: flume::Sender<OpEvent>, waker
     if let Err(error) = forwarded {
         eprintln!("rustphin: the operations' events cannot be followed: {error}");
     }
+}
+
+/// Fast check whether any entries are currently cut, so visible rows skip
+/// constructing a `PathBuf` on every frame when the clipboard has no cut items.
+pub fn has_cut() -> bool {
+    HUB.with(|hub| {
+        hub.try_borrow()
+            .ok()
+            .is_some_and(|hub| hub.as_ref().is_some_and(|hub| hub.board.has_cut()))
+    })
 }
 
 /// Whether `path` was cut and is waiting to be pasted somewhere.

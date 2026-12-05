@@ -115,6 +115,9 @@ pub struct Ui {
     pub(crate) size_seen: std::cell::Cell<Option<[f32; 2]>>,
     /// The start window keeps the open tabs between runs.
     session: Option<crate::session::Keeper>,
+    /// Unregisters this window's wakers when closed (D-031).
+    _hub_guard: Option<crate::hub::WakerGuard>,
+    _prefs_guard: Option<crate::prefs::WatchGuard>,
 }
 
 impl Ui {
@@ -224,6 +227,8 @@ impl Ui {
             place_icon: None,
             close_asked: None,
             close_now: false,
+            _hub_guard: None,
+            _prefs_guard: None,
         };
         ui.follow_desktop();
         ui
@@ -336,8 +341,8 @@ pub fn setup(s: &mut Ui, waker: Waker) {
     let poster = s.poster();
     crate::places::start(s, &poster);
     s.icons = Some(crate::types::Icons::new(waker.clone()));
-    crate::hub::register(waker.clone());
-    crate::prefs::watch(waker.clone());
+    s._hub_guard = Some(crate::hub::register(waker.clone()));
+    s._prefs_guard = Some(crate::prefs::watch(waker.clone()));
     s.tabs.start(waker);
     // Restored remote tabs wait for their mounts.
     for (at, address) in s.tabs.waiting_remote() {
@@ -554,7 +559,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         if operation_ended {
             pane.recount_folders();
         }
-        moved |= pane.location() != before;
+        moved |= pane.location_path() != before.as_deref();
         if let Some(folder) = pane.take_visit()
             && s.history
         {
@@ -585,7 +590,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     }
     let title = s
         .pane()
-        .location()
+        .location_path()
         .map(|path| match path.file_name() {
             Some(name) => name.to_string_lossy().into_owned(),
             None => path.to_string_lossy().into_owned(),
@@ -593,8 +598,9 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         .unwrap_or_else(|| "Rustphin".to_owned());
     // As administrator, a folder that is not root's own says so (read off
     // the UI thread, as the Qt pane does).
-    let shown = s.pane().location().filter(|_| admin);
-    if shown.as_ref() != s.owner.as_ref().map(|(path, _)| path) {
+    let shown = s.pane().location_path().filter(|_| admin);
+    if shown != s.owner.as_ref().map(|(path, _)| path.as_path()) {
+        let shown = shown.map(std::path::Path::to_path_buf);
         s.owner = shown.clone().map(|path| (path, None));
         if let Some(path) = shown {
             s.poster().spawn(
