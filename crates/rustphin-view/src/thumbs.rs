@@ -9,8 +9,11 @@ use std::{
 
 use rustphin_platform::thumbnails::{ThumbSize, Thumbnail, ThumbnailCache, Thumbnailer};
 
-/// Threads making thumbnails for one pane.
-const WORKERS: usize = 2;
+/// Threads making thumbnails for one pane: scale modestly with available cores
+/// so image folders decode faster without oversubscribing background work.
+fn worker_count() -> usize {
+    std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(2, 4))
+}
 /// Thumbnail answers remembered before the oldest are thrown away.
 const MAX_KNOWN: usize = 8192;
 
@@ -49,7 +52,7 @@ impl Thumbs {
     /// when the user has no cache folder.
     pub fn start(&mut self) -> Option<flume::Receiver<Thumbnail>> {
         let cache = ThumbnailCache::for_user()?;
-        let (thumbnailer, results) = Thumbnailer::start(cache, WORKERS);
+        let (thumbnailer, results) = Thumbnailer::start(cache, worker_count());
         thumbnailer.set_limit(self.limit);
         self.thumbnailer = Some(thumbnailer);
         Some(results)

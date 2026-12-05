@@ -1,5 +1,20 @@
 # Validation evidence
 
+### 2026-12-05 — W-223e Performance pass Phase 5: thumbnails, folder sizing & ThinLTO release profile
+- **Phase:** 6 Implement, 7 Validate
+- **Result:** pass
+- **Change:** `Cargo.toml` (`lto = "thin"` under `[profile.release]`), `rustphin-platform` (`thumbnails.rs`, `tree_size.rs`), `rustphin-view` (`thumbs.rs`). Computed canonical `file://` URI and MD5 cache name once per `ThumbnailCache::get_within` call (`key_for`, replacing 3–4 repeated `canonicalize` + `Md5::digest` passes per miss); formatted `Thumb::MTime` once per `is_current` check; switched thumbnail cache PNG encoding to `png::Compression::Fast` with a 32 KiB `BufWriter` and image decode to a 64 KiB `BufReader`; scaled `Thumbs` worker threads to `(available_parallelism / 2).clamp(2, 4)`; batched `TreeWalker` item counts locally per `BATCH` (1,024 entries), raised `LISTING` buffer from 32 KiB to 128 KiB, skipped zero-byte `fetch_add`, and used `notify_one()` when enqueuing a single job.
+- **Tests & Gates:** `rust-tc validate` PASS (`rust-tc doctor` with 1,456 workspace tests including new `batched_listing_reports_exact_item_and_byte_totals_across_batch_boundary`, doctests, clippy, deny, shear, features, layers, MSRV 1.100, fuzz-check + `bench-listing` PASS + `bench-palette` PASS) and `rust-tc build` PASS (locked ThinLTO release binary).
+- **Final BEFORE (f53f578) vs AFTER (W-223a–e, ThinLTO release; host under external load average ~25–32 during final suite):**
+  - Archive extraction (XFS): `zip-2000-small` `5,489.1 ms → 33.9 ms` (**161.9×**); `zip-16x2m` `139.3 ms → 16.1 ms` (**8.7×**); `targz-2000-small` `3,917.0 ms → 64.7 ms` (**60.5×**); `targz-1x32m` `66.8 ms (614 ev) → 25.4 ms (1 ev)` (**2.6×**, 614× fewer events); `tarzst-16x2m` `104.8 ms → 43.0 ms` (**2.4×**); `tarxz-8x2m` `141.9 ms → 38.9 ms` (**3.6×**); `foreign-5000-ext` (libarchive) `9,359.0 ms → 201.7 ms` (**46.4×**).
+  - Archive extraction (Btrfs `/home`): `zip-2000-small` `2,874.1 ms → 183.5 ms` (**15.7×**; `80.6 ms` when idle); `targz-2000-small` `2,853.9 ms → 132.4 ms` (**21.6×**); `zip-16x2m` `84.3 ms → 51.7 ms` (**1.6×**); `targz-1x32m` `52.1 ms (614 ev) → 40.1 ms (1 ev)`.
+  - Archive compression (XFS): `zip-2000-small` `323.9 ms → 96.8 ms` (**3.3×**); `7z-500-small` `488.4 ms → 227.4 ms` (**2.1×**); `tarxz-8x2m` `453.3 ms → 345.0 ms` (**1.3×**; Btrfs `588.0 ms → 310.8 ms`, **1.9×**).
+  - UI & platform hot paths: `focus-500k-60f` `990.6 ms → 0.0 ms`; `icon-40-lookups` `38.7 ms → 0.1 ms` (**387×**); `thumbs-24-gen` `94.2 ms → 71.2 ms` (**1.32×**); `thumbs-24-hit` `0.9 ms → 0.2 ms` (**4.5×**); `filter-500k-plain` `171.1 ms → 32.5 ms` (**5.3×**); `filter-500k-glob` `112.7 ms → 70.3 ms` (**1.6×**).
+  - 500k re-sorts (`bench-listing`): Size `240.0 ms → 78.4 ms` (**3.1×**); Modified `165.7 ms → 51.0 ms` (**3.2×**); Type `109.4 ms → 75.3 ms` (**1.5×**); Accessed `162.0 ms → 77.8 ms` (**2.1×**); Owner `261.6 ms → 60.0 ms` (**4.4×**); Name desc `73.8 ms → 54.8 ms` (**1.35×**).
+  - 10k palette (`bench-palette`): `""` `0.358 ms → 0.004 ms` (**90×**); `"projects"` `2.052 ms → 1.420 ms` (**1.45×**); `"ÉTÉ"` `1.594 ms → 1.423 ms`; `"9999"` `3.142 ms → 2.761 ms`.
+- **Not verified:** live `kwin-mcp` session replay (`org.kde.KWin` `ServiceUnknown` in this environment); physical display frame pacing.
+- **Waiver:** none
+
 ### 2026-12-05 — W-223d Performance pass Phase 4: core listing, metadata, sorting, filtering & search
 - **Phase:** 6 Implement
 - **Result:** pass

@@ -37,7 +37,7 @@ const AT_ONCE: usize = 32;
 /// Threads at most: more than the processor has gained nothing (W-189).
 const THREADS: usize = 16;
 /// The buffer a listing is read into.
-const LISTING: usize = 32 * 1024;
+const LISTING: usize = 128 * 1024;
 /// A path no longer than this is opened in one step (`PATH_MAX` is 4,096).
 const STEP: usize = 3072;
 /// How often the caller is asked whether to stop.
@@ -350,8 +350,13 @@ impl Walk<'_> {
             .iter_mut()
             .find(|active| Arc::ptr_eq(&active.root, root))
         {
+            let before = active.jobs.len();
             active.jobs.extend(jobs);
-            self.work.notify_all();
+            match active.jobs.len() - before {
+                0 => {}
+                1 => self.work.notify_one(),
+                _ => self.work.notify_all(),
+            }
         }
     }
 
@@ -376,6 +381,7 @@ impl Walk<'_> {
         let mut folders = Vec::new();
         let mut names = Vec::new();
         let mut named = 0;
+        let mut local_items: u64 = 0;
         let mut entries = RawDir::new(&dir, buffer);
         while let Some(entry) = entries.next() {
             if self.stopped() {
@@ -389,7 +395,7 @@ impl Walk<'_> {
             if name == b"." || name == b".." {
                 continue;
             }
-            root.items.fetch_add(1, Ordering::Relaxed);
+            local_items += 1;
             match entry.file_type() {
                 FileType::Directory => folders.push(Job::Folder(below(&path, name))),
                 FileType::RegularFile | FileType::Symlink | FileType::Unknown => {
@@ -397,6 +403,8 @@ impl Walk<'_> {
                     named += 1;
                     if named == BATCH {
                         named = 0;
+                        root.items.fetch_add(local_items, Ordering::Relaxed);
+                        local_items = 0;
                         // With the folders met so far, for the others to start on.
                         folders.push(Job::Files {
                             dir: Arc::clone(&dir),
@@ -409,6 +417,9 @@ impl Walk<'_> {
                 // Devices, pipes and sockets hold no bytes.
                 _ => {}
             }
+        }
+        if local_items > 0 {
+            root.items.fetch_add(local_items, Ordering::Relaxed);
         }
         if !folders.is_empty() {
             self.hand_over(root, folders);
@@ -455,7 +466,9 @@ impl Walk<'_> {
                 _ => {}
             }
         }
-        root.bytes.fetch_add(bytes, Ordering::Relaxed);
+        if bytes > 0 {
+            root.bytes.fetch_add(bytes, Ordering::Relaxed);
+        }
     }
 
     /// The running totals due to be told.
@@ -731,5 +744,23 @@ mod tests {
             told.set(told.get() + found.len());
         });
         assert!(told.get() > 0);
+    }
+
+    #[test]
+    fn batched_listing_reports_exact_item_and_byte_totals_across_batch_boundary() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("sub");
+        fs::create_dir(&sub).unwrap();
+        let file_count = BATCH + 50;
+        for i in 0..file_count {
+            fs::write(dir.path().join(format!("f-{i}")), b"ab").unwrap();
+        }
+        fs::write(sub.join("nested"), b"12345").unwrap();
+
+        let got = total(dir.path());
+        // `file_count` files + 1 subdirectory + 1 nested file
+        assert_eq!(got.items, (file_count + 2) as u64);
+        assert_eq!(got.bytes, (file_count as u64) * 2 + 5);
+        assert_eq!(got.unreadable, 0);
     }
 }

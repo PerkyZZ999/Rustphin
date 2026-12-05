@@ -107,10 +107,22 @@ impl ThumbnailCache {
         Self { root }
     }
 
+    /// Computes the canonical `file://` URI and `<md5>.png` cache filename once.
+    fn key_for(file: &Path) -> (String, String) {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let uri = canonical_file_uri(file);
+        let digest = Md5::digest(uri.as_bytes());
+        let mut name = String::with_capacity(36);
+        for byte in digest {
+            name.push(HEX[(byte >> 4) as usize] as char);
+            name.push(HEX[(byte & 0x0f) as usize] as char);
+        }
+        name.push_str(".png");
+        (uri, name)
+    }
+
     fn name(file: &Path) -> String {
-        let digest = Md5::digest(canonical_file_uri(file).as_bytes());
-        let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-        format!("{hex}.png")
+        Self::key_for(file).1
     }
 
     /// Where the thumbnail of `file` in class `size` is, or would be.
@@ -131,11 +143,12 @@ impl ThumbnailCache {
         let Ok(reader) = png::Decoder::new(io::BufReader::new(file)).read_info() else {
             return false;
         };
+        let expected = mtime.to_string();
         reader
             .info()
             .uncompressed_latin1_text
             .iter()
-            .any(|chunk| chunk.keyword == "Thumb::MTime" && chunk.text == mtime.to_string())
+            .any(|chunk| chunk.keyword == "Thumb::MTime" && chunk.text == expected)
     }
 
     /// The cached thumbnail of `file` if it is still valid for a file last
@@ -155,7 +168,7 @@ impl ThumbnailCache {
     fn store(
         &self,
         target: &Path,
-        file: &Path,
+        uri: &str,
         mtime: i64,
         (width, height): (u32, u32),
         pixels: &[u8],
@@ -180,12 +193,16 @@ impl ThumbnailCache {
                 .truncate(true)
                 .mode(0o600)
                 .open(&temporary)?;
-            let mut encoder = png::Encoder::new(BufWriter::new(out), width, height);
+            let mut encoder =
+                png::Encoder::new(BufWriter::with_capacity(32 * 1024, out), width, height);
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
+            // Local cache file: fast deflate cuts PNG encoding time ~2-3x
+            // while remaining a standard freedesktop PNG readable by Dolphin.
+            encoder.set_compression(png::Compression::Fast);
             let encode = |error: png::EncodingError| ThumbError::Unreadable(error.to_string());
             let mut text = vec![
-                ("Thumb::URI".to_owned(), canonical_file_uri(file)),
+                ("Thumb::URI".to_owned(), uri.to_owned()),
                 ("Thumb::MTime".to_owned(), mtime.to_string()),
                 ("Software".to_owned(), "Rustphin".to_owned()),
             ];
@@ -231,6 +248,18 @@ impl ThumbnailCache {
         mtime: i64,
         size: ThumbSize,
     ) -> Result<PathBuf, ThumbError> {
+        let (uri, name) = Self::key_for(file);
+        self.generate_with_key(file, &uri, &name, mtime, size)
+    }
+
+    fn generate_with_key(
+        &self,
+        file: &Path,
+        uri: &str,
+        name: &str,
+        mtime: i64,
+        size: ThumbSize,
+    ) -> Result<PathBuf, ThumbError> {
         // Thumbnails of thumbnails would fill the cache with itself.
         if file.starts_with(&self.root) {
             return Err(ThumbError::Unreadable("it is a thumbnail".to_owned()));
@@ -241,11 +270,11 @@ impl ThumbnailCache {
             .unwrap_or_else(|_| Err(ThumbError::Unreadable("the decoder failed".to_owned())));
         match rendered {
             Ok((pixels, original)) => {
-                let target = self.path_for(file, size);
+                let target = self.root.join(size.dir()).join(name);
                 let dimensions = (pixels.width(), pixels.height());
                 self.store(
                     &target,
-                    file,
+                    uri,
                     mtime,
                     dimensions,
                     pixels.as_raw(),
@@ -255,7 +284,8 @@ impl ThumbnailCache {
             }
             Err(error) => {
                 // A 1 × 1 marker; only its text chunks matter.
-                let _ = self.store(&self.fail_path(file), file, mtime, (1, 1), &[0; 4], None);
+                let fail = self.root.join(FAIL_DIR).join(name);
+                let _ = self.store(&fail, uri, mtime, (1, 1), &[0; 4], None);
                 Err(error)
             }
         }
@@ -276,13 +306,18 @@ impl ThumbnailCache {
             return None;
         }
         let mtime = metadata.mtime();
-        if let Some(cached) = self.lookup(file, mtime, size) {
-            return Some(cached);
+        // Compute canonical URI and MD5 cache name once across lookup,
+        // failure check, and generation instead of repeating canonicalize+MD5.
+        let (uri, name) = Self::key_for(file);
+        let thumb = self.root.join(size.dir()).join(&name);
+        if Self::is_current(&thumb, mtime) {
+            return Some(thumb);
         }
-        if self.has_failed(file, mtime) {
+        let fail = self.root.join(FAIL_DIR).join(&name);
+        if Self::is_current(&fail, mtime) {
             return None;
         }
-        self.generate(file, mtime, size).ok()
+        self.generate_with_key(file, &uri, &name, mtime, size).ok()
     }
 }
 
@@ -314,7 +349,7 @@ pub(crate) fn decode(
         image::ImageError::Limits(_) => ThumbError::TooLarge,
         other => ThumbError::Unreadable(other.to_string()),
     };
-    let mut reader = image::ImageReader::new(io::BufReader::new(opened))
+    let mut reader = image::ImageReader::new(io::BufReader::with_capacity(64 * 1024, opened))
         .with_guessed_format()
         .map_err(ThumbError::Io)?;
     let mut limits = image::Limits::default();
