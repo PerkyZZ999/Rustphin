@@ -119,7 +119,7 @@ struct Reader<'s> {
 }
 
 /// Bytes libarchive reads at a time.
-const BUFFER: usize = 64 * 1024;
+const BUFFER: usize = 256 * 1024;
 
 impl<'s> Reader<'s> {
     /// Opens `source` with every filter libarchive has and the archive
@@ -463,15 +463,62 @@ pub fn read_entries(
     visit: Visit<'_>,
 ) -> Result<(), ReadError> {
     let reader = Reader::open(source, password)?;
+    stream_entries(&reader, None, name, password, visit)
+}
+
+/// Probes and reads `source` in a single libarchive open pass. Returns
+/// `Ok(None)` when libarchive handled the archive, or `Ok(Some(reason))` when
+/// libarchive cannot read it (unknown format or encrypted) so the caller can
+/// fall back to 7-Zip/unrar without having opened the archive twice.
+pub fn try_read_entries(
+    name: &[u8],
+    source: Box<dyn ReadSeek>,
+    password: Option<&str>,
+    visit: Visit<'_>,
+) -> Result<Option<String>, ReadError> {
+    let reader = match Reader::open(source, password) {
+        Ok(reader) => reader,
+        Err(ReadError::Io(error)) => return Err(ReadError::Io(error)),
+        Err(error) => return Ok(Some(describe(&error))),
+    };
+    let first = match reader.next(password) {
+        Ok(Some(entry)) => {
+            // SAFETY: `entry` is the reader's current entry.
+            let encrypted = unsafe { ffi::archive_entry_is_encrypted(entry.as_ptr()) } != 0;
+            if encrypted {
+                // Among the formats that reach here, libarchive decrypts
+                // none: ZIP, the one it can, Rustphin reads itself.
+                return Ok(Some("it is encrypted".to_owned()));
+            }
+            entry
+        }
+        Ok(None) => return Ok(None),
+        Err(ReadError::Io(error)) => return Err(ReadError::Io(error)),
+        Err(error) => return Ok(Some(describe(&error))),
+    };
+    stream_entries(&reader, Some(first), name, password, visit)?;
+    Ok(None)
+}
+
+fn stream_entries(
+    reader: &Reader<'_>,
+    mut pending: Option<NonNull<ffi::Entry>>,
+    name: &[u8],
+    password: Option<&str>,
+    visit: Visit<'_>,
+) -> Result<(), ReadError> {
     let failed = Cell::new(None);
-    while let Some(entry) = reader.next(password)? {
+    while let Some(entry) = match pending.take() {
+        Some(first) => Some(first),
+        None => reader.next(password)?,
+    } {
         let header = header_of(entry, name, reader.is_raw())?;
         // A disc image lists its own root as ".": nothing to make.
         if header.kind == Kind::Directory && matches!(header.name.as_slice(), b"." | b"./") {
             continue;
         }
         let mut content = Content {
-            reader: &reader,
+            reader,
             failed: &failed,
         };
         match visit(&header, &mut content) {

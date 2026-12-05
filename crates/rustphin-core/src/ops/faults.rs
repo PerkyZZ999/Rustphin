@@ -319,6 +319,21 @@ impl Fs for FaultFs {
         crate::fs::set_attributes_with_sync(path, info, || self.directory_sync_step())
     }
 
+    fn set_dir_attributes_unsynced(
+        &self,
+        path: &Path,
+        mode: u32,
+        modified_ns: Option<i128>,
+    ) -> io::Result<()> {
+        self.plain_step()?;
+        RealFs.set_dir_attributes_unsynced(path, mode, modified_ns)
+    }
+
+    fn sync_filesystem(&self, path: &Path) -> io::Result<()> {
+        self.directory_sync_step()?;
+        RealFs.sync_filesystem(path)
+    }
+
     fn open_read(&self, path: &Path) -> io::Result<Box<dyn crate::fs::ReadSeek>> {
         self.alive()?;
         let file = RealFs.open_read(path)?;

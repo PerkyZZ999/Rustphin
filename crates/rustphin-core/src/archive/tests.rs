@@ -496,3 +496,65 @@ fn without_a_foreign_reader_a_foreign_archive_is_refused_unread() {
     assert_eq!(visited, 0);
     assert!(!NoForeignReader.reads_any());
 }
+
+#[test]
+fn seek_buf_reader_serves_in_window_start_seeks_without_rereading() {
+    use std::io::SeekFrom;
+
+    struct CountingCursor {
+        inner: Cursor<Vec<u8>>,
+        reads: usize,
+        seeks: usize,
+    }
+
+    impl Read for CountingCursor {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.reads += 1;
+            self.inner.read(buf)
+        }
+    }
+
+    impl Seek for CountingCursor {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            self.seeks += 1;
+            self.inner.seek(pos)
+        }
+    }
+
+    let data: Vec<u8> = (0..12_000).map(|i| (i % 251) as u8).collect();
+    let mut reader = SeekBufReader::with_capacity(
+        4096,
+        CountingCursor {
+            inner: Cursor::new(data.clone()),
+            reads: 0,
+            seeks: 0,
+        },
+    );
+
+    // Read a slice near the start, then seek forward and backward inside the
+    // 4 KiB window: only a single underlying read should occur.
+    let mut chunk = [0u8; 32];
+    reader.read_exact(&mut chunk).unwrap();
+    assert_eq!(&chunk, &data[0..32]);
+
+    reader.seek(SeekFrom::Start(2000)).unwrap();
+    reader.read_exact(&mut chunk).unwrap();
+    assert_eq!(&chunk, &data[2000..2032]);
+
+    reader.seek(SeekFrom::Start(500)).unwrap();
+    reader.read_exact(&mut chunk).unwrap();
+    assert_eq!(&chunk, &data[500..532]);
+    assert_eq!(reader.inner.reads, 1);
+
+    // SeekFrom::End resolves length and reads tail accurately.
+    reader.seek(SeekFrom::End(-64)).unwrap();
+    let mut tail = [0u8; 64];
+    reader.read_exact(&mut tail).unwrap();
+    assert_eq!(&tail, &data[data.len() - 64..]);
+
+    // Large read exceeding buffer capacity bypasses the buffer cleanly.
+    reader.seek(SeekFrom::Start(100)).unwrap();
+    let mut big = vec![0u8; 5000];
+    reader.read_exact(&mut big).unwrap();
+    assert_eq!(&big, &data[100..5100]);
+}

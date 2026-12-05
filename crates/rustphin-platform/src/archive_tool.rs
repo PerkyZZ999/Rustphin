@@ -31,7 +31,7 @@ use rustphin_core::{
     archive::{ForeignReader, Header, Kind, ReadError, Visit},
 };
 
-use crate::libarchive::{self, Probe};
+use crate::libarchive;
 
 /// An installed extraction tool.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,16 +171,15 @@ impl ForeignReader for ForeignArchives {
     fn read_entries(
         &self,
         path: &Path,
-        mut source: Box<dyn ReadSeek>,
+        source: Box<dyn ReadSeek>,
         password: Option<&str>,
         visit: Visit<'_>,
     ) -> Result<(), ReadError> {
         let name = path.file_name().map(OsStr::as_bytes).unwrap_or_default();
-        let reason = match libarchive::probe(&mut *source)? {
-            Probe::Readable => return libarchive::read_entries(name, source, password, visit),
-            Probe::Unreadable(reason) => reason,
+        let reason = match libarchive::try_read_entries(name, source, password, visit)? {
+            None => return Ok(()),
+            Some(reason) => reason,
         };
-        drop(source);
         let (tool, work) = match &self.fallback {
             Fallback::Installed => (
                 find(std::env::var_os("PATH").as_deref()),

@@ -7,7 +7,7 @@
 - **Current phase:** 6 (Implement) for v0.2.0 "Daily driver", Slice S13 — v0.1.0 released 2026-11-15 (tag `v0.1.0`, GitHub release); S1–S10 and S12 done, S11's remaining checks moved into v0.2.0 (D-040); the interface is RUNE since W-173i (2026-11-21, D-042), after Qt 6 and QML through cxx-qt from W-114i (D-034)
 - **Status:** active — 2026-11-22: the rest of the motion plan (W-177), undo of what can be undone (W-178), W-176 follow-ups, the PKGBUILD (W-179), the S15/S16 plans approved (D-044; W-180, W-181), tests isolated from the real home (W-182), S15 service menus (W-180) and S16 quick preview (W-181) built, with one R-023 criterion open on W-185. 2026-11-21: the interface moved to RUNE (W-173, D-042; switched at W-173i, the last Qt version is commit 30215e8). Earlier: Slice S12 done: W-147 charcoal colours, W-148 drive cards, W-149 transfer details (2026-11-14), W-146 UI completion, W-117 Qt leftovers and W-146f KWin's window menu on the title bar (2026-11-15); W-115 memory on reload, W-076t keyboard pass, W-152 separators in the places panel, W-153 drive Properties, W-154 Settings and Command palette buttons, W-155 Settings restyled after the maintainer's mockup, W-156 toolbar order, centred rows and tooltips below, W-157 Settings window, W-158 every Settings option working, W-159 drives in three styles, W-160 the window keeps its size (2026-11-15); v0.2.0 planned (D-040); v0.1.0 released: W-161 rename works again, W-162 documents, W-163 public README, W-164 tag and GitHub release (2026-11-15)
 - **MVP success signal:** author uses Rustphin instead of Dolphin as default for two consecutive weeks; a 500,000-entry directory opens, sorts and scrolls without visible stalls (agreed 2026-10-12)
-- **Last updated:** 2026-11-27
+- **Last updated:** 2026-12-05
 
 ## Authority boundaries
 - Agent may decide: stack-local, reversible implementation details consistent with locked decisions; document structure; disposable spike code; installing a committed build that passed doctor as the maintainer's trial build, quitting their idle Rustphin for it (the maintainer's standing instruction, 2026-11-22).
@@ -15,7 +15,7 @@
 
 ## Current evidence
 - Latest passed gate: 5 Architecture (2026-10-12)
-- Latest validation entry: VALIDATION.md, 2026-12-03 — trial build of 877523d installed
+- Latest validation entry: VALIDATION.md, 2026-12-05 — W-223a Phase 1 archive fast wins
 - Acceptance: ACCEPTANCE.md lists every open criterion and who can close it (re-mapped 2026-11-14 for the Qt interface; since W-173i its interface rows need a replay on RUNE).
 
 ## Open loops

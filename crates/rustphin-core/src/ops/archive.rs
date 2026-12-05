@@ -18,7 +18,7 @@ use std::{
     cell::Cell,
     collections::HashSet,
     ffi::OsStr,
-    io::{self, Read, Write as _},
+    io::{self, BufWriter, Read, Write as _},
     ops::ControlFlow,
     os::unix::ffi::OsStrExt as _,
     path::{Path, PathBuf},
@@ -47,7 +47,9 @@ pub enum Layout {
 const PASSWORD_TRIES: u32 = 3;
 /// Bytes copied per step while extracting; progress and Stop are checked
 /// once per step.
-const CHUNK: usize = 64 * 1024;
+const CHUNK: usize = 128 * 1024;
+/// Buffer size for archive compression reads and writes.
+const IO_BUFFER: usize = 256 * 1024;
 /// Errors that stop an extraction rather than leave one entry out: the
 /// disk or the quota is full.
 const FULL: [i32; 2] = [28, 122];
@@ -163,6 +165,9 @@ impl Engine<'_> {
         };
         let completed = self.publish(archive, &temp, into, layout, tops.len())?;
         if completed && trash_archive && self.skipped.is_empty() {
+            // Entries were staged without per-file fsync; make the filesystem
+            // durable once before moving the original archive to the trash.
+            let _ = self.fs.sync_filesystem(into);
             match self.trash.trash(archive) {
                 Ok(item) => self.changes.push(Change::Trashed { item }),
                 Err(error) => self.skipped.push(Skipped {
@@ -196,6 +201,8 @@ impl Engine<'_> {
         let short = Cell::new(None);
         let stopped = Cell::new(false);
         let mut made: HashSet<PathBuf> = HashSet::new();
+        let mut last_parent = PathBuf::new();
+        let mut buffer = vec![0u8; CHUNK];
         let mut tops: HashSet<Vec<u8>> = HashSet::new();
         let mut folders: Vec<(PathBuf, Option<u32>, Option<i64>)> = Vec::new();
         let read = archive::read_entries(
@@ -223,19 +230,44 @@ impl Engine<'_> {
                     stopped.set(true);
                     return Ok(ControlFlow::Break(()));
                 }
-                // The layout follows the archive, not what could be written.
-                if let Ok(relative) = archive::entry_path(&header.name)
-                    && let Some(top) = relative.components().next()
-                {
-                    tops.insert(top.as_os_str().as_bytes().to_vec());
-                }
-                match self.unpack_entry(archive, temp, header, content, &mut made, &mut folders) {
-                    Ok(()) => {}
-                    Err(error) if archive::is_stopped(&error) => {
-                        stopped.set(true);
-                        return Ok(ControlFlow::Break(()));
+                let relative = match archive::entry_path(&header.name) {
+                    Ok(relative) => {
+                        // The layout follows the archive, not what could be written.
+                        if let Some(top) = relative.components().next() {
+                            let bytes = top.as_os_str().as_bytes();
+                            if !tops.contains(bytes) {
+                                tops.insert(bytes.to_vec());
+                            }
+                        }
+                        Some(relative)
                     }
-                    Err(error) => return Err(error),
+                    Err(reason) => {
+                        self.skipped.push(Skipped {
+                            path: archive.join(OsStr::from_bytes(&header.name)),
+                            reason: format!("it was left out because {reason}"),
+                        });
+                        None
+                    }
+                };
+                if let Some(relative) = relative {
+                    match self.unpack_entry(
+                        archive,
+                        temp,
+                        &relative,
+                        header,
+                        content,
+                        &mut made,
+                        &mut last_parent,
+                        &mut buffer,
+                        &mut folders,
+                    ) {
+                        Ok(()) => {}
+                        Err(error) if archive::is_stopped(&error) => {
+                            stopped.set(true);
+                            return Ok(ControlFlow::Break(()));
+                        }
+                        Err(error) => return Err(error),
+                    }
                 }
                 self.finished(1);
                 Ok(ControlFlow::Continue(()))
@@ -254,53 +286,50 @@ impl Engine<'_> {
         // contents changed them. Deepest first.
         for (path, mode, modified) in folders.into_iter().rev() {
             let mode = (mode.unwrap_or(0o755) & 0o777) | 0o700;
-            if let Ok(info) = self.fs.info(&path) {
-                let _ = self.fs.set_attributes(
-                    &path,
-                    &FileInfo {
-                        mode,
-                        modified_ns: modified.map_or(info.modified_ns, |seconds| {
-                            i128::from(seconds) * 1_000_000_000
-                        }),
-                        ..info
-                    },
-                );
-            }
+            let modified_ns = modified.map(|seconds| i128::from(seconds) * 1_000_000_000);
+            let _ = self
+                .fs
+                .set_dir_attributes_unsynced(&path, mode, modified_ns);
         }
         Unpacked::Done(tops)
     }
 
     /// Writes one entry under `temp`. Errors that concern only this entry
     /// leave it out with a reason; a full disk and Stop end the extraction.
+    #[allow(clippy::too_many_arguments)]
     fn unpack_entry(
         &mut self,
         archive: &Path,
         temp: &Path,
+        relative: &Path,
         header: &archive::Header,
         content: &mut dyn Read,
         made: &mut HashSet<PathBuf>,
+        last_parent: &mut PathBuf,
+        buffer: &mut [u8],
         folders: &mut Vec<(PathBuf, Option<u32>, Option<i64>)>,
     ) -> io::Result<()> {
         let shown = archive.join(OsStr::from_bytes(&header.name));
-        let relative = match archive::entry_path(&header.name) {
-            Ok(relative) => relative,
-            Err(reason) => {
-                self.skipped.push(Skipped {
-                    path: shown,
-                    reason: format!("it was left out because {reason}"),
-                });
-                return Ok(());
-            }
-        };
         self.progress.current = shown.clone();
-        let path = temp.join(&relative);
+        let path = temp.join(relative);
         let written = match &header.kind {
-            Kind::Directory => self.make_folders(temp, &relative, made).map(|()| {
-                folders.push((path, header.mode, header.modified));
-            }),
-            Kind::File => self.unpack_file(temp, &relative, header, content, made),
-            Kind::Link(target) if archive::link_stays_inside(&relative, target) => self
-                .make_parents(temp, &relative, made)
+            Kind::Directory => self
+                .make_folders(temp, relative, made, last_parent)
+                .map(|()| {
+                    folders.push((path, header.mode, header.modified));
+                }),
+            Kind::File => self.unpack_file(
+                temp,
+                relative,
+                &path,
+                header,
+                content,
+                made,
+                last_parent,
+                buffer,
+            ),
+            Kind::Link(target) if archive::link_stays_inside(relative, target) => self
+                .make_parents(temp, relative, made, last_parent)
                 .and_then(|()| self.fs.symlink(Path::new(OsStr::from_bytes(target)), &path)),
             Kind::Link(_) => {
                 self.skipped.push(Skipped {
@@ -343,7 +372,11 @@ impl Engine<'_> {
         temp: &Path,
         relative: &Path,
         made: &mut HashSet<PathBuf>,
+        last_parent: &mut PathBuf,
     ) -> io::Result<()> {
+        if last_parent.as_path() == relative {
+            return Ok(());
+        }
         let mut path = temp.to_path_buf();
         for part in relative.components() {
             path.push(part);
@@ -366,6 +399,8 @@ impl Engine<'_> {
             }
             made.insert(path.clone());
         }
+        last_parent.clear();
+        last_parent.push(relative);
         Ok(())
     }
 
@@ -375,42 +410,50 @@ impl Engine<'_> {
         temp: &Path,
         relative: &Path,
         made: &mut HashSet<PathBuf>,
+        last_parent: &mut PathBuf,
     ) -> io::Result<()> {
         match relative
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
         {
-            Some(parent) => self.make_folders(temp, parent, made),
+            Some(parent) => self.make_folders(temp, parent, made, last_parent),
             None => Ok(()),
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn unpack_file(
         &mut self,
         temp: &Path,
         relative: &Path,
+        path: &Path,
         header: &archive::Header,
         content: &mut dyn Read,
         made: &mut HashSet<PathBuf>,
+        last_parent: &mut PathBuf,
+        buffer: &mut [u8],
     ) -> io::Result<()> {
-        self.make_parents(temp, relative, made)?;
-        let path = temp.join(relative);
-        // An archive may hold a name twice; the later entry wins, as in tar.
-        if let Ok(existing) = self.fs.info(&path) {
-            if existing.kind == EntryKind::Directory {
-                return Err(io::Error::new(
-                    io::ErrorKind::AlreadyExists,
-                    "a folder of the same name is in the way",
-                ));
-            }
-            self.fs.remove_file(&path)?;
-        }
+        self.make_parents(temp, relative, made, last_parent)?;
         // Owner can always read and write; set-ID and sticky bits are dropped.
         let mode = (header.mode.unwrap_or(0o644) & 0o777) | 0o600;
-        let mut out = self.fs.create_new_file(&path, mode)?;
-        let mut buffer = vec![0; CHUNK];
+        // Optimistically create the file directly; only check and replace if
+        // an earlier archive entry already wrote the same name (as in tar).
+        let mut out = match self.fs.create_new_file(path, mode) {
+            Ok(out) => out,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                if self.fs.info(path)?.kind == EntryKind::Directory {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "a folder of the same name is in the way",
+                    ));
+                }
+                self.fs.remove_file(path)?;
+                self.fs.create_new_file(path, mode)?
+            }
+            Err(error) => return Err(error),
+        };
         loop {
-            let read = match content.read(&mut buffer) {
+            let read = match content.read(buffer) {
                 Ok(0) => break,
                 Ok(read) => read,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -427,13 +470,24 @@ impl Engine<'_> {
                 return Err(io::Error::other(archive::Stopped));
             }
         }
-        out.finish()?;
+        let mut fallback_mtime = None;
         if let Some(seconds) = header.modified {
-            let info = self.fs.info(&path)?;
+            let ns = i128::from(seconds) * 1_000_000_000;
+            match out.set_modified(ns) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+                    fallback_mtime = Some(ns);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        out.finish_unsynced()?;
+        if let Some(modified_ns) = fallback_mtime {
+            let info = self.fs.info(path)?;
             self.fs.set_attributes(
-                &path,
+                path,
                 &FileInfo {
-                    modified_ns: i128::from(seconds) * 1_000_000_000,
+                    modified_ns,
                     ..info
                 },
             )?;
@@ -603,17 +657,18 @@ impl Engine<'_> {
         self.controller.progress(&self.progress);
 
         let temp = parent.join(temp_name());
-        let mut out = self
+        let out = self
             .fs
             .create_new_file(&temp, 0o666)
             .map_err(io_error(&temp))?;
+        let mut buffered = BufWriter::with_capacity(IO_BUFFER, out);
         let fs = self.fs;
         let open = |path: &Path| -> io::Result<Box<dyn Read>> { Ok(fs.open_read(path)?) };
         let mut left_out: Vec<(PathBuf, &'static str)> = Vec::new();
         let written = archive::write_archive(
             format,
             level,
-            &mut out,
+            &mut buffered,
             &entries,
             &open,
             &mut |bytes| {
@@ -627,7 +682,12 @@ impl Engine<'_> {
             },
             &mut |entry, reason| left_out.push((entry.path.clone(), reason)),
         )
-        .and_then(|()| out.finish());
+        .and_then(|()| {
+            buffered
+                .into_inner()
+                .map_err(io::IntoInnerError::into_error)?
+                .finish()
+        });
         if let Err(error) = written {
             let _ = self.fs.remove_file(&temp);
             if archive::is_stopped(&error) {

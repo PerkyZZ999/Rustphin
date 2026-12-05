@@ -116,11 +116,33 @@ impl<T: io::Read + io::Seek + Send> ReadSeek for T {}
 pub trait NewFile: io::Write + io::Seek + Send {
     /// Syncs the content to the disk; the file is complete after this.
     fn finish(self: Box<Self>) -> io::Result<()>;
+
+    /// Sets the file's modification time, in nanoseconds since the Unix epoch,
+    /// while the descriptor is still open. Returns [`io::ErrorKind::Unsupported`]
+    /// when this file cannot update times directly.
+    fn set_modified(&mut self, _modified_ns: i128) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// Finishes writing without forcing an `fsync` barrier, for files staged
+    /// inside a hidden temporary folder published atomically afterwards.
+    fn finish_unsynced(self: Box<Self>) -> io::Result<()> {
+        self.finish()
+    }
 }
 
 impl NewFile for fs::File {
     fn finish(self: Box<Self>) -> io::Result<()> {
         self.sync_all()
+    }
+
+    fn set_modified(&mut self, modified_ns: i128) -> io::Result<()> {
+        let times = modification_times(modified_ns);
+        Ok(rustix::fs::futimens(&*self, &times)?)
+    }
+
+    fn finish_unsynced(self: Box<Self>) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -231,6 +253,31 @@ pub trait Fs: Send + Sync + 'static {
     /// For a directory, syncs it through a handle opened before changing modes.
     fn set_attributes(&self, _path: &Path, _info: &FileInfo) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// Sets a staged directory's permission bits and optional modification
+    /// time (nanoseconds since Unix epoch) without forcing a per-directory
+    /// `fsync` barrier.
+    fn set_dir_attributes_unsynced(
+        &self,
+        path: &Path,
+        mode: u32,
+        modified_ns: Option<i128>,
+    ) -> io::Result<()> {
+        let info = self.info(path)?;
+        self.set_attributes(
+            path,
+            &FileInfo {
+                mode,
+                modified_ns: modified_ns.unwrap_or(info.modified_ns),
+                ..info
+            },
+        )
+    }
+
+    /// Ensures staged data on the filesystem holding `path` is durable on disk.
+    fn sync_filesystem(&self, path: &Path) -> io::Result<()> {
+        self.sync_directory(path)
     }
 
     /// Opens the regular file `path` for reading, with seeking.
@@ -453,6 +500,29 @@ impl Fs for RealFs {
         set_attributes_with_sync(path, info, || Ok(()))
     }
 
+    fn set_dir_attributes_unsynced(
+        &self,
+        path: &Path,
+        mode: u32,
+        modified_ns: Option<i128>,
+    ) -> io::Result<()> {
+        let directory = open_directory(path)?;
+        directory.set_permissions(fs::Permissions::from_mode(mode))?;
+        if let Some(ns) = modified_ns {
+            let times = modification_times(ns);
+            rustix::fs::futimens(&directory, &times)?;
+        }
+        Ok(())
+    }
+
+    fn sync_filesystem(&self, path: &Path) -> io::Result<()> {
+        let directory = open_directory(path)?;
+        match rustix::fs::syncfs(&directory) {
+            Ok(()) => Ok(()),
+            Err(_) => directory.sync_all(),
+        }
+    }
+
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         fs::read(path)
     }
@@ -560,22 +630,26 @@ fn open_directory(path: &Path) -> io::Result<fs::File> {
         .open(path)
 }
 
+fn modification_times(modified_ns: i128) -> rustix::fs::Timestamps {
+    rustix::fs::Timestamps {
+        last_access: rustix::fs::Timespec {
+            tv_sec: 0,
+            tv_nsec: rustix::fs::UTIME_OMIT,
+        },
+        last_modification: rustix::fs::Timespec {
+            tv_sec: modified_ns.div_euclid(1_000_000_000) as i64,
+            tv_nsec: modified_ns.rem_euclid(1_000_000_000) as _,
+        },
+    }
+}
+
 pub(crate) fn set_attributes_with_sync(
     path: &Path,
     info: &FileInfo,
     before_sync: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
-    use rustix::fs::{AtFlags, CWD, Timespec, Timestamps, UTIME_OMIT, futimens, utimensat};
-    let times = Timestamps {
-        last_access: Timespec {
-            tv_sec: 0,
-            tv_nsec: UTIME_OMIT,
-        },
-        last_modification: Timespec {
-            tv_sec: info.modified_ns.div_euclid(1_000_000_000) as i64,
-            tv_nsec: info.modified_ns.rem_euclid(1_000_000_000) as _,
-        },
-    };
+    use rustix::fs::{AtFlags, CWD, futimens, utimensat};
+    let times = modification_times(info.modified_ns);
     if info.kind == EntryKind::Directory {
         let directory = open_directory(path)?;
         directory.set_permissions(fs::Permissions::from_mode(info.mode))?;

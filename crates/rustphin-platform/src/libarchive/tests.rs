@@ -232,6 +232,41 @@ fn the_reader_gets_the_probed_source_whole() {
 
 #[test]
 #[cfg_attr(miri, ignore)]
+fn try_read_entries_reads_in_one_pass_and_reports_unreadable_archives() {
+    let source = Cursor::new(std::fs::read(fixture("bundle.cpio")).unwrap());
+    let mut seen = Vec::new();
+    let fallback = try_read_entries(
+        b"bundle.cpio",
+        Box::new(source),
+        None,
+        &mut |header, content| {
+            let mut bytes = Vec::new();
+            content.read_to_end(&mut bytes)?;
+            seen.push((header.clone(), bytes));
+            Ok(ControlFlow::Continue(()))
+        },
+    )
+    .unwrap();
+    assert_eq!(fallback, None);
+    assert_eq!(seen, entries("bundle.cpio", None).unwrap());
+
+    let locked = Cursor::new(std::fs::read(fixture("locked.7z")).unwrap());
+    let reason = try_read_entries(b"locked.7z", Box::new(locked), None, &mut |_, _| {
+        Ok(ControlFlow::Continue(()))
+    })
+    .unwrap();
+    assert_eq!(reason.as_deref(), Some("it is encrypted"));
+
+    let plain = Cursor::new(std::fs::read(fixture("README.md")).unwrap());
+    let reason = try_read_entries(b"README.md", Box::new(plain), None, &mut |_, _| {
+        Ok(ControlFlow::Continue(()))
+    })
+    .unwrap();
+    assert!(reason.is_some());
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
 fn a_failing_source_fails_the_probe_rather_than_go_to_7_zip() {
     let bytes = std::fs::read(fixture("bundle.cpio")).unwrap();
     let mut source = Failing {

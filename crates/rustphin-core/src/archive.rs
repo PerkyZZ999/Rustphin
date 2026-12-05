@@ -8,7 +8,7 @@
 
 use std::{
     ffi::OsStr,
-    io::{self, Read, Seek, Write},
+    io::{self, BufReader, Read, Seek, Write},
     ops::ControlFlow,
     os::unix::ffi::OsStrExt as _,
     path::{Component, Path, PathBuf},
@@ -17,6 +17,146 @@ use std::{
 use jiff::tz::TimeZone;
 
 use crate::fs::ReadSeek;
+
+/// Read buffer capacity for archive codecs so they do not issue tiny syscalls
+/// against raw `fs::File` handles.
+const IO_BUFFER: usize = 256 * 1024;
+/// Buffer size for copying file payloads into new archives.
+const COPY_BUFFER: usize = 128 * 1024;
+
+/// A seek-aware buffered reader for random-access archive formats (ZIP, 7Z).
+///
+/// Unlike `std::io::BufReader`, whose `seek(SeekFrom::Start(_))` always
+/// discards the entire buffer and forces a fresh 256 KiB kernel read on every
+/// ZIP entry, this reader tracks the file offset of its buffer window and
+/// satisfies seeks inside that window in memory with zero syscalls.
+struct SeekBufReader<R> {
+    inner: R,
+    buf: Vec<u8>,
+    /// File offset corresponding to `buf[0]`.
+    buf_start: u64,
+    /// Number of valid bytes currently loaded in `buf[..buf_len]`.
+    buf_len: usize,
+    /// Current logical stream position.
+    pos: u64,
+    /// Last known cursor position of `inner`; `None` forces a seek before reading.
+    inner_pos: Option<u64>,
+    /// Known total length of the stream, cached on the first `SeekFrom::End`.
+    len: Option<u64>,
+}
+
+impl<R: Read + Seek> SeekBufReader<R> {
+    fn with_capacity(capacity: usize, mut inner: R) -> Self {
+        let pos = inner.stream_position().ok();
+        Self {
+            inner,
+            buf: vec![0u8; capacity.max(4096)],
+            buf_start: pos.unwrap_or(0),
+            buf_len: 0,
+            pos: pos.unwrap_or(0),
+            inner_pos: pos,
+            len: None,
+        }
+    }
+
+    fn sync_inner(&mut self) -> io::Result<()> {
+        if self.inner_pos != Some(self.pos) {
+            let actual = self.inner.seek(io::SeekFrom::Start(self.pos))?;
+            self.inner_pos = Some(actual);
+        }
+        Ok(())
+    }
+
+    fn refill(&mut self) -> io::Result<()> {
+        self.sync_inner()?;
+        self.buf_start = self.pos;
+        self.buf_len = 0;
+        loop {
+            match self.inner.read(&mut self.buf) {
+                Ok(n) => {
+                    self.buf_len = n;
+                    self.inner_pos = Some(self.pos.saturating_add(n as u64));
+                    return Ok(());
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    self.inner_pos = None;
+                    return Err(error);
+                }
+            }
+        }
+    }
+}
+
+impl<R: Read + Seek> Read for SeekBufReader<R> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        let buf_end = self.buf_start.saturating_add(self.buf_len as u64);
+        if self.pos < self.buf_start || self.pos >= buf_end {
+            // Bypass the buffer for reads at least as large as the buffer.
+            if out.len() >= self.buf.len() {
+                self.sync_inner()?;
+                let n = match self.inner.read(out) {
+                    Ok(n) => n,
+                    Err(error) => {
+                        self.inner_pos = None;
+                        return Err(error);
+                    }
+                };
+                self.pos = self.pos.saturating_add(n as u64);
+                self.inner_pos = Some(self.pos);
+                return Ok(n);
+            }
+            self.refill()?;
+            if self.buf_len == 0 {
+                return Ok(0);
+            }
+        }
+        let offset = (self.pos - self.buf_start) as usize;
+        let available = self.buf_len - offset;
+        let take = available.min(out.len());
+        out[..take].copy_from_slice(&self.buf[offset..offset + take]);
+        self.pos += take as u64;
+        Ok(take)
+    }
+}
+
+impl<R: Read + Seek> Seek for SeekBufReader<R> {
+    fn seek(&mut self, target: io::SeekFrom) -> io::Result<u64> {
+        let next = match target {
+            io::SeekFrom::Start(offset) => offset,
+            io::SeekFrom::Current(delta) => {
+                self.pos.checked_add_signed(delta).ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "invalid seek to a negative or overflowing position",
+                    )
+                })?
+            }
+            io::SeekFrom::End(delta) => {
+                let len = match self.len {
+                    Some(len) => len,
+                    None => {
+                        let len = self.inner.seek(io::SeekFrom::End(0))?;
+                        self.inner_pos = Some(len);
+                        self.len = Some(len);
+                        len
+                    }
+                };
+                len.checked_add_signed(delta).ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "invalid seek to a negative or overflowing position",
+                    )
+                })?
+            }
+        };
+        self.pos = next;
+        Ok(self.pos)
+    }
+}
 
 /// The archive formats Rustphin reads, and writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -338,21 +478,42 @@ pub fn read_entries(
 ) -> Result<(), ReadError> {
     match format {
         Format::Foreign => foreign.read_entries(path, source, password, visit),
-        Format::Zip => read_zip(source, password, &TimeZone::system(), totals, visit),
-        Format::SevenZ => read_seven_z(source, password, totals, visit),
-        Format::Tar => read_tar(source, visit),
-        Format::TarGz => read_tar(flate2::read::MultiGzDecoder::new(source), visit),
-        Format::TarBz2 => read_tar(bzip2::read::MultiBzDecoder::new(source), visit),
-        Format::TarXz => read_tar(lzma_rust2::XzReader::new(source, true), visit),
+        Format::Zip => read_zip(
+            SeekBufReader::with_capacity(IO_BUFFER, source),
+            password,
+            &TimeZone::system(),
+            totals,
+            visit,
+        ),
+        Format::SevenZ => read_seven_z(
+            SeekBufReader::with_capacity(IO_BUFFER, source),
+            password,
+            totals,
+            visit,
+        ),
+        Format::Tar => read_tar(BufReader::with_capacity(IO_BUFFER, source), visit),
+        Format::TarGz => read_tar(
+            flate2::bufread::MultiGzDecoder::new(BufReader::with_capacity(IO_BUFFER, source)),
+            visit,
+        ),
+        Format::TarBz2 => read_tar(
+            bzip2::bufread::MultiBzDecoder::new(BufReader::with_capacity(IO_BUFFER, source)),
+            visit,
+        ),
+        Format::TarXz => read_tar(
+            lzma_rust2::XzReader::new(BufReader::with_capacity(IO_BUFFER, source), true),
+            visit,
+        ),
         Format::TarZst => read_tar(
-            zstd::stream::read::Decoder::new(source).map_err(ReadError::Io)?,
+            zstd::stream::read::Decoder::with_buffer(BufReader::with_capacity(IO_BUFFER, source))
+                .map_err(ReadError::Io)?,
             visit,
         ),
     }
 }
 
-fn read_zip(
-    source: Box<dyn ReadSeek>,
+fn read_zip<R: Read + Seek>(
+    source: R,
     password: Option<&str>,
     zone: &TimeZone,
     totals: Totals<'_>,
@@ -360,10 +521,12 @@ fn read_zip(
 ) -> Result<(), ReadError> {
     let damaged = |error: zip::result::ZipError| ReadError::Damaged(error.to_string());
     let mut archive = zip::ZipArchive::new(source).map_err(damaged)?;
+    // Sum uncompressed sizes straight from the in-memory Central Directory
+    // without seeking to every local file header on disk.
     let mut bytes: u64 = 0;
     for index in 0..archive.len() {
-        if let Ok(file) = archive.by_index_raw(index) {
-            bytes = bytes.saturating_add(file.size());
+        if let Ok(entry) = archive.by_index_data(index) {
+            bytes = bytes.saturating_add(entry.size());
         }
     }
     if totals(archive.len() as u64, bytes).is_break() {
@@ -492,8 +655,8 @@ fn read_tar(reader: impl Read, visit: Visit<'_>) -> Result<(), ReadError> {
     Ok(())
 }
 
-fn read_seven_z(
-    source: Box<dyn ReadSeek>,
+fn read_seven_z<R: Read + Seek>(
+    source: R,
     password: Option<&str>,
     totals: Totals<'_>,
     visit: Visit<'_>,
@@ -779,6 +942,7 @@ fn write_zip<W: Write + Seek>(
         other => io::Error::other(other.to_string()),
     };
     let mut archive = zip::ZipWriter::new(out);
+    let mut buffer = vec![0u8; COPY_BUFFER];
     for entry in entries {
         let Ok(name) = std::str::from_utf8(&entry.name) else {
             left_out(entry, "ZIP archives need names that are valid text");
@@ -805,13 +969,31 @@ fn write_zip<W: Write + Seek>(
                     inner: content.take(entry.size),
                     written: &mut *written,
                 };
-                io::copy(&mut content, &mut archive)?;
+                copy_buffered(&mut content, &mut archive, &mut buffer)?;
             }
             Kind::Special => {}
         }
     }
     archive.finish().map_err(zip_error)?;
     Ok(())
+}
+
+/// Copies `reader` into `writer` using a caller-owned buffer instead of
+/// `std::io::copy`'s fixed 8 KiB stack buffer.
+fn copy_buffered(
+    reader: &mut impl Read,
+    writer: &mut impl Write,
+    buffer: &mut [u8],
+) -> io::Result<()> {
+    loop {
+        let read = match reader.read(buffer) {
+            Ok(0) => return Ok(()),
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        writer.write_all(&buffer[..read])?;
+    }
 }
 
 fn write_seven_z<W: Write + Seek>(

@@ -358,7 +358,8 @@ impl Controller for ChannelController {
         let due = self
             .last_progress
             .is_none_or(|last| now.duration_since(last) >= PROGRESS_INTERVAL);
-        if due || progress.items_done == progress.items_total {
+        let finished = progress.items_total > 0 && progress.items_done == progress.items_total;
+        if due || finished {
             self.last_progress = Some(now);
             let _ = self.events.send(OpEvent::Progress {
                 id: self.id,
@@ -727,5 +728,28 @@ mod tests {
             thread::yield_now();
         }
         assert_eq!(read(d.dst.join("a.txt")), "old");
+    }
+
+    #[test]
+    fn streaming_progress_with_unknown_total_is_throttled() {
+        let (events_tx, events_rx) = flume::unbounded();
+        let (_answers_tx, answers_rx) = flume::unbounded();
+        let mut controller = ChannelController {
+            id: OpId(1),
+            events: events_tx,
+            answers: answers_rx,
+            cancel: Arc::new(AtomicBool::new(false)),
+            last_progress: None,
+        };
+        let mut progress = Progress::default();
+        for chunk in 1..=200_u64 {
+            progress.bytes_done = chunk * 64 * 1024;
+            controller.progress(&progress);
+        }
+        let sent = events_rx.drain().count();
+        assert!(
+            sent <= 2,
+            "unknown-total progress must be throttled, got {sent} events"
+        );
     }
 }

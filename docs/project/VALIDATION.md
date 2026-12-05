@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-12-05 — W-223a Performance pass Phase 1: archive extraction & compression fast wins
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Change:** `rustphin-core` (`fs.rs`, `ops/archive.rs`, `ops/faults.rs`, `ops/worker.rs`, `archive.rs`), `rustphin-platform` (`libarchive.rs`, `archive_tool.rs`), workspace `Cargo.toml` (`flate2` explicit `zlib-rs`), and benchmark examples (`bench_archive`, `bench_platform`). Removed per-entry `fsync()` during hidden temporary-folder staging (preserving atomic `publish()` directory sync and adding `sync_filesystem()` once before `trash_archive`); added `NewFile::set_modified` (`futimens` on open fd) and `Fs::set_dir_attributes_unsynced`; buffered archive I/O with a seek-aware 256 KiB `SeekBufReader` for ZIP/7Z and 256 KiB `BufReader`/`BufWriter` for streaming formats and compression; replaced ZIP pre-pass `by_index_raw` disk seeks with in-memory `by_index_data`; fixed `ChannelController::progress` flooding events when `items_total == 0`; reused extraction/copy buffers and cached the last created parent folder; merged `libarchive` probe+read into single-pass `try_read_entries` with 256 KiB buffer.
+- **Tests:** `rust-tc doctor` PASS (all workspace tests, doctests, clippy, deny, shear, features, layers, MSRV 1.100, fuzz-check). New tests: `streaming_progress_with_unknown_total_is_throttled` (failed before the fix with 200 events, passes after), `seek_buf_reader_serves_in_window_start_seeks_without_rereading`, `try_read_entries_reads_in_one_pass_and_reports_unreadable_archives`.
+- **Benchmarks (`bench_archive` & `bench_platform`, release, before vs Phase 1):**
+  - XFS: `zip-2000-small` extract `5,489.1 ms → 219.1 ms` (**25.1×**); `targz-2000-small` extract `3,917.0 ms → 89.9 ms` (**43.6×**); `zip-16x2m` extract `139.3 ms → 26.4 ms` (**5.3×**); `targz-1x32m` extract `66.8 ms / 614 ev → 41.3 ms / 1 ev`; `tarzst-16x2m` extract `104.8 ms → 40.5 ms` (**2.6×**); `7z-500-small` extract `530.9 ms → 98.4 ms` (**5.4×**); `foreign-5000-ext` (libarchive) `9,359.0 ms → 360.5 ms` (**26.0×**).
+  - Btrfs (`/home` scratch): `targz-2000-small` extract `2,853.9 ms → 144.0 ms` (**19.8×**); `7z-500-small` extract `848.8 ms → 95.5 ms` (**8.9×**); `zip-2000-small` extract `2,874.1 ms → 592.7 ms` (**4.8×**).
+- **Waiver:** none
+
 ### 2026-12-03 — Trial build of 877523d installed
 - **Phase:** 6 Implement
 - **Result:** pass
