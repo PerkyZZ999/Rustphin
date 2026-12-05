@@ -460,9 +460,11 @@ impl Shared {
 
     /// Reads the metadata of every entry on the CPU pool, starting with the
     /// entries at the top of the list and publishing partial results as it
-    /// goes, so the rows a user is looking at fill in first. Returns `false`
-    /// when the request was superseded meanwhile.
-    fn load_details(&self, request: &Request, listing: &mut Listing) -> bool {
+    /// goes, so the rows a user is looking at fill in first. Returns `None`
+    /// when the request was superseded meanwhile; otherwise returns
+    /// `Some(Some(order))` when the interim order is already in final sort
+    /// order (avoiding a duplicate full sort in `finish`), or `Some(None)`.
+    fn load_details(&self, request: &Request, listing: &mut Listing) -> Option<Option<Vec<u32>>> {
         let store = listing.store.clone();
         // While a sort that needs details is incomplete, rows keep name order:
         // sorting by half-known sizes would shuffle them as results arrive.
@@ -495,6 +497,7 @@ impl Shared {
             self.publish_rows(request, listing, None, true, interim_rows.clone());
         }
 
+        let dir_meta = self.fs.open_dir_metadata(&request.path);
         let mut details = Details::reading(&reading_order);
         let mut publish_at = DETAILS_BATCH;
         for (batch_number, batch) in reading_order.chunks(DETAILS_BATCH).enumerate() {
@@ -505,14 +508,18 @@ impl Shared {
                         if !self.is_current(request.generation) {
                             return None;
                         }
-                        let path = request.path.join(OsStr::from_bytes(store.name(index)));
-                        Some(self.fs.metadata(&path).ok())
+                        let meta = match dir_meta.as_deref() {
+                            Some(dm) => dm.metadata_of(store.name(index), store.kind(index)).ok(),
+                            None => {
+                                let path = request.path.join(OsStr::from_bytes(store.name(index)));
+                                self.fs.metadata(&path).ok()
+                            }
+                        };
+                        Some(meta)
                     })
                     .collect::<Option<Vec<Option<Metadata>>>>()
             });
-            let Some(read) = read else {
-                return false;
-            };
+            let read = read?;
             details.push(read);
             let done = (batch_number + 1) * DETAILS_BATCH;
             if done >= publish_at && done < reading_order.len() && !request.quiet {
@@ -522,7 +529,8 @@ impl Shared {
             }
         }
         listing.details = Some(Arc::new(details));
-        true
+        let reusable = (!request.options.sort.needs_details()).then_some(interim_rows);
+        Some(reusable)
     }
 
     fn fail(self: &Arc<Self>, request: Request, error: LoadError) {
@@ -707,7 +715,10 @@ impl Shared {
                 chunk.set_link_target(target_name.as_bytes());
             }
             if chunk.len() == CHUNK_LEN {
-                store.push_chunk(mem::take(&mut chunk));
+                // Pre-size subsequent chunks once the directory exceeds one chunk
+                // so large listings avoid repeated vector reallocations.
+                let next = Chunk::with_capacity(CHUNK_LEN);
+                store.push_chunk(mem::replace(&mut chunk, next));
                 // Publish at doubling sizes so the total sorting work stays linear.
                 if store.len() >= publish_at && !request.quiet {
                     let partial = Listing {
@@ -741,9 +752,14 @@ impl Shared {
     /// reacting to the snapshot must already find the listing reusable.
     fn finish(self: &Arc<Self>, request: Request, mut listing: Listing) {
         let missing_details = request.options.needs_details() && listing.details.is_none();
-        if missing_details && !self.load_details(&request, &mut listing) {
-            return;
-        }
+        let reused_order = if missing_details {
+            match self.load_details(&request, &mut listing) {
+                Some(order) => order,
+                None => return,
+            }
+        } else {
+            None
+        };
         if !self.is_current(request.generation) {
             return;
         }
@@ -756,7 +772,12 @@ impl Shared {
             store: listing.store.clone(),
             details: listing.details.clone(),
         });
-        self.publish(&request, &listing, &counted, false);
+        match reused_order {
+            Some(order) => {
+                self.publish_rows(&request, &listing, counted.totals.clone(), false, order);
+            }
+            None => self.publish(&request, &listing, &counted, false),
+        }
         self.start_counting();
         // What came in while this was being published had nothing to show it.
         if changes != self.counting.changes() && self.is_current(request.generation) {

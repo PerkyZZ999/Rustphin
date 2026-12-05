@@ -7,14 +7,54 @@ use crate::Metadata;
 /// Entries whose details are read, and stored, together.
 pub(crate) const BATCH: usize = 4096;
 
+/// Compact storage for one batch of up to [`BATCH`] entries: stores a 1-bit
+/// presence bitset alongside densely packed `Metadata` values instead of
+/// `Option<Metadata>` (saving 8 bytes of discriminant padding per entry, ~4 MB
+/// on 500,000 entries, and improving L3 cache density).
+#[derive(Debug)]
+struct Batch {
+    present: Box<[u64]>,
+    entries: Box<[Metadata]>,
+}
+
+impl Batch {
+    fn from_options(items: Vec<Option<Metadata>>) -> Self {
+        let words = items.len().div_ceil(64);
+        let mut present = vec![0u64; words];
+        let mut entries = Vec::with_capacity(items.len());
+        for (i, item) in items.into_iter().enumerate() {
+            if let Some(meta) = item {
+                present[i / 64] |= 1u64 << (i % 64);
+                entries.push(meta);
+            } else {
+                entries.push(Metadata::default());
+            }
+        }
+        Self {
+            present: present.into_boxed_slice(),
+            entries: entries.into_boxed_slice(),
+        }
+    }
+
+    #[inline]
+    fn get(&self, offset: usize) -> Option<Metadata> {
+        let word = *self.present.get(offset / 64)?;
+        if word & (1u64 << (offset % 64)) != 0 {
+            self.entries.get(offset).copied()
+        } else {
+            None
+        }
+    }
+}
+
 /// Each entry's details, in the batches they were read in. The snapshots
 /// published while they load share those batches: a copy of them all for
-/// each would be 28 MB a time with 500,000 entries (R-102).
+/// each would be 24 MB a time with 500,000 entries (R-102).
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Details {
     /// Where each entry, by index, is in the order they were read in.
     position: Arc<[u32]>,
-    batches: Vec<Arc<[Option<Metadata>]>>,
+    batches: Vec<Arc<Batch>>,
 }
 
 impl Details {
@@ -33,7 +73,7 @@ impl Details {
 
     /// Adds the next batch read: [`BATCH`] entries, unless it is the last.
     pub(crate) fn push(&mut self, batch: Vec<Option<Metadata>>) {
-        self.batches.push(batch.into());
+        self.batches.push(Arc::new(Batch::from_options(batch)));
     }
 
     /// Every entry's, by index.
@@ -49,13 +89,10 @@ impl Details {
 
     /// The details of one entry, or `None` if they are not read yet or
     /// could not be.
+    #[inline]
     pub(crate) fn get(&self, index: u32) -> Option<Metadata> {
         let at = *self.position.get(index as usize)? as usize;
-        self.batches
-            .get(at / BATCH)?
-            .get(at % BATCH)
-            .copied()
-            .flatten()
+        self.batches.get(at / BATCH)?.get(at % BATCH)
     }
 }
 
@@ -87,5 +124,27 @@ mod tests {
         assert_eq!(partial.get(count - 1), read(count - 1));
         assert_eq!(partial.get(0), None, "not read when that one was shared");
         assert_eq!(details.get(count), None);
+    }
+
+    #[test]
+    fn presence_bitset_preserves_none_and_some_across_word_and_batch_boundaries() {
+        let count = BATCH + 130;
+        let items: Vec<Option<Metadata>> = (0..count)
+            .map(|i| {
+                // Mix Some/None across 64-bit word and BATCH boundaries.
+                if i % 3 == 0 || i == 63 || i == 64 || i == BATCH - 1 || i == BATCH {
+                    None
+                } else {
+                    Some(Metadata {
+                        size: i as u64 * 17,
+                        ..Metadata::default()
+                    })
+                }
+            })
+            .collect();
+        let details = Details::new(items.clone());
+        for (i, expected) in items.into_iter().enumerate() {
+            assert_eq!(details.get(i as u32), expected, "mismatch at index {i}");
+        }
     }
 }

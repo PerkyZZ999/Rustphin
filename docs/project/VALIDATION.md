@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-12-05 — W-223d Performance pass Phase 4: core listing, metadata, sorting, filtering & search
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Change:** `rustphin-core` (`lib.rs`, `entry.rs`, `details.rs`, `fs.rs`, `model.rs`, `sort.rs`, `filter.rs`, `search.rs`). Added `Chunk::with_capacity` to pre-size large listing chunks; compacted `Details` batches into a 1-bit presence bitset + packed `Metadata` slice (~4 MB saved on 500k entries); added `DirMetadata` + `RealDirMetadata` using `dirfd`-relative `rustix::fs::statx` with a zero-allocation stack `CStr` and `AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT` fast path; replaced `RealFs::read_dir` with `FastReadDir` over `rustix::fs::RawDir` with a 128 KiB uninitialized buffer (yielding one `getdents64` batch at a time); eliminated `copy_contents`'s wasted 1 MiB zeroed buffer when `copy_file_range` succeeds; reused `interim_rows` in `finish()` when `!sort.needs_details()` to skip duplicate 500k sorts; optimized `sort::build_order` with one-pass container partitioning, hoisted `SortKey`/direction dispatch, Schwartzian `(key, u32)` extraction, and 7-byte exact packed extension keys for `SortKey::Type`; added zero-allocation ASCII fast paths for `NameFilter::matches` and `SearchQuery::score` plus `select_nth_unstable(limit)` and O(limit) empty-query fast path in `SearchQuery::rank`.
+- **Tests:** `rust-tc doctor` PASS (1,455 workspace tests, doctests, clippy, deny, shear, features, layers, MSRV 1.100, fuzz-check). New tests: `dir_metadata_matches_path_metadata_for_files_dirs_and_links`, `fast_read_dir_lists_every_entry_and_skips_dot_entries`, `presence_bitset_preserves_none_and_some_across_word_and_batch_boundaries`, plus `proptest` equivalence suites `schwartzian_build_order_matches_reference_for_every_sort_key`, `fast_ascii_matcher_agrees_with_unicode_glob`, and `fast_ascii_score_and_partial_select_rank_match_reference`.
+- **Benchmarks (`bench-listing` & `bench-palette`, release, before vs Phase 4; host under external load average ~21–26 during runs):**
+  - 500k re-sorts: Size `240.0 ms → 58.8–85.7 ms` (**2.8×–4.1×**); Modified `165.7 ms → 55.1–76.4 ms` (**2.2×–3.0×**); Type `109.4 ms → 58.9 ms` (**1.9×**); Accessed `162.0 ms → 50.6–59.6 ms` (**2.7×–3.2×**); Owner `261.6 ms → 59.5–75.6 ms` (**3.5×–4.4×**); first entries `2.9–4.3 ms` (Run 1 PASS).
+  - `bench-palette` (10k): empty query `0.358 ms → 0.001 ms` (**358×**); `"not-present"` `3.179 ms → 2.973 ms` (re-measured cleanly in final suite after Phase 5).
+- **Waiver:** none
+
 ### 2026-12-05 — W-223c Performance pass Phase 3: UI-thread stalls & 500k responsiveness
 - **Phase:** 6 Implement (progresses W-205)
 - **Result:** pass

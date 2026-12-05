@@ -31,6 +31,18 @@ pub struct Chunk {
 }
 
 impl Chunk {
+    /// Allocates a chunk sized for `entries` directory items so large listings
+    /// do not repeatedly grow and reallocate their four backing vectors.
+    pub fn with_capacity(entries: usize) -> Self {
+        Self {
+            names: Vec::with_capacity(entries.saturating_mul(24)),
+            ends: Vec::with_capacity(entries),
+            kinds: Vec::with_capacity(entries),
+            containers: Vec::with_capacity(entries),
+            link_targets: Vec::new(),
+        }
+    }
+
     /// Records the file name the entry pushed last points to, when it is a
     /// symbolic link; its type is shown as the target's, as Dolphin does.
     pub fn set_link_target(&mut self, target_name: &[u8]) {

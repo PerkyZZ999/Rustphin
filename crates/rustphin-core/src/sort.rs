@@ -92,6 +92,31 @@ fn extension_cmp(a: &[u8], b: &[u8]) -> Ordering {
     lower(a).cmp(lower(b))
 }
 
+/// Packs the first 7 ASCII-lowercased bytes of `name`'s extension into the
+/// high bytes of a big-endian `u64`, with the low byte set to `1` if the
+/// extension is longer than 7 bytes or contains a NUL byte (`0` otherwise).
+///
+/// Comparing two packed keys is always order-preserving; when two keys are
+/// equal and the low byte is `0`, the extensions are guaranteed identical
+/// without re-scanning either file name.
+#[inline]
+fn extension_prefix(name: &[u8]) -> u64 {
+    let ext = extension(name);
+    let mut bytes = [0u8; 8];
+    let n = ext.len().min(7);
+    let mut has_nul = false;
+    for (dst, &src) in bytes[..n].iter_mut().zip(&ext[..n]) {
+        if src == 0 {
+            has_nul = true;
+        }
+        *dst = src.to_ascii_lowercase();
+    }
+    if ext.len() > 7 || has_nul {
+        bytes[7] = 1;
+    }
+    u64::from_be_bytes(bytes)
+}
+
 /// Builds the display order of `store` under `options`: the indices of visible
 /// entries, sorted by the chosen key.
 ///
@@ -105,52 +130,157 @@ pub(crate) fn build_order(
     totals: Option<&FolderTotals>,
     options: ViewOptions,
 ) -> Vec<u32> {
-    let detail = |index| details.and_then(|details| details.get(index));
-    let size = |index| {
-        if !store.is_container(index) {
-            return detail(index).map(|d| d.size);
+    if options.folders_first {
+        // Partition containers vs non-containers once in O(N) instead of
+        // calling `store.is_container` inside every O(N log N) comparison.
+        let mut containers = Vec::new();
+        let mut others = Vec::new();
+        for i in 0..store.len() as u32 {
+            if !options.show_hidden && store.is_hidden(i) {
+                continue;
+            }
+            if store.is_container(i) {
+                containers.push(i);
+            } else {
+                others.push(i);
+            }
         }
-        match totals.and_then(|totals| totals.get(index)) {
-            Some(FolderCount::Counted(total)) => Some(total.bytes),
-            _ => None,
+        sort_slice(&mut containers, store, details, totals, options);
+        sort_slice(&mut others, store, details, totals, options);
+        if containers.is_empty() {
+            return others;
         }
-    };
-    let by_key = |a: u32, b: u32| match options.sort {
-        SortKey::Name => Ordering::Equal,
-        SortKey::Type => extension_cmp(store.name(a), store.name(b)),
-        SortKey::Size => size(a).cmp(&size(b)),
-        SortKey::Modified => detail(a)
-            .map(|d| d.modified)
-            .cmp(&detail(b).map(|d| d.modified)),
-        SortKey::Created => detail(a)
-            .map(|d| d.created)
-            .cmp(&detail(b).map(|d| d.created)),
-        SortKey::Accessed => detail(a)
-            .map(|d| d.accessed)
-            .cmp(&detail(b).map(|d| d.accessed)),
-        SortKey::Permissions => detail(a).map(|d| d.mode).cmp(&detail(b).map(|d| d.mode)),
-        SortKey::Owner => detail(a).map(|d| d.uid).cmp(&detail(b).map(|d| d.uid)),
-        SortKey::Group => detail(a).map(|d| d.gid).cmp(&detail(b).map(|d| d.gid)),
-    };
+        containers.reserve_exact(others.len());
+        containers.extend_from_slice(&others);
+        return containers;
+    }
 
     let mut order: Vec<u32> = (0..store.len() as u32)
         .into_par_iter()
         .filter(|&i| options.show_hidden || !store.is_hidden(i))
         .collect();
-    order.par_sort_unstable_by(|&a, &b| {
-        let containers = if options.folders_first {
-            store.is_container(b).cmp(&store.is_container(a))
-        } else {
-            Ordering::Equal
-        };
-        let keyed = by_key(a, b).then_with(|| natural_cmp(store.name(a), store.name(b)));
-        containers.then(if options.descending {
-            keyed.reverse()
-        } else {
-            keyed
-        })
-    });
+    sort_slice(&mut order, store, details, totals, options);
     order
+}
+
+/// Sorts a homogeneous slice of entry indices using hoisted sort-key dispatch
+/// and cache-hot Schwartzian key extraction for detail/extension sorts.
+fn sort_slice(
+    indices: &mut [u32],
+    store: &EntryStore,
+    details: Option<&Details>,
+    totals: Option<&FolderTotals>,
+    options: ViewOptions,
+) {
+    if indices.len() <= 1 {
+        return;
+    }
+    let desc = options.descending;
+    match options.sort {
+        SortKey::Name => sort_by_name(indices, store, desc),
+        SortKey::Type => {
+            let mut keyed: Vec<(u64, u32)> = indices
+                .par_iter()
+                .map(|&i| (extension_prefix(store.name(i)), i))
+                .collect();
+            let cmp = |&(ka, a): &(u64, u32), &(kb, b): &(u64, u32)| {
+                ka.cmp(&kb)
+                    .then_with(|| {
+                        if (ka & 0xFF) == 0 {
+                            Ordering::Equal
+                        } else {
+                            extension_cmp(store.name(a), store.name(b))
+                        }
+                    })
+                    .then_with(|| natural_cmp(store.name(a), store.name(b)))
+            };
+            if desc {
+                keyed.par_sort_unstable_by(|a, b| cmp(b, a));
+            } else {
+                keyed.par_sort_unstable_by(cmp);
+            }
+            for (dst, (_, id)) in indices.iter_mut().zip(keyed) {
+                *dst = id;
+            }
+        }
+        SortKey::Size => {
+            if details.is_none() && totals.is_none() {
+                sort_by_name(indices, store, desc);
+                return;
+            }
+            sort_by_key(indices, store, desc, |i| {
+                if !store.is_container(i) {
+                    return details.and_then(|d| d.get(i)).map(|m| m.size);
+                }
+                match totals.and_then(|t| t.get(i)) {
+                    Some(FolderCount::Counted(total)) => Some(total.bytes),
+                    _ => None,
+                }
+            });
+        }
+        SortKey::Modified
+        | SortKey::Created
+        | SortKey::Accessed
+        | SortKey::Permissions
+        | SortKey::Owner
+        | SortKey::Group
+            if details.is_none() =>
+        {
+            sort_by_name(indices, store, desc);
+        }
+        SortKey::Modified => sort_by_key(indices, store, desc, |i| {
+            details.and_then(|d| d.get(i)).map(|m| m.modified)
+        }),
+        SortKey::Created => sort_by_key(indices, store, desc, |i| {
+            details.and_then(|d| d.get(i)).map(|m| m.created)
+        }),
+        SortKey::Accessed => sort_by_key(indices, store, desc, |i| {
+            details.and_then(|d| d.get(i)).map(|m| m.accessed)
+        }),
+        SortKey::Permissions => sort_by_key(indices, store, desc, |i| {
+            details.and_then(|d| d.get(i)).map(|m| m.mode)
+        }),
+        SortKey::Owner => sort_by_key(indices, store, desc, |i| {
+            details.and_then(|d| d.get(i)).map(|m| m.uid)
+        }),
+        SortKey::Group => sort_by_key(indices, store, desc, |i| {
+            details.and_then(|d| d.get(i)).map(|m| m.gid)
+        }),
+    }
+}
+
+fn sort_by_name(indices: &mut [u32], store: &EntryStore, descending: bool) {
+    if descending {
+        indices.par_sort_unstable_by(|&a, &b| natural_cmp(store.name(b), store.name(a)));
+    } else {
+        indices.par_sort_unstable_by(|&a, &b| natural_cmp(store.name(a), store.name(b)));
+    }
+}
+
+/// Schwartzian sort: extracts a contiguous cache-friendly `(key, id)` array in
+/// parallel, sorts by key (breaking ties with `natural_cmp`), and writes the
+/// sorted ids back into `indices`.
+fn sort_by_key<K: Ord + Send + Sync>(
+    indices: &mut [u32],
+    store: &EntryStore,
+    descending: bool,
+    extract: impl Fn(u32) -> K + Sync,
+) {
+    let mut keyed: Vec<(K, u32)> = indices.par_iter().map(|&i| (extract(i), i)).collect();
+    if descending {
+        keyed.par_sort_unstable_by(|(ka, a), (kb, b)| {
+            kb.cmp(ka)
+                .then_with(|| natural_cmp(store.name(*b), store.name(*a)))
+        });
+    } else {
+        keyed.par_sort_unstable_by(|(ka, a), (kb, b)| {
+            ka.cmp(kb)
+                .then_with(|| natural_cmp(store.name(*a), store.name(*b)))
+        });
+    }
+    for (dst, (_, id)) in indices.iter_mut().zip(keyed) {
+        *dst = id;
+    }
 }
 
 #[cfg(test)]
@@ -432,5 +562,138 @@ mod tests {
             build_order(&store, Some(&details), Some(&totals), first),
             [0, 2, 1]
         );
+    }
+
+    fn reference_order(
+        store: &EntryStore,
+        details: Option<&Details>,
+        totals: Option<&FolderTotals>,
+        options: ViewOptions,
+    ) -> Vec<u32> {
+        let mut order: Vec<u32> = (0..store.len() as u32)
+            .filter(|&i| options.show_hidden || !store.is_hidden(i))
+            .collect();
+        let meta = |i| details.and_then(|d| d.get(i));
+        let size_key = |i| {
+            if !store.is_container(i) {
+                return meta(i).map(|m| m.size);
+            }
+            match totals.and_then(|t| t.get(i)) {
+                Some(FolderCount::Counted(total)) => Some(total.bytes),
+                _ => None,
+            }
+        };
+        order.sort_by(|&a, &b| {
+            if options.folders_first {
+                match store.is_container(b).cmp(&store.is_container(a)) {
+                    Ordering::Equal => {}
+                    ord => return ord,
+                }
+            }
+            let primary = match options.sort {
+                SortKey::Name => Ordering::Equal,
+                SortKey::Type => extension_cmp(store.name(a), store.name(b)),
+                SortKey::Size => size_key(a).cmp(&size_key(b)),
+                SortKey::Modified => meta(a)
+                    .map(|m| m.modified)
+                    .cmp(&meta(b).map(|m| m.modified)),
+                SortKey::Created => meta(a).map(|m| m.created).cmp(&meta(b).map(|m| m.created)),
+                SortKey::Accessed => meta(a)
+                    .map(|m| m.accessed)
+                    .cmp(&meta(b).map(|m| m.accessed)),
+                SortKey::Permissions => meta(a).map(|m| m.mode).cmp(&meta(b).map(|m| m.mode)),
+                SortKey::Owner => meta(a).map(|m| m.uid).cmp(&meta(b).map(|m| m.uid)),
+                SortKey::Group => meta(a).map(|m| m.gid).cmp(&meta(b).map(|m| m.gid)),
+            };
+            let ordered = primary.then_with(|| natural_cmp(store.name(a), store.name(b)));
+            if options.descending {
+                ordered.reverse()
+            } else {
+                ordered
+            }
+        });
+        order
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn schwartzian_build_order_matches_reference_for_every_sort_key(
+            entries in proptest::collection::vec(
+                (
+                    "[.a-zA-Z0-9]{1,8}(\\.[a-zA-Z0-9]{0,12})?",
+                    proptest::bool::ANY,
+                    proptest::option::of((0u64..1000, -100i64..100, -100i64..100, -100i64..100, 0u32..0o7777, 0u32..10, 0u32..10)),
+                    proptest::option::of(0u64..1000),
+                ),
+                0..40,
+            ),
+            has_details in proptest::bool::ANY,
+            has_totals in proptest::bool::ANY,
+            folders_first in proptest::bool::ANY,
+            descending in proptest::bool::ANY,
+            show_hidden in proptest::bool::ANY,
+        ) {
+            let mut chunk = Chunk::default();
+            let mut meta_vec = Vec::with_capacity(entries.len());
+            let mut totals = FolderTotals::of(1);
+            let mut seen_names = std::collections::HashSet::new();
+            for (name, is_dir, meta_fields, folder_bytes) in entries {
+                // Directory entries on POSIX always have unique names.
+                if !seen_names.insert(name.clone()) {
+                    continue;
+                }
+                let idx = meta_vec.len() as u32;
+                let kind = if is_dir { EntryKind::Directory } else { EntryKind::File };
+                chunk.push(name.as_bytes(), kind, is_dir);
+                meta_vec.push(meta_fields.map(|(size, modified, created, accessed, mode, uid, gid)| Metadata {
+                    size,
+                    modified,
+                    created,
+                    accessed,
+                    mode,
+                    uid,
+                    gid,
+                }));
+                if is_dir && let Some(bytes) = folder_bytes {
+                    totals.set(
+                        idx,
+                        FolderCount::Counted(crate::FolderTotal {
+                            bytes,
+                            ..crate::FolderTotal::default()
+                        }),
+                    );
+                }
+            }
+            let mut store = EntryStore::default();
+            store.push_chunk(chunk);
+            let details = Details::new(meta_vec);
+            let details_ref = has_details.then_some(&details);
+            let totals_ref = has_totals.then_some(&totals);
+            for sort in [
+                SortKey::Name,
+                SortKey::Size,
+                SortKey::Modified,
+                SortKey::Type,
+                SortKey::Created,
+                SortKey::Accessed,
+                SortKey::Permissions,
+                SortKey::Owner,
+                SortKey::Group,
+            ] {
+                let options = ViewOptions {
+                    sort,
+                    descending,
+                    folders_first,
+                    show_hidden,
+                    ..ViewOptions::default()
+                };
+                proptest::prop_assert_eq!(
+                    build_order(&store, details_ref, totals_ref, options),
+                    reference_order(&store, details_ref, totals_ref, options),
+                    "mismatch for {:?}",
+                    options
+                );
+            }
+        }
     }
 }

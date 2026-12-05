@@ -1,14 +1,10 @@
 //! The filesystem as the core sees it, behind a trait so tests can substitute it.
 
 use std::{
-    ffi::OsString,
     fs,
     io::{self, Read, Write},
     ops::ControlFlow,
-    os::unix::{
-        ffi::OsStringExt,
-        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-    },
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
@@ -146,6 +142,15 @@ impl NewFile for fs::File {
     }
 }
 
+/// Batch metadata reader bound to an open directory descriptor, so detail
+/// loading avoids per-entry `PathBuf` allocations and full path traversal.
+pub trait DirMetadata: Send + Sync {
+    /// Reads metadata for the direct child `name` whose listed kind was `kind`,
+    /// matching [`Fs::metadata`] semantics (following symlinks, reporting `0 B`
+    /// for dangling symlinks).
+    fn metadata_of(&self, name: &[u8], kind: EntryKind) -> io::Result<Metadata>;
+}
+
 /// Filesystem access used by the core.
 ///
 /// The methods that change the filesystem are deliberately small steps, so a
@@ -168,6 +173,12 @@ pub trait Fs: Send + Sync + 'static {
     /// Reads the details of `path`, following symbolic links. A link whose
     /// target is missing reports the link itself.
     fn metadata(&self, path: &Path) -> io::Result<Metadata>;
+
+    /// Optionally opens `path` for fast relative `statx`/`statat` metadata
+    /// lookups during batch detail loading.
+    fn open_dir_metadata(&self, _path: &Path) -> Option<Box<dyn DirMetadata>> {
+        None
+    }
 
     /// Calls `on_change` whenever something directly inside the directory
     /// `path` is created, removed, renamed or modified, or the directory itself
@@ -356,19 +367,14 @@ impl Fs for RealFs {
         &self,
         path: &Path,
     ) -> io::Result<Box<dyn Iterator<Item = io::Result<RawEntry>> + '_>> {
-        Ok(Box::new(fs::read_dir(path)?.map(|entry| {
-            let entry = entry?;
-            let kind = match entry.file_type() {
-                Ok(t) if t.is_dir() => EntryKind::Directory,
-                Ok(t) if t.is_file() => EntryKind::File,
-                Ok(t) if t.is_symlink() => EntryKind::Symlink,
-                _ => EntryKind::Other,
-            };
-            Ok(RawEntry {
-                name: OsString::into_vec(entry.file_name()),
-                kind,
-            })
-        })))
+        let dir_fd = rustix::fs::open(
+            path,
+            rustix::fs::OFlags::RDONLY
+                | rustix::fs::OFlags::DIRECTORY
+                | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        )?;
+        Ok(Box::new(FastReadDir::new(dir_fd)))
     }
 
     fn is_dir(&self, path: &Path) -> bool {
@@ -388,6 +394,18 @@ impl Fs for RealFs {
             link.len()
         };
         Ok(Metadata::of(&link, size))
+    }
+
+    fn open_dir_metadata(&self, path: &Path) -> Option<Box<dyn DirMetadata>> {
+        let dir_fd = rustix::fs::open(
+            path,
+            rustix::fs::OFlags::RDONLY
+                | rustix::fs::OFlags::DIRECTORY
+                | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        )
+        .ok()?;
+        Some(Box::new(RealDirMetadata(dir_fd)))
     }
 
     fn watch(&self, path: &Path, on_change: Box<dyn Fn() + Send + Sync>) -> io::Result<WatchGuard> {
@@ -622,6 +640,163 @@ impl Fs for RealFs {
     }
 }
 
+/// Fast `getdents64`-backed directory iterator using a single 128 KiB buffer,
+/// eliminating `std::fs::read_dir`'s per-entry `DirEntry` / `PathBuf` churn.
+struct FastReadDir {
+    fd: rustix::fd::OwnedFd,
+    buf: Vec<u8>,
+    pending: std::collections::VecDeque<RawEntry>,
+    done: bool,
+}
+
+impl FastReadDir {
+    fn new(fd: rustix::fd::OwnedFd) -> Self {
+        Self {
+            fd,
+            buf: Vec::with_capacity(128 * 1024),
+            pending: std::collections::VecDeque::with_capacity(2048),
+            done: false,
+        }
+    }
+
+    fn refill(&mut self) -> io::Result<()> {
+        let mut raw = rustix::fs::RawDir::new(&self.fd, self.buf.spare_capacity_mut());
+        let mut any = false;
+        while let Some(entry) = raw.next() {
+            any = true;
+            let entry = entry?;
+            let bytes = entry.file_name().to_bytes();
+            if bytes != b"." && bytes != b".." {
+                let kind = match entry.file_type() {
+                    rustix::fs::FileType::Directory => EntryKind::Directory,
+                    rustix::fs::FileType::RegularFile => EntryKind::File,
+                    rustix::fs::FileType::Symlink => EntryKind::Symlink,
+                    rustix::fs::FileType::Unknown => {
+                        // Filesystems without d_type: fall back to relative lstat.
+                        match rustix::fs::statat(
+                            &self.fd,
+                            entry.file_name(),
+                            rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
+                        ) {
+                            Ok(st) => match rustix::fs::FileType::from_raw_mode(st.st_mode) {
+                                rustix::fs::FileType::Directory => EntryKind::Directory,
+                                rustix::fs::FileType::RegularFile => EntryKind::File,
+                                rustix::fs::FileType::Symlink => EntryKind::Symlink,
+                                _ => EntryKind::Other,
+                            },
+                            Err(_) => EntryKind::Other,
+                        }
+                    }
+                    _ => EntryKind::Other,
+                };
+                self.pending.push_back(RawEntry {
+                    name: bytes.to_vec(),
+                    kind,
+                });
+            }
+            // Stop after one getdents64 batch so the caller can stream first
+            // entries without waiting for the entire directory to be read.
+            if raw.is_buffer_empty() {
+                break;
+            }
+        }
+        if !any {
+            self.done = true;
+        }
+        Ok(())
+    }
+}
+
+impl Iterator for FastReadDir {
+    type Item = io::Result<RawEntry>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(item) = self.pending.pop_front() {
+                return Some(Ok(item));
+            }
+            if self.done {
+                return None;
+            }
+            if let Err(error) = self.refill() {
+                self.done = true;
+                return Some(Err(error));
+            }
+        }
+    }
+}
+
+struct RealDirMetadata(rustix::fd::OwnedFd);
+
+impl RealDirMetadata {
+    fn statx_cstr(
+        &self,
+        name: &std::ffi::CStr,
+        flags: rustix::fs::AtFlags,
+    ) -> io::Result<rustix::fs::Statx> {
+        use rustix::fs::StatxFlags;
+        let mask = StatxFlags::BASIC_STATS | StatxFlags::BTIME;
+        Ok(rustix::fs::statx(&self.0, name, flags, mask)?)
+    }
+
+    fn metadata_from_statx(st: &rustix::fs::Statx, size: u64) -> Metadata {
+        let created = if (st.stx_mask & rustix::fs::StatxFlags::BTIME.bits()) != 0
+            && st.stx_btime.tv_sec >= 0
+        {
+            st.stx_btime.tv_sec
+        } else {
+            UNKNOWN_TIME
+        };
+        Metadata {
+            created,
+            accessed: st.stx_atime.tv_sec,
+            mode: crate::permission_bits(u32::from(st.stx_mode)),
+            uid: st.stx_uid,
+            gid: st.stx_gid,
+            size,
+            modified: st.stx_mtime.tv_sec,
+        }
+    }
+
+    fn stat_cstr(&self, c_name: &std::ffi::CStr, kind: EntryKind) -> io::Result<Metadata> {
+        use rustix::fs::{AtFlags, FileType};
+        // Fast path for non-symlinks: avoid link traversal and automounts; if
+        // the entry turned into a symlink meanwhile, re-stat following it.
+        if !matches!(kind, EntryKind::Symlink | EntryKind::Other) {
+            let st = self.statx_cstr(c_name, AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT)?;
+            if FileType::from_raw_mode(u32::from(st.stx_mode)) != FileType::Symlink {
+                return Ok(Self::metadata_from_statx(&st, st.stx_size));
+            }
+        }
+        if let Ok(st) = self.statx_cstr(c_name, AtFlags::NO_AUTOMOUNT) {
+            return Ok(Self::metadata_from_statx(&st, st.stx_size));
+        }
+        let st = self.statx_cstr(c_name, AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT)?;
+        let size = if FileType::from_raw_mode(u32::from(st.stx_mode)) == FileType::Symlink {
+            0
+        } else {
+            st.stx_size
+        };
+        Ok(Self::metadata_from_statx(&st, size))
+    }
+}
+
+impl DirMetadata for RealDirMetadata {
+    fn metadata_of(&self, name: &[u8], kind: EntryKind) -> io::Result<Metadata> {
+        // Zero-allocation stack CString for all valid Linux filenames (NAME_MAX = 255).
+        if name.len() < 256 && !name.contains(&0) {
+            let mut stack = [0u8; 256];
+            stack[..name.len()].copy_from_slice(name);
+            if let Ok(c_name) = std::ffi::CStr::from_bytes_with_nul(&stack[..=name.len()]) {
+                return self.stat_cstr(c_name, kind);
+            }
+        }
+        let c_name = std::ffi::CString::new(name)
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+        self.stat_cstr(&c_name, kind)
+    }
+}
+
 fn open_directory(path: &Path) -> io::Result<fs::File> {
     let flags = rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::NOFOLLOW;
     fs::OpenOptions::new()
@@ -710,10 +885,15 @@ fn copy_contents(
         return report(len);
     }
     let mut copied = 0;
-    while copied < len {
-        let step = COPY_STEP.min(usize::try_from(len - copied).unwrap_or(COPY_STEP));
+    let mut fallback = false;
+    loop {
+        let step = if copied < len {
+            COPY_STEP.min(usize::try_from(len - copied).unwrap_or(COPY_STEP))
+        } else {
+            // Check for any tail growth without allocating a fallback buffer.
+            COPY_STEP
+        };
         match rustix::fs::copy_file_range(&*source, None, &*target, None, step) {
-            // The source ended early: it was truncated while being copied.
             Ok(0) => break,
             Ok(bytes) => {
                 copied += bytes as u64;
@@ -726,11 +906,17 @@ fn copy_contents(
                 | rustix::io::Errno::INVAL
                 | rustix::io::Errno::NOSYS
                 | rustix::io::Errno::OPNOTSUPP,
-            ) => break,
+            ) => {
+                fallback = true;
+                break;
+            }
             Err(error) => return Err(error.into()),
         }
     }
-    let mut buffer = vec![0; 1024 * 1024];
+    if !fallback {
+        return Ok(());
+    }
+    let mut buffer = vec![0; 256 * 1024];
     loop {
         let bytes = match source.read(&mut buffer) {
             Ok(0) => return Ok(()),
@@ -874,5 +1060,82 @@ mod tests {
 
         assert_eq!(second.unwrap_err().kind(), io::ErrorKind::WouldBlock);
         assert!(after.is_ok(), "{after:?}");
+    }
+
+    #[test]
+    fn dir_metadata_matches_path_metadata_for_files_dirs_and_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("alpha.txt");
+        let sub = dir.path().join("subdir");
+        let hidden = dir.path().join(".hidden");
+        let good_link = dir.path().join("good-link");
+        let dir_link = dir.path().join("dir-link");
+        let broken_link = dir.path().join("broken-link");
+
+        std::fs::write(&file, b"hello world!").unwrap();
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(&hidden, b"secret").unwrap();
+        std::os::unix::fs::symlink(&file, &good_link).unwrap();
+        std::os::unix::fs::symlink(&sub, &dir_link).unwrap();
+        std::os::unix::fs::symlink("does-not-exist", &broken_link).unwrap();
+
+        let dm = RealFs.open_dir_metadata(dir.path()).unwrap();
+
+        for (name, kind) in [
+            ("alpha.txt", EntryKind::File),
+            ("subdir", EntryKind::Directory),
+            (".hidden", EntryKind::File),
+            ("good-link", EntryKind::Symlink),
+            // Simulate a TOCTOU race where a previously-regular entry became a symlink.
+            ("good-link", EntryKind::File),
+            ("dir-link", EntryKind::Symlink),
+            ("broken-link", EntryKind::Symlink),
+            ("broken-link", EntryKind::File),
+        ] {
+            let expected = RealFs.metadata(&dir.path().join(name)).unwrap();
+            let actual = dm.metadata_of(name.as_bytes(), kind).unwrap();
+            assert_eq!(actual, expected, "mismatch for {name} as {kind:?}");
+        }
+        assert_eq!(
+            dm.metadata_of(b"broken-link", EntryKind::Symlink)
+                .unwrap()
+                .size,
+            0
+        );
+        assert_eq!(
+            dm.metadata_of(b"missing", EntryKind::File)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+    }
+
+    #[test]
+    fn fast_read_dir_lists_every_entry_and_skips_dot_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("file.txt"), b"x").unwrap();
+        std::fs::write(dir.path().join(".dotfile"), b"y").unwrap();
+        std::fs::create_dir(dir.path().join("folder")).unwrap();
+        std::os::unix::fs::symlink("file.txt", dir.path().join("link")).unwrap();
+
+        let mut entries: Vec<(Vec<u8>, EntryKind)> = RealFs
+            .read_dir(dir.path())
+            .unwrap()
+            .map(|r| {
+                let e = r.unwrap();
+                (e.name, e.kind)
+            })
+            .collect();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+
+        assert_eq!(
+            entries,
+            vec![
+                (b".dotfile".to_vec(), EntryKind::File),
+                (b"file.txt".to_vec(), EntryKind::File),
+                (b"folder".to_vec(), EntryKind::Directory),
+                (b"link".to_vec(), EntryKind::Symlink),
+            ]
+        );
     }
 }
