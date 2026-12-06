@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-05 — Trial build of e5f9c6b installed
+- **Phase:** 6 Implement
+- **Result:** pass
+- **Evidence:** `rust-tc build` (locked ThinLTO release) of `e5f9c6b` (W-223a–e), sha256 `107945226e2cb7ce…`; previously verified by `rust-tc validate` PASS. The maintainer's idle Rustphin (`54a29e86d2dfa53b…`, PID 6825) was backed up to `/home/charles/.local/bin/rustphin.pre-w223-backup`, quit cleanly with `--quit`, and replaced atomically at `/home/charles/.local/bin/rustphin`.
+- **Waiver:** none
+
 ### 2026-12-05 — W-223e Performance pass Phase 5: thumbnails, folder sizing & ThinLTO release profile
 - **Phase:** 6 Implement, 7 Validate
 - **Result:** pass
