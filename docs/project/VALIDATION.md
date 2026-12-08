@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-08 — W-232 Select and copy preview text
+
+- Both preview surfaces show up to 512 KiB or 8,192 lines. Text selection and Copy excerpt copy the displayed text without line numbers. The existing per-line limit still applies.
+- TXT1–TXT3 passed on a locked debug build in isolated KWin using EIS and AT-SPI, with generated files, a throwaway home and private D-Bus. Observed Ctrl+A then Ctrl+C copy the panel text, the original file selection stay in place, text beyond the old read limit appear, the Copy excerpt button in Space, and the file clipboard work again after closing the preview. The headless test also verified a partial selection and the button's clipboard output.
+- The new tests failed when the old read limit was restored or native text selection was disabled. `rust-tc doctor` passed with 1,482 workspace tests passed and 3 skipped. DESIGN.md lint reported zero errors and the five baseline warnings.
+
 ### 2026-12-08 — W-231 Media facts in previews
 
 - A bounded FFprobe read adds selected audio and video facts in the existing sandbox (D-052). Video stills and the extra probe share the render deadline. Only typed fields appear in the UI.

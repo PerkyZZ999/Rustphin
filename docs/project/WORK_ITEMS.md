@@ -18,17 +18,16 @@ recommendations on 2026-12-08. Continue each in order through the local quality
 gate. Location completion, filename search, the shared scheduler, the Preview
 panel, first-page PDFs and video stills are in the completed list below.
 
-1. Improve reading and copying preview text.
-2. Read-only archive browsing, then selective extraction and bounded member preview.
-3. Date and type grouping, then a direct Items column.
-4. Adaptive Places, then a lazy folder tree.
-5. Miller columns.
-6. Completed-operation reports, then checked redo and local pause/resume feasibility.
-7. Local Disk Usage and a treemap.
-8. Select by Pattern, adjacent rename, duplicate tab and Move Tab to New Window. Then tab tear-out, link creation and archive drop actions as its platform dependencies allow.
-9. LUKS unlock through UDisks2 and the system authorization agent.
-10. Shortcut overrides, external settings reload, theme invalidation and translation infrastructure.
-11. Runtime dependency documentation and local release artifact verification.
+1. W-233 — Read-only archive browsing, then selective extraction and bounded member preview.
+2. Date and type grouping, then a direct Items column.
+3. Adaptive Places, then a lazy folder tree.
+4. Miller columns.
+5. Completed-operation reports, then checked redo and local pause/resume feasibility.
+6. Local Disk Usage and a treemap.
+7. Select by Pattern, adjacent rename, duplicate tab and Move Tab to New Window. Then tab tear-out, link creation and archive drop actions as its platform dependencies allow.
+8. LUKS unlock through UDisks2 and the system authorization agent.
+9. Shortcut overrides, external settings reload, theme invalidation and translation infrastructure.
+10. Runtime dependency documentation and local release artifact verification.
 
 The reproducible GUI benchmark remains deferred at the maintainer’s request.
 
@@ -306,6 +305,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-086 — Compact view in columns, as Dolphin and the mockup: entries fill 240 px columns top to bottom and the view scrolls sideways; arrow keys follow the columns. Approved by the maintainer on 2026-11-09; done 2026-11-09 (see VALIDATION.md).
 
 ## Done (recent)
+- [x] W-232 — Increase the text preview to 512 KiB or 8,192 lines. Select and copy text in either preview surface, or use Copy excerpt. TXT1–TXT3 passed in isolated KWin.
 - [x] W-231 — Show useful video and audio facts in both preview surfaces through bounded FFprobe. MED1–MED3 passed in isolated KWin.
 - [x] W-230 — Show one frame from the first video stream in Space and the Preview panel through FFmpeg in the preview sandbox. VID1–VID3 passed in isolated KWin.
 - [x] W-229 — Render the first page of PDFs in Space and the Preview panel through the optional sandboxed Poppler renderer. Verify the output, dimensions and time limits, plus ordinary, damaged and password-protected PDFs in isolated KWin.

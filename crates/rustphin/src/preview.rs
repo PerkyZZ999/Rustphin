@@ -685,34 +685,67 @@ fn text_view(s: &Ui, preview: &Preview, count: usize, cut: bool) -> El {
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
+        .selection_group(true)
+        .focusable(true)
+        .on_key(move |_: &mut Ui, event, tx| text_key(surface, event, tx))
         .child(rows);
-    let viewport = if matches!(surface, Surface::Side) {
-        viewport.focusable(true).on_key(|_: &mut Ui, event, tx| {
-            if event.mods.ctrl || event.mods.alt || event.mods.logo || event.mods.cmd {
-                return false;
-            }
-            let text = "preview-panel/text";
-            match event.key {
-                Key::PageUp => tx.scroll_page(text, -1),
-                Key::PageDown => tx.scroll_page(text, 1),
-                Key::Home => tx.scroll_to_y(text, 0.0),
-                Key::End => tx.scroll_to_bottom(text),
-                Key::Escape => tx.blur(),
-                _ => return false,
-            }
-            true
-        })
-    } else {
-        viewport
-    };
     let mut body = col().w_full().h_full().child(viewport);
-    if cut {
-        body = body.child(
-            el().pt(space::SM)
-                .child(text(rules::TEXT_CUT).font(t.small()).color(t.text_muted)),
+    if count != 0 {
+        let copy = widgets::dialog_button(
+            t,
+            surface.key("copy-excerpt"),
+            "Copy excerpt",
+            None,
+            Style::Plain,
+            true,
+            move |s: &mut Ui, tx| {
+                if let Some(text) = surface.current(s).and_then(Preview::text) {
+                    tx.copy(text.lines.join("\n"));
+                }
+            },
         );
+        let mut footer = row()
+            .w_full()
+            .pt(space::SM)
+            .gap(space::SM)
+            .center_y()
+            .justify_end();
+        if cut {
+            footer = footer.child(
+                text(rules::TEXT_CUT)
+                    .font(t.small())
+                    .color(t.text_muted)
+                    .wrap()
+                    .grow(1.0),
+            );
+        }
+        body = body.child(footer.child(copy));
     }
     body
+}
+
+fn text_key(surface: Surface, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if event.mods.alt || event.mods.logo {
+        return false;
+    }
+    let viewport = surface.key("text");
+    if event.mods.ctrl || event.mods.cmd {
+        if !event.mods.shift && matches!(event.key, Key::Command('a' | 'A')) {
+            tx.select_all_text(viewport);
+            return true;
+        }
+        // RUNE copies the selected text after the window declines the shortcut.
+        return false;
+    }
+    match event.key {
+        Key::PageUp => tx.scroll_page(viewport, -1),
+        Key::PageDown => tx.scroll_page(viewport, 1),
+        Key::Home => tx.scroll_to_y(viewport, 0.0),
+        Key::End => tx.scroll_to_bottom(viewport),
+        Key::Escape if matches!(surface, Surface::Side) => tx.blur(),
+        _ => return false,
+    }
+    true
 }
 
 fn text_line(s: &Ui, surface: Surface, line: usize) -> El {
@@ -734,6 +767,8 @@ fn text_line(s: &Ui, surface: Surface, line: usize) -> El {
         )
         .child(
             text(preview.lines.get(line).cloned().unwrap_or_default())
+                .key(surface.key(&format!("text-line/{line}")))
+                .selectable(true)
                 .font(t.data())
                 .color(t.text)
                 .truncate()

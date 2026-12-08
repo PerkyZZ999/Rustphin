@@ -730,6 +730,8 @@ fn is_field(key: &str) -> bool {
     key == crate::palette::FIELD
         || key == crate::search::FIELD
         || key == crate::places::RENAME
+        || key == "preview-panel/text"
+        || key == "preview-panel/copy-excerpt"
         || crate::target::is_pane_field(key)
 }
 
@@ -5759,6 +5761,41 @@ mod tests {
             .unwrap();
         writer.finish().unwrap();
         bytes
+    }
+
+    #[test]
+    fn preview_text_selection_and_the_excerpt_copy_only_the_shown_text() {
+        let (_dir, mut rt) =
+            preview_window(&[("a.txt", b"alpha first\nbeta second\n")], (1140.0, 600.0));
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        select_named(&mut rt, "a.txt");
+        key(&mut rt, Key::Function(11), Mods::default());
+        until_said(&mut rt, "alpha first");
+        rt.update(|_, tx| {
+            tx.focus("preview-panel/text", true);
+            tx.select_text("preview-panel/text-line/0", 0..5);
+        });
+        rt.frame(1.0 / 60.0);
+        rt.key(KeyEvent {
+            key: Key::Command('c'),
+            mods: Mods {
+                ctrl: true,
+                cmd: true,
+                ..Mods::default()
+            },
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            clipboard.text().as_deref().map(String::as_str),
+            Some("alpha")
+        );
+
+        press_button(&mut rt, "Copy excerpt");
+        assert_eq!(
+            clipboard.text().as_deref().map(String::as_str),
+            Some("alpha first\nbeta second")
+        );
     }
 
     #[test]

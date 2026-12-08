@@ -68,6 +68,7 @@ the current folder. Settings uses its own page search.
 | Preview panel | F11 | F11 | PP1 |
 | Resize the Preview panel | — | Left / Right on its focused divider | PP2 |
 | Page through text in the Preview panel | — | Page Up / Page Down with the preview text focused | PP3 |
+| Select or copy preview text | — | Ctrl+A / Ctrl+C with preview text focused | TXT1 |
 | Quick preview | not offered | Space (while a name is being typed it goes to the name) | QP1 |
 | Show hidden files | Ctrl+H, Alt+. | Ctrl+H, Alt+. | — |
 | Filter by name | Ctrl+I, / | Ctrl+I (toggles), / | K17 |

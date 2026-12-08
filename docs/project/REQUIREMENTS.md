@@ -231,7 +231,7 @@ Conventions:
     it was.
   - [x] ←/→ move through the folder in the view's order, the preview following;
     Enter opens the file with its default application.
-  - [x] Text shows its first 256 KiB; a 1 GiB text file previews as fast as a
+  - [x] Text shows up to 512 KiB or 8,192 lines (W-232). A 1 GiB text file previews as fast as a
     small one.
   - [ ] A file that cannot be previewed shows its facts and says so; a
     damaged picture says it could not be read; no read blocks the UI thread

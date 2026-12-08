@@ -31,7 +31,7 @@ pub const NO_PREVIEW: &str = "No preview for this type.";
 /// What the facts say of a read that took longer than [`READ_TIME`].
 pub const TOO_SLOW: &str = "Taking too long to preview.";
 /// What follows a text that was cut.
-pub const TEXT_CUT: &str = "Showing the first 256 KiB.";
+pub const TEXT_CUT: &str = "Showing up to 512 KiB or 8,192 lines.";
 
 /// What an entry previews as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

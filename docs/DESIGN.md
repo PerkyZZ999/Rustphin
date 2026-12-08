@@ -1417,6 +1417,8 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   While reading: a still block in `hover` that pulses gently and "Reading the
   picture…", no spinner. Available video facts appear beneath the still. Audio
   facts show the duration, codec, sample rate and number of channels (W-231).
+  Preview text is selectable and has a plain Copy excerpt button below it
+  (W-232). The length notice appears beside the button for a cut excerpt.
   A 28 px foot: the keys (the arrows as 12 px icons,
   never as characters, W-184), and "3 of 24". The entry's
   icon flies between its row and the head (`reflow`); the body cross-fades

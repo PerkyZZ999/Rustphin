@@ -127,9 +127,9 @@ its menu opens; at most 64 files), icon themes, the shared MIME database,
 `$XDG_DATA_HOME/remoteview/`, the mount table, and `/proc` (other running
 Rustphin copies, own memory).
 
-Space and the optional Preview panel read a picture, the first 256 KiB of a text file, a folder's names
+Space and the optional Preview panel read a picture, up to 512 KiB or 8,192 lines of a text file, a folder's names
 or an existing thumbnail (W-181). Decoded raster previews may stay in the shared
-32 MiB image cache until eviction or exit (W-227). The sandbox passes an open file descriptor to Poppler for PDFs or to FFmpeg for video stills. FFprobe reads a fixed set of audio and video facts. It uses the same sandbox and does not report arbitrary tags. The helper sees read-only system runtime files and fonts, with a private network namespace and no mounted home or session sockets. These previews create no disk cache record (D-050, D-051).
+32 MiB image cache until eviction or exit (W-227). The sandbox passes an open file descriptor to Poppler for PDFs or to FFmpeg for video stills. FFprobe reads a fixed set of audio and video facts. It uses the same sandbox and does not report arbitrary tags. The helper sees read-only system runtime files and fonts, with a private network namespace and no mounted home or session sockets. These previews create no disk cache record (D-050, D-051). Selecting text and copying it or pressing Copy excerpt sends the displayed text to the Wayland clipboard (W-232).
 
 ### Outside the files
 

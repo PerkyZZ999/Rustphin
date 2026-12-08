@@ -880,7 +880,7 @@ preview is the one that can stall.
 | ID | Steps | Expect |
 |---|---|---|
 | QP1 | Click a photo, Space; Right, Down, Left, Up | The picture within 200 ms each time ("preview" lines), no commit over 16 ms; header, "2 of 12"; the arrows move both ways in the view's order |
-| QP2 | Move on through the other files; Page Down on the large text | The small picture at most twice its size; the damaged one says it could not be read, with facts; source and the extensionless file as text; the 1 GiB text as fast, "Showing the first 256 KiB."; the `.iso` and the SVG say "No preview for this type."; the text scrolls a page |
+| QP2 | Move on through the other files; Page Down on the large text | The small picture at most twice its size; the damaged one says it could not be read, with facts; source and the extensionless file as text; the 1 GiB text as fast, "Showing up to 512 KiB or 8,192 lines."; the `.iso` and the SVG say "No preview for this type."; the text scrolls a page |
 | QP3 | Escape; Home; Space; Space; then Space on the text and Enter | The focus is on the entry previewed last; the folder shows "30 items" and 20 names; Space closes; Enter starts the fixture with that one file and closes |
 | QP4 | With the accessibility bus on: open, read the tree, press Tab | A focused dialog "Preview of <name>"; Open with and Close are named buttons and Tab reaches them; the footer's keys have a name |
 | QP5 | Open two windows on the same isolated picture folder. In one, use Space and move to the next photo while thumbnails are loading. Close the card, switch among Details, Icons and Compact, edit a visible photo and reload, then preview it in both windows | The selected photo opens and follows the arrow. The views show the new thumbnail and both Space cards show the new picture and dimensions. Dismissed or superseded reads do not change the card. |
@@ -929,6 +929,17 @@ a stereo WAV with a known sample rate, and a damaged media file.
 | MED1 | Open Space on the MP4, then select it with Preview open | The frame shows with its duration, coded dimensions and codec |
 | MED2 | Select the WAV | Duration, codec, sample rate and channel count appear without playing audio |
 | MED3 | Select the damaged file, then return to the MP4 | File facts appear for the damaged media. The MP4 facts and frame reappear for the final selection |
+
+## Select and copy preview text (W-232)
+
+Use an isolated home with ordinary two-line text and a second file with
+a final line beyond byte 262,144.
+
+| ID | Action | Expectation |
+|---|---|---|
+| TXT1 | Focus a text preview. Select some of its words, then try Ctrl+A and Ctrl+C | The clipboard receives the selected text without line numbers. The selected file stays selected |
+| TXT2 | Inspect the larger file. Open Space on the smaller one and use Copy excerpt | The final line beyond byte 262,144 can be reached. Copy excerpt includes the displayed lines without their numbers |
+| TXT3 | Close the Space card and copy a file with Ctrl+C | The clipboard offers a file URI list |
 
 ## Scroll bars (W-215)
 

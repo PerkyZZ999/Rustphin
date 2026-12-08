@@ -16,7 +16,9 @@ use std::{
 use crate::thumbnails::{self, ThumbError, ThumbSize, ThumbnailCache};
 
 /// How much of a text is shown.
-pub const TEXT_BYTES: usize = 256 * 1024;
+pub const TEXT_BYTES: usize = 512 * 1024;
+/// A cap on the number of virtual lines and lines selected together.
+pub const TEXT_LINES: usize = 8192;
 /// The characters shown of one line; the rest is an ellipsis.
 pub const LINE_CHARS: usize = 500;
 /// Counting a folder's entries stops here.
@@ -42,7 +44,7 @@ pub struct Picture {
 pub struct Text {
     /// Its lines, fit for display only.
     pub lines: Vec<String>,
-    /// The file goes on past [`TEXT_BYTES`].
+    /// The file goes on past the byte or line limit.
     pub cut: bool,
 }
 
@@ -380,9 +382,11 @@ pub fn text(file: &Path) -> std::io::Result<Text> {
     let cut = bytes.len() > TEXT_BYTES;
     bytes.truncate(TEXT_BYTES);
     let text = String::from_utf8_lossy(&bytes);
+    let mut lines = text.lines();
+    let shown = lines.by_ref().take(TEXT_LINES).map(shown).collect();
     Ok(Text {
-        lines: text.lines().map(shown).collect(),
-        cut,
+        lines: shown,
+        cut: cut || lines.next().is_some(),
     })
 }
 
@@ -597,6 +601,23 @@ mod tests {
         assert_eq!(text.lines[..2], ["first", "second"]);
         assert_eq!(text.lines.len(), 3, "the zeros are one line");
         assert_eq!(text.lines[2].chars().count(), LINE_CHARS + 1);
+    }
+
+    #[test]
+    fn a_text_excerpt_can_read_past_256_kib_and_limits_the_number_of_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("excerpt.txt");
+        let mut excerpt = format!("{}\n", "a".repeat(128)).repeat(2500);
+        excerpt.push_str("Farther in\n");
+        fs::write(&file, excerpt).unwrap();
+        let read = text(&file).unwrap();
+        assert!(!read.cut);
+        assert_eq!(read.lines.last().map(String::as_str), Some("Farther in"));
+
+        fs::write(&file, "short\n".repeat(TEXT_LINES + 1)).unwrap();
+        let read = text(&file).unwrap();
+        assert!(read.cut);
+        assert_eq!(read.lines.len(), TEXT_LINES);
     }
 
     #[test]

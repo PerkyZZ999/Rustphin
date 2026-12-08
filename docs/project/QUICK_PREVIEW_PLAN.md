@@ -33,7 +33,7 @@ DESIGN.md's tokens win, and its footer gains ↑ and ↓.
 | Entry | Preview | Bound |
 |---|---|---|
 | PNG, JPEG, GIF (first frame), WebP, BMP | the picture fitted, the way up its EXIF says, never upscaled past 2× | decoded off the UI thread with the shared image decoder’s limits (128 MiB, 16,384 px, 512 MiB of memory) and Settings' thumbnail size limit; past that limit the facts |
-| Text and source (`text/*`, types whose parent is `text/plain` but pictures, audio and video, so an SVG is no source; a file whose name tells no type and whose content is text) | the first 256 KiB in the data font, with line numbers; "Showing the first 256 KiB" when cut | bytes decoded lossily for display; no syntax colouring in v1 |
+| Text and source (`text/*`, types whose parent is `text/plain` but pictures, audio and video, so an SVG is no source; a file whose name tells no type and whose content is text) | up to 512 KiB or 8,192 lines in the data font, with line numbers and a Copy excerpt button | bytes decoded lossily for display. Selected text and the full shown excerpt can be copied (W-232) |
 | PDF | first page through the optional sandboxed renderer, then a cached thumbnail or file facts on failure | the picture-preview file-size limit, 1.5 seconds, 512 MiB of address space, and a 1536 px output edge (W-229, D-050) |
 | Video | a still from the first decodable video frame with duration, dimensions and codec when available, then a cached thumbnail or file facts on failure | FFmpeg reads one open descriptor in the same sandbox and with the same bounds as PDF (W-230, D-051) |
 | Audio | duration, codec, sample rate and channels when available, alongside any cached thumbnail | a bounded FFprobe call in the same sandbox (W-231, D-052) |
@@ -58,7 +58,7 @@ preview"). Previews write no file. PDF and video previews can start their fixed 
     it was.
   - [x] ←/→ move through the folder in the view's order, the preview following;
     Enter opens the file with its default application.
-  - [x] Text shows its first 256 KiB; a 1 GiB text file previews as fast as a
+  - [x] Text shows up to 512 KiB or 8,192 lines (W-232). A 1 GiB text file previews as fast as a
     small one.
   - [ ] A file that cannot be previewed shows its facts and says so; a
     damaged picture says it could not be read; no read blocks the UI thread
