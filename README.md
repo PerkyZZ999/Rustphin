@@ -18,10 +18,10 @@ a command palette and safe batch rename.
 
 ![Rustphin showing a Pictures folder in the icons view, with photo thumbnails and two photos selected; on the left the places panel lists the usual folders and the drives with their free space](docs/screenshots/rustphin.png)
 
-> **Status: 0.1.0, the first release.** Everything below is implemented and
-> tested, and the maintainer uses Rustphin as their everyday file manager.
-> Expect rough edges: see [what is still open](#status-and-roadmap) before
-> relying on it for important work.
+> **Status: 0.1.0 is released; 0.2.0 is in progress on `main`.** The features
+> in this file are implemented and tested. The maintainer uses Rustphin as
+> their everyday file manager. Read [what is still open](#status-and-roadmap)
+> before you use it for important work.
 
 ## Why Rustphin
 
@@ -29,13 +29,13 @@ a command palette and safe batch rename.
   in well under 200 ms, re-sorts in under half a second and scrolls at 60 frames
   per second. Listing, sorting, thumbnails and file operations never run on the
   interface thread.
-- **Safe with your files.** Every change goes through one operation engine:
-  copies are written under a temporary name and only then renamed into place,
-  nothing is overwritten unless you say so, *Delete* means the trash, and most
-  operations can be undone.
+- **Safe with your files.** Every change goes through one operation engine.
+  The engine writes each copy under a temporary name, then renames it into
+  place. It overwrites nothing unless you say so. *Delete* moves to the trash,
+  and you can undo most operations.
 - **Built for the keyboard.** Dolphin's shortcuts where Dolphin has them, plus a
-  command palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) that reaches
-  every action, place, tab and recent folder by a few typed letters.
+  command palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) that finds
+  every action, place, tab and recent folder from 2 or 3 typed letters.
 - **At home on Plasma.** It reads and writes KDE's own places, uses your icon
   theme and the shared thumbnail cache, answers "Show in folder" from other
   applications, and blurs the desktop behind its window through KWin.
@@ -56,8 +56,9 @@ a command palette and safe batch rename.
 - KDE's places, shared with Dolphin, plus **place groups** of your own to
   organise them; fold a group to tidy the panel
 - Drives and removable media with their free space, drawn as bars, compact
-  lines or rings (your choice); removable drives in their own group with Mount
-  and Eject on the row, and a drive's Properties with a ring of used space
+  lines or rings (your choice)
+- Removable drives in their own group with Mount and Eject on the row, and a
+  drive's Properties with a ring of used space
 - Separators between places, wherever you want them
 - Remote folders (`sftp://`, `smb://`…) through KDE's kio-fuse
 
@@ -72,10 +73,19 @@ a command palette and safe batch rename.
   with counters, or a change of case, and a preview of every new name before
   anything changes. An interrupted batch can be put back exactly.
 - **Compress and extract**: ZIP, TAR (gzip, bzip2, xz, zstd) and 7Z built in;
-  RAR, ISO, CAB, CPIO, DEB, RPM and more read through libarchive, with 7-Zip as
-  the fallback for encrypted archives
+  RAR, ISO, CAB, CPIO, DEB, RPM and the other libarchive formats read through
+  libarchive, with 7-Zip as the fallback for encrypted archives
+- **Browse Archive**: list the members of an archive, preview a text member and
+  extract only the members you mark, without unpacking the rest
 - Properties with permissions you can change, *Open with*, and an
   administrator mode for system folders through KDE's own kio-admin helper
+- **Quick preview** with <kbd>Space</kbd>, and an optional **Preview panel**:
+  pictures, text you can select and copy, the first page of a PDF, a video
+  still and media facts
+- **Search**: recursive filename search in the current folder
+  (<kbd>Ctrl</kbd>+<kbd>F</kbd>), and folder completion in the location field
+- KDE's **service menus**: the actions other applications add to Dolphin's
+  context menu
 
 **Desktop**
 - Set as your default file manager; other applications' "Show in folder" opens
@@ -91,7 +101,7 @@ a command palette and safe batch rename.
 <p align="center">
   <img src="docs/screenshots/palette.png" alt="The command palette open over a folder, listing the view commands that match &quot;view&quot; with their shortcuts" width="720">
   <br>
-  <em>The command palette: every action, place, tab and recent folder, a few letters away.</em>
+  <em>The command palette: every action, place, tab and recent folder, 2 or 3 letters away.</em>
 </p>
 
 <p align="center">
@@ -118,8 +128,8 @@ whatever is behind it.
 
 ## Requirements
 
-Rustphin runs on **Linux with KDE Plasma 6 on Wayland**. It does not support
-X11, other desktops' compositors, macOS or Windows.
+Rustphin runs on **Linux with KDE Plasma 6 on Wayland**. Rustphin does not
+support X11, other desktops' compositors, macOS or Windows.
 
 | | Packages (Arch Linux names) |
 |---|---|
@@ -160,14 +170,14 @@ build, run `rustphin --quit` once so the next launch uses it.
 
 ## Using Rustphin
 
-Several folders, or `file://` addresses, open as tabs; a path that names a file
-opens its folder with the file selected:
+Each folder or `file://` address on the command line opens as a tab. A path
+that names a file opens its folder with the file selected:
 
 ```bash
 rustphin ~/Downloads ~/Pictures
 ```
 
-A few keys worth knowing:
+Useful keys:
 
 | Keys | Action |
 |---|---|
@@ -185,8 +195,8 @@ Every shortcut, compared with Dolphin's, is listed in
 If a batch rename was ever interrupted, open the folder, press
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> and run **Recover original names
 after interruption**. Rustphin checks the record it keeps and puts every name
-back; if anything looks wrong it stops and keeps the record, because the staged
-files may hold the only copy of an original.
+back. If a check fails, Rustphin stops and keeps the record: the staged files
+can hold the only copy of an original.
 
 Set `RUSTPHIN_OPAQUE=1` to turn off translucency, and `RUSTPHIN_LOG=debug` for
 detailed logs on standard error.
@@ -200,26 +210,22 @@ it writes and how to clear them.
 
 ## Status and roadmap
 
-Version 0.1.0 covers browsing, tabs, split view, places, place groups and
-devices, file operations with undo, trash, drag and drop, thumbnails, the
-command palette, batch rename, compress and extract, properties, settings,
-administrator mode and desktop integration.
+Version 0.1.0 has browsing, tabs, split view, places, place groups and devices.
+It also has file operations with undo, trash, drag and drop, thumbnails and
+the command palette. Batch rename, compress and extract, properties, settings,
+administrator mode and desktop integration complete it.
 
-**Next: 0.2.0, "Daily driver"**
-- Fixes, hardening and improvements, including the checks that need real
-  hardware (USB drives, the frosted glass on a real desktop) and a two-week
-  trial as the maintainer's only file manager.
-- An Arch Linux package (`PKGBUILD`) in the repository.
-- KDE's service menus (the extra actions other applications add to Dolphin's
-  context menu) in Rustphin's context menu.
-- Quick preview: <kbd>Space</kbd> shows a large preview of the file without
-  opening an application.
+**In progress on `main`: 0.2.0, "Daily driver"**
+- Done: KDE's service menus, quick preview and the Preview panel, filename
+  search, folder completion, Browse Archive, an Arch Linux `PKGBUILD`.
+- Next: group by date or type, a folder tree in the places panel, Miller
+  columns, reports of finished operations, Disk Usage, LUKS unlock, shortcut
+  overrides.
+- Open: the checks that need real hardware (USB drives, the frosted glass on a
+  real desktop) and a two-week trial as the maintainer's only file manager.
 
-Local builds also support recursive filename search (<kbd>Ctrl</kbd>+<kbd>F</kbd>)
-and a resizable Preview panel (<kbd>F11</kbd>) for the selected file or folder.
-
-**Later:** content search through Baloo,
-tags and ratings, translations, a light theme, browsing inside archives.
+**Later:** content search through Baloo, tags and ratings, translations, a
+light theme.
 
 The full plan is in [`docs/requirements.md`](docs/requirements.md); the
 current state and open items in [`docs/status.md`](docs/status.md).
@@ -236,8 +242,8 @@ below it:
 | `rustphin-view` | Interface logic without any toolkit: commands and keys, menus, panes, tabs, places panel, settings, design tokens. |
 | `rustphin` | The application, drawn with [RUNE](https://github.com/anomalyco/rune), a GPU-rendered Rust interface toolkit. |
 
-Almost all behaviour lives in the first three crates, where it is tested
-without a display: more than 1,000 tests, fault injection for every file operation,
+Almost all behaviour is in the first three crates. Their more than 1,400 tests
+run without a display. They include fault injection for every file operation,
 property tests, fuzzing of the parsers and mutation testing. The design is in
 [`docs/architecture.md`](docs/architecture.md), the decisions
 behind it in [`docs/decisions.md`](docs/decisions.md), and the
@@ -250,15 +256,15 @@ Issues and pull requests are welcome. Before sending a change:
 ```bash
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
-cargo nextest run --workspace     # or: cargo test --workspace
+cargo nextest run --workspace     # gives each test a throwaway home folder
 ```
 
 The maintainer's full gate, `rust-tc doctor`, also runs `cargo-deny`,
 `cargo-shear`, the layering check, and the minimum Rust version;
 its recipes are in the [`justfile`](justfile). [`AGENTS.md`](AGENTS.md)
-describes the project's rules: file names are bytes, every file change goes
-through the operation engine, no work on the interface thread, and a failing
-test before every bug fix.
+describes the project's rules. File names are bytes. Every file change goes
+through the operation engine. No work runs on the interface thread. Every bug
+fix starts with a failing test.
 
 ## Licence and credits
 
