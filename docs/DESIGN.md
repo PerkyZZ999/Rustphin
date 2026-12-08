@@ -1693,6 +1693,12 @@ menu row height, padding and radius, with the file selection fill and its
 leading marker for the highlighted option. The list floats above the pane
 and the text field keeps the keyboard while an option is highlighted.
 
+Filename search (W-226) replaces the active pane's listing while open. The
+search field uses the filter field's height and tokens. Virtual result rows
+use the palette row height, with the name above its containing folder and a
+leading selection marker. A status line reports progress, empty results and
+limits. Show in Folder reveals the chosen result in the normal pane.
+
 The interface is RUNE (D-042, W-173, switched 2026-11-21 from Qt 6 and
 QML, D-034); `crates/rustphin/src/` draws every screen above with the tokens
 through `theme`, and the colours and sizes in the front matter are the

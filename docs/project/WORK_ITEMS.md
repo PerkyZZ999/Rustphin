@@ -285,6 +285,7 @@ The December 8 [Luciole comparison](LUCIOLE_COMPARISON.md) records investigated 
 - [x] W-086 — Compact view in columns, as Dolphin and the mockup: entries fill 240 px columns top to bottom and the view scrolls sideways; arrow keys follow the columns. Approved by the maintainer on 2026-11-09; done 2026-11-09 (see VALIDATION.md).
 
 ## Done (recent)
+- [x] W-226 — Implement local recursive filename search (L-001). Verify cancellation, bounded results, normal listing restoration and revealing a result. N8 passed on isolated KWin, including the 500,000-entry fixture and a private bind mount.
 - [x] W-225 — Add local folder completion to Location using a bounded background scan. Keyboard completion, byte-safe paths and stale-result handling are covered by tests. See the N5e evidence in VALIDATION.md.
 - [x] W-224 — Update the locked `serde_json` to 1.0.157 to restore the dependency gate. `rust-tc doctor` passed on 2026-12-08.
 - [x] W-083 — Interrupted batch renames recovered at startup (D-020): saved-tab and recent local folders (200) checked for a rename journal in the background, recovered through the journal-checked engine path with a notice that stays; skipped while another live Rustphin runs (zombies ignored). Core journal check, platform /proc reader, candidates and lasting notices tested; 4 mutations; replay BR0 with genuine SIGKILLed batches (launch folder, second instance, recent history). R-103 ticked. Full gate 474 tests.

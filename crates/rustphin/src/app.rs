@@ -43,6 +43,8 @@ pub struct Ui {
     pub places: crate::places::PlacesSide,
     /// The location bar.
     pub location: crate::toolbar::Location,
+    /// Recursive filename search for the active local pane.
+    pub search: crate::search::Search,
     /// Whether the places panel has the keyboard, not the list.
     pub keyboard_in_places: bool,
     /// Whether the places panel is shown (F9).
@@ -193,6 +195,7 @@ impl Ui {
             window_key: 0,
             places: crate::places::PlacesSide::new(),
             location: crate::toolbar::Location::default(),
+            search: crate::search::Search::default(),
             palette: None,
             menu: None,
             keyboard_in_places: false,
@@ -571,6 +574,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     if moved {
         tx.animated();
     }
+    changed |= crate::search::follow(s, tx);
     s.tabs.report();
     if let Some(keeper) = &mut s.session {
         keeper.keep(s.tabs.workspace());
@@ -642,7 +646,7 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // A key a focused field passed on (Up in a one-line field, say) is
     // not the list's.
     let typing = tx.focused().is_some_and(is_field);
-    let focus = if typing || s.location.editing.is_some() {
+    let focus = if typing || s.location.editing.is_some() || crate::search::active(s) {
         Focus::Field
     } else if s.keyboard_in_places && s.places_shown {
         Focus::Places
@@ -713,6 +717,7 @@ pub(crate) fn dialog_open(s: &Ui) -> bool {
 /// state).
 fn is_field(key: &str) -> bool {
     key == crate::palette::FIELD
+        || key == crate::search::FIELD
         || key == crate::places::RENAME
         || crate::target::is_pane_field(key)
 }
@@ -3673,6 +3678,88 @@ mod tests {
         assert_eq!(rt.state.location.editing.as_ref().unwrap().text, "Pic");
         press_key(&mut rt, Key::Escape);
         assert!(rt.state.location.editing.is_none());
+    }
+
+    #[test]
+    fn filename_search_reveals_a_nested_result_using_the_exact_name_bytes() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt as _};
+
+        let (dir, mut rt) = window();
+        let parent = dir.path().join("Documents");
+        let result = parent.join(OsStr::from_bytes(b"quarter-\xff.txt"));
+        fs::write(&result, b"report").unwrap();
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(3));
+        key(&mut rt, Key::Command('f'), ctrl());
+        until_typing(&mut rt, crate::search::FIELD);
+        type_text(&mut rt, "quarter");
+        until(&mut rt, |s| s.search.matches() == 1);
+
+        press_key(&mut rt, Key::Enter);
+
+        until(&mut rt, |s| {
+            s.pane().location_path() == Some(parent.as_path()) && s.pane().loaded_rows() == Some(1)
+        });
+        assert_eq!(rt.state.pane().selected_paths(), [result]);
+    }
+
+    #[test]
+    fn filename_search_escape_restores_the_original_listing_and_selection() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(3));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Command('f'), ctrl());
+        until_typing(&mut rt, crate::search::FIELD);
+        type_text(&mut rt, "pictures");
+        until(&mut rt, |s| s.search.matches() == 1);
+        press_key(&mut rt, Key::Down);
+
+        press_key(&mut rt, Key::Escape);
+
+        assert_eq!(
+            rt.state.pane().selected_paths(),
+            [dir.path().join("notes.txt")]
+        );
+        assert!(row_names(&rt).contains(&"notes.txt".to_owned()));
+        assert!(!crate::search::active(&rt.state));
+    }
+
+    #[test]
+    fn filename_search_prevents_renaming_the_hidden_pane_selection() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(3));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Command('f'), ctrl());
+        until_typing(&mut rt, crate::search::FIELD);
+
+        rt.update(|s, tx| {
+            let action = rustphin_view::commands::parse("rename").unwrap();
+            crate::commands::run(s, action, tx);
+        });
+
+        assert!(rt.state.pane().state().renaming().is_none());
+        assert!(crate::search::active(&rt.state));
+    }
+
+    #[test]
+    fn filename_search_reveals_a_result_hidden_by_the_current_folder_filter() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(3));
+        key(&mut rt, Key::Command('i'), ctrl());
+        until_typing(&mut rt, "filter");
+        type_text(&mut rt, "pictures");
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(1));
+        key(&mut rt, Key::Command('f'), ctrl());
+        until_typing(&mut rt, crate::search::FIELD);
+        type_text(&mut rt, "notes");
+        until(&mut rt, |s| s.search.matches() == 1);
+
+        press_key(&mut rt, Key::Enter);
+
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(3));
+        assert_eq!(
+            rt.state.pane().selected_paths(),
+            [dir.path().join("notes.txt")]
+        );
     }
 
     /// W-202: without a ring Enter is still the dialog's default.

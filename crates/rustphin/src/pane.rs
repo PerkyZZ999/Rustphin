@@ -1156,12 +1156,13 @@ impl Pane {
         self.filter.is_some()
     }
 
-    /// Closes the filter bar and shows every entry again.
-    pub fn close_filter(&mut self) {
-        if self.filter.take().is_some() {
-            let generation = self.model.as_mut().and_then(|model| model.set_filter(None));
-            self.ask(generation);
+    /// Closes the filter. Returns whether a new snapshot was requested.
+    pub fn close_filter(&mut self) -> bool {
+        if self.filter.take().is_none() {
+            return false;
         }
+        let generation = self.model.as_mut().and_then(|model| model.set_filter(None));
+        self.ask(generation)
     }
 
     /// Shows only the names holding what the filter field holds.
@@ -1612,6 +1613,9 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
         }
         frame = frame.child(header);
     }
+    if let Some(search) = crate::search::view(s, at) {
+        return frame.child(search);
+    }
     // A folder that went away: the nearest one shows under this banner.
     if let Some(message) = pane.failure_banner() {
         frame = frame.child(
@@ -1793,7 +1797,9 @@ fn filter_bar(s: &Ui, at: At, field: &TextEdit) -> El {
                 .label("Close the filter")
                 .help("Close the filter (Esc)")
                 .hover(t.hover)
-                .on_press(move |s: &mut Ui| s.tabs.at_mut(at).close_filter())
+                .on_press(move |s: &mut Ui| {
+                    s.tabs.at_mut(at).close_filter();
+                })
                 .child(icon(&icons::X, size::ICON).color(t.text_muted)),
         )
 }
@@ -1874,7 +1880,9 @@ fn in_place(s: &Ui, at: At) -> Option<El> {
                 "clear-filter",
                 "Clear filter",
                 &icons::FUNNEL_X,
-                Pane::close_filter,
+                |pane| {
+                    pane.close_filter();
+                },
             ));
         }
         (

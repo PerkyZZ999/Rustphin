@@ -67,6 +67,11 @@ before a path is submitted. Draft text and suggestions are transient. The
 completion worker issues no mount request and skips known kio-fuse paths
 and administrator mode (W-225).
 
+Filename search (W-226) reads directory names beneath the active ordinary
+local folder. It skips hidden trees, symlink destinations and nested mounts.
+It keeps the query and results in memory only. Revealing a result visits its
+containing folder through normal navigation.
+
 The W-077d traces (five application lifetimes, 60 socket calls, all
 AF_UNIX) were made on the GPUI build. No trace has been repeated on the Qt
 or RUNE builds: that their sockets are local only is not verified.

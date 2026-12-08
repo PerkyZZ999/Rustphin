@@ -33,6 +33,7 @@ mod preview;
 mod properties;
 mod remote;
 mod ring;
+mod search;
 mod service;
 mod services;
 mod session;

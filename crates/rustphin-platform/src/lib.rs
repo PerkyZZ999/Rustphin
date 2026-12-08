@@ -15,6 +15,7 @@ pub mod config;
 pub mod devices;
 pub mod directory_completion;
 pub mod file_manager;
+pub mod filename_search;
 pub mod icons;
 pub mod instance;
 pub mod kdeglobals;

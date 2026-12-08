@@ -35,6 +35,7 @@ key handler, so they never fire while a name is being typed.
 | Home folder | Alt+Home | Alt+Home | K9 |
 | Reload | F5, Refresh key | F5, Refresh key | — |
 | Edit location | Ctrl+L, Alt+D, F6 (selects the location; again returns to the view) | same (also from the places panel) | K8, K9, K19 |
+| Search filenames | Ctrl+F | Ctrl+F | N8 |
 | Open selected | Enter | Enter | N2 |
 | Move selection, first/last, page | arrows, Home/End, Page Up/Down | same, with Shift to extend | S6, F12, L1 |
 | Type to jump to a name | letters | letters | K10 |
@@ -46,6 +47,12 @@ move the highlight, Tab completes the highlighted or
 first folder, and Enter opens the highlighted folder or submits the typed
 path. Escape dismisses suggestions before leaving the field. Without
 suggestions, Tab follows the normal focus order. See N5e in UI_SCENARIOS.md.
+
+Filename search (W-226) looks inside the active local folder and its
+subfolders. Up and Down highlight a result while the query keeps focus.
+Enter shows the highlighted result or the first match in its folder.
+Escape returns to the saved listing and selection. Ctrl+I still filters
+the current folder. Settings uses its own page search.
 
 ## Selection and view
 
@@ -125,9 +132,6 @@ cancels (W-209).
 
 - Redo (Ctrl+Shift+Z): an undone operation cannot be redone. A candidate
   for later work; not part of R-001–R-016 as written.
-- Dolphin's search (Ctrl+F): search is L-001. Inside the Settings window
-  only, Ctrl+F puts the keyboard in its search of the pages (W-155); it is
-  not a window shortcut and no command has it.
 - The columns view (Ctrl+4) and a new window (Ctrl+N): Rustphin has no
   columns view, and new windows open only for launches and other
   applications (Settings, General).

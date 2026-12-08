@@ -351,7 +351,7 @@ Conventions:
 
 ## Later (not in the MVP)
 
-- L-001 — Search (file name and content, Baloo integration)
+- L-001 — Search. W-226 implements cancellable recursive filename search in visible local folders, with a 1,000-result limit and a reveal action. Content search and Baloo integration remain open.
 - L-002 — Embedded terminal panel
 - L-003 — KDE service menus in the context menu
 - L-004 — Version-control status overlays

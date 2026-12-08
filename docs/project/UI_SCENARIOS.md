@@ -70,6 +70,7 @@ Details view, name order, hidden files off: folders Documents, empty, locked, on
 | N5e | With `completion-one` and `completion-two` folders in an isolated fixture, press Ctrl+L and type `completion-`. Press Down twice, Tab, then Enter | The list below Location offers both folders without moving the pane. Down highlights one at a time with keyboard focus still in the field. Tab fills `completion-two/` and Enter opens it. On another edit, Escape hides the list and a second Escape restores breadcrumbs. A pane switch removes the old pane's suggestions. |
 | N6 | Enter "only-hidden" | The eye-off icon, "This folder has only hidden items", "1 hidden item is not shown.", a "Show hidden" button (tooltip "Show hidden files (Ctrl+H)") |
 | N7 | Ctrl+H in the fixture | `.hidden` appears; status "18 items (…)"; press again to hide |
+| N8 | In a local fixture with `notes.txt` and `Reports/quarterly.txt`, select `notes.txt`. Press Ctrl+F and type `quarter`. Press Escape, then repeat the search and press Enter | Search shows `quarterly.txt` and its `Reports` parent. Escape returns to the original listing with `notes.txt` selected. Enter opens `Reports` with `quarterly.txt` selected. |
 | S1 | Click row 1, Ctrl+click rows 4 and 7 | Three separate rows selected; status "3 items selected (…)" before "17 items (…), 1 hidden" |
 | S2 | Click row 1, Shift+click row 4 | Rows 1–4 selected; "4 items selected (…)" |
 | S3 | Ctrl+Shift+A | The other 13 selected; the focused, unselected row keeps its accent outline and `current` fill |

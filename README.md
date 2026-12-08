@@ -215,7 +215,9 @@ administrator mode and desktop integration.
 - Quick preview: <kbd>Space</kbd> shows a large preview of the file without
   opening an application.
 
-**Later:** search (names, then contents through Baloo), an information panel,
+Local builds also support recursive filename search (<kbd>Ctrl</kbd>+<kbd>F</kbd>).
+
+**Later:** content search through Baloo, an information panel,
 tags and ratings, translations, a light theme, browsing inside archives.
 
 The full plan is in [`docs/project/ROADMAP.md`](docs/project/ROADMAP.md); the

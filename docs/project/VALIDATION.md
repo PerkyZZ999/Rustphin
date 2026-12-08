@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-08 — W-226 Recursive filename search
+
+- Added Ctrl+F for visible filenames under the active local folder. The bounded worker streams up to 1,000 matches and cancels old queries. Search keeps the regular selection intact until the user reveals a result.
+- `rust-tc doctor` passed, with 1,470 workspace tests passed and 3 skipped. Eight new tests failed under deliberate breaks of their target behavior and passed after restoration. The locked debug application linked for the replay. DESIGN.md lint returned zero errors and the same five warnings as the baseline.
+- N8 passed under isolated KWin with KWin-MCP EIS input and AT-SPI. Observed the focused field, result name and parent, keyboard selection, Escape restoring the prior selection, and Enter revealing the result. A bind mount in a private mount namespace was skipped. In the generated 500,000-entry fixture, a broad query reported the 1,000-result limit, a replacement query finished with no matches, and Escape restored the listing. This was a functional replay without frame timings for W-205.
+
 ### 2026-12-08 — W-225 Complete local folders in Location
 
 - Added an asynchronous list of up to seven local folder suggestions. Keyboard selection stays in Location. A generation check rejects old replies, and file URI completion preserves non-UTF-8 names.

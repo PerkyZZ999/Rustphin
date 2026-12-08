@@ -146,6 +146,14 @@ seven names. The window coalesces edits and discards replies for an older edit
 or pane. The suggestions carry exact paths and use local file URIs for names
 that require escaping in the field.
 
+Filename search (W-226) applies the existing name filter on a separate
+worker per searching window. The platform walk opens each child directory
+relative to its parent's descriptor, using the same mount and symlink
+restrictions as folder sizing. Up to 128 directory streams are open during
+the depth-first walk. The window receives batches capped at 1,000 matches
+per query, rejects old generations and keeps navigation and selection in the
+regular pane while search displays its own results.
+
 ## Trust & boundaries
 
 - **Authn/z:** none of its own. Rustphin runs with the user's permissions and never elevates itself.

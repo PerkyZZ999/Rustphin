@@ -19,6 +19,33 @@ pub fn key(s: &mut Ui, ev: &KeyEvent, focus: Focus, tx: &mut Tx) -> bool {
 
 /// Carries out `action`; false when this build does not carry it out yet.
 pub fn run(s: &mut Ui, action: Action, tx: &mut Tx) -> bool {
+    if crate::search::active(s) {
+        match action {
+            Action::Pane(
+                PaneCommand::Back
+                | PaneCommand::Forward
+                | PaneCommand::Up
+                | PaneCommand::Home
+                | PaneCommand::OpenTrash,
+            )
+            | Action::Window(WindowCommand::EditLocation | WindowCommand::ShowFilter) => {
+                crate::search::close(s, tx);
+            }
+            Action::Pane(_)
+            | Action::Window(
+                WindowCommand::CopyToOtherView
+                | WindowCommand::MoveToOtherView
+                | WindowCommand::TrashActions,
+            ) => {
+                s.say(
+                    "Close search or show a result in its folder to use file actions.".to_owned(),
+                    false,
+                );
+                return true;
+            }
+            _ => {}
+        }
+    }
     match action {
         Action::Pane(command) => pane(s, command, tx),
         Action::Window(command) => window(s, command, tx),
@@ -73,7 +100,9 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
         P::SelectAll => pane.select_all(),
         P::InvertSelection => pane.invert_selection(),
         // Escape: the filter first, then the selection, as in Dolphin.
-        P::ClearSelection if pane.filter_open() => pane.close_filter(),
+        P::ClearSelection if pane.filter_open() => {
+            pane.close_filter();
+        }
         P::ClearSelection => pane.clear_selection(),
         P::Move { step, extend } => pane.step(step, extend, tx),
         P::NewFolder => return pane_ops::act(s, SelectionAction::NewFolder),
@@ -129,6 +158,7 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
             crate::menu::open_trash(s, at, x + rustphin_view::metrics::space::LG, y);
         }
         W::ShowFilter => s.pane_mut().show_filter(tx),
+        W::SearchNames => crate::search::open(s, tx),
         W::Quit => tx.quit(),
         W::NewTab => crate::tabs_view::new_tab(s),
         W::CloseTab => {

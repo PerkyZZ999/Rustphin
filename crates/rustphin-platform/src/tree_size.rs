@@ -325,10 +325,7 @@ impl Walk<'_> {
         if !FileType::from_raw_mode(stat.st_mode).is_dir() {
             return None;
         }
-        // The kernel's magic numbers are 32 bits, whatever `f_type`'s width.
-        if self.how.local_only
-            && LEFT_ALONE.contains(&(rustix::fs::fstatfs(&fd).ok()?.f_type as u32))
-        {
+        if self.how.local_only && !local_filesystem(fd.as_fd()).ok()? {
             return None;
         }
         Some(Root {
@@ -500,7 +497,7 @@ fn below(path: &[u8], name: &[u8]) -> Vec<u8> {
 
 /// Opens the folder at `path` below `root` for listing: no symbolic link on
 /// the way, no other mount, and any depth.
-fn open_below(root: BorrowedFd<'_>, path: &[u8]) -> rustix::io::Result<OwnedFd> {
+pub(crate) fn open_below(root: BorrowedFd<'_>, path: &[u8]) -> rustix::io::Result<OwnedFd> {
     let open = |from: BorrowedFd<'_>, path: &[u8], flags: OFlags| {
         rustix::fs::openat2(
             from,
@@ -523,6 +520,12 @@ fn open_below(root: BorrowedFd<'_>, path: &[u8]) -> rustix::io::Result<OwnedFd> 
     let from = step.as_ref().map_or(root, |fd| fd.as_fd());
     let last = if rest.is_empty() { &b"."[..] } else { rest };
     open(from, last, OFlags::RDONLY)
+}
+
+/// Checks the filesystem behind an already-open descriptor without traversing it.
+pub(crate) fn local_filesystem(fd: BorrowedFd<'_>) -> rustix::io::Result<bool> {
+    // The kernel's magic numbers are 32 bits, whatever `f_type`'s width.
+    Ok(!LEFT_ALONE.contains(&(rustix::fs::fstatfs(fd)?.f_type as u32)))
 }
 
 /// Puts the calling thread in the idle class.

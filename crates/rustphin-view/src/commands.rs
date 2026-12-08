@@ -160,6 +160,8 @@ pub enum WindowCommand {
     EditLocation,
     /// Open or close the name filter.
     ShowFilter,
+    /// Search filenames below the active folder.
+    SearchNames,
     /// Copy the selection to the other view.
     CopyToOtherView,
     /// Move the selection to the other view.
@@ -636,6 +638,12 @@ pub const COMMANDS: &[Command] = &[
         label: "View: Filter by name",
         action: Action::Window(WindowCommand::ShowFilter),
         keys: &[window("Ctrl+I"), pane("/")],
+    },
+    Command {
+        id: "search-names",
+        label: "Navigation: Search filenames",
+        action: Action::Window(WindowCommand::SearchNames),
+        keys: &[window("Ctrl+F")],
     },
     Command {
         id: "toggle-folders-first",
@@ -1696,6 +1704,7 @@ mod tests {
     /// context menu) or describe keys in words (moving the selection, the
     /// places panel's own keys).
     const KEYBOARD_ROWS: &[(&str, &[&str])] = &[
+        ("Search filenames", &["search-names"]),
         ("Back", &["go-back"]),
         ("Forward", &["go-forward"]),
         ("Up one folder", &["go-up"]),
