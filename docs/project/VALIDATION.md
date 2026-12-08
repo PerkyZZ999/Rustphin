@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-08 — W-230 Video still previews
+
+- Both preview surfaces show a still from the first decodable video frame. FFmpeg runs through the existing preview sandbox with a seekable input descriptor, fixed container and protocol allowlists, and the existing time, memory and output limits (D-051).
+- VID1–VID3 passed on a locked debug build in isolated KWin with a throwaway home, private D-Bus and KWin-MCP EIS and AT-SPI. Observed the different stills, fallback for the damaged MP4, and the correct still after rapid selection changes. The host used FFmpeg 9.1.
+- The revised preview-kind test failed with video support removed. `rust-tc doctor` passed with 1,479 workspace tests passed and 3 skipped. DESIGN.md lint reported zero errors and the five baseline warnings.
+
 ### 2026-12-08 — W-229 First-page PDF previews
 
 - Space and the Preview panel render page one through optional Poppler in Bubblewrap. Resource limits are applied with `prlimit`. Only the selected file’s read-only descriptor, declared system runtime files and fonts reach the sandbox. Output stays in memory. A missing or unsuccessful renderer falls back to a cached thumbnail or file facts (D-050).

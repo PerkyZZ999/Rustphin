@@ -1,7 +1,7 @@
 //! What the quick preview reads (S16, R-023, QUICK_PREVIEW_PLAN.md): a
 //! picture within the thumbnailer's limits, the head of a text, a folder's
 //! first names, a thumbnail another application left. Every read is bounded
-//! and for a worker thread. PDFs use a fixed sandboxed renderer (D-050).
+//! and for a worker thread. PDF and video previews run fixed sandboxed renderers (D-050, D-051).
 
 use std::{
     fs,
@@ -79,9 +79,9 @@ pub fn picture(file: &Path, max_bytes: u64, room: (u32, u32)) -> Result<Picture,
     .unwrap_or_else(|_| Err(ThumbError::Unreadable("the decoder failed".to_owned())))
 }
 
-/// Why the optional PDF preview fell back to file facts.
+/// Why an optional renderer fell back to file facts.
 #[derive(Debug, PartialEq, Eq)]
-pub enum PdfError {
+pub enum RenderError {
     /// The optional system tools could not be found.
     Unavailable,
     /// The file exceeded the preview size limit.
@@ -90,13 +90,13 @@ pub enum PdfError {
     Deadline,
     /// The last view left before the renderer finished.
     Cancelled,
-    /// The file could not be read or the renderer could not produce a page.
+    /// The file could not be read or the renderer could not produce an image.
     Unreadable,
 }
 
 const PDF_RENDERER: &str = "/usr/bin/pdftoppm";
-const PDF_RENDER_EDGE: u32 = 1536;
-const PDF_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
+const RENDER_EDGE: u32 = 1536;
+const RENDER_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 
 /// Renders page one to a bounded image. Uses an already-open input descriptor
 /// and a private namespace with no mounted home, session sockets or host network.
@@ -105,19 +105,9 @@ pub fn pdf(
     limit: u64,
     room: (u32, u32),
     cancelled: &AtomicBool,
-) -> Result<Picture, PdfError> {
-    use crate::preview_process::{self, Failed};
-    let file = open_regular(file).map_err(|_| PdfError::Unreadable)?;
-    if file.metadata().map_err(|_| PdfError::Unreadable)?.len() > limit.min(128 * 1024 * 1024) {
-        return Err(PdfError::TooLarge);
-    }
-    for tool in ["/usr/bin/bwrap", "/usr/bin/prlimit", PDF_RENDERER] {
-        if !Path::new(tool).is_file() {
-            return Err(PdfError::Unavailable);
-        }
-    }
-    let edge = room.0.max(room.1).clamp(1, PDF_RENDER_EDGE);
-    let mut command = preview_process::sandbox(PDF_RENDERER);
+) -> Result<Picture, RenderError> {
+    let edge = render_edge(room);
+    let mut command = renderer(file, limit, PDF_RENDERER)?;
     command
         .args([
             PDF_RENDERER,
@@ -130,20 +120,103 @@ pub fn pdf(
             "-scale-to",
         ])
         .arg(edge.to_string())
-        .arg("-")
-        .stdin(Stdio::from(file));
-    let png =
-        preview_process::capture(command, PDF_OUTPUT_BYTES, cancelled).map_err(
-            |error| match error {
-                Failed::Deadline => PdfError::Deadline,
-                Failed::Cancelled => PdfError::Cancelled,
-                Failed::Renderer | Failed::OutputLimit => PdfError::Unreadable,
-            },
-        )?;
-    pdf_picture(&png, edge)
+        .arg("-");
+    rendered_picture(command, edge, cancelled)
 }
 
-fn pdf_picture(png: &[u8], edge: u32) -> Result<Picture, PdfError> {
+/// Reads the first picture of a local video through FFmpeg in the preview sandbox.
+pub fn video(
+    file: &Path,
+    limit: u64,
+    room: (u32, u32),
+    cancelled: &AtomicBool,
+) -> Result<Picture, RenderError> {
+    const FFMPEG: &str = "/usr/bin/ffmpeg";
+    let edge = render_edge(room);
+    let mut command = renderer(file, limit, FFMPEG)?;
+    command
+        .args([
+            FFMPEG,
+            "-hide_banner",
+            "-nostdin",
+            "-v",
+            "error",
+            "-max_alloc",
+            "67108864",
+            "-filter_threads",
+            "1",
+            "-threads",
+            "1",
+            "-protocol_whitelist",
+            "fd",
+            "-format_whitelist",
+            VIDEO_FORMATS,
+            "-probesize",
+            "1048576",
+            "-analyzeduration",
+            "500000",
+            "-i",
+            "fd:",
+            "-map",
+            "0:V:0",
+            "-an",
+            "-sn",
+            "-dn",
+            "-frames:v",
+            "1",
+            "-vf",
+        ])
+        .arg(format!(
+            "scale=w='min(iw,{edge})':h='min(ih,{edge})':force_original_aspect_ratio=decrease"
+        ))
+        .args(["-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"]);
+    rendered_picture(command, edge, cancelled)
+}
+
+// Containers that store their own media. Playlist and network protocols cannot open other files.
+const VIDEO_FORMATS: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,ogg,flv";
+
+fn render_edge(room: (u32, u32)) -> u32 {
+    room.0.max(room.1).clamp(1, RENDER_EDGE)
+}
+
+fn renderer(
+    file: &Path,
+    limit: u64,
+    executable: &str,
+) -> Result<std::process::Command, RenderError> {
+    let file = open_regular(file).map_err(|_| RenderError::Unreadable)?;
+    if file.metadata().map_err(|_| RenderError::Unreadable)?.len() > limit.min(128 * 1024 * 1024) {
+        return Err(RenderError::TooLarge);
+    }
+    for tool in ["/usr/bin/bwrap", "/usr/bin/prlimit", executable] {
+        if !Path::new(tool).is_file() {
+            return Err(RenderError::Unavailable);
+        }
+    }
+    let mut command = crate::preview_process::sandbox(executable);
+    command.stdin(Stdio::from(file));
+    Ok(command)
+}
+
+fn rendered_picture(
+    command: std::process::Command,
+    edge: u32,
+    cancelled: &AtomicBool,
+) -> Result<Picture, RenderError> {
+    use crate::preview_process::{self, Failed};
+    let png =
+        preview_process::capture(command, RENDER_OUTPUT_BYTES, cancelled).map_err(|error| {
+            match error {
+                Failed::Deadline => RenderError::Deadline,
+                Failed::Cancelled => RenderError::Cancelled,
+                Failed::Renderer | Failed::OutputLimit => RenderError::Unreadable,
+            }
+        })?;
+    decode_rendered_picture(&png, edge)
+}
+
+fn decode_rendered_picture(png: &[u8], edge: u32) -> Result<Picture, RenderError> {
     let mut reader = image::ImageReader::with_format(Cursor::new(png), image::ImageFormat::Png);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(edge);
@@ -152,7 +225,7 @@ fn pdf_picture(png: &[u8], edge: u32) -> Result<Picture, PdfError> {
     reader.limits(limits);
     let pixels = reader
         .decode()
-        .map_err(|_| PdfError::Unreadable)?
+        .map_err(|_| RenderError::Unreadable)?
         .into_rgba8();
     let (width, height) = pixels.dimensions();
     Ok(Picture {
@@ -275,7 +348,7 @@ fn list(folder: &Path, cancelled: &AtomicBool, limit: usize) -> std::io::Result<
 #[allow(clippy::unwrap_used)]
 mod tests {
     #[test]
-    fn a_pdf_raster_is_rejected_when_it_exceeds_its_requested_dimensions() {
+    fn rendered_raster_cannot_exceed_its_requested_dimensions() {
         let mut encoded = Vec::new();
         {
             let mut encoder = png::Encoder::new(&mut encoded, 2, 1);
@@ -287,10 +360,13 @@ mod tests {
                 .unwrap();
         }
         assert!(matches!(
-            pdf_picture(&encoded, 1),
-            Err(PdfError::Unreadable)
+            decode_rendered_picture(&encoded, 1),
+            Err(RenderError::Unreadable)
         ));
-        assert_eq!(pdf_picture(&encoded, 2).unwrap().original, (2, 1));
+        assert_eq!(
+            decode_rendered_picture(&encoded, 2).unwrap().original,
+            (2, 1)
+        );
     }
 
     use super::*;

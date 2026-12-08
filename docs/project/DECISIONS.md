@@ -507,3 +507,13 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Consequences:** browsing still runs no application or action from file contents. The PDF renderer is optional and can only run with the required sandbox and resource limits. No preview data is written to disk.
 - **Confirmed by / date:** the maintainer's explicit approval of the first-page PDF slice on 2026-12-08
 - **Supersedes / superseded by:** replaces D-045's cached-only PDF rule. The other choices in D-045 still apply.
+
+## D-051 — Video stills use the preview sandbox
+
+- **Status:** locked
+- **Date:** 2026-12-08
+- **Context:** the maintainer approved the Luciole video still recommendation as part of the approved follow-on work.
+- **Decision:** Space and the Preview panel can use the distribution's FFmpeg binary in the D-050 sandbox. It reads the selected descriptor, decodes one frame from the first video stream without attached artwork, and uses a fixed list of local container formats. The selected descriptor is the only enabled input protocol.
+- **Consequences:** video stills use the same renderer limits and fallback as PDF previews. Rustphin adds no playback service and writes no still to disk.
+- **Confirmed by / date:** maintainer approval of the Luciole recommendations, 2026-12-08
+- **Supersedes / superseded by:** extends D-050 to the fixed video renderer

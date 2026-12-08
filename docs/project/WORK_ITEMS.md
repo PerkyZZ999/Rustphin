@@ -16,9 +16,9 @@ The December 8 [Luciole comparison](LUCIOLE_COMPARISON.md) records investigated 
 The maintainer approved the "Highest value" and "Good follow-on slices"
 recommendations on 2026-12-08. Continue each in order through the local quality
 gate. Location completion, filename search, the shared scheduler, the Preview
-panel and first-page PDFs are in the completed list below.
+panel, first-page PDFs and video stills are in the completed list below.
 
-1. Video stills, then media metadata and improvements to reading and copying preview text.
+1. Media metadata, then improvements to reading and copying preview text.
 2. Read-only archive browsing, then selective extraction and bounded member preview.
 3. Date and type grouping, then a direct Items column.
 4. Adaptive Places, then a lazy folder tree.
@@ -306,6 +306,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-086 — Compact view in columns, as Dolphin and the mockup: entries fill 240 px columns top to bottom and the view scrolls sideways; arrow keys follow the columns. Approved by the maintainer on 2026-11-09; done 2026-11-09 (see VALIDATION.md).
 
 ## Done (recent)
+- [x] W-230 — Show one frame from the first video stream in Space and the Preview panel through FFmpeg in the preview sandbox. VID1–VID3 passed in isolated KWin.
 - [x] W-229 — Render the first page of PDFs in Space and the Preview panel through the optional sandboxed Poppler renderer. Verify the output, dimensions and time limits, plus ordinary, damaged and password-protected PDFs in isolated KWin.
 - [x] W-228 — Add the optional Preview panel (L-005), following one selected item in the active pane. Share Space’s read, keep the width across restarts, fold away on narrow windows, and support keyboard toggle, resizing and text paging. PP1–PP3 passed in isolated KWin.
 - [x] W-227 — Share the worker pool and decoded-image budget for pane thumbnails and Space previews across windows. Prioritize Space, release pending work when the last view leaves, and use source revisions to invalidate images after edits. Verified with focused tests, isolated KWin and two-way Dolphin cache reuse.

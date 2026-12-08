@@ -42,7 +42,7 @@ impl Request {
     fn cacheable(&self) -> bool {
         matches!(
             self.output,
-            Output::Thumbnail(_) | Output::Preview(Kind::Picture | Kind::Pdf, _)
+            Output::Thumbnail(_) | Output::Preview(Kind::Picture | Kind::Pdf | Kind::Video, _)
         )
     }
 }
@@ -52,6 +52,7 @@ pub enum PictureSource {
     File,
     Thumbnail,
     FirstPage,
+    VideoStill,
 }
 
 pub struct Picture {
@@ -189,8 +190,8 @@ impl Cache {
         let Answer::Picture(picture) = &*answer else {
             return;
         };
-        if matches!(request.output, Output::Preview(Kind::Pdf, _))
-            && picture.source != PictureSource::FirstPage
+        if matches!(request.output, Output::Preview(Kind::Pdf | Kind::Video, _))
+            && picture.source == PictureSource::Thumbnail
         {
             return;
         }
@@ -448,18 +449,31 @@ impl Pool {
                     .unwrap_or_else(no_preview),
                 Err(error) => Answer::Facts(rules::picture_failed(&error)),
             },
-            Kind::Pdf => match reads::pdf(path, *limit, room, &job.cancelled) {
-                Ok(page) => self
-                    .picture(page, PictureSource::FirstPage)
-                    .unwrap_or_else(no_preview),
-                Err(reads::PdfError::Cancelled) => Answer::Retry,
-                Err(error) => {
-                    let cached = (error != reads::PdfError::TooLarge)
-                        .then(|| self.cached(path, *limit, room))
-                        .flatten();
-                    cached.unwrap_or_else(|| Answer::Facts(rules::pdf_failed(error).to_owned()))
+            Kind::Pdf | Kind::Video => {
+                let (image, source) = if kind == Kind::Pdf {
+                    (
+                        reads::pdf(path, *limit, room, &job.cancelled),
+                        PictureSource::FirstPage,
+                    )
+                } else {
+                    (
+                        reads::video(path, *limit, room, &job.cancelled),
+                        PictureSource::VideoStill,
+                    )
+                };
+                match image {
+                    Ok(picture) => self.picture(picture, source).unwrap_or_else(no_preview),
+                    Err(reads::RenderError::Cancelled) => Answer::Retry,
+                    Err(error) => {
+                        let cached = (error != reads::RenderError::TooLarge)
+                            .then(|| self.cached(path, *limit, room))
+                            .flatten();
+                        cached.unwrap_or_else(|| {
+                            Answer::Facts(rules::render_failed(kind, error).to_owned())
+                        })
+                    }
                 }
-            },
+            }
             Kind::Text => match reads::text(path) {
                 Ok(text) => Answer::Text(Text {
                     keys: (0..text.lines.len())

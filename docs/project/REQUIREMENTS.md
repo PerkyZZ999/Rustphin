@@ -307,7 +307,7 @@ Conventions:
 - **Acceptance:**
   - [x] Names with control characters, invalid UTF-8, or 255-byte length are displayed safely and are operable. (W-078: W-075b H2/H3.)
   - [x] Malformed images, places files and `.desktop` files produce an error state, never a crash. (W-078: H1, W-075b, W-075c H4; bounded fuzzing, not exhaustive.)
-  - [x] Browsing, previewing and thumbnailing execute no file content or file-defined command. Optional PDF page rendering uses the fixed sandboxed helper (D-050, W-229).
+  - [x] Browsing, previewing and thumbnailing execute no file content or file-defined command. Optional PDF pages and video stills use fixed sandboxed helpers (D-050, D-051).
 - **Validation:** test (fixtures and fuzzing of parsers)
 
 ### R-105 — Visual design

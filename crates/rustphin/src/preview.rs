@@ -199,11 +199,16 @@ impl Preview {
             .filter(|picture| picture.source == PictureSource::File)
             .map(|picture| picture.original);
         let mut detail = rules::detail(&self.type_name, self.bytes, original);
-        if picture.is_some_and(|picture| picture.source == PictureSource::FirstPage) {
+        let caption = picture.and_then(|picture| match picture.source {
+            PictureSource::FirstPage => Some("First page"),
+            PictureSource::VideoStill => Some("Video still"),
+            _ => None,
+        });
+        if let Some(caption) = caption {
             if !detail.is_empty() {
                 detail.push_str(" \u{b7} ");
             }
-            detail.push_str("First page");
+            detail.push_str(caption);
         }
         detail
     }
@@ -558,10 +563,10 @@ pub fn body_view(s: &Ui, preview: &Preview, room: (f32, f32)) -> El {
         Body::Ready(answer) => match answer.as_ref() {
             Answer::Picture(picture) => {
                 let (width, height) = rules::fitted(picture.original, room, s.scale.get());
-                let label = if picture.source == PictureSource::FirstPage {
-                    format!("First page of {}", preview.name)
-                } else {
-                    preview.name.clone()
+                let label = match picture.source {
+                    PictureSource::FirstPage => format!("First page of {}", preview.name),
+                    PictureSource::VideoStill => format!("Video still of {}", preview.name),
+                    _ => preview.name.clone(),
                 };
                 el().key(surface.key("picture"))
                     .size(width, height)

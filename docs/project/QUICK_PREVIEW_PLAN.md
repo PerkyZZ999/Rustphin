@@ -35,7 +35,8 @@ DESIGN.md's tokens win, and its footer gains ↑ and ↓.
 | PNG, JPEG, GIF (first frame), WebP, BMP | the picture fitted, the way up its EXIF says, never upscaled past 2× | decoded off the UI thread with the shared image decoder’s limits (128 MiB, 16,384 px, 512 MiB of memory) and Settings' thumbnail size limit; past that limit the facts |
 | Text and source (`text/*`, types whose parent is `text/plain` but pictures, audio and video, so an SVG is no source; a file whose name tells no type and whose content is text) | the first 256 KiB in the data font, with line numbers; "Showing the first 256 KiB" when cut | bytes decoded lossily for display; no syntax colouring in v1 |
 | PDF | first page through the optional sandboxed renderer, then a cached thumbnail or file facts on failure | the picture-preview file-size limit, 1.5 seconds, 512 MiB of address space, and a 1536 px output edge (W-229, D-050) |
-| Any other file (SVG, video, audio, other documents) | a thumbnail another application already left in the shared cache, the largest up to 512 px; else the facts | a cache lookup; no program is ever started (R-104, D-045) |
+| Video | a still from the first decodable video frame, then a cached thumbnail or file facts on failure | FFmpeg reads one open descriptor in the same sandbox and with the same bounds as PDF (W-230, D-051) |
+| Any other file (SVG, audio, other documents) | a thumbnail another application already left in the shared cache, the largest up to 512 px; else the facts | a cache lookup; no program is ever started (R-104, D-045) |
 | Folders | the number of entries and the first 20 names | counting stops at 100,000 entries and says "more than" |
 | Anything without those | the type icon, Type, Size, Modified, Location, "No preview for this type." | — |
 
@@ -45,7 +46,7 @@ picture…" (no spinner, DESIGN.md); a read that fails says what happened
 
 Every read runs on a worker thread, is cancelled when the focus moves on, and
 is bounded in size and time (2 s, then the facts view with "Taking too long to
-preview"). Previews write no file. Only PDFs start the fixed sandboxed renderer (D-050).
+preview"). Previews write no file. PDF and video previews can start their fixed sandboxed renderer (D-050, D-051).
 
 ## Requirement R-023
 

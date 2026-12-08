@@ -5,7 +5,7 @@ use std::{path::Path, time::Duration};
 
 use jiff::tz::TimeZone;
 use rustphin_platform::{
-    preview::{Folder, PdfError},
+    preview::{Folder, RenderError},
     thumbnails::ThumbError,
 };
 
@@ -40,6 +40,8 @@ pub enum Kind {
     Picture,
     /// The first page of a PDF, rendered separately.
     Pdf,
+    /// A still from the first decodable video frame.
+    Video,
     /// The head of the file, as text.
     Text,
     /// What it holds.
@@ -62,11 +64,14 @@ pub fn kind(mime: &str, is_folder: bool, is_text: bool) -> Kind {
     if mime == "application/pdf" {
         return Kind::Pdf;
     }
+    if mime.starts_with("video/") {
+        return Kind::Video;
+    }
     if mime == rustphin_platform::mime::UNKNOWN {
         return Kind::Sniff;
     }
     // SVG's parent is XML, which is text; it previews as the picture it is.
-    let media = ["image/", "audio/", "video/"]
+    let media = ["image/", "audio/"]
         .iter()
         .any(|group| mime.starts_with(group));
     if is_text && !media {
@@ -80,6 +85,8 @@ pub fn kind(mime: &str, is_folder: bool, is_text: bool) -> Kind {
 pub fn sniffed(mime: &str) -> Kind {
     if mime == "application/pdf" {
         Kind::Pdf
+    } else if mime.starts_with("video/") {
+        Kind::Video
     } else if mime.starts_with("text/") {
         Kind::Text
     } else {
@@ -90,6 +97,7 @@ pub fn sniffed(mime: &str) -> Kind {
 /// What the body says while `kind` is read.
 pub fn reading(kind: Kind) -> &'static str {
     match kind {
+        Kind::Video => "Rendering a video still\u{2026}",
         Kind::Pdf => "Rendering the first page\u{2026}",
         Kind::Picture => "Reading the picture\u{2026}",
         Kind::Text => "Reading the text\u{2026}",
@@ -165,15 +173,24 @@ pub fn picture_failed(error: &ThumbError) -> String {
     }
 }
 
-/// What the fallback says about a PDF that could not be rendered.
-pub fn pdf_failed(error: PdfError) -> &'static str {
-    match error {
-        PdfError::Unavailable => "PDF preview requires Poppler and Bubblewrap.",
-        PdfError::TooLarge => "This PDF is over the preview limit (Settings \u{203a} Views).",
-        PdfError::Deadline => TOO_SLOW,
-        PdfError::Cancelled | PdfError::Unreadable => {
+/// What the fallback says when a page or frame could not be rendered.
+pub fn render_failed(kind: Kind, error: RenderError) -> &'static str {
+    match (kind, error) {
+        (Kind::Pdf, RenderError::Unavailable) => {
+            "PDF preview requires Poppler, Bubblewrap and prlimit."
+        }
+        (_, RenderError::Unavailable) => "Video stills require FFmpeg, Bubblewrap and prlimit.",
+        (Kind::Pdf, RenderError::TooLarge) => {
+            "This PDF is over the preview limit (Settings \u{203a} Views)."
+        }
+        (_, RenderError::TooLarge) => {
+            "This video is over the preview limit (Settings \u{203a} Views)."
+        }
+        (_, RenderError::Deadline) => TOO_SLOW,
+        (Kind::Pdf, _) => {
             "Could not show the first page. The PDF may be damaged or password-protected."
         }
+        (_, _) => "Could not show a still from this video.",
     }
 }
 
@@ -224,6 +241,7 @@ mod tests {
         assert_eq!(kind("text/markdown", false, true), Kind::Text);
         assert_eq!(kind("application/json", false, true), Kind::Text);
         assert_eq!(kind("application/pdf", false, false), Kind::Pdf);
+        assert_eq!(kind("video/mp4", false, false), Kind::Video);
         assert_eq!(kind("inode/directory", true, false), Kind::Folder);
         assert_eq!(kind("application/octet-stream", false, false), Kind::Sniff);
     }

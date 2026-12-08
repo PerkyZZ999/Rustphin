@@ -908,6 +908,17 @@ PDF and a PDF that requires an open password. Use an isolated KWin home.
 | PDF2 | Open the truncated PDF and the password-protected PDF | Each shows file facts when there is no cached thumbnail. No password dialog or external window opens |
 | PDF3 | Move from a failed preview back to the ordinary PDF | The first page returns and focus stays in the file view |
 
+## Video still preview (W-230, D-051)
+
+In an isolated KWin home, generate two short MP4 files of different
+colours and a damaged MP4 fixture.
+
+| ID | Action | Expectation |
+|---|---|---|
+| VID1 | Open Space on one valid video, then select it with the Preview panel visible | Both show a still identified as a video still |
+| VID2 | Move to the damaged MP4 | The preview shows file facts when there is no cached thumbnail. No player opens |
+| VID3 | Move rapidly between the videos | The last selection's still remains visible |
+
 ## Scroll bars (W-215)
 
 Fixture: the mockup home, plus a folder of 300 files and twenty places added to

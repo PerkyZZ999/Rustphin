@@ -18,7 +18,7 @@
 - Quality gate restored on 2026-12-08 (W-224) with the targeted `serde_json` 1.0.157 update. See [validation](VALIDATION.md#2026-12-08--w-224-restore-the-dependency-gate).
 - Latest recorded trial build: `e5f9c6b` installed on 2026-12-05 (W-223a–e, VALIDATION.md).
 - The December 8 [Luciole comparison](LUCIOLE_COMPARISON.md) led to local folder completion in Location (W-225), recursive filename search (W-226) and a shared worker pool for pane thumbnails and Space previews (W-227). Each passed its isolated KWin replay. W-227 also verified freedesktop cache sharing with Dolphin in both directions.
-- W-228 adds the optional Preview panel. It passed PP1–PP3 on isolated KWin and the full quality gate. The maintainer deferred the reproducible GUI benchmarks for W-205. W-229 added sandboxed first-page PDF previews. Video stills are the next slice in the approved Luciole queue in WORK_ITEMS.md.
+- W-228 adds the optional Preview panel. It passed PP1–PP3 on isolated KWin and the full quality gate. The maintainer deferred the reproducible GUI benchmarks for W-205. W-229 added sandboxed first-page PDF previews and W-230 added video stills. Media metadata is next in the approved Luciole queue in WORK_ITEMS.md.
 - Acceptance: ACCEPTANCE.md lists every open criterion and who can close it (re-mapped 2026-11-14 for the Qt interface; since W-173i its interface rows need a replay on RUNE).
 
 ## Open loops
