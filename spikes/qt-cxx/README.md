@@ -2,7 +2,7 @@
 
 A 500,000-row details list over `rustphin-core`, with frame timing, blur
 through KDE's `KWindowEffects`, drag-out and the clipboard. Results are in
-`docs/project/QT_MIGRATION_PLAN.md` ("Spike results") and VALIDATION.md.
+`docs/history/plans.md` ("Spike results") and `docs/history/validation.md`.
 
     QMAKE=/usr/bin/qmake6 cargo build --release
     target/release/qt-cxx-spike <folder> [--scroll]

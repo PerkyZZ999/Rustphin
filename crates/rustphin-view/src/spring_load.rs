@@ -1,4 +1,4 @@
-//! Spring-loaded folders (MOTION_PLAN.md, drag and drop): files held still
+//! Spring-loaded folders (docs/history/plans.md, drag and drop): files held still
 //! over a folder while dragged open it, so a drop can reach a folder inside.
 //! The rule is here, the folder under the point is the interface's.
 

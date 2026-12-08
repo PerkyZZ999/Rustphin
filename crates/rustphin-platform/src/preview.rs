@@ -1,4 +1,4 @@
-//! What the quick preview reads (S16, R-023, QUICK_PREVIEW_PLAN.md): a
+//! What the quick preview reads (S16, R-023, docs/history/plans.md): a
 //! picture within the thumbnailer's limits, the head of a text, a folder's
 //! first names, a thumbnail another application left. Every read is bounded
 //! and for a worker thread. PDF and video previews run fixed sandboxed renderers (D-050, D-051).

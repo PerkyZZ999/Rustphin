@@ -1,7 +1,7 @@
 //! Every command in one table (W-123): its stable id, its label, the keys
 //! that run it and what it acts on, with its typed form. The palette, the
 //! Settings shortcuts page, menu rows, toolbar tooltips and the window's
-//! shortcuts all read this table, so a key is written once (KEYBOARD.md).
+//! shortcuts all read this table, so a key is written once (docs/keyboard.md).
 //!
 //! Each key says which part of the interface catches it ([`Catcher`]):
 //! window shortcuts work wherever the focus is, so they may not share a
@@ -1716,7 +1716,7 @@ mod tests {
         ]
     }
 
-    /// KEYBOARD.md's rows (action, then the commands it covers). Rows left
+    /// docs/keyboard.md's rows (action, then the commands it covers). Rows left
     /// out name no command (columns view, redo, new window, type-ahead,
     /// context menu) or describe keys in words (moving the selection, the
     /// places panel's own keys).
@@ -1792,7 +1792,7 @@ mod tests {
         ("Settings", &["open-settings"]),
     ];
 
-    /// Whether a piece of a KEYBOARD.md cell names a key.
+    /// Whether a piece of a docs/keyboard.md cell names a key.
     fn names_a_key(piece: &str) -> bool {
         const NAMED: [&str; 18] = [
             "Space",
@@ -1842,13 +1842,13 @@ mod tests {
 
     #[test]
     fn keyboard_md_lists_the_table_s_keys() {
-        let doc = include_str!("../../../docs/project/KEYBOARD.md");
+        let doc = include_str!("../../../docs/keyboard.md");
         let mut covered: Vec<&str> = Vec::new();
         for (action, ids) in KEYBOARD_ROWS {
             let row = doc
                 .lines()
                 .find(|line| line.starts_with(&format!("| {action} |")))
-                .unwrap_or_else(|| panic!("KEYBOARD.md has no row {action}"));
+                .unwrap_or_else(|| panic!("docs/keyboard.md has no row {action}"));
             let cells: Vec<&str> = row.split('|').map(str::trim).collect();
             let (dolphin, rustphin) = (cells[2], cells[3]);
             // "same" stands for Dolphin's keys.
@@ -1874,7 +1874,7 @@ mod tests {
             {
                 assert!(
                     keys.iter().any(|key| key == piece),
-                    "{action}: KEYBOARD.md has {piece}, the table does not"
+                    "{action}: docs/keyboard.md has {piece}, the table does not"
                 );
             }
             covered.extend(ids.iter());
@@ -1884,7 +1884,7 @@ mod tests {
             if !command.keys.is_empty() && command.target() != Target::Places && !moves {
                 assert!(
                     covered.contains(&command.id),
-                    "{} is not in KEYBOARD.md",
+                    "{} is not in docs/keyboard.md",
                     command.id
                 );
             }

@@ -1,6 +1,6 @@
 # UI scenarios
 
-Replayable checks of the running application, driven by an agent through the kwin-mcp tools. Run them after any change to the interface (`crates/rustphin`, on RUNE), and record the result in VALIDATION.md.
+Replayable checks of the running application, driven by an agent through the kwin-mcp tools. Run them after any change to the interface (`crates/rustphin`, on RUNE), and record the result in docs/history/validation.md.
 
 The expected texts come from the code: keys from the command table (`crates/rustphin-view/src/commands.rs`, also listed in Settings, Shortcuts), menus from `menu.rs` and `place_menu.rs`, notices from `operations.rs` and `operation_board.rs`, questions from `questions.rs`, pane wording (empty and error states, status line) from `pane.rs`, all in `crates/rustphin-view/src`. When a scenario and the code disagree, the scenario is marked **Needs replay** or **Known gap** rather than rewritten to whatever the code does (see "Replay status on the Qt interface"). Some IDs are used twice (T1–T6 for tabs and for the title bar, P1–P2 for settings and for performance); name the section with the ID when recording a result.
 
@@ -38,11 +38,11 @@ Notes for the agent:
 
 ## Replay status
 
-The interface moved from Qt to RUNE at W-173i (2026-11-21). Replayed on RUNE, per VALIDATION.md (W-173h steps 3–5): PR2–PR3, split view, delete and Undo, the palette, rename in place, copy to the other view, Settings, batch rename and its Undo, Compress, Extract into a folder, a drag between views, AD1–AD4. Every other scenario was last seen on Qt (below) or GPUI and needs replay on RUNE before it counts as evidence of the shipped build.
+The interface moved from Qt to RUNE at W-173i (2026-11-21). Replayed on RUNE, per docs/history/validation.md (W-173h steps 3–5): PR2–PR3, split view, delete and Undo, the palette, rename in place, copy to the other view, Settings, batch rename and its Undo, Compress, Extract into a folder, a drag between views, AD1–AD4. Every other scenario was last seen on Qt (below) or GPUI and needs replay on RUNE before it counts as evidence of the shipped build.
 
 On Qt:
 
-The interface moved from GPUI to Qt at W-114i (2026-11-14). Scenarios replayed on Qt since, per VALIDATION.md:
+The interface moved from GPUI to Qt at W-114i (2026-11-14). Scenarios replayed on Qt since, per docs/history/validation.md:
 
 - W-114h round 1: N1–N7, S1–S8, O1–O3, V1–V4, P1–P2, U1–U2, T1–T4 (tabs), D1–D3, R1, F1–F7, X1–X4, C1, G1, K1–K3, and T4 of the title bar.
 - W-114h round 2: Q7, Q8, B1–B2, I8, I10–I11, I13, M1, the Settings dialog's General, Toolbar and Shortcuts pages, and the AT-SPI basics (Accessibility section).

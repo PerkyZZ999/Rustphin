@@ -73,7 +73,7 @@ struct Gathered<'a> {
 
 /// Where the actions of `menus` go: top-level ones in the menu, the others
 /// in Actions, Important ones first; in each, submenus before single
-/// actions, sorted by name between separators (SERVICE_MENUS_PLAN.md).
+/// actions, sorted by name between separators (docs/history/plans.md).
 /// Those in `hidden` (Settings › Context menu) are left out; `icon` finds
 /// an action's icon file.
 pub fn rows(

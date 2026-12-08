@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the folder tree the UI scenarios in docs/project/UI_SCENARIOS.md run
+# Builds the folder tree the UI scenarios in docs/testing.md run
 # against. Usage: tests/ui/make-fixture.sh <empty-or-new-directory>
 set -euo pipefail
 

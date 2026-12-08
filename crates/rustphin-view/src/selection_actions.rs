@@ -386,7 +386,7 @@ fn batch_rename<L: Listing + ?Sized>(facts: &Facts<'_, L>) -> Plan {
         return Plan::Nothing;
     }
     // The recovery journal needs a lock on the folder, which KDE's helper
-    // does not offer (ADMIN_MODE.md): refused, not tried and failed.
+    // does not offer (docs/architecture.md): refused, not tried and failed.
     if facts.as_administrator {
         return Plan::Say(BATCH_AS_ADMINISTRATOR.to_owned());
     }

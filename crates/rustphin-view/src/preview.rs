@@ -1,4 +1,4 @@
-//! The quick preview's rules and words (S16, R-023, QUICK_PREVIEW_PLAN.md),
+//! The quick preview's rules and words (S16, R-023, docs/history/plans.md),
 //! free of any toolkit. What is read is `rustphin_platform::preview`'s.
 
 use std::{path::Path, time::Duration};

@@ -8,7 +8,7 @@ same files through the same `rustphin-view` and `rustphin-platform` code
 places, the thumbnail cache, the user's trash, the session's file clipboard,
 the recent folders and the saved tabs), as W-173b–h built and replayed it.
 The privacy audit W-077a–h (2026-11-06 to 2026-11-08) was made on the
-earlier GPUI interface; its dated evidence is in VALIDATION.md. R-108 is
+earlier GPUI interface; its dated evidence is in docs/history/validation.md. R-108 is
 accepted under decision D-018. Neither this inventory nor the earlier replay
 guarantees secure erasure or the absence of network activity on every
 execution path.

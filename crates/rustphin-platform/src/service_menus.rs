@@ -1,4 +1,4 @@
-//! KDE service menus (S15, R-022, SERVICE_MENUS_PLAN.md): finding the files
+//! KDE service menus (S15, R-022, docs/history/plans.md): finding the files
 //! that add actions to a context menu, reading them, matching a selection
 //! and starting an action, by KIO 6.32's rules (D-045).
 //!

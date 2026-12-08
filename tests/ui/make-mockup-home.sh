@@ -2,7 +2,7 @@
 # Fills an isolated home directory with the scene the HTML mockups in
 # docs/mockup/ draw: the usual XDG folders listed as places, and a Pictures
 # folder with the mockup's entries and dates. Used to compare the running app
-# with the mockups (docs/project/UI_SCENARIOS.md, "Mockup comparison").
+# with the mockups (docs/testing.md, "Mockup comparison").
 # Usage: tests/ui/make-mockup-home.sh <isolated-home>
 # Never point it at a real home: it writes the places file.
 set -euo pipefail

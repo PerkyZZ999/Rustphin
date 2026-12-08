@@ -1,4 +1,4 @@
-//! The walk behind folders' sizes (W-189, D-046, FOLDER_SIZES_PLAN.md).
+//! The walk behind folders' sizes (W-189, D-046, docs/history/plans.md).
 //!
 //! Threads of the count's own share the folders being counted, each taking
 //! the next piece of the folder served least, so small folders finish while

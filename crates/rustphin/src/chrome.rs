@@ -3,7 +3,7 @@
 //! Dragging the bar moves the window and a double click maximises it (RUNE's
 //! `window_drag`); a right-click opens KWin's window menu. RUNE cannot resize
 //! a window from its edges, so a press on the right or bottom edge asks KWin's
-//! "Window Resize" (RUNE_MIGRATION_PLAN.md, decision B). KWin then moves the
+//! "Window Resize" (docs/history/plans.md, decision B). KWin then moves the
 //! bottom-right corner with the pointer until the button is released, so
 //! there are no bands on the top and left edges, which would move the wrong
 //! corner.

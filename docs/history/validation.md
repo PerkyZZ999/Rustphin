@@ -89,7 +89,7 @@
 
 ### 2026-12-08 — Luciole source comparison
 
-- Compared Luciole `4399c6ca` and local Rustphin `96487d4`. The [comparison](LUCIOLE_COMPARISON.md) records the sources, feature gaps and recommendations. Verified local links, revision-pinned upstream file targets, heading fragments and comparison table structure. The apps were not run side by side.
+- Compared Luciole `4399c6ca` and local Rustphin `96487d4`. The [comparison](plans.md) records the sources, feature gaps and recommendations. Verified local links, revision-pinned upstream file targets, heading fragments and comparison table structure. The apps were not run side by side.
 - `rust-tc doctor` passed formatting, Clippy, 1,456 workspace tests (3 skipped) and doctests. The gate stopped at `cargo deny` because the existing lock contains `serde_json` 1.0.154 with [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html) and [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html).
 
 ### 2026-12-05 — Trial build of e5f9c6b installed

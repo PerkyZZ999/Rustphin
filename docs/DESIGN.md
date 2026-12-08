@@ -682,11 +682,11 @@ In `metrics.rs`, `space::XS…LG` are the spacing tokens, `size::RADIUS` is
 `HEADING` are the type sizes (`text::LINE`, `HEADING_LINE`, `TITLE_LINE` the
 line heights) and the `size` constants are the component sizes below.
 
-The visual reference is the set of HTML mockups in [`mockup/`](mockup/), one
+The visual reference is the set of HTML mockups in [`mockup/`](mockup), one
 page per screen, numbered as in
-[`project/INFORMATION_ARCHITECTURE.md`](project/INFORMATION_ARCHITECTURE.md),
+[`project/INFORMATION_ARCHITECTURE.md`](history/plans.md),
 with the notes in `mockup/00-what-changed.html`. The decisions behind them are
-in [`project/DESIGN_BRIEF.md`](project/DESIGN_BRIEF.md). The original
+in [`project/DESIGN_BRIEF.md`](history/plans.md). The original
 reference picture is [`mockup.png`](mockup.png); colours marked "measured"
 were taken from it. The mockups were drawn at the W-079 density; D-026 and
 W-096 have since made the type and the rows smaller, and they draw the navy
@@ -1131,7 +1131,7 @@ borders and tones alone.
 ## Motion
 
 Nothing on screen jumps: every change of place, size, colour or presence
-moves, so the eye can follow it (MOTION_PLAN.md, D-043). The front matter's
+moves, so the eye can follow it (docs/history/plans.md, D-043). The front matter's
 `motion` tokens are `rustphin_view::motion`; `crates/rustphin/src/motion.rs`
 turns them into RUNE springs and transitions. All springs are critically
 damped except `confirm`, for success marks only; everything leaves at 0.75 of
@@ -1742,7 +1742,7 @@ segments, sliders, chips and look tiles; the mockup's 6–8 px corners, larger
 type and drop shadow were not taken, by the maintainer's choice, so the
 dialog keeps this document's 2 px corners, type scale and flat depth.
 
-Motion (W-174, MOTION_PLAN.md) is built as "Motion" above says, the rest of
+Motion (W-174, docs/history/plans.md) is built as "Motion" above says, the rest of
 the plan following on 2026-11-22: the refused name's shake with the reason
 beside the field, Ctrl+wheel zoom keeping the line under the pointer, rolling
 digits in the status line, the loading pulse, spring-loaded folders (a drag
@@ -1795,7 +1795,7 @@ Where the build differs from this document today:
   their delay, size and colours were not checked against this document.
   The list's and the places panel's scrollbars follow it since W-215. The screens were compared with the Qt
   build while it was built (W-173b–h) but not yet with the mockups
-  (UI_SCENARIOS.md, "Mockup comparison"). Menus are drawn inside the window,
+  (docs/testing.md, "Mockup comparison"). Menus are drawn inside the window,
   so a menu near an edge stays within it.
 
 - **Settings in a narrow window:** below 720 px (`size::SETTINGS_NARROW`)

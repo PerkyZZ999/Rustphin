@@ -4,7 +4,7 @@ The keyboard-only checklist R-004 asks for. Each row compares Dolphin's
 default shortcut, read from its source (`dolphinmainwindow.cpp`,
 `views/dolphinviewactionhandler.cpp`, KDE standard shortcuts), with
 Rustphin's binding. Rustphin follows Dolphin wherever it has the same
-action. "Replayed" names the scenario in UI_SCENARIOS.md that exercised it
+action. "Replayed" names the scenario in docs/testing.md that exercised it
 by keyboard in an isolated session; "—" means bound but not replayed yet.
 
 Last reviewed: 2026-11-08 (W-076o to W-076r), Dolphin source at `master`;
@@ -46,7 +46,7 @@ folder, start its name with a dot. With suggestions visible, Up and Down
 move the highlight, Tab completes the highlighted or
 first folder, and Enter opens the highlighted folder or submits the typed
 path. Escape dismisses suggestions before leaving the field. Without
-suggestions, Tab follows the normal focus order. See N5e in UI_SCENARIOS.md.
+suggestions, Tab follows the normal focus order. See N5e in docs/testing.md.
 
 Filename search (W-226) looks inside the active local folder and its
 subfolders. Up and Down highlight a result while the query keeps focus.

@@ -1,6 +1,6 @@
 //! The recent folders the palette offers (W-114e, W-173e): one history for
 //! the process, read, changed and saved on its own thread by
-//! `rustphin_view::history`, the same file the Qt build keeps (PRIVACY.md).
+//! `rustphin_view::history`, the same file the Qt build keeps (docs/privacy.md).
 //! Nothing is read or written until [`start`]; headless tests never call it,
 //! so they never touch the user's history.
 

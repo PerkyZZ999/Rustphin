@@ -1,5 +1,5 @@
 //! A stand-in for the UDisks2 device service, for interface tests only
-//! (W-148, UI_SCENARIOS.md "Drive cards").
+//! (W-148, docs/testing.md "Drive cards").
 //!
 //! It claims `org.freedesktop.UDisks2` on the bus `DBUS_SYSTEM_BUS_ADDRESS`
 //! names, which must be a private bus started for the test: it refuses to

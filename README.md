@@ -180,7 +180,7 @@ A few keys worth knowing:
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo |
 
 Every shortcut, compared with Dolphin's, is listed in
-[`docs/project/KEYBOARD.md`](docs/project/KEYBOARD.md).
+[`docs/keyboard.md`](docs/keyboard.md).
 
 If a batch rename was ever interrupted, open the folder, press
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> and run **Recover original names
@@ -195,7 +195,7 @@ detailed logs on standard error.
 
 Rustphin makes no network connections of its own and collects nothing. It
 saves its settings, tabs, place groups and recent folders under your home
-folder; [`docs/project/PRIVACY.md`](docs/project/PRIVACY.md) lists every file
+folder; [`docs/privacy.md`](docs/privacy.md) lists every file
 it writes and how to clear them.
 
 ## Status and roadmap
@@ -221,8 +221,8 @@ and a resizable Preview panel (<kbd>F11</kbd>) for the selected file or folder.
 **Later:** content search through Baloo,
 tags and ratings, translations, a light theme, browsing inside archives.
 
-The full plan is in [`docs/project/ROADMAP.md`](docs/project/ROADMAP.md); the
-current state and open items in [`docs/project/STATE.md`](docs/project/STATE.md).
+The full plan is in [`docs/requirements.md`](docs/requirements.md); the
+current state and open items in [`docs/status.md`](docs/status.md).
 
 ## How it is built
 
@@ -239,8 +239,8 @@ below it:
 Almost all behaviour lives in the first three crates, where it is tested
 without a display: more than 1,000 tests, fault injection for every file operation,
 property tests, fuzzing of the parsers and mutation testing. The design is in
-[`docs/project/ARCHITECTURE.md`](docs/project/ARCHITECTURE.md), the decisions
-behind it in [`docs/project/DECISIONS.md`](docs/project/DECISIONS.md), and the
+[`docs/architecture.md`](docs/architecture.md), the decisions
+behind it in [`docs/decisions.md`](docs/decisions.md), and the
 visual design in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Contributing

@@ -1,4 +1,4 @@
-//! The motion tokens of DESIGN.md (W-174, MOTION_PLAN.md) and how the
+//! The motion tokens of DESIGN.md (W-174, docs/history/plans.md) and how the
 //! Animations setting, KDE's animation speed and reduced motion combine.
 //! Plain data: the interface turns each token into its toolkit's spring.
 

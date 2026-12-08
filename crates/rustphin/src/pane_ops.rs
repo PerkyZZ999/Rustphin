@@ -338,7 +338,7 @@ fn row_folder(
 }
 
 /// A drag of files rested over the element at `picked` (spring-loaded
-/// folders, MOTION_PLAN.md): a folder row there opens in its pane, so the
+/// folders, docs/history/plans.md): a folder row there opens in its pane, so the
 /// drop can go deeper.
 pub fn spring_open(s: &mut Ui, picked: Option<&str>) {
     use crate::target::{Target, target};

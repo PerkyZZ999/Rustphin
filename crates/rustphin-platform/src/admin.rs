@@ -1,5 +1,5 @@
 //! Acting as administrator through KDE's kio-admin helper (D-028,
-//! docs/project/ADMIN_MODE.md).
+//! docs/architecture.md).
 //!
 //! `kio-admin-helper` runs as root on the system bus as `org.kde.kio.admin`.
 //! Every call is checked against the polkit action
@@ -845,7 +845,7 @@ impl AdminFs {
     /// if empty", so the entry is first renamed aside (what a root process
     /// then makes at `path` is not touched), checked again there, and put
     /// back if `still` refuses. A process holding the folder open can still
-    /// add to it between that check and the delete (ADMIN_MODE.md).
+    /// add to it between that check and the delete (docs/architecture.md).
     fn remove_aside(
         &self,
         path: &Path,

@@ -6,7 +6,7 @@
 //! a 500,000-entry folder grew Rustphin by about 11 MB each time, up to
 //! about 175 MB after 20 reloads on 16 cores, although nothing was still in
 //! use. With two arenas the same reloads stay at about 42 MB, and listing
-//! and sorting are as fast (VALIDATION.md, W-115).
+//! and sorting are as fast (docs/history/validation.md, W-115).
 //!
 //! glibc also raises, by itself, the size from which a block gets pages of
 //! its own (up to 32 MB) as soon as one such block is freed. A listing's

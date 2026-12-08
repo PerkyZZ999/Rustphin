@@ -1,7 +1,7 @@
 //! The keyboard on RUNE (W-173e): a press becomes the sequence text the
 //! command table is written in ("Ctrl+Shift+T"), and
 //! `rustphin_view::commands::pressed` says which command it runs, so the
-//! keys are those of KEYBOARD.md in both interfaces.
+//! keys are those of docs/keyboard.md in both interfaces.
 
 use rune::{Key, KeyEvent};
 

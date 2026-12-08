@@ -4,7 +4,7 @@ A 500,000-row details list over `rustphin-core` on RUNE (pinned at `dev`
 `c6df83fe`), in a translucent window that asks KWin for blur through
 `ext-background-effect-v1`, with drag and drop to and from other
 applications through a `wl_data_device` of its own on RUNE's Wayland
-connection (`src/wl.rs`). Results are in `docs/project/RUNE_MIGRATION_PLAN.md`
+connection (`src/wl.rs`). Results are in `docs/history/plans.md`
 ("Spike results") and VALIDATION.md.
 
     cargo build --release

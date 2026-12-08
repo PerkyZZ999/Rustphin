@@ -402,7 +402,7 @@ pub fn crumbs_for_width(width: f32) -> usize {
 
 /// What a pane says over a folder shown as administrator whose owner
 /// (`owner`, a user number, when it could be read) is not root: others can
-/// change what is in it under the administrator's hands (ADMIN_MODE.md,
+/// change what is in it under the administrator's hands (docs/architecture.md,
 /// threat model). Nothing for root's own folders, or outside the mode.
 pub fn owner_warning(as_administrator: bool, owner: Option<u32>) -> Option<&'static str> {
     match owner {
@@ -482,7 +482,7 @@ pub struct PreviewPlace {
     /// The pane shows a trash.
     pub in_trash: bool,
     /// The pane acts as administrator: previews would read every picture
-    /// as root (ADMIN_MODE.md).
+    /// as root (docs/architecture.md).
     pub as_admin: bool,
 }
 

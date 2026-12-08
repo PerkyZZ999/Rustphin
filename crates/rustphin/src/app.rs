@@ -649,7 +649,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// A key: the command the table gives it (KEYBOARD.md), else type-ahead
+/// A key: the command the table gives it (docs/keyboard.md), else type-ahead
 /// in the list.
 pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // RUNE traps focus in a dialog but still hands its unused keys here:

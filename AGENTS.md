@@ -12,25 +12,25 @@ Rustphin is a file manager for KDE Plasma on Wayland, written in Rust. It is a r
 
 ## Read this first
 
-The project follows a gated workflow. Its documents are the source of truth and live in `docs/project/`:
+The project follows a gated workflow. Its documents are the source of truth and live in `docs/` (records in `docs/history/`):
 
 | File | Use it for |
 |---|---|
-| `STATE.md` | Current phase, blockers and the next action. Read it before doing anything; update it when you finish. |
-| `WORK_ITEMS.md` | The queue for the current slice. Work from here. |
-| `ROADMAP.md` | Slices S1–S16 and which requirement each covers. |
-| `REQUIREMENTS.md` | Requirements R-001… with acceptance criteria. `ACCEPTANCE.md` maps the open criteria to their evidence. |
-| `DECISIONS.md` | Locked decisions and assumptions. |
-| `ARCHITECTURE.md` | Crates and modules, data flow, trust boundaries, failure modes, test strategy. |
-| `VALIDATION.md` | Evidence log. Append an entry for every gate or check you actually ran. |
-| `DISCOVERY.md` | Constraints, risks and measurements from the feasibility phase. |
-| `UI_SCENARIOS.md` | The UI checks to replay through kwin-mcp after UI changes. |
-| `KEYBOARD.md` | Every key, compared with Dolphin's. A test in `rustphin-view` (`commands`) checks the command table against it. |
-| `PRIVACY.md` | Every file Rustphin reads or writes in the home folder, what it holds and how to clear it; connections. |
-| `ADMIN_MODE.md` | Administrator mode: design and threat model. |
-| `DESIGN_BRIEF.md`, `INFORMATION_ARCHITECTURE.md` | The W-079 design pass: brief and screen structure. The screens are drawn in `docs/mockup/` (HTML, one page per screen); `docs/DESIGN.md` holds the adopted design and says what is implemented. |
+| `docs/status.md` | Current phase, blockers and the next action. Read it before doing anything; update it when you finish. |
+| `docs/history/work-items.md` | The queue for the current slice. Work from here. |
+| `docs/requirements.md` | Slices S1–S16 and which requirement each covers. |
+| `docs/requirements.md` | Requirements R-001… with acceptance criteria. `docs/requirements.md` maps the open criteria to their evidence. |
+| `docs/decisions.md` | Locked decisions and assumptions. |
+| `docs/architecture.md` | Crates and modules, data flow, trust boundaries, failure modes, test strategy. |
+| `docs/history/validation.md` | Evidence log. Append an entry for every gate or check you actually ran. |
+| `docs/history/plans.md` | Constraints, risks and measurements from the feasibility phase. |
+| `docs/testing.md` | The UI checks to replay through kwin-mcp after UI changes. |
+| `docs/keyboard.md` | Every key, compared with Dolphin's. A test in `rustphin-view` (`commands`) checks the command table against it. |
+| `docs/privacy.md` | Every file Rustphin reads or writes in the home folder, what it holds and how to clear it; connections. |
+| `docs/architecture.md` | Administrator mode: design and threat model. |
+| `docs/history/plans.md`, `docs/history/plans.md` | The W-079 design pass: brief and screen structure. The screens are drawn in `docs/mockup/` (HTML, one page per screen); `docs/DESIGN.md` holds the adopted design and says what is implemented. |
 
-**The documents in `docs/` are the source of truth for behaviour and design.** A change to behaviour, a file written, a key, a command, a crate's responsibility or the look updates the relevant document first, or in the same commit. A document that disagrees with the code is a bug: fix whichever is wrong, and never leave the two apart. Dated records (VALIDATION.md entries, DECISIONS.md records, DISCOVERY.md findings) are history and are not rewritten; add a new entry instead.
+**The documents in `docs/` are the source of truth for behaviour and design.** A change to behaviour, a file written, a key, a command, a crate's responsibility or the look updates the relevant document first, or in the same commit. A document that disagrees with the code is a bug: fix whichever is wrong, and never leave the two apart. Dated records (docs/history/validation.md entries, docs/decisions.md records, docs/history/plans.md findings) are history and are not rewritten; add a new entry instead.
 
 `docs/DESIGN.md` is the reference for the visual design (decision D-017). Its front-matter tokens are authoritative and `crates/rustphin-view/src/colors.rs` (colours, with the contrast tests) and `metrics.rs` (spacing, sizes, type) implement them; `crates/rustphin/src/theme.rs` hands them to RUNE (decoding the sRGB tokens to RUNE's linear colours). Change the document first, then the tokens, and keep its "Implementation status" section true. After editing it, run `npx @google/design.md lint docs/DESIGN.md` and fix any errors.
 
@@ -46,7 +46,7 @@ Rules that follow from it:
 A task is one work item or one coherent step. When it is done, in this order:
 
 1. Run all checks: `rust-tc doctor`. Fix every failure; do not suppress findings to get a pass.
-2. Update `docs/project/` (`WORK_ITEMS.md`, `VALIDATION.md`, `STATE.md`) to match what was done and what was actually verified.
+2. Update `docs/` (`docs/history/work-items.md`, `docs/history/validation.md`, `docs/status.md`) to match what was done and what was actually verified.
 3. Commit (see [Commits](#commits)).
 
 Do not start the next task with failing checks or uncommitted work.
@@ -82,7 +82,7 @@ The layering is enforced by `rust-tc layers` (part of `rust-tc doctor`): the cor
 - Listing, metadata, sorting and file operations run off the UI thread and reach the UI as immutable snapshots over channels. Pane thumbnails and Space previews share a process-wide worker pool (W-227). No Tokio or other general async runtime in the core (D-009).
 - All file mutations go through the core's operation engine (D-011): write under a temporary name then rename; verify before deleting a move's source; never overwrite or permanently delete without an explicit user choice; delete means trash.
 - File names are bytes. Never assume UTF-8; never `unwrap` a name conversion. Paths stay `PathBuf` and names `Vec<u8>` through the interface; lossy text is for display only.
-- Rustphin's own files are written through `config::write_atomic` (private temporary file, sync, rename). A saved file that cannot be read, is damaged or is from a newer format is kept as it is for the whole run and the user is told (`saved_file` for settings, place groups and folder views; `session` for the saved tabs). PRIVACY.md lists every such file.
+- Rustphin's own files are written through `config::write_atomic` (private temporary file, sync, rename). A saved file that cannot be read, is damaged or is from a newer format is kept as it is for the whole run and the user is told (`saved_file` for settings, place groups and folder views; `session` for the saved tabs). docs/privacy.md lists every such file.
 - The file clipboard lives in `rustphin-platform` behind a trait with runtime detection and a fallback (D-010). Blur is asked for with `ext-background-effect-v1` on RUNE's Wayland surface (`rustphin-platform::wayland`), with the opaque theme when KWin offers none.
 - Place groups are stored in Rustphin's own config, never inside KDE's `user-places.xbel` (D-008).
 
@@ -99,7 +99,7 @@ Arguments after `--rune` go to RUNE's own tools (`--rune --snap out.png` renders
 
 Command line: `rustphin [folder…]` opens the folders (a file opens the folder that holds it), else the saved tabs; `--background` starts without a window; `--quit` ends the running Rustphin.
 
-Environment variables: `RUSTPHIN_ADMIN_BUS=session` (UI tests only) makes administrator mode look for KDE's kio-admin helper on the session bus, where `cargo run -p rustphin-platform --example fake_admin_helper -- <sandbox>` stands in for it; never test administrator mode against the real helper, which would ask for the maintainer's password on the real desktop (UI_SCENARIOS.md, AD1–AD4). `RUSTPHIN_OPAQUE=1` forces the opaque theme; `RUSTPHIN_LOG=debug` sets the log level (default `info`; logs go to stderr). In test sessions the window shows over AT-SPI once the session's accessibility bus is enabled (Known gotchas, RUNE). `RUSTPHIN_FRAME_LOG=1` makes each opened folder log a "first entries" line on stderr: the time from asking for the listing to the frame that showed its rows, and Rustphin's own memory (W-073g), and each quick preview a "preview" line: the time from Space or an arrow to the frame that showed it (R-023). `RUSTPHIN_SCROLL_BENCH=1` does the same and also makes the active list scroll itself, once a folder of more than 1,000 entries has finished loading; every 1,200 frames it logs a "scroll benchmark result" line, counting as dropped each interval over 1.5 × the median and passing at most 5% dropped (D-019, `pane::frame_report`). `RUSTPHIN_MOTION_BENCH=1` instead switches the active list's view and sort order every second on such a folder, each change animated, and logs a "motion benchmark result" line by the same rule, idle gaps between changes left out (MOTION_PLAN.md); it leaves the folder's saved view on its last step, so give it an isolated `HOME`. That is how frame rate is measured (see W-013 and W-085 in `docs/project/VALIDATION.md`). Tests of the core also use `RUSTPHIN_TEST_KILL_*` and `RUSTPHIN_TEST_BATCH_MODE` for their child processes; never set them yourself.
+Environment variables: `RUSTPHIN_ADMIN_BUS=session` (UI tests only) makes administrator mode look for KDE's kio-admin helper on the session bus, where `cargo run -p rustphin-platform --example fake_admin_helper -- <sandbox>` stands in for it; never test administrator mode against the real helper, which would ask for the maintainer's password on the real desktop (docs/testing.md, AD1–AD4). `RUSTPHIN_OPAQUE=1` forces the opaque theme; `RUSTPHIN_LOG=debug` sets the log level (default `info`; logs go to stderr). In test sessions the window shows over AT-SPI once the session's accessibility bus is enabled (Known gotchas, RUNE). `RUSTPHIN_FRAME_LOG=1` makes each opened folder log a "first entries" line on stderr: the time from asking for the listing to the frame that showed its rows, and Rustphin's own memory (W-073g), and each quick preview a "preview" line: the time from Space or an arrow to the frame that showed it (R-023). `RUSTPHIN_SCROLL_BENCH=1` does the same and also makes the active list scroll itself, once a folder of more than 1,000 entries has finished loading; every 1,200 frames it logs a "scroll benchmark result" line, counting as dropped each interval over 1.5 × the median and passing at most 5% dropped (D-019, `pane::frame_report`). `RUSTPHIN_MOTION_BENCH=1` instead switches the active list's view and sort order every second on such a folder, each change animated, and logs a "motion benchmark result" line by the same rule, idle gaps between changes left out (docs/history/plans.md); it leaves the folder's saved view on its last step, so give it an isolated `HOME`. That is how frame rate is measured (see W-013 and W-085 in `docs/history/validation.md`). Tests of the core also use `RUSTPHIN_TEST_KILL_*` and `RUSTPHIN_TEST_BATCH_MODE` for their child processes; never set them yourself.
 
 Dependencies are optimised even in debug builds, so a debug window opens about as fast as a release one. `crates/rustphin/build.rs` turns every Lucide SVG in `icons/` into a RUNE icon: a new icon needs no list edited.
 
@@ -132,7 +132,7 @@ Hard rules:
 - Check the upstream RUNE `dev` head when starting Rustphin work. Advance the toolkit and its workspace patches to the latest available commit in a separate planned work item. Keep the verified revision pinned in `Cargo.toml` and `Cargo.lock`.
 - Add dependencies sparingly and check the licence first.
 - `spikes/` is throwaway reference code from Discovery, outside the workspace. Port ideas from it; do not depend on it or extend it.
-- When unsure of a RUNE API, read its source under `~/.cargo/git/checkouts/rune-*/<revision>/crates/rune/src/`; RUNE_NOTES.md keeps what was learned.
+- When unsure of a RUNE API, read its source under `~/.cargo/git/checkouts/rune-*/<revision>/crates/rune/src/`; docs/architecture.md keeps what was learned.
 
 ## Testing
 
@@ -142,11 +142,11 @@ Follow the testing-suite skill. Layout and tools:
 - Unit tests live in `#[cfg(test)] mod tests` beside the code (or a `tests.rs` beside a large module); runner is `cargo-nextest` through `rust-tc` (`.config/nextest.toml`).
 - Core: behaviour through the public model and engine APIs where possible; fakes of the `Fs` trait instead of mocks; fault injection through `ops/faults.rs` (the real filesystem failing at chosen steps; other crates' tests get it with the `test-support` feature) for every file operation; kill tests run a child process of the test binary; property tests with `proptest` (failures kept in `proptest-regressions/`); no sleeps (wait on model or engine events).
 - Platform: fixture and contract tests (`tests/fixtures/`, temporary homes through injectable XDG locations); D-Bus services against a private peer-to-peer bus; stand-in scripts for 7-Zip and unrar.
-- View: every decision in `rustphin-view` is tested headlessly; the command table is checked for clashing keys and against KEYBOARD.md.
+- View: every decision in `rustphin-view` is tested headlessly; the command table is checked for clashing keys and against docs/keyboard.md.
 - Interface: the RUNE windows are tested headlessly through `rune::Runtime` (clicks, keys, what is drawn and announced), beside the code in `crates/rustphin/src`; the UI scenarios cover the rest.
 - Parsers of untrusted input have fuzz targets (`fuzz/`, `rust-tc fuzz`); turn a finding into a regression test beside the parser.
-- Mutation testing: `rust-tc mutants` (cargo-mutants). A surviving mutant is killed by a new test or recorded as equivalent, with the reason, in VALIDATION.md (W-134, W-139, W-142).
-- UI: verify it yourself. After any change to the interface (`crates/rustphin`), replay the relevant scenarios in `docs/project/UI_SCENARIOS.md` through the kwin-mcp tools (load the `anthropic-skills:kwin-mcp` skill) and record what you saw. Do not ask the user to launch the app and report back; ask them only about matters of taste, or what the tools cannot show.
+- Mutation testing: `rust-tc mutants` (cargo-mutants). A surviving mutant is killed by a new test or recorded as equivalent, with the reason, in docs/history/validation.md (W-134, W-139, W-142).
+- UI: verify it yourself. After any change to the interface (`crates/rustphin`), replay the relevant scenarios in `docs/testing.md` through the kwin-mcp tools (load the `anthropic-skills:kwin-mcp` skill) and record what you saw. Do not ask the user to launch the app and report back; ask them only about matters of taste, or what the tools cannot show.
 - UI: pure logic (selection movement, path expansion, formatting, token contrast) is unit-tested. Interaction is checked by scripted scenarios in an **isolated KWin session with an isolated home directory** (kwin-mcp `session_start` with `isolate_home: true`). Never run test instances of Rustphin or Dolphin against the user's real home, and never use the user's real files as test data. Wait for the window before sending input: the app takes a moment to start.
 - File-operation UI must not be enabled before the operation engine's fault-injection suite passes.
 
@@ -164,7 +164,7 @@ Performance targets on a 500,000-entry directory (R-101): first entries within 2
 
 - Commits on `main`; small and focused, one work item or coherent step each. Push to `origin` only when the maintainer asks (D-037).
 - Message: imperative summary line (≤ 72 characters), blank line, then why. Reference the work item or requirement, for example `W-004` or `R-101`.
-- Commit after every task, once `rust-tc doctor` passes and `docs/project/` reflects what changed. Never commit with failing checks.
+- Commit after every task, once `rust-tc doctor` passes and `docs/` reflects what changed. Never commit with failing checks.
 
 ## Reference material
 
@@ -176,7 +176,7 @@ Performance targets on a 500,000-entry directory (R-101): first entries within 2
 
 Interface:
 
-- Keys are written once, in `rustphin_view::commands` (KEYBOARD.md); the window's `on_key` runs them (`commands::key`). The table's tests refuse two commands on one sequence.
+- Keys are written once, in `rustphin_view::commands` (docs/keyboard.md); the window's `on_key` runs them (`commands::key`). The table's tests refuse two commands on one sequence.
 - Blur is behind the window only. Menus, the palette and dialogs are solid surfaces by design (D-017, `docs/DESIGN.md`).
 - The app bundles static faces of the design's fonts (`crates/rustphin/fonts/`, listed in `theme::FONTS`); a new weight in `docs/DESIGN.md` needs a new face there and in that list.
 
@@ -212,4 +212,4 @@ Testing with kwin-mcp:
 - Isolated KWin sessions may shift every window's colours between screenshots (Nautilus too); judge colour by the tokens and their contrast tests, not by a screenshot.
 - Isolated KWin sessions offer blur, so Rustphin shows its glass theme there, over whatever the session draws behind the window (black, or white in frames taken with a delay). Pass `RUSTPHIN_OPAQUE=1`, or choose Opaque in Settings, to compare colours with the opaque mockups. How the blur looks can only be judged on the real desktop. Until W-146c Rustphin asked KWin about blur too early and always started opaque.
 - Rustphin keeps running after its last window closes (W-110, D-031) and later launches hand over to it. After installing a new build, run `rustphin --quit` (or Ctrl+Q in a window), or the old process keeps answering launches. Isolated kwin-mcp sessions have their own session bus, so a test Rustphin never hands over to the maintainer's.
-- Compare the app with the mockups as in UI_SCENARIOS.md "Mockup comparison": `tests/ui/make-mockup-home.sh` builds the scene in an isolated home.
+- Compare the app with the mockups as in docs/testing.md "Mockup comparison": `tests/ui/make-mockup-home.sh` builds the scene in an isolated home.

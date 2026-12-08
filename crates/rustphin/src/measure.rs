@@ -4,7 +4,7 @@
 //! rows; with `RUSTPHIN_SCROLL_BENCH` the list also scrolls itself once a
 //! folder of more than 1,000 entries has loaded, and every 1,200 frames a
 //! "scroll benchmark result" line gives `rustphin_view::pane::frame_report`'s
-//! verdict. With `RUSTPHIN_MOTION_BENCH` (MOTION_PLAN.md) the window instead
+//! verdict. With `RUSTPHIN_MOTION_BENCH` (docs/history/plans.md) the window instead
 //! switches the view and the sort order every second on such a folder, each
 //! change animated, and a "motion benchmark result" line gives the same
 //! verdict. Lines go to stderr, as the Qt app writes them.

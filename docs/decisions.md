@@ -1,6 +1,6 @@
 # Decisions
 
-Owner of every record: the maintainer. Evidence references point to VALIDATION.md and DISCOVERY.md.
+Owner of every record: the maintainer. Evidence references point to docs/history/validation.md and docs/history/plans.md.
 
 Status on 2026-10-12: D-001 to D-003, D-006, D-008 to D-011 and D-017 are **locked** (confirmed by the maintainer); D-007 is superseded by D-017. On 2026-11-14 (W-114i) D-001 was superseded by D-034: the interface is Qt 6 and QML through cxx-qt; on the same day D-038 (locked) replaced D-017's navy colour values with charcoal, and D-039 (locked, W-148) gave drive usage bars the progress colour. Changing one requires the change-impact loop. D-004, D-005 and D-012 to D-016 are **assumptions**: cheap to reverse, changeable without a change-impact loop.
 
@@ -25,7 +25,7 @@ Status on 2026-10-12: D-001 to D-003, D-006, D-008 to D-011 and D-017 are **lock
 - **Context:** Toolkit risk (D-001) and data-safety requirements (R-007, R-103) both call for logic that runs and is tested without a display.
 - **Decision:** A Cargo workspace of three layers with one-way dependencies: `rustphin-core` (directory model, sorting, selection, operation engine, undo, batch rename, fuzzy matching; no UI or desktop dependencies) ← `rustphin-platform` (Wayland, D-Bus, UDisks2, trash, thumbnails, places, MIME, icons; behind traits) ← `rustphin-ui` (GPUI views only). Core and platform never depend on GPUI. Since W-114b/W-114i (D-034): `rustphin-view` (interface logic free of any toolkit) sits between the platform and the interface, and the interface is the `rustphin` crate (Qt 6 and QML through cxx-qt); nothing below it depends on Qt.
 - **Rationale:** Keeps the toolkit replaceable; lets file operations be tested exhaustively without a display; makes performance measurable headlessly.
-- **Evidence:** Listing benchmark ran headless (VALIDATION.md).
+- **Evidence:** Listing benchmark ran headless (docs/history/validation.md).
 - **Consequences:** Some state is mirrored between core snapshots and views; trait boundaries add indirection; discipline is needed to keep GPUI types out of the lower layers (enforced by `rust-tc layers` and `deny.toml`).
 - **Alternatives:** Single crate (rejected: couples logic to a pre-1.0 toolkit).
 - **Reopen criteria:** The boundary causes measurable overhead in the view (R-101 misses) or persistent duplicated state that tests cannot keep consistent.
@@ -63,7 +63,7 @@ Status on 2026-10-12: D-001 to D-003, D-006, D-008 to D-011 and D-017 are **lock
 - **Context:** The author uses Plasma on Wayland. Blur, clipboard and drag-and-drop all rely on Wayland protocols.
 - **Decision:** Support Linux on Wayland only, tested on KDE Plasma 6. No X11, macOS or Windows code paths. Other Wayland compositors are expected to run with features degrading by protocol availability, but are not tested for the MVP.
 - **Rationale:** Removes whole classes of work (X11 drag-and-drop, per-platform clipboard) and matches the user.
-- **Evidence:** User decision 2026-10-12; protocol list observed on the reference machine (DISCOVERY.md).
+- **Evidence:** User decision 2026-10-12; protocol list observed on the reference machine (docs/history/plans.md).
 - **Consequences:** The X11 backend of GPUI is not compiled in; users on X11 cannot run Rustphin; platform code may assume Wayland types.
 - **Alternatives:** Wayland plus degraded X11 (rejected by the user).
 - **Reopen criteria:** The project gains users or contributors who need another platform.
@@ -76,7 +76,7 @@ Status on 2026-10-12: D-001 to D-003, D-006, D-008 to D-011 and D-017 are **lock
 - **Context:** User's direction: modern, classy, professional "obsidian frosted glass" with royal-blue accents and progressive disclosure. GPUI cannot blur in-window content.
 - **Decision:** A single dark theme defined by design tokens. The window background is translucent with compositor blur; surfaces floating inside the window (menus, palette, dialogs) are tinted opaque. An opaque mode applies automatically when blur is unavailable and on user request. File-type icons come from the system icon theme; the system colour scheme is not followed. Progressive disclosure governs layout (R-106).
 - **Rationale:** Delivers the requested look within what the toolkit and compositor can do, and keeps text readable everywhere.
-- **Evidence:** Blur observed on the real desktop via `ext-background-effect-v1` (VALIDATION.md).
+- **Evidence:** Blur observed on the real desktop via `ext-background-effect-v1` (docs/history/validation.md).
 - **Consequences:** Rustphin does not match the user's Plasma colour scheme; two surface treatments must be designed and contrast-checked; a light theme is later work (L-009).
 - **Alternatives:** Follow system colours (declined by the user); Breeze imitation (declined).
 - **Reopen criteria:** Blur proves unreliable in daily use; the user wants a light variant or system-colour following.
@@ -89,7 +89,7 @@ Status on 2026-10-12: D-001 to D-003, D-006, D-008 to D-011 and D-017 are **lock
 - **Context:** R-012. KDE's `user-places.xbel` is a flat list shared by Dolphin and file dialogs, and Dolphin rewrites it routinely.
 - **Decision:** Ordinary places are read from and written to the shared file. Groups (name, order, collapsed state, member place IDs) live in Rustphin's own file under its XDG config directory, keyed by each bookmark's KDE `<ID>`. Rustphin never adds elements to the shared file that KDE does not define.
 - **Rationale:** Dolphin and file dialogs keep working unchanged; no risk of other apps dropping or corrupting unknown structure.
-- **Evidence:** Structure of the shared file inspected on the reference machine (DISCOVERY.md). Whether KDE preserves unknown elements was not tested.
+- **Evidence:** Structure of the shared file inspected on the reference machine (docs/history/plans.md). Whether KDE preserves unknown elements was not tested.
 - **Consequences:** Groups are invisible to other KDE apps; membership must be reconciled when IDs disappear or the shared file changes underneath; two files to keep consistent.
 - **Alternatives:** Custom metadata or `<folder>` elements inside the shared file (rejected: untested interop risk to a file other apps depend on).
 - **Reopen criteria:** KDE adds native groups, or testing shows a namespaced metadata element round-trips safely through Dolphin.
@@ -102,7 +102,7 @@ Status on 2026-10-12: D-001 to D-003, D-006, D-008 to D-011 and D-017 are **lock
 - **Context:** R-101 forbids listing, metadata, sorting or thumbnail work on the UI thread. GPUI has its own executors; the core must not depend on GPUI (D-002).
 - **Decision:** `rustphin-core` exposes synchronous, cancellable operations and runs them on worker pools it owns (a CPU pool for sort and metadata, bounded I/O workers for file operations and thumbnails). Results reach consumers as immutable snapshots and events over channels. No general async runtime (such as Tokio) in the core. The UI layer bridges channels onto GPUI's executor.
 - **Rationale:** Filesystem calls are blocking; the measured wins come from thread parallelism (about tenfold on stat and sort). Keeping the core free of an async runtime keeps it usable from any frontend and simple to test.
-- **Evidence:** Listing benchmark: stat 579 ms → 53–60 ms, sort 181 ms → 26–29 ms with a thread pool (VALIDATION.md).
+- **Evidence:** Listing benchmark: stat 579 ms → 53–60 ms, sort 181 ms → 26–29 ms with a thread pool (docs/history/validation.md).
 - **Consequences:** Cancellation and back-pressure are designed by hand; snapshot hand-off needs care to avoid copying large lists; D-Bus code in the platform layer may run its own small executor.
 - **Alternatives:** Tokio throughout (rejected: second runtime beside GPUI's, little benefit for blocking filesystem work); io_uring (deferred: optimisation, not architecture).
 - **Reopen criteria:** Benchmarks show the model cannot meet R-101, or network/FUSE latency demands true async I/O.
@@ -115,7 +115,7 @@ Status on 2026-10-12: D-001 to D-003, D-006, D-008 to D-011 and D-017 are **lock
 - **Context:** GPUI provides neither a file clipboard nor blur on current KWin (R-011, R-105).
 - **Decision:** `rustphin-platform` implements file clipboard (data-control protocol) and background blur (`ext-background-effect-v1`, using GPUI's Wayland connection and surface through raw window handles), each behind a trait with runtime protocol detection and a defined fallback: in-app clipboard only, and the opaque theme. No fork of GPUI. Improvements are offered upstream where practical.
 - **Rationale:** Proven to work without forking; isolates compositor-specific code; fallbacks keep the app usable elsewhere.
-- **Evidence:** Clipboard copy and cut both ways with Dolphin; blur confirmed by the user (VALIDATION.md).
+- **Evidence:** Clipboard copy and cut both ways with Dolphin; blur confirmed by the user (docs/history/validation.md).
 - **Consequences:** We maintain unsafe FFI-adjacent code that borrows GPUI's connection; a toolkit upgrade can break it, so the spike scenarios become regression tests; behaviour on non-KDE compositors is unverified.
 - **Alternatives:** Fork GPUI (rejected: maintenance burden against a fast-moving upstream); wait for upstream (rejected: blocks the MVP).
 - **Reopen criteria:** GPUI gains equivalent features; the borrowed-connection technique stops working.
@@ -167,7 +167,7 @@ Status on 2026-10-12: D-001 to D-003, D-006, D-008 to D-011 and D-017 are **lock
 - **Context:** The user added `docs/DESIGN.md`, generated by another agent, as the intended main design document, and asked for it to be reviewed and refined. The draft disagreed with D-007 and with the toolkit in places: an indigo accent, square corners, monospace for all text, backdrop blur on in-window surfaces, and features Rustphin does not have.
 - **Decision:** `docs/DESIGN.md`, as refined on 2026-10-12, is the reference for Rustphin's visual design; its front-matter tokens are authoritative and `crates/rustphin-ui/src/theme.rs` implements them. Chosen by the user during the review: royal-blue accent (not indigo); 2-pixel corners (not square, not 6 px); JetBrains Mono for data only, Inter for file names and interface text, Space Grotesk for headings. Carried over from D-007: one dark theme; window glass blurred by the compositor; surfaces floating inside the window are solid; an opaque mode when blur is unavailable or switched off; file-type icons from the system icon theme; the system colour scheme is not followed; progressive disclosure.
 - **Rationale:** One written source for design decisions that agents and people can follow, kept honest about what the toolkit can do.
-- **Evidence:** The refined document passes the official linter with no errors (seven "token not referenced by a component" warnings for colours used only in prose). The theme's contrast tests pass with the document's values. The applied radius and fonts were seen in an isolated session (VALIDATION.md).
+- **Evidence:** The refined document passes the official linter with no errors (seven "token not referenced by a component" warnings for colours used only in prose). The theme's contrast tests pass with the document's values. The applied radius and fonts were seen in an isolated session (docs/history/validation.md).
 - **Consequences:** Design changes are made in `docs/DESIGN.md` first, then in the theme. The three font families are assumed installed and fall back to the system font otherwise; bundling them is undecided. Components the document describes but the app lacks (floating surfaces, places rail, information panel) follow it when built.
 - **Alternatives:** Adopt the draft unchanged (rejected by the user's choices above); keep D-007 without a design document (rejected: the user wants the document to lead).
 - **Reopen criteria:** The user wants a different accent, radius or type system; a light theme is added; a toolkit upgrade makes in-window blur possible.
@@ -180,8 +180,8 @@ Status on 2026-10-12: D-001 to D-003, D-006, D-008 to D-011 and D-017 are **lock
 - **Context:** R-108's validation text asked for "no network crates or sockets in the dependency audit". The locked toolkit (D-001, `gpui-kit` =0.7.3 / `gpui-pre` =0.3.9) pulls in `async-net` through `smol` and the `http`/`http-body` types through `gpui-pre-http-client`. Removing them means forking or patching the toolkit, which D-001 and D-010 rule out. Local sockets (Wayland, D-Bus) are required by design. W-077a found no HTTP client, remote service, updater or telemetry in Rustphin's source, and the Linux build leaves GPUI's `NullHttpClient` installed. W-077d traced five complete application lifetimes on all threads: 60 socket calls, all AF_UNIX.
 - **Decision:** Accept those toolkit crates as a documented exception. R-108 means no application-owned network connections and no telemetry, checked by (1) source review, (2) traced runs showing only local sockets and (3) `deny.toml` bans that fail the gate if an HTTP client, TLS stack or telemetry crate is added, or if `async-net`, `http`, `http-body` or `gpui-pre-http-client` become reachable other than through the toolkit crates that bring them in now. Cargo.lock also lists the toolkit's `gpui-pre-reqwest` with hyper, h2 and rustls, for non-Linux targets of `gpui-kit-assets` only; they are not built for Linux and are banned so an upgrade cannot add them to the Linux build unnoticed (2026-11-08).
 - **Rationale:** The criterion's intent is privacy, not the absence of unused types; the bans keep the exception from growing silently.
-- **Evidence:** VALIDATION.md entries W-077a, W-077d and W-077h; `docs/project/PRIVACY.md`.
-- **Consequences:** R-108's first criterion is accepted on that evidence. A toolkit upgrade must re-check the dependency graph and the wrapper lists in `deny.toml`. The traced runs do not cover external applications Rustphin launches, alternate bus transports or already mounted remote filesystems; those stay outside the application-owned contract described in PRIVACY.md. Remote folders are unaffected: under D-004 they are reached as mounted paths (kio-fuse, sshfs, SMB/NFS mounts), where a separate process or the kernel makes the connection and Rustphin reads ordinary files. Asking kio-fuse to mount an `sftp://` or `smb://` address is a local D-Bus call and is also compatible. Native protocol code inside Rustphin (L-008) would reopen this decision.
+- **Evidence:** docs/history/validation.md entries W-077a, W-077d and W-077h; `docs/privacy.md`.
+- **Consequences:** R-108's first criterion is accepted on that evidence. A toolkit upgrade must re-check the dependency graph and the wrapper lists in `deny.toml`. The traced runs do not cover external applications Rustphin launches, alternate bus transports or already mounted remote filesystems; those stay outside the application-owned contract described in docs/privacy.md. Remote folders are unaffected: under D-004 they are reached as mounted paths (kio-fuse, sshfs, SMB/NFS mounts), where a separate process or the kernel makes the connection and Rustphin reads ordinary files. Asking kio-fuse to mount an `sftp://` or `smb://` address is a local D-Bus call and is also compatible. Native protocol code inside Rustphin (L-008) would reopen this decision.
 - **Alternatives:** Keep the literal criterion open into the daily-driver trial (rejected by the user); patch the toolkit to drop the crates (rejected: D-001/D-010).
 - **Reopen criteria:** A toolkit upgrade adds a network client, TLS or telemetry crate; a Rustphin feature needs network access; the traces observe a non-local socket.
 - **Confirmed by / date:** The maintainer, 2026-11-08 ("Accept documented exception")
@@ -215,7 +215,7 @@ Status on 2026-10-12: D-001 to D-003, D-006, D-008 to D-011 and D-017 are **lock
 - **Status:** locked
 - **Date:** 2026-11-08
 - **Context:** everything after the window exists meets R-101: first entries of a 500,000-entry folder on screen within 59–78 ms in every view (W-073g), thumbnail work under 1 ms (W-073f), scrolling within D-019 (W-085). Application startup is not: the toolkit's window/GPU bootstrap blocks the UI thread for 93–104 ms, after about 0.4 s of off-thread font loading.
-- **Decision:** R-101's "opening" means opening a folder in a running window, and its 16 ms criterion covers the listing, sorting, metadata and thumbnail code paths it names, not application startup. Startup timing stays recorded in VALIDATION.md and is not an acceptance target.
+- **Decision:** R-101's "opening" means opening a folder in a running window, and its 16 ms criterion covers the listing, sorting, metadata and thumbnail code paths it names, not application startup. Startup timing stays recorded in docs/history/validation.md and is not an acceptance target.
 - **Confirmed by / date:** The maintainer, 2026-11-08 ("Exclude startup")
 - **Supersedes / superseded by:** clarifies R-101
 
@@ -233,7 +233,7 @@ Status on 2026-10-12: D-001 to D-003, D-006, D-008 to D-011 and D-017 are **lock
 - **Context:** W-079 was queued "after S11 acceptance". Seven S11 criteria remain open: five need the maintainer's real desktop or hardware (non-KDE drop target, USB mount, busy unmount, blur look, contrast over a white window) and two need the toolkit focus patch W-076e, which is not approved. The maintainer delivered the HTML mockups (docs/mockup/, 34 screens).
 - **Decision:** W-079 starts now from the mockups. The open S11 criteria stay open on the list and are not ticked by the design pass. docs/DESIGN.md is replaced by the adopted target design (D-017 still makes it the reference), and its "Implementation status" says which parts the build follows. Two open points in the mockup notes are settled by following Dolphin and the brief: "Run this file?" makes Keep the Enter default (Dolphin focuses Cancel); the four-button name-conflict dialog stays 480 px and wraps its primary button.
 - **Confirmed by / date:** The maintainer, 2026-11-08 ("You should be good to skip remaining S11 tasks and start W-079 now using the mockups I just created")
-- **Supersedes / superseded by:** amends the W-079 start condition in ROADMAP.md
+- **Supersedes / superseded by:** amends the W-079 start condition in docs/requirements.md
 
 W-076e (patching the locked toolkit's focus registration) was not approved on 2026-11-08 ("Not yet"); it stays open until a planned toolkit upgrade.
 
@@ -248,7 +248,7 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 ## D-026 — A smaller type scale
 - **Status:** decided
 - **Date:** 2026-11-10
-- **Context:** after a day of use the maintainer found the text too large (TEST_RUN.md). The W-079 scale was 14 px body, 15 px names, 14 px data, 12 px small, 11 px labels, 17/20 px headings.
+- **Context:** after a day of use the maintainer found the text too large (docs/history/plans.md). The W-079 scale was 14 px body, 15 px names, 14 px data, 12 px small, 11 px labels, 17/20 px headings.
 - **Decision:** 12 px for interface text and file names, 11 px for sizes, dates and other data, 10 px for small labels, 15 px for headings. Line heights follow (16 px for text and data, 14 px for labels, 20 px for headings). Row and control heights are reviewed with the W-096 top-bar mockup, which shows the whole window's density. Contrast is unchanged and stays covered by the token tests.
 - **Confirmed by / date:** The maintainer, 2026-11-10 ("12 px for text and file names; 11 px for sizes and dates; 10 px for small labels; 15 px for headings")
 - **Supersedes / superseded by:** amends the typography tokens adopted in W-079 (D-024)
@@ -256,64 +256,64 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 ## D-027 — Act as Administrator, as Dolphin does
 - **Status:** decided
 - **Date:** 2026-11-10
-- **Context:** The maintainer asked for a toolbar button to act as administrator. L-014 (elevated operations) was later work, and ARCHITECTURE.md said Rustphin never elevates. Running a graphical application as root, or collecting the root password in Rustphin's own window, would put the whole application and the password inside the trust boundary.
+- **Context:** The maintainer asked for a toolbar button to act as administrator. L-014 (elevated operations) was later work, and docs/architecture.md said Rustphin never elevates. Running a graphical application as root, or collecting the root password in Rustphin's own window, would put the whole application and the password inside the trust boundary.
 - **Decision:** L-014 moves into scope. Rustphin never asks for or handles a password and never runs as root. Switching the mode on asks KDE's polkit agent to authenticate; file operations in the mode go through kio-admin's privileged helper, as Dolphin's "Act as Administrator". The mode is always visibly marked and switched off the same way. A design and threat model (W-098) come before any code, for the maintainer's approval.
 - **Confirmed by / date:** The maintainer, 2026-11-10 ("yes let's do exactly like Dolphin does, that is what I first meant")
-- **Supersedes / superseded by:** moves L-014 into scope; amends ARCHITECTURE.md's "never elevates" once W-098 is designed
+- **Supersedes / superseded by:** moves L-014 into scope; amends docs/architecture.md's "never elevates" once W-098 is designed
 
 ## D-028 — Act as Administrator through KDE's kio-admin helper, per window
 - **Status:** decided
 - **Date:** 2026-11-10
-- **Context:** D-027 asked for a design and threat model before building administrator mode; docs/project/ADMIN_MODE.md is that design.
-- **Decision:** as ADMIN_MODE.md proposes. Rustphin talks to KDE's `org.kde.kio.admin` helper directly over the system bus, as Dolphin's admin worker does, behind an `AdminFs` implementation of the core's `Fs` trait (not kio-fuse, not a helper of its own). The mode covers the whole window and is never saved. In the mode delete is always permanent with confirmation, there are no live updates, no thumbnails and no batch rename; names that do not round-trip as UTF-8 are refused.
+- **Context:** D-027 asked for a design and threat model before building administrator mode; docs/architecture.md is that design.
+- **Decision:** as docs/architecture.md proposes. Rustphin talks to KDE's `org.kde.kio.admin` helper directly over the system bus, as Dolphin's admin worker does, behind an `AdminFs` implementation of the core's `Fs` trait (not kio-fuse, not a helper of its own). The mode covers the whole window and is never saved. In the mode delete is always permanent with confirmation, there are no live updates, no thumbnails and no batch rename; names that do not round-trip as UTF-8 are refused.
 - **Confirmed by / date:** The maintainer, 2026-11-10 ("Approve as written")
 - **Supersedes / superseded by:** completes D-027
 
-## D-029 — A Settings window, as planned in SETTINGS_PLAN.md
+## D-029 — A Settings window, as planned in docs/history/plans.md
 - **Status:** decided
 - **Date:** 2026-11-12
-- **Context:** The maintainer asked for a Settings window with several pages (General, Appearance, Customizations, About, …) and for a plan before building; docs/project/SETTINGS_PLAN.md is that plan, with five open decisions.
-- **Decision:** as SETTINGS_PLAN.md proposes. A dialog over the window (as Properties, D-017), opened by "Settings…" in the Actions menu, the palette and Ctrl+Shift+,; a page list on the left; changes apply at once, with "Reset to defaults" on each page and no OK/Apply. Eight pages: General, Appearance, Views, Toolbar (customisation, W-106), Places, Confirmations, Shortcuts (read-only first), About. "Remember the view for each folder" is offered as an option, off by default. Settings stay in `settings.toml` (version 3). Mockups are approved before building (W-106a), then W-106b–g.
+- **Context:** The maintainer asked for a Settings window with several pages (General, Appearance, Customizations, About, …) and for a plan before building; docs/history/plans.md is that plan, with five open decisions.
+- **Decision:** as docs/history/plans.md proposes. A dialog over the window (as Properties, D-017), opened by "Settings…" in the Actions menu, the palette and Ctrl+Shift+,; a page list on the left; changes apply at once, with "Reset to defaults" on each page and no OK/Apply. Eight pages: General, Appearance, Views, Toolbar (customisation, W-106), Places, Confirmations, Shortcuts (read-only first), About. "Remember the view for each folder" is offered as an option, off by default. Settings stay in `settings.toml` (version 3). Mockups are approved before building (W-106a), then W-106b–g.
 - **Confirmed by / date:** The maintainer, 2026-11-12 ("Approve as written")
 - **Supersedes / superseded by:** widens W-106 (toolbar customisation) into the whole Settings window; adds scope beyond the MVP at the maintainer's request
 
 ## D-030 — Settings: three differences from the plan accepted
 - **Date:** 2026-11-12
-- **Context:** building the Settings window (W-106b–g) to D-029 left three points where the build differs from SETTINGS_PLAN.md (VALIDATION.md, W-106c2, W-106d, W-106f).
+- **Context:** building the Settings window (W-106b–g) to D-029 left three points where the build differs from docs/history/plans.md (docs/history/validation.md, W-106c2, W-106d, W-106f).
 - **Decision:** accepted as built. Hidden files fade from 60 % to 100 %, not 30 %: fainter, a hidden name under the pointer falls below WCAG AA (tested). Dates are ISO or "Today 14:32"; no "system format", which would need locale date data the build does not have. Toolbar items move between and along the Toolbar page's lists by buttons and double-click, not by dragging.
 - **Confirmed by / date:** The maintainer, 2026-11-12 ("Accept them")
 - **Supersedes / superseded by:** amends D-029 on these three points only
 
-## D-031 — Background mode, as planned in BACKGROUND_PLAN.md
+## D-031 — Background mode, as planned in docs/history/plans.md
 - **Status:** decided
 - **Date:** 2026-11-13
-- **Context:** cold starts spend seconds in the toolkit's font scan (W-109); the maintainer asked for Rustphin to stay running so windows open at once (W-110). docs/project/BACKGROUND_PLAN.md is the plan, with five open decisions.
-- **Decision:** as BACKGROUND_PLAN.md proposes, with its five recommendations. One Rustphin per session owns the session-bus name `org.rustphin.Rustphin`; later launches hand their request to it and exit. With "Keep Rustphin running after its last window closes" on (the default), closing the last window leaves the process running with no window and no tray icon. "Also start it when you log in" is off by default and, when on, writes one autostart entry. Ctrl+Q quits Rustphin entirely (every window and the process), after the usual question when several tabs are open; a window's close button closes that window only. Work W-110a–f, requirement R-020.
+- **Context:** cold starts spend seconds in the toolkit's font scan (W-109); the maintainer asked for Rustphin to stay running so windows open at once (W-110). docs/history/plans.md is the plan, with five open decisions.
+- **Decision:** as docs/history/plans.md proposes, with its five recommendations. One Rustphin per session owns the session-bus name `org.rustphin.Rustphin`; later launches hand their request to it and exit. With "Keep Rustphin running after its last window closes" on (the default), closing the last window leaves the process running with no window and no tray icon. "Also start it when you log in" is off by default and, when on, writes one autostart entry. Ctrl+Q quits Rustphin entirely (every window and the process), after the usual question when several tabs are open; a window's close button closes that window only. Work W-110a–f, requirement R-020.
 - **Confirmed by / date:** The maintainer, 2026-11-13 ("Let's go with your recommendations for the decisions I agree with all of them")
 - **Supersedes / superseded by:** adds scope beyond the MVP at the maintainer's request; follows Nautilus rather than Dolphin, whose `--daemon` keeps no window process running
 
-## D-032 — Compress and extract, as planned in ARCHIVE_PLAN.md
+## D-032 — Compress and extract, as planned in docs/history/plans.md
 - **Status:** decided
 - **Date:** 2026-11-13
-- **Context:** The maintainer asked for compressing and extracting from the context menu (W-111). docs/project/ARCHIVE_PLAN.md is the plan, with five open decisions.
-- **Decision:** as ARCHIVE_PLAN.md proposes, with its five recommendations. Rustphin's own operation engine reads and writes ZIP, TAR (plain, .gz, .bz2, .xz, .zst) and 7Z; other formats are handed to Ark, else 7-Zip or unrar, when installed. Extract › Extract here, Extract into "name/", Extract and trash archive, Extract to…; Compress › Compress to "name.zip" (first), Compress to "name.tar.gz", Compress to…. Creating encrypted archives is later work; opening them is in. After extracting, the result is selected in the current view; no folder is opened. Work W-111a–g, requirement R-021.
+- **Context:** The maintainer asked for compressing and extracting from the context menu (W-111). docs/history/plans.md is the plan, with five open decisions.
+- **Decision:** as docs/history/plans.md proposes, with its five recommendations. Rustphin's own operation engine reads and writes ZIP, TAR (plain, .gz, .bz2, .xz, .zst) and 7Z; other formats are handed to Ark, else 7-Zip or unrar, when installed. Extract › Extract here, Extract into "name/", Extract and trash archive, Extract to…; Compress › Compress to "name.zip" (first), Compress to "name.tar.gz", Compress to…. Creating encrypted archives is later work; opening them is in. After extracting, the result is selected in the current view; no folder is opened. Work W-111a–g, requirement R-021.
 - **Confirmed by / date:** The maintainer, 2026-11-13 ("Approve, build both")
 - **Supersedes / superseded by:** adds scope beyond the MVP at the maintainer's request; its hand-over to Ark superseded by D-036
 
 ## D-033 — Qt 6 interface: spike first, cxx-qt, own look, own engine
 - **Status:** decided
 - **Date:** 2026-11-13
-- **Context:** The maintainer asked to move the interface from GPUI to Qt 6 and QML (W-114). docs/project/QT_MIGRATION_PLAN.md weighs it and asks five decisions (A–E).
+- **Context:** The maintainer asked to move the interface from GPUI to Qt 6 and QML (W-114). docs/history/plans.md weighs it and asks five decisions (A–E).
 - **Decision:** A: run the measured spike W-114a with the plan's go/no-go criteria. B: cxx-qt is the bridge; QtBridge for Rust is tried alongside in the spike. C: the Qt interface keeps DESIGN.md's own look (D-017), drawn with plain Qt Quick, not Kirigami or Breeze controls. D: file operations stay in the core's engine (D-011), not KIO. E (the switch, superseding D-001) is decided on the spike's numbers; the maintainer asked to proceed with the plan once the spike is done.
-- **Confirmed by / date:** The maintainer, 2026-11-13 ("I agree with your recommendations for the decisions ! You can run the spike … then proceed with the QT_MIGRATION_PLAN.md")
+- **Confirmed by / date:** The maintainer, 2026-11-13 ("I agree with your recommendations for the decisions ! You can run the spike … then proceed with the docs/history/plans.md")
 - **Supersedes / superseded by:** D-001 stays locked until E is recorded
 
 ## D-034 — Move the interface to Qt 6 and QML through cxx-qt
 - **Status:** decided
 - **Date:** 2026-11-13
-- **Context:** D-033 approved the W-114a spike and asked to proceed with QT_MIGRATION_PLAN.md once it was done; decision E was left to the spike's numbers. The spike (QT_MIGRATION_PLAN.md "Spike results", VALIDATION.md 2026-11-13) passed criteria 1–4 and 6–9; blur (5) needs the maintainer's desktop.
+- **Context:** D-033 approved the W-114a spike and asked to proceed with docs/history/plans.md once it was done; decision E was left to the spike's numbers. The spike (docs/history/plans.md "Spike results", docs/history/validation.md 2026-11-13) passed criteria 1–4 and 6–9; blur (5) needs the maintainer's desktop.
 - **Decision:** Rustphin's interface moves from GPUI-Kit to Qt 6 Quick and QML, bridged with cxx-qt (0.10, crates.io); QtBridge for Rust is not used (rows must be stored as Rust values, no access to C++ APIs, silent failures). The move follows the plan: W-114b (`rustphin-view`), the Qt interface built beside the GPUI one (W-114c–h), then the switch (W-114i). The GPUI app stays the shipped one until W-114i; `gpui-kit` stays pinned and maintained for fixes until then. When the last window closes, the Qt app releases its window and QML engine to meet R-020.
-- **Confirmed by / date:** The maintainer, 2026-11-13 ("run the spike … then proceed with the QT_MIGRATION_PLAN.md"), on the spike's results
+- **Confirmed by / date:** The maintainer, 2026-11-13 ("run the spike … then proceed with the docs/history/plans.md"), on the spike's results
 - **Supersedes / superseded by:** superseded by D-042 at W-173i (2026-11-21). Supersedes D-001 at W-114i; until then D-001 governed the shipped interface. D-010's GPUI-specific integrations (blur through GPUI's surface, data-control clipboard) are replaced by Qt and KDE APIs at W-114i
 - **Switched:** 2026-11-14 (W-114i), at the maintainer's request to finish the migration ("Do all the remaining tasks to complete the QT Migration"). `rustphin-qt` became `rustphin`; `rustphin-ui`, `gpui-kit` and the platform's GPUI-only modules were removed. Blur comes from `KWindowEffects`; the data-control clipboard in `rustphin-platform` is kept, since Qt's clipboard cannot exchange file lists with other applications either. The last GPUI version is commit 72ccb06.
 
@@ -347,7 +347,7 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Context:** Since W-079 the theme was navy obsidian: every surface tinted blue, and royal blue filled the selection, the current place, the selected palette result and the current Settings page, with cyan for progress. The maintainer asked for a quieter base with the brand colour used sparingly. W-146 had also found the default and destructive dialog buttons below WCAG AA (about 2.1:1 and 1.9:1).
 - **Decision:** Every surface is neutral charcoal (content `#111213`, window `#141516`, chrome `#18191B`, tab strip `#202124`, menus and dialogs `#1D1E21`, track `#34363B`; glass keeps the alphas it had), text `#ECECED`, `#AEB1B8` muted and `#7D8087` disabled. Royal blue `#4169E1` is the one accent and is used only for: the default button's fill (white words), focus rings, the outline (`border-accent`, 55 %) and glow (20 %) of menus and dialogs, a 2 px edge on the leading side of a selection (and of the current place, the selected palette result, the current Settings page, the chosen segment and the top of the active tab), and the progress bar. Lines and the progress bar use royal blue lightened to `#7B98F2` (`primary-bright`) so they reach 3:1 on every surface. Selection is neutral (option B): `#3B3D42` with `#F5F5F6` text, `#45474D` under the pointer; the focused but unselected entry `#2A2C30`; hover white at 6 %. Destructive buttons fill `#C42F2F` with white words. Cyan is retired: device usage bars and the activity icon are neutral. Values and their use are in docs/DESIGN.md; `colors.rs` implements and tests them.
 - **Rationale:** A neutral base keeps file icons and thumbnails as the colour in the window; one accent kept to buttons, glows and thin edges reads as a brand rather than as the whole surface. Every text pair meets WCAG AA and every focus and state indicator 3:1, in glass (over a white window) and opaque modes.
-- **Evidence:** The contrast tests in `crates/rustphin-view/src/colors.rs`; the on-screen checks of W-147 (VALIDATION.md).
+- **Evidence:** The contrast tests in `crates/rustphin-view/src/colors.rs`; the on-screen checks of W-147 (docs/history/validation.md).
 - **Consequences:** The mockups in `docs/mockup/` keep the navy colours; DESIGN.md holds where they differ. Two values moved from the maintainer's starting point to pass the tests: `text-muted` `#A8ABB2` → `#AEB1B8` (4.26:1 → 4.56:1 on glass window over white) and the ring, edge and progress colour `#4169E1` → `#7B98F2` (the alternative the maintainer named for rings; `#4169E1` is 2.8:1 on glass chrome and 1.9:1 beside the selection-hover fill).
 - **Alternatives:** Option A, a dark royal-blue selection fill (not chosen); cyan or emerald progress (the maintainer chose royal blue).
 - **Reopen criteria:** The maintainer wants a different base or accent; a light theme is added.
@@ -360,7 +360,7 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Context:** W-148 turns the places panel's device rows into drive cards after a reference the maintainer gave (a drive card with a coloured usage bar). D-038 had made device usage bars neutral (`text-muted`) and listed the progress bar as royal blue's only bar.
 - **Decision:** A drive card's usage bar is filled with `progress` (`#7B98F2`, the lightened royal blue the progress bar uses) on `track`, and with `error` from 90 % used. Everything else in D-038 stands.
 - **Rationale:** The maintainer asked for it in the W-148 request ("royal blue fill on `track`"); the bar is a thin line, which D-038 already gives the lightened blue, and it reaches 3:1 on `track` (the contrast test "usage on its track").
-- **Evidence:** `crates/rustphin-view/src/colors.rs` contrast tests; W-148 in VALIDATION.md.
+- **Evidence:** `crates/rustphin-view/src/colors.rs` contrast tests; W-148 in docs/history/validation.md.
 - **Consequences:** Royal blue now marks two bars, progress and usage; the 90 % warning is also said in words ("94% used"), so it is not colour alone.
 - **Alternatives:** Keep the neutral `text-muted` bar (D-038).
 - **Reopen criteria:** The maintainer wants the bars neutral again.
@@ -371,10 +371,10 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Status:** locked
 - **Date:** 2026-11-15
 - **Context:** Slices S1–S12 and the maintainer's requests W-152–W-160 are done. The MVP's success signal (two weeks of daily use) and the maintainer's real-desktop checks are still open, and the maintainer reported that renaming no longer works.
-- **Decision:** v0.1.0 is released now, on GitHub, as a tag and a release page, after rename is fixed (W-161), every document is brought up to date (W-162) and the README is made public-facing with screenshots (W-163). The two-week trial and the real-desktop checks move into v0.2.0. v0.2.0 "Daily driver" holds: fixes, hardening and improvements (S13), an Arch `PKGBUILD` in the repository (S14, L-012; the AUR and Flatpak are not in it), KDE service menus (S15, L-003) and quick preview with Space (S16, L-007), in that order (ROADMAP.md).
+- **Decision:** v0.1.0 is released now, on GitHub, as a tag and a release page, after rename is fixed (W-161), every document is brought up to date (W-162) and the README is made public-facing with screenshots (W-163). The two-week trial and the real-desktop checks move into v0.2.0. v0.2.0 "Daily driver" holds: fixes, hardening and improvements (S13), an Arch `PKGBUILD` in the repository (S14, L-012; the AUR and Flatpak are not in it), KDE service menus (S15, L-003) and quick preview with Space (S16, L-007), in that order (docs/requirements.md).
 - **Rationale:** The build is used daily by the maintainer already; a tagged release gives later work a fixed point. Packaging, service menus and quick preview are what a daily file manager is missed for most; finding things (search, information panel, tags) is a release of its own.
-- **Evidence:** The maintainer's answers of 2026-11-15; ROADMAP.md, "Release v0.1.0" and "v0.2.0".
-- **Consequences:** Phase 7 (release) runs for v0.1.0 before the MVP signal is met; STATE.md says so. File-name search stays in v0.3.0.
+- **Evidence:** The maintainer's answers of 2026-11-15; docs/requirements.md, "Release v0.1.0" and "v0.2.0".
+- **Consequences:** Phase 7 (release) runs for v0.1.0 before the MVP signal is met; docs/status.md says so. File-name search stays in v0.3.0.
 - **Alternatives:** Hold v0.1.0 until the trial ends; add file-name search to v0.2.0; Arch and Flatpak packages together.
 - **Reopen criteria:** The trial finds a problem that must block the release; the maintainer reshapes v0.2.0.
 - **Confirmed by / date:** The maintainer, 2026-11-15 ("Fixes, Hardening and Improvements should be included into v0.2.0", packaging as a PKGBUILD in the repository, service menus, quick preview; "Tag v0.1.0 and release it on Github")
@@ -396,22 +396,22 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 ## D-042 — Move the interface from Qt 6 and QML to RUNE
 - **Status:** locked
 - **Date:** 2026-11-21
-- **Context:** The maintainer asked to migrate the interface from Qt to RUNE (Anomaly's GPU-rendered Rust UI framework) "so we can do much more original and creative stuff to make Rustphin look fantastic and feel great", with a roadmap, a regression check, and a full-motion pass planned separately for their review. RUNE has no blur behind the window, no file drops and no drag-out on Wayland, and no edge resize for a borderless window (RUNE_NOTES.md).
-- **Decision:** Follow RUNE_MIGRATION_PLAN.md: build the RUNE interface beside the Qt one as `crates/rustphin-rune` (W-173b–h), then switch (W-173i), pinned to one RUNE `dev` revision (`c6df83fe` from the spike). Blur, drag and drop and edge resize are Rustphin's own, in `rustphin-platform::wayland`, on RUNE's Wayland connection (as D-010 did for GPUI). The Qt app stays the shipped one until W-173i.
+- **Context:** The maintainer asked to migrate the interface from Qt to RUNE (Anomaly's GPU-rendered Rust UI framework) "so we can do much more original and creative stuff to make Rustphin look fantastic and feel great", with a roadmap, a regression check, and a full-motion pass planned separately for their review. RUNE has no blur behind the window, no file drops and no drag-out on Wayland, and no edge resize for a borderless window (docs/architecture.md).
+- **Decision:** Follow docs/history/plans.md: build the RUNE interface beside the Qt one as `crates/rustphin-rune` (W-173b–h), then switch (W-173i), pinned to one RUNE `dev` revision (`c6df83fe` from the spike). Blur, drag and drop and edge resize are Rustphin's own, in `rustphin-platform::wayland`, on RUNE's Wayland connection (as D-010 did for GPUI). The Qt app stays the shipped one until W-173i.
 - **Rationale:** The spike W-173a passed: 129–144 ms to show 500,000 entries again in a running window, no dropped frame while scrolling them, 0.3–0.5 s to the first frame, 19.5 MB after the window closes (Qt 59 MB), blur and drag and drop both ways with Dolphin through Rustphin's own Wayland code, rows over AT-SPI, licences and bans ok, Rust 1.100. RUNE animates every property it draws, which the maintainer's motion goals need.
-- **Evidence:** VALIDATION.md 2026-11-21 (W-173a); RUNE_MIGRATION_PLAN.md "Spike results".
+- **Evidence:** docs/history/validation.md 2026-11-21 (W-173a); docs/history/plans.md "Spike results".
 - **Consequences:** A pre-release toolkit pinned by revision; its upgrades are work items. Rustphin owns more Wayland code. The very first start after a driver update takes about 1.1 s (shaders compiled). Edge resize of the own title bar is open (W-173b). Menus stay inside the window. QML, cxx-qt, the C++ shell, the qmllint plugin and qmlformat leave the toolchain at the switch.
 - **Alternatives:** Stay on Qt (rejected by the maintainer's request); GPUI again (left at D-034 for its blur, font start-up and churn).
 - **Reopen criteria:** A RUNE revision breaks the borrowed Wayland connection with no fix within a slice; the parity check (W-173h) finds a regression that RUNE cannot fix; RUNE is abandoned.
-- **Confirmed by / date:** The maintainer's request of 2026-11-21 ("refactor the project to migrate from QT to this new tech called RUNE"); the plan approved by the maintainer on 2026-11-21 ("the RUNE_MIGRATION_PLAN.md, it's approved"), with edge resize through KWin while RUNE draws no frame of its own on Linux, and the upstream issues to be filed
+- **Confirmed by / date:** The maintainer's request of 2026-11-21 ("refactor the project to migrate from QT to this new tech called RUNE"); the plan approved by the maintainer on 2026-11-21 ("the docs/history/plans.md, it's approved"), with edge resize through KWin while RUNE draws no frame of its own on Linux, and the upstream issues to be filed
 - **Supersedes / superseded by:** supersedes D-034 (since W-173i). D-017's design stays locked
 - **Switched:** 2026-11-21 (W-173i), at the maintainer's request ("Switch now"), without the days of use the plan suggested first. `rustphin-rune` became `rustphin`; the QML, the cxx-qt bridges, the C++ shell, `qml-format` and `qml-lint` were removed; the RUNE build serves `org.rustphin.Rustphin` and `FileManager1`. The last Qt version is commit 30215e8.
 
-## D-043 — Full motion as MOTION_PLAN.md says; blur in transitions and RUNE's effects allowed
+## D-043 — Full motion as docs/history/plans.md says; blur in transitions and RUNE's effects allowed
 - **Status:** locked
 - **Date:** 2026-11-21
-- **Context:** MOTION_PLAN.md (W-174) proposed full motion on RUNE and asked six questions, two of them touching D-017's locked design: blur inside the window, and RUNE's effects (glow, shimmer and the like) against "no gradients" and the restricted royal blue.
-- **Decision:** MOTION_PLAN.md is approved as written: the calm, precise feel; the 8 pt directional slide for folder changes; *Follow KDE* as the Animations default with the speed slider; motion built after the switch (W-173i). Amending D-017: a transition may blur what leaves and what arrives (nothing rests blurred inside the window), and RUNE's effects are allowed and used wherever they fit, in the design's colours and never under reduced motion. DESIGN.md's Elevation and Do's and Don'ts say so.
+- **Context:** docs/history/plans.md (W-174) proposed full motion on RUNE and asked six questions, two of them touching D-017's locked design: blur inside the window, and RUNE's effects (glow, shimmer and the like) against "no gradients" and the restricted royal blue.
+- **Decision:** docs/history/plans.md is approved as written: the calm, precise feel; the 8 pt directional slide for folder changes; *Follow KDE* as the Animations default with the speed slider; motion built after the switch (W-173i). Amending D-017: a transition may blur what leaves and what arrives (nothing rests blurred inside the window), and RUNE's effects are allowed and used wherever they fit, in the design's colours and never under reduced motion. DESIGN.md's Elevation and Do's and Don'ts say so.
 - **Rationale:** The maintainer's answers of 2026-11-21.
 - **Evidence:** The maintainer: "Blur during transition is fine with me", "All RUNE's effects should be allowed and you should use them if you think they fit appropriately", "For the full-motion plan it's perfect as written I approve it".
 - **Consequences:** W-174 includes `rune-fx` effects through a compositor (`App::compositor`); each effect gets a reduced-motion path and is checked for contrast where it sits under text. The other parts of D-017 (charcoal, one royal-blue accent, 2 px corners, fonts, one dark theme, glass) stay locked.
@@ -423,8 +423,8 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 ## D-044 — Service menus and quick preview as their plans say
 - **Status:** locked
 - **Date:** 2026-11-22
-- **Context:** ROADMAP.md (D-040) asks for a plan and mockup the maintainer approves before S15 and S16 are built. SERVICE_MENUS_PLAN.md with mockup 41 and QUICK_PREVIEW_PLAN.md with mockup 42 were proposed on 2026-11-22, each ending in questions.
-- **Decision:** both plans are approved as written, so each question takes what its plan's body says. S15: one Actions submenu as in Dolphin with top-level actions honoured; the Settings › Context menu page with a switch per action is built now; the palette lists matching actions. S16: Space is the key; ←/→ and ↑/↓ both move through the folder; no syntax colouring in v0.2.0; the card fills about 80% of the window. R-022 and R-023 enter REQUIREMENTS.md as the plans propose them.
+- **Context:** docs/requirements.md (D-040) asks for a plan and mockup the maintainer approves before S15 and S16 are built. docs/history/plans.md with mockup 41 and docs/history/plans.md with mockup 42 were proposed on 2026-11-22, each ending in questions.
+- **Decision:** both plans are approved as written, so each question takes what its plan's body says. S15: one Actions submenu as in Dolphin with top-level actions honoured; the Settings › Context menu page with a switch per action is built now; the palette lists matching actions. S16: Space is the key; ←/→ and ↑/↓ both move through the folder; no syntax colouring in v0.2.0; the card fills about 80% of the window. R-022 and R-023 enter docs/requirements.md as the plans propose them.
 - **Rationale:** the maintainer's answer of 2026-11-22; the individual questions were not answered separately, so the plans' own proposals stand.
 - **Evidence:** the maintainer: "Approve both", to "Do you approve the service-menu and quick-preview plans as written?"
 - **Consequences:** S15 is built, then S16. What is left of S13 (the trial, the real-desktop checks) waits on the maintainer and runs beside them. The mockups show layout and content: they were drawn with the older navy stylesheet, so colours come from DESIGN.md's tokens (D-017).
@@ -436,10 +436,10 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 ## D-045 — Service menus follow KIO; quick preview executes nothing
 - **Status:** locked
 - **Date:** 2026-11-22
-- **Context:** D-044 approved two plans whose facts were written from memory and wrong. KIO 6.32.0's source (`kfileitemactions.cpp`) and KConfig's (`kdesktopfile.cpp`), read before building, and the code showed: by SERVICE_MENUS_PLAN.md's table 1 of the 6 service menus installed on the maintainer's machine would appear (`ServiceTypes` is not required and may hold the types; `X-KDE-AuthorizeAction` is a Kiosk check; `kservices5` is still read); Dolphin puts actions in Actions only when there are more than four; Ark's and KDE Connect's entries are C++ plugins, not service menus. QUICK_PREVIEW_PLAN.md promised SVG, system thumbnailers and a 1024 px size that Rustphin has none of, and running a thumbnailer contradicts R-104 ("Nothing is executed by browsing, previewing or thumbnailing").
-- **Decision:** (1) S15 finds, matches and orders service menus by KIO 6.32's rules, as SERVICE_MENUS_PLAN.md's corrected table lists; a file neither executable nor owned by root is not offered. (2) The actions that are not top-level always go into one Actions submenu, however few, unlike Dolphin. (3) S16 executes nothing: PNG, JPEG, GIF, WebP and BMP and text preview fully; every other type shows a thumbnail already in the shared cache, else its facts.
+- **Context:** D-044 approved two plans whose facts were written from memory and wrong. KIO 6.32.0's source (`kfileitemactions.cpp`) and KConfig's (`kdesktopfile.cpp`), read before building, and the code showed: by docs/history/plans.md's table 1 of the 6 service menus installed on the maintainer's machine would appear (`ServiceTypes` is not required and may hold the types; `X-KDE-AuthorizeAction` is a Kiosk check; `kservices5` is still read); Dolphin puts actions in Actions only when there are more than four; Ark's and KDE Connect's entries are C++ plugins, not service menus. docs/history/plans.md promised SVG, system thumbnailers and a 1024 px size that Rustphin has none of, and running a thumbnailer contradicts R-104 ("Nothing is executed by browsing, previewing or thumbnailing").
+- **Decision:** (1) S15 finds, matches and orders service menus by KIO 6.32's rules, as docs/history/plans.md's corrected table lists; a file neither executable nor owned by root is not offered. (2) The actions that are not top-level always go into one Actions submenu, however few, unlike Dolphin. (3) S16 executes nothing: PNG, JPEG, GIF, WebP and BMP and text preview fully; every other type shows a thumbnail already in the shared cache, else its facts.
 - **Rationale:** the maintainer's answers, given the corrected facts.
-- **Evidence:** the maintainer's choices of 2026-11-22: "Follow KIO", "Always use Actions", "Cached only"; VALIDATION.md of that date.
+- **Evidence:** the maintainer's choices of 2026-11-22: "Follow KIO", "Always use Actions", "Cached only"; docs/history/validation.md of that date.
 - **Consequences:** R-022 and R-023 read as corrected. ROADMAP's S16 no longer promises a PDF's first page. R-104 stands. Kiosk restrictions, `.directory` actions and KIO's C++ action plugins are not supported; Exec lines never go through a shell.
 - **Alternatives:** the S15 table as written; Dolphin's more-than-four rule; sandboxed thumbnailer programs; pictures and text only.
 - **Reopen criteria:** the trial shows a menu missing, or cached previews prove too few.
@@ -449,11 +449,11 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 ## D-046 — Folder sizes as their plan says
 - **Status:** locked
 - **Date:** 2026-11-22
-- **Context:** the maintainer asked during the trial for each folder's size in the Size column, as fast as possible. FOLDER_SIZES_PLAN.md compared the ways by measurement and proposed three defaults.
-- **Decision:** the plan as written: a parallel walk on idle-priority threads of its own with large folders split, no index or daemon; calculated by default; the size of the contents, not the space on disk; local disks only (network and FUSE folders, `/proc`, `/sys`, the trash and administrator mode keep the dash); Properties takes the same walk and so the same number. R-025 enters REQUIREMENTS.md.
+- **Context:** the maintainer asked during the trial for each folder's size in the Size column, as fast as possible. docs/history/plans.md compared the ways by measurement and proposed three defaults.
+- **Decision:** the plan as written: a parallel walk on idle-priority threads of its own with large folders split, no index or daemon; calculated by default; the size of the contents, not the space on disk; local disks only (network and FUSE folders, `/proc`, `/sys`, the trash and administrator mode keep the dash); Properties takes the same walk and so the same number. R-025 enters docs/requirements.md.
 - **Rationale:** 11-13 times as fast as the walk Properties had, with no privilege, dependency or saved index.
-- **Evidence:** the maintainer: "Approve plan", to "Should I build folder sizes as the plan proposes (on by default, size of contents, local disks only)?"; VALIDATION.md of that date, W-189 research.
-- **Consequences:** Properties no longer adds what is mounted below a folder. Totals are kept in memory for the run only (PRIVACY.md unchanged but for the setting).
+- **Evidence:** the maintainer: "Approve plan", to "Should I build folder sizes as the plan proposes (on by default, size of contents, local disks only)?"; docs/history/validation.md of that date, W-189 research.
+- **Consequences:** Properties no longer adds what is mounted below a folder. Totals are kept in memory for the run only (docs/privacy.md unchanged but for the setting).
 - **Alternatives:** off by default; space used on disk; network folders too; io_uring; an index.
 - **Reopen criteria:** the trial finds counting slow on a cold cache, or that it disturbs the machine.
 - **Confirmed by / date:** The maintainer, 2026-11-22
@@ -462,15 +462,15 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 ## D-047 — Selection fades in where it is; nothing moves
 - **Status:** locked
 - **Date:** 2026-11-22
-- **Context:** MOTION_PLAN.md, approved as D-043, has a selected row's 2 px edge grow from the middle on `snap` (0.20 s). On RUNE that growth slid the row's whole content up from half a row below (W-195), and the maintainer found the motion annoying.
+- **Context:** docs/history/plans.md, approved as D-043, has a selected row's 2 px edge grow from the middle on `snap` (0.20 s). On RUNE that growth slid the row's whole content up from half a row below (W-195), and the maintainer found the motion annoying.
 - **Decision:** selecting and deselecting move nothing, in any view: the fill, the edge at its full height (the outline in icons) and the text's colour fade on `instant` (0.10 s). The keyboard's current row keeps its glide.
 - **Rationale:** a highlight answers a click at once and leaves what is being read where it is.
-- **Evidence:** the maintainer: "whenever I select a files/folders, there is some animation/motion that slide kind of from bottom to the position of the file/folder, it's a bit weird, can you refine/polish that and try to find something that would match more a file/folder being selected"; VALIDATION.md, W-195.
-- **Consequences:** MOTION_PLAN.md's Selection bullet no longer holds; DESIGN.md says the new motion.
+- **Evidence:** the maintainer: "whenever I select a files/folders, there is some animation/motion that slide kind of from bottom to the position of the file/folder, it's a bit weird, can you refine/polish that and try to find something that would match more a file/folder being selected"; docs/history/validation.md, W-195.
+- **Consequences:** docs/history/plans.md's Selection bullet no longer holds; DESIGN.md says the new motion.
 - **Alternatives:** the edge growing over still content (more movement in the place complained of); no transition at all (the rest of the interface fades).
 - **Reopen criteria:** the maintainer wants more or less of it.
 - **Confirmed by / date:** asked for by the maintainer on 2026-11-22, who left the motion to the agent; the result awaits their look in the trial
-- **Supersedes / superseded by:** amends D-043 (the Selection bullet of MOTION_PLAN.md only)
+- **Supersedes / superseded by:** amends D-043 (the Selection bullet of docs/history/plans.md only)
 
 ## D-048 — A shine crosses the row just selected
 - **Status:** locked
@@ -478,7 +478,7 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Context:** the maintainer asked to try light crossing a selected row from left to right before keeping it (W-197).
 - **Decision:** kept as built: in the details view one band of light crosses the row under its text as it gets the selection and the focus, gone after about half a second; one row only, no replay on scrolling, none under reduced motion or with animations off.
 - **Rationale:** the maintainer's taste, tried in daily use.
-- **Evidence:** the maintainer: "Oh yeah ! THe shine is great"; VALIDATION.md, W-197.
+- **Evidence:** the maintainer: "Oh yeah ! THe shine is great"; docs/history/validation.md, W-197.
 - **Consequences:** D-047 still holds for the content, which never moves; DESIGN.md has the tokens.
 - **Alternatives:** the fade alone (D-047); a shine in icons and compact too (not asked for).
 - **Reopen criteria:** it hurts legibility or the frame budget, or tires in daily use.
@@ -488,15 +488,15 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 ## D-049 — A folder change never shows two folders at once
 - **Status:** locked
 - **Date:** 2026-11-22
-- **Context:** MOTION_PLAN.md, approved as D-043, has the list left slide 8 pt and fade while the new one comes. On RUNE the one leaving is drawn at the new one's scroll position, so for 0.3 s other entries showed than the one double-clicked; the status words and crumbs of both were also read mixed.
+- **Context:** docs/history/plans.md, approved as D-043, has the list left slide 8 pt and fade while the new one comes. On RUNE the one leaving is drawn at the new one's scroll position, so for 0.3 s other entries showed than the one double-clicked; the status words and crumbs of both were also read mixed.
 - **Decision:** what is left (list, status words, crumbs) goes at once; what arrives keeps its 8 pt directional slide and fade.
 - **Rationale:** the direction still tells depth, and nothing on screen is of a folder one is not in.
-- **Evidence:** the maintainer: "whenever I double-click on a folder to get into it, for a quick second it seems like I can see another folder or something else and then the transition to the right folder happens ... investigate that and fix it please"; VALIDATION.md, W-208.
-- **Consequences:** MOTION_PLAN.md's folder push holds for the arriving list only; DESIGN.md says so.
+- **Evidence:** the maintainer: "whenever I double-click on a folder to get into it, for a quick second it seems like I can see another folder or something else and then the transition to the right folder happens ... investigate that and fix it please"; docs/history/validation.md, W-208.
+- **Consequences:** docs/history/plans.md's folder push holds for the arriving list only; DESIGN.md says so.
 - **Alternatives:** a scroll viewport for each folder, so the old list fades in place (still two folders overlapped).
 - **Reopen criteria:** the maintainer wants more or less of it.
 - **Confirmed by / date:** asked for by the maintainer on 2026-11-22 as a fix; the result awaits their look in the trial
-- **Supersedes / superseded by:** amends D-043 (the folder push of MOTION_PLAN.md only)
+- **Supersedes / superseded by:** amends D-043 (the folder push of docs/history/plans.md only)
 
 ## D-050 — First-page PDF previews with a sandboxed renderer
 
