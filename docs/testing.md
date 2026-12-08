@@ -843,6 +843,15 @@ with an empty folder, and a damaged file with an archive suffix.
 | AB6 | Open a text member in a folder of the archive with Enter, then Backspace. | Its lines show in the card with Contents and Copy excerpt; Backspace returns to its folder; nothing is written beside the archive. |
 | AB7 | Make a ZIP that holds `bundles/inner.tar`, and put a text file in the TAR. Browse the ZIP. Open `inner.tar` with Enter, then open the text file. Press Backspace twice. | The inner archive shows the archive icon. Its list shows the text file, the path line `bundles/inner.tar`, no checkboxes and the footer sentence about inner archives. The text shows. Backspace returns to the list, then to `inner.tar` in the ZIP. Nothing is written beside the archive (W-239). |
 
+## Show in groups (W-240)
+
+Use an isolated home with files modified today, yesterday, last month and in an older year (`touch -d`).
+
+| ID | Steps | Expected |
+|---|---|---|
+| GR1 | In Details, sort by Modified. Run "View: Show in groups" from the palette. Press Down from the first entry through the list. Scroll. | A heading in capitals is above each date group. Down moves from entry to entry and never stops on a heading. The heading of the group in view stays at the top. |
+| GR2 | Sort by Name, then run the command again. Close and reopen the window with Settings › Views › Each folder on. | Groups by first letter show, then the plain list returns. The folder keeps its choice. |
+
 ## Details columns (R-024, W-187, W-188)
 
 | ID | Steps | Expect |

@@ -148,7 +148,7 @@ Change icon… is in the places menu. In its dialog, the arrow keys choose, Ente
   applications (Settings, General).
 - Changing keys: Settings, Shortcuts lists them read-only.
 - These commands have no key. Use the menus, the toolbar or the palette:
-  - Folders first, and sort by each of the 9 columns.
+  - Folders first, Show in groups, and sort by each of the 9 columns.
   - Extract, Compress, and Recover original names.
   - The trash actions: open, restore, empty.
   - The running operations (the transfer dialog, W-149), stop an operation,

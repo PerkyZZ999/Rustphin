@@ -41,6 +41,7 @@ pub mod properties_window;
 pub mod questions;
 pub mod remote;
 pub mod saved_file;
+pub mod sections;
 pub mod selection_actions;
 pub mod service_menus;
 pub mod session;

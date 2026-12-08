@@ -49,6 +49,9 @@ struct Saved {
     descending: bool,
     show_hidden: bool,
     folders_first: bool,
+    /// Show in groups (W-240); absent in files of older builds.
+    #[serde(default)]
+    groups: bool,
 }
 
 impl FolderViews {
@@ -154,6 +157,7 @@ impl Saved {
             descending: view.options.descending,
             show_hidden: view.options.show_hidden,
             folders_first: view.options.folders_first,
+            groups: view.options.groups,
         }
     }
 
@@ -174,6 +178,7 @@ impl Saved {
                 show_hidden: self.show_hidden,
                 folders_first: self.folders_first,
                 details: mode == ViewMode::Details,
+                groups: self.groups,
             },
         })
     }
@@ -196,6 +201,7 @@ mod tests {
                 show_hidden: true,
                 folders_first: false,
                 details: mode == ViewMode::Details,
+                groups: true,
             },
         }
     }
@@ -218,6 +224,18 @@ mod tests {
             Some(view(ViewMode::Icons, 5))
         );
         assert_eq!(loaded.get("file:///home/u/Other"), None);
+    }
+
+    #[test]
+    fn a_folder_saved_before_groups_still_loads_without_them() {
+        let older = "version = 1\n\n[[folders]]\nlocation = \"file:///home/u/Music\"\n\
+            mode = \"details\"\nzoom = 2\nsort = \"name\"\ndescending = false\n\
+            show_hidden = false\nfolders_first = true\n";
+        let view = FolderViews::parse(older)
+            .get("file:///home/u/Music")
+            .unwrap();
+        assert!(!view.options.groups);
+        assert_eq!(view.zoom, 2);
     }
 
     #[test]

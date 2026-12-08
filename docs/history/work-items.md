@@ -305,6 +305,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-086 — Compact view in columns, as Dolphin and the mockup: entries fill 240 px columns top to bottom and the view scrolls sideways; arrow keys follow the columns. Approved by the maintainer on 2026-11-09; done 2026-11-09 (see VALIDATION.md).
 
 ## Done (recent)
+- [x] W-240 — Show in groups in the Details view: a sticky heading above each group of the sort key (dates, first letter, size ranges, extension, folders), saved with the view. GR1 and GR2 passed on isolated KWin (2026-12-08). Groups in Icons and the Items column are next.
 - [x] W-239 — Browse an archive inside the browsed archive, read into memory (64 MiB, 4 levels at most), with text preview; extraction stays with the outer archive. AB7 passed on isolated KWin (2026-12-08).
 - [x] W-238 — Merge the documents into a smaller `docs/` layout (9 living documents, 4 history records) and rewrite AGENTS.md, README.md, status.md, keyboard.md and privacy.md in Agent-STE with a glossary (`docs/terminology.md`). Requirements, architecture, testing and DESIGN.md still have lint errors (2026-12-08).
 - [x] W-237 — Every crates.io dependency at its latest compatible version; RUNE already at `dev` (2026-12-08).

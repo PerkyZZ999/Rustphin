@@ -1782,6 +1782,17 @@ member, it or Enter shows the member's first 512 KiB in the card, read into
 memory and never unpacked, with the preview's selection and Copy excerpt;
 Contents or Backspace returns to the listing.
 
+Show in groups (W-240, the palette's "View: Show in groups") puts a
+heading above each group of the Details view, as Dolphin does. The groups
+follow the sort key: the first letter for Name; Today, Yesterday, Earlier
+this week, Earlier this month, Earlier this year and each older year for the
+dates; four size ranges for Size; the extension for Type; Folders first
+when folders come first. Permissions, Owner and Group make no groups. A
+heading has the height of a row, the `label` type in upper case and the
+muted text colour on the content surface. It sticks to the top of the list
+while its group scrolls. The keys and the rubber band select entries only.
+The Icons and Compact views show no groups yet.
+
 W-239 opens an archive inside the archive. An archive member shows the
 archive icon. Enter or a click lists its members in the same card. The path
 line shows the inner archives and the folder, joined with `/`. Up or

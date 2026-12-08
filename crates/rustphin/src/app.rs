@@ -5894,6 +5894,57 @@ mod tests {
     }
 
     #[test]
+    fn show_in_groups_draws_a_heading_above_each_group_and_keys_skip_them() {
+        use rustphin_view::commands::{Action, PaneCommand};
+
+        let (_dir, mut rt) = preview_window(
+            &[("a1.txt", b"1"), ("a2.txt", b"2"), ("c.txt", b"3")],
+            (900.0, 600.0),
+        );
+        rt.update(|s, _| {
+            s.pane_mut()
+                .set_mode(rustphin_view::layout::ViewMode::Details)
+        });
+        until_said(&mut rt, "c.txt");
+        let shown = |rt: &Runtime<Ui>, words: &str| words_shown(rt).iter().any(|w| w == words);
+        assert!(!shown(&rt, "C"), "{:?}", words_shown(&rt));
+        rt.update(|s, tx| {
+            crate::commands::run(s, Action::Pane(PaneCommand::ToggleGroups), tx);
+        });
+        let start = Instant::now();
+        while !(shown(&rt, "A") && shown(&rt, "C")) {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "{:?}",
+                words_shown(&rt)
+            );
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        select_named(&mut rt, "a2.txt");
+        key(&mut rt, Key::Down, Mods::default());
+        let focused = |s: &Ui| {
+            let pane = s.pane();
+            let snapshot = pane.snapshot().unwrap();
+            pane.selected_rows()
+                .iter()
+                .map(|&row| String::from_utf8_lossy(snapshot.name(row)).into_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(focused(&rt.state), ["c.txt"]);
+        rt.update(|s, tx| {
+            crate::commands::run(s, Action::Pane(PaneCommand::ToggleGroups), tx);
+        });
+        until(&mut rt, |s| !s.pane().options().groups);
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+        assert!(!shown(&rt, "C"));
+    }
+
+    #[test]
     fn preview_text_selection_and_the_excerpt_copy_only_the_shown_text() {
         let (_dir, mut rt) =
             preview_window(&[("a.txt", b"alpha first\nbeta second\n")], (1140.0, 600.0));

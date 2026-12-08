@@ -479,6 +479,9 @@ struct View {
     descending: bool,
     show_hidden: bool,
     folders_first: bool,
+    /// Show in groups (W-240).
+    #[serde(deserialize_with = "lenient")]
+    groups: bool,
     /// Each folder keeps the view it was last shown in (W-106c2).
     #[serde(deserialize_with = "lenient")]
     per_folder: bool,
@@ -567,6 +570,7 @@ impl Default for View {
             descending: options.descending,
             show_hidden: options.show_hidden,
             folders_first: options.folders_first,
+            groups: options.groups,
             per_folder: false,
             columns: None,
             column_size: true,
@@ -615,6 +619,7 @@ impl Settings {
                 descending: options.descending,
                 show_hidden: options.show_hidden,
                 folders_first: options.folders_first,
+                groups: options.groups,
                 ..View::default()
             },
         }
@@ -1084,6 +1089,7 @@ impl Settings {
             },
             descending: self.view.descending,
             details: self.mode() == ViewMode::Details,
+            groups: self.view.groups,
         }
     }
 }
@@ -1156,6 +1162,7 @@ mod tests {
                 sort: SortKey::Modified,
                 descending: true,
                 details: false,
+                groups: true,
             },
         )
     }
@@ -1170,6 +1177,7 @@ mod tests {
         assert_eq!(loaded.options().sort, SortKey::Modified);
         assert!(loaded.options().descending && loaded.options().show_hidden);
         assert!(!loaded.options().folders_first);
+        assert!(loaded.options().groups);
     }
 
     #[test]

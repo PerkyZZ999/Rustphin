@@ -63,6 +63,8 @@ pub enum PaneCommand {
     ToggleHidden,
     /// Folders before files, or mixed.
     ToggleFoldersFirst,
+    /// Groups under headings by the sort key, or one plain list (W-240).
+    ToggleGroups,
     /// One zoom level larger.
     ZoomIn,
     /// One zoom level smaller.
@@ -653,6 +655,12 @@ pub const COMMANDS: &[Command] = &[
         id: "toggle-folders-first",
         label: "View: Folders first",
         action: Action::Pane(PaneCommand::ToggleFoldersFirst),
+        keys: &[],
+    },
+    Command {
+        id: "toggle-groups",
+        label: "View: Show in groups",
+        action: Action::Pane(PaneCommand::ToggleGroups),
         keys: &[],
     },
     Command {

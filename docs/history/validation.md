@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-08 — W-240 Show in groups
+
+- **Change:** `ViewOptions.groups`, saved in settings and folder views (older files load with groups off). The pane's model thread makes `rustphin_view::sections::Sections` with each snapshot. The Details list draws one heading line above each group, sticky, with no place in the accessibility count. The rubber band, the keyboard menu position and the rows told in view map lines to rows.
+- **Tests:** three `sections` tests (date groups against a fixed day, letters and folders, the line mapping), one folder-views test for an older file, one interface test (headings show, Down skips them, the command turns them off at once). The interface test failed with the listener's sections removed; the older-file test failed without `#[serde(default)]`. The interface test first found that the headings stayed until the next snapshot after the command turned them off; `sections()` now checks the pane's option.
+- **Seen (debug build, isolated KWin session, opaque):** GR1: sorted by Modified, headings Folders, 2023, Earlier this year, Yesterday, Today; Down went from Docs to old.txt to lastmonth.txt. GR2: sorted by Name, headings L, O, T, Y, and the selection stayed.
+- **Gate:** `rust-tc doctor` PASS, 1,500 tests.
+- **Not done:** groups in the Icons and Compact views; the Items column; persistence across a restart was not replayed (unit-tested).
+
 ### 2026-12-08 — W-239 Nested archives in Browse Archive
 
 - **Change:** an archive member of a browsed archive opens in the same card. `archive_browser::load` and `text_member` take the chain of inner archives. Each inner archive is a unique regular member, read into memory up to 64 MiB, at most 4 levels. Up or Backspace at the root of an inner archive returns to the archive that holds it. Inner lists have no checkboxes; the footer explains that the inner archive must be extracted first.

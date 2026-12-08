@@ -26,6 +26,7 @@ use rustphin_view::{
         status_parts,
     },
     pane_state::PaneState,
+    sections::{Line, RowFacts, Sections},
     thumbs::has_thumbnail,
 };
 
@@ -112,11 +113,32 @@ fn keys_for(keys: &Keys, snapshot: &Snapshot) -> Keys {
     }
 }
 
+/// The sections of `snapshot` when it shows in groups (W-240). Made with
+/// the snapshot, off the UI thread: it reads every row.
+fn sections_for(snapshot: &Snapshot) -> Sections {
+    let options = snapshot.options();
+    if !options.groups {
+        return Sections::default();
+    }
+    Sections::of(
+        (0..snapshot.len()).map(|row| RowFacts {
+            name: snapshot.name(row),
+            container: snapshot.is_container(row),
+            metadata: snapshot.metadata(row),
+        }),
+        options.sort,
+        options.folders_first,
+        &TimeZone::system(),
+        jiff::Timestamp::now(),
+    )
+}
+
 /// What reaches the pane from the model's thread, and from the threads that
 /// carry a selection over to a re-read listing.
 enum Incoming {
-    /// A listing, with the row keys for every entry id in it.
-    Listing(Arc<Snapshot>, Keys),
+    /// A listing, with the row keys for every entry id in it and the
+    /// sections that Show in groups draws (W-240).
+    Listing(Arc<Snapshot>, Keys, Arc<Sections>),
     /// The folder shown went away; the model moved to an ancestor.
     Moved { generation: u64, from: PathBuf },
     /// Opening a folder failed; the model stays at it.
@@ -184,6 +206,8 @@ pub struct Pane {
     /// What the filter field edits in the frame it closes in.
     filter_spare: TextEdit,
     keys: Keys,
+    /// The sections of a snapshot, made with it on the model's thread.
+    sections: (std::sync::Weak<Snapshot>, Arc<Sections>),
     type_ahead: TypeAhead,
     options: ViewOptions,
     zone: TimeZone,
@@ -301,6 +325,7 @@ impl Pane {
             read_only: Arc::default(),
             trash_dir: Arc::default(),
             keys: Keys::default(),
+            sections: (std::sync::Weak::new(), Arc::default()),
             type_ahead: TypeAhead::default(),
             options: ViewOptions {
                 details: true,
@@ -400,7 +425,8 @@ impl Pane {
                             let news = match event {
                                 ModelEvent::Snapshot(snapshot) => {
                                     keys = keys_for(&keys, &snapshot);
-                                    Incoming::Listing(snapshot, keys.clone())
+                                    let sections = Arc::new(sections_for(&snapshot));
+                                    Incoming::Listing(snapshot, keys.clone(), sections)
                                 }
                                 ModelEvent::FolderSizes(totals) => Incoming::Sizes(totals),
                                 ModelEvent::Moved { generation, from } => {
@@ -497,8 +523,17 @@ impl Pane {
         let lanes = self.lanes.get().max(1);
         let line = |y: f32| (y.max(0.0) / height) as usize;
         let top = self.scrolled.get()[1];
-        let first = (line(top) * lanes).min(snapshot.len());
-        let last = ((line(top + self.list_rect.get()[3]) + 1) * lanes).min(snapshot.len());
+        let bottom = line(top + self.list_rect.get()[3]) + 1;
+        let (first, last) = match self.sections() {
+            Some(sections) => {
+                let rows = sections.rows(line(top)..bottom, snapshot.len());
+                (rows.start, rows.end)
+            }
+            None => (
+                (line(top) * lanes).min(snapshot.len()),
+                (bottom * lanes).min(snapshot.len()),
+            ),
+        };
         let now = (snapshot.listing(), first, last);
         if now != self.told_in_view {
             let shown = (first..last).map(|row| snapshot.entry_id(row)).collect();
@@ -551,7 +586,7 @@ impl Pane {
             .iter()
             .enumerate()
             .filter_map(|(at, news)| match news {
-                Incoming::Listing(snapshot, _) => Some((snapshot.generation(), at)),
+                Incoming::Listing(snapshot, ..) => Some((snapshot.generation(), at)),
                 _ => None,
             })
             .max()
@@ -559,12 +594,13 @@ impl Pane {
         let mut changed = false;
         for (at, news) in news.into_iter().enumerate() {
             match news {
-                Incoming::Listing(snapshot, keys) => {
+                Incoming::Listing(snapshot, keys, sections) => {
                     // Keys only grow: the newest serve every listing.
                     self.keys = keys;
                     if Some(at) != newest || !self.state.is_current(snapshot.generation()) {
                         continue;
                     }
+                    self.sections = (Arc::downgrade(&snapshot), sections);
                     match self.state.carry_to(&snapshot) {
                         Some(carry) => self.carry(carry, snapshot),
                         None => changed |= self.arrive(snapshot, None),
@@ -1227,7 +1263,17 @@ impl Pane {
             rune::Phase::Move => {
                 let Some(start) = self.band_start else { return };
                 let band = Rect::between(start, at(drag.x, drag.y));
-                let rows = self.grid(snapshot.len()).rows_in(band);
+                let rows = match self.sections() {
+                    Some(sections) if band.bottom >= 0.0 => {
+                        let height = self.layout().row_height.max(1.0);
+                        let line = |y: f32| (y.max(0.0) / height) as usize;
+                        sections
+                            .rows(line(band.top)..line(band.bottom) + 1, snapshot.len())
+                            .collect()
+                    }
+                    Some(_) => Vec::new(),
+                    None => self.grid(snapshot.len()).rows_in(band),
+                };
                 if mods.ctrl {
                     *self.state.selection_mut() = self.band_kept.clone();
                     self.state
@@ -1352,6 +1398,34 @@ impl Pane {
         let folders_first = !self.options.folders_first;
         self.set_options(ViewOptions {
             folders_first,
+            ..self.options
+        });
+        self.save_view();
+    }
+
+    /// The ordering and filtering the pane asks for.
+    #[cfg(test)]
+    pub fn options(&self) -> ViewOptions {
+        self.options
+    }
+
+    /// The headings that the list shows, in the details view of a listing
+    /// in groups.
+    fn sections(&self) -> Option<&Sections> {
+        let (made_for, sections) = &self.sections;
+        let shown = self.state.snapshot()?;
+        (self.mode == ViewMode::Details
+            && self.options.groups
+            && !sections.is_empty()
+            && std::ptr::eq(made_for.as_ptr(), Arc::as_ptr(shown)))
+        .then_some(sections.as_ref())
+    }
+
+    /// Groups under headings by the sort key, or one plain list (W-240).
+    pub fn toggle_groups(&mut self) {
+        let groups = !self.options.groups;
+        self.set_options(ViewOptions {
+            groups,
             ..self.options
         });
         self.save_view();
@@ -1943,7 +2017,12 @@ pub fn menu_for_keyboard(s: &mut Ui) -> bool {
     let on_selection = !pane.selected_rows().is_empty();
     let row_height = pane.layout().row_height;
     let below = focus.map_or(0.0, |row| {
-        (row / pane.lanes.get().max(1) + 1) as f32 * row_height - pane.scrolled.get()[1]
+        let line = pane
+            .sections()
+            .map_or(row / pane.lanes.get().max(1), |sections| {
+                sections.line_of(row)
+            });
+        (line + 1) as f32 * row_height - pane.scrolled.get()[1]
     });
     let (mx, my) = (x + (2.0 * space::LG).min(w), y + below.clamp(0.0, h));
     crate::menu::open(s, at, mx, my, on_selection);
@@ -2087,11 +2166,18 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     };
     pane.lanes.set(lanes);
     let count = pane.state.snapshot().map_or(0, |s| s.len());
-    let lines = count.div_ceil(lanes);
+    let sections = pane.sections();
+    let lines = sections.map_or(count.div_ceil(lanes), |sections| sections.lines(count));
+    let headings: Vec<usize> =
+        sections.map_or_else(Vec::new, |sections| sections.heading_lines().collect());
+    let grouped = sections.map(|_| Arc::clone(&pane.sections.1));
+    let sections_made = grouped
+        .as_ref()
+        .map_or(0, |sections| Arc::as_ptr(sections) as usize);
     let generation = pane.state.snapshot().map_or(0, |s| s.generation());
     let build = match pane.mode {
         ViewMode::Icons => icon_line,
-        _ => entry_row,
+        _ => details_line,
     };
     // One list per folder, so a folder change slides the old one out and
     // the new one in, its first lines staggered (W-174c).
@@ -2120,9 +2206,34 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
         )
         .virtual_overscan(0.75, 0.4)
         .on_visible_rows(move |s: &mut Ui, range| {
-            s.tabs.at_mut(at).thumbs.get_mut().visible(range, lanes)
+            let pane = s.tabs.at_mut(at);
+            let rows = match (pane.sections(), pane.state.snapshot()) {
+                (Some(sections), Some(snapshot)) => {
+                    Some(sections.rows(range.clone(), snapshot.len()))
+                }
+                _ => None,
+            };
+            match rows {
+                Some(rows) => pane.thumbs.get_mut().visible(rows, 1),
+                None => pane.thumbs.get_mut().visible(range, lanes),
+            }
         })
-        .virtual_rows_version((generation, pane.zoom, lanes, pane.mode == ViewMode::Icons));
+        .virtual_sticky_headers(headings)
+        .virtual_rows_version((
+            generation,
+            pane.zoom,
+            lanes,
+            pane.mode == ViewMode::Icons,
+            sections_made,
+        ));
+    // Headings are not entries: they get no place in the list's count.
+    let rows = match grouped {
+        Some(sections) => rows.virtual_row_set_pos(move |line| match sections.line(line) {
+            Line::Entry(row) => Some((row + 1, Some(count))),
+            Line::Heading(_) => None,
+        }),
+        None => rows,
+    };
     let mut shown = col().w_full().grow(1.0).min_h(0.0).fill(t.content);
     if pane.mode == ViewMode::Details {
         shown = shown.child(pane.headings(t, &columns, at));
@@ -2367,10 +2478,19 @@ fn compact_cell(s: &Ui, at: At, i: usize) -> El {
     }
 }
 
-/// The key of line `line` of the list: its first entry's id.
+/// The key of line `line` of the list: its first entry's id, or its
+/// heading's text.
 fn line_key(s: &Ui, at: At, line: usize) -> Cow<'_, str> {
     let pane = s.tabs.at(at);
-    let first = line * pane.lanes.get().max(1);
+    let first = match pane.sections().map(|sections| sections.line(line)) {
+        Some(Line::Heading(n)) => {
+            // Few headings, so their keys may be made here.
+            let label = pane.sections().map_or("", |sections| sections.label(n));
+            return Cow::Owned(format!("section:{label}"));
+        }
+        Some(Line::Entry(row)) => row,
+        None => line * pane.lanes.get().max(1),
+    };
     let key = pane
         .state
         .snapshot()
@@ -2611,6 +2731,30 @@ pub(crate) fn dragged_paths(pane: &Pane, id: u32) -> Vec<PathBuf> {
         pane.selected_paths()
     } else {
         vec![snapshot.entry_path(row)]
+    }
+}
+
+/// Line `line` of the details view: an entry, or the heading of a group.
+fn details_line(s: &Ui, at: At, line: usize) -> El {
+    let pane = s.tabs.at(at);
+    match pane.sections().map(|sections| sections.line(line)) {
+        Some(Line::Heading(n)) => {
+            let t = &s.theme;
+            let label = pane
+                .sections()
+                .map_or(String::new(), |sections| sections.label(n).to_uppercase());
+            row()
+                .w_full()
+                .h(pane.layout().row_height)
+                .px(space::SM)
+                .center_y()
+                .fill(t.content)
+                .role("group")
+                .label(label.clone())
+                .child(text(label).font(t.label()).color(t.text_muted))
+        }
+        Some(Line::Entry(row)) => entry_row(s, at, row),
+        None => entry_row(s, at, line),
     }
 }
 
@@ -2947,8 +3091,12 @@ mod tests {
         pane.incoming = Some(incoming);
         pane.carried = Some(send.clone());
         pane.state.asked(first);
-        send.send(Incoming::Listing(Arc::clone(&shown), Keys::default()))
-            .unwrap();
+        send.send(Incoming::Listing(
+            Arc::clone(&shown),
+            Keys::default(),
+            Arc::default(),
+        ))
+        .unwrap();
         pane.take_snapshots();
         // The folder is read again; its carry-over starts…
         let again = model.reload().unwrap();
@@ -2985,9 +3133,13 @@ mod tests {
         pane.incoming = Some(incoming);
         pane.state.asked(newer.generation());
         // The model's sorts finish out of order: the newer one arrives first.
-        send.send(Incoming::Listing(Arc::clone(&newer), Keys::default()))
-            .unwrap();
-        send.send(Incoming::Listing(older, Keys::default()))
+        send.send(Incoming::Listing(
+            Arc::clone(&newer),
+            Keys::default(),
+            Arc::default(),
+        ))
+        .unwrap();
+        send.send(Incoming::Listing(older, Keys::default(), Arc::default()))
             .unwrap();
         assert!(pane.take_snapshots());
         assert_eq!(

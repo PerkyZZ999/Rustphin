@@ -51,6 +51,9 @@ pub struct ViewOptions {
     /// Load each entry's size and modification time even when the sort key
     /// does not need them, because the view shows them.
     pub details: bool,
+    /// Show the entries in groups by the sort key, each under a heading.
+    /// The order is the same; the view draws the headings.
+    pub groups: bool,
 }
 
 impl ViewOptions {
@@ -68,6 +71,7 @@ impl Default for ViewOptions {
             sort: SortKey::Name,
             descending: false,
             details: false,
+            groups: false,
         }
     }
 }

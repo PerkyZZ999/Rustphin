@@ -93,6 +93,7 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
         P::Preview => return crate::preview::open(s, tx),
         P::ToggleHidden => pane.toggle_hidden(),
         P::ToggleFoldersFirst => pane.toggle_folders_first(),
+        P::ToggleGroups => pane.toggle_groups(),
         P::ZoomIn => pane.zoom_by(1),
         P::ZoomOut => pane.zoom_by(-1),
         P::ZoomReset => pane.zoom_by(0),
