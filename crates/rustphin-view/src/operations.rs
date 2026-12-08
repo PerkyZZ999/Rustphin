@@ -169,6 +169,9 @@ pub fn activity(request: &Request, undo: bool) -> String {
         Request::SetMode { path, .. } => format!("Changing permissions of {}", folder_name(path)),
         Request::SetGroup { path, .. } => format!("Changing the group of {}", folder_name(path)),
         Request::Extract { archive, .. } => format!("Extracting {}", folder_name(archive)),
+        Request::ExtractMembers { archive, .. } => {
+            format!("Extracting selected members of {}", folder_name(archive))
+        }
         Request::Compress {
             sources, archive, ..
         } => format!(
@@ -225,6 +228,9 @@ pub fn past(request: &Request) -> String {
             folder_name(archive)
         ),
         Request::Extract { archive, .. } => format!("extracted {}", folder_name(archive)),
+        Request::ExtractMembers { archive, .. } => {
+            format!("extracted selected members of {}", folder_name(archive))
+        }
         Request::Compress {
             sources, archive, ..
         } => format!("compressed {} into {}", what(sources), folder_name(archive)),
@@ -286,7 +292,7 @@ pub fn activity_verb(request: &Request) -> &'static str {
         Request::Rename { .. }
         | Request::RenameBatch { .. }
         | Request::RecoverRenameBatch { .. } => "rename",
-        Request::Extract { .. } => "extract",
+        Request::Extract { .. } | Request::ExtractMembers { .. } => "extract",
         Request::Compress { .. } => "compress",
         _ => "change",
     }
@@ -303,7 +309,7 @@ pub fn activity_icon(request: &Request) -> crate::icons::Icon {
         Request::Rename { .. }
         | Request::RenameBatch { .. }
         | Request::RecoverRenameBatch { .. } => I::Pencil,
-        Request::Extract { .. } => I::PackageOpen,
+        Request::Extract { .. } | Request::ExtractMembers { .. } => I::PackageOpen,
         Request::Compress { .. } => I::FileArchive,
         _ => I::Loader,
     }

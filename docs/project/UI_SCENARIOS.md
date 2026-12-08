@@ -838,6 +838,8 @@ with an empty folder, and a damaged file with an archive suffix.
 | AB1 | Select the ZIP. Open Browse Archive from the file menu. Use Enter and Backspace on the folder rows, then Escape. | Folders are first. The implicit folders open, the file names and sizes appear, and the original file selection survives closing the browser. |
 | AB2 | Open the second archive from the palette. Open the empty folder using the pointer and use Up to return. | The empty folder explains its state. Up returns to the browser root. |
 | AB3 | Open the damaged archive and close the error. Browse and dismiss a valid archive again. | The damaged archive shows an actionable error. No extracted files or changed archive bytes. |
+| AB4 | In a generated ZIP, check one file and an implicit folder. Cancel Extract Selected To… once, then choose a folder in the isolated home. | The checks survive cancellation. The new archive-named folder keeps the marked member paths and the selected folder's subtree. Unmarked siblings and the source archive stay unchanged. |
+| AB5 | Extract the same selection again and choose Keep Both when asked. | The original result stays in place. The new result gets the offered name and the operation reports that it can be undone. |
 
 ## Details columns (R-024, W-187, W-188)
 

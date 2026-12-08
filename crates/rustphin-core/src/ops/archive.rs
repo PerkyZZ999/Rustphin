@@ -16,7 +16,7 @@
 
 use std::{
     cell::Cell,
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     ffi::OsStr,
     io::{self, BufWriter, Read, Write as _},
     ops::ControlFlow,
@@ -46,6 +46,65 @@ pub enum Layout {
     Here,
     /// Always into a new folder named after the archive.
     NewFolder,
+}
+
+/// A selected archive entry. Folder selections include members beneath them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchiveMember {
+    /// Relative path of the selected entry, using the archive's original bytes.
+    pub path: PathBuf,
+    /// The selected entry is a folder, possibly implied by its descendants.
+    pub directory: bool,
+}
+
+struct Selection {
+    paths: BTreeMap<PathBuf, bool>,
+    expected: FileInfo,
+}
+
+impl Selection {
+    fn new(archive: &Path, members: &[ArchiveMember], expected: FileInfo) -> Result<Self, OpError> {
+        let mut paths = BTreeMap::new();
+        for member in members {
+            let path =
+                archive::entry_path(member.path.as_os_str().as_bytes()).map_err(|reason| {
+                    OpError::InvalidName {
+                        name: member.path.as_os_str().to_owned(),
+                        reason,
+                    }
+                })?;
+            if let Some(directory) = paths.insert(path, member.directory)
+                && directory != member.directory
+            {
+                return Err(OpError::DuplicateName(member.path.as_os_str().to_owned()));
+            }
+        }
+        if paths.is_empty() {
+            return Err(OpError::Damaged {
+                path: archive.to_owned(),
+                reason: "no archive members were selected".to_owned(),
+            });
+        }
+        Ok(Self { paths, expected })
+    }
+
+    fn includes<'a>(&'a self, path: &Path, kind: &Kind, unseen: &mut HashSet<&'a Path>) -> bool {
+        let mut included = false;
+        for (depth, parent) in path.ancestors().enumerate() {
+            if let Some((selected, directory)) = self.paths.get_key_value(parent) {
+                let matches = if depth == 0 {
+                    *directory == (*kind == Kind::Directory)
+                } else {
+                    *directory
+                };
+                if matches {
+                    unseen.remove(selected.as_path());
+                    included = true;
+                }
+            }
+        }
+        included
+    }
 }
 
 /// How many times a wrong password is asked for again.
@@ -81,6 +140,36 @@ enum Unpacked {
 }
 
 impl Engine<'_> {
+    pub(super) fn extract_members(
+        &mut self,
+        archive: &Path,
+        into: &Path,
+        members: &[ArchiveMember],
+        expected: FileInfo,
+    ) -> Result<bool, OpError> {
+        let selection = Selection::new(archive, members, expected)?;
+        self.extract_with_selection(archive, into, Layout::NewFolder, false, Some(&selection))
+    }
+
+    fn check_selected_archive(
+        &self,
+        path: &Path,
+        selection: Option<&Selection>,
+    ) -> Result<(), OpError> {
+        let Some(selection) = selection else {
+            return Ok(());
+        };
+        match self.fs.info(path) {
+            Ok(info) if info.kind == EntryKind::Symlink => Err(OpError::IsALink(path.to_owned())),
+            Ok(info) if info.kind == EntryKind::File && info == selection.expected => Ok(()),
+            Ok(_) => Err(OpError::ArchiveChanged(path.to_owned())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Err(OpError::ArchiveChanged(path.to_owned()))
+            }
+            Err(error) => Err(io_error(path)(error)),
+        }
+    }
+
     /// The format of `path`, judged by its name and first bytes.
     fn archive_format(&self, path: &Path) -> Result<Format, OpError> {
         let mut head = vec![0; 512];
@@ -128,18 +217,39 @@ impl Engine<'_> {
         layout: Layout,
         trash_archive: bool,
     ) -> Result<bool, OpError> {
+        self.extract_with_selection(archive, into, layout, trash_archive, None)
+    }
+
+    fn extract_with_selection(
+        &mut self,
+        archive: &Path,
+        into: &Path,
+        layout: Layout,
+        trash_archive: bool,
+        selection: Option<&Selection>,
+    ) -> Result<bool, OpError> {
         let into_info = self.fs.info(into).map_err(io_error(into))?;
         if into_info.kind != EntryKind::Directory && !self.fs.is_dir(into) {
             return Err(OpError::NotADirectory(into.to_owned()));
         }
+        self.check_selected_archive(archive, selection)?;
         let format = self.archive_format(archive)?;
         let free = self.fs.free_space(into).ok();
         let mut password: Option<String> = None;
         let mut tries = 0;
         let (temp, tops) = loop {
+            self.check_selected_archive(archive, selection)?;
             let temp = into.join(temp_name());
             self.fs.create_dir(&temp, 0o700).map_err(io_error(&temp))?;
-            let unpacked = self.unpack(archive, format, into, &temp, password.as_deref(), free);
+            let unpacked = self.unpack(
+                archive,
+                format,
+                into,
+                &temp,
+                password.as_deref(),
+                free,
+                selection,
+            );
             if let Unpacked::Done(tops) = unpacked {
                 break (temp, tops);
             }
@@ -177,7 +287,15 @@ impl Engine<'_> {
                 Unpacked::Failed(ReadError::Io(error)) => return Err(io_error(into)(error)),
             }
         };
-        let completed = self.publish(archive, &temp, into, layout, tops.len())?;
+        if let Err(error) = self.check_selected_archive(archive, selection) {
+            self.remove_temp(&temp);
+            return Err(error);
+        }
+        let completed = self.publish(archive, &temp, into, layout, tops.len());
+        if selection.is_some() && completed.is_err() {
+            self.remove_temp(&temp);
+        }
+        let completed = completed?;
         if completed && trash_archive && self.skipped.is_empty() {
             // Entries were staged without per-file fsync; make the filesystem
             // durable once before moving the original archive to the trash.
@@ -193,7 +311,8 @@ impl Engine<'_> {
         Ok(completed)
     }
 
-    /// Unpacks every entry of `archive` into `temp`.
+    /// Stages the requested archive entries into `temp`.
+    #[allow(clippy::too_many_arguments)]
     fn unpack(
         &mut self,
         archive: &Path,
@@ -202,6 +321,7 @@ impl Engine<'_> {
         temp: &Path,
         password: Option<&str>,
         free: Option<u64>,
+        selection: Option<&Selection>,
     ) -> Unpacked {
         let source = match self.fs.open_read(archive) {
             Ok(source) => source,
@@ -213,7 +333,11 @@ impl Engine<'_> {
         };
         self.controller.progress(&self.progress);
 
-        if format == Format::Zip && password.is_none() && archive::archive_threads() > 1 {
+        if selection.is_none()
+            && format == Format::Zip
+            && password.is_none()
+            && archive::archive_threads() > 1
+        {
             if let Some(result) = self.try_unpack_zip_parallel(archive, temp, source, free) {
                 return result;
             }
@@ -224,11 +348,13 @@ impl Engine<'_> {
                 Err(error) => return Unpacked::Failed(ReadError::Io(error)),
             };
             return self.unpack_sequential_or_pipelined(
-                archive, format, into, temp, source, password, free,
+                archive, format, into, temp, source, password, free, selection,
             );
         }
 
-        self.unpack_sequential_or_pipelined(archive, format, into, temp, source, password, free)
+        self.unpack_sequential_or_pipelined(
+            archive, format, into, temp, source, password, free, selection,
+        )
     }
 
     /// Parallel ZIP extraction fast path. Returns `None` without touching
@@ -606,6 +732,7 @@ impl Engine<'_> {
         source: Box<dyn crate::ReadSeek>,
         password: Option<&str>,
         free: Option<u64>,
+        selection: Option<&Selection>,
     ) -> Unpacked {
         let declared = Cell::new(None);
         let short = Cell::new(None);
@@ -615,6 +742,14 @@ impl Engine<'_> {
         let mut buffer = vec![0u8; CHUNK];
         let mut tops: HashSet<Vec<u8>> = HashSet::new();
         let mut folders: Vec<(PathBuf, Option<u32>, Option<i64>)> = Vec::new();
+        let mut unseen = selection.map(|selection| {
+            selection
+                .paths
+                .keys()
+                .map(PathBuf::as_path)
+                .collect::<HashSet<_>>()
+        });
+        let mut selected_files = HashSet::new();
 
         // For streaming formats (TAR.*, Foreign), overlap CPU decompression
         // with parallel kernel file creation/writes via a bounded writer pool
@@ -712,6 +847,9 @@ impl Engine<'_> {
                 self.foreign,
                 Some(into),
                 &mut |items, bytes| {
+                    if selection.is_some() {
+                        return ControlFlow::Continue(());
+                    }
                     declared.set(Some((items, bytes)));
                     match free {
                         Some(free) if bytes > free => {
@@ -733,6 +871,21 @@ impl Engine<'_> {
                     }
                     let relative = match archive::entry_path(&header.name) {
                         Ok(relative) => {
+                            if let Some(selection) = selection
+                                && let Some(unseen) = &mut unseen
+                            {
+                                if !selection.includes(&relative, &header.kind, unseen) {
+                                    return Ok(ControlFlow::Continue(()));
+                                }
+                                if header.kind != Kind::Directory
+                                    && !selected_files.insert(relative.clone())
+                                {
+                                    return Err(io::Error::new(
+                                        io::ErrorKind::InvalidData,
+                                        "the archive repeats a selected member name",
+                                    ));
+                                }
+                            }
                             // The layout follows the archive, not what could be written.
                             if let Some(top) = relative.components().next() {
                                 let bytes = top.as_os_str().as_bytes();
@@ -743,6 +896,9 @@ impl Engine<'_> {
                             Some(relative)
                         }
                         Err(reason) => {
+                            if selection.is_some() {
+                                return Ok(ControlFlow::Continue(()));
+                            }
                             self.skipped.push(Skipped {
                                 path: archive.join(OsStr::from_bytes(&header.name)),
                                 reason: format!("it was left out because {reason}"),
@@ -971,6 +1127,11 @@ impl Engine<'_> {
         }
         if let Err(error) = read {
             return Unpacked::Failed(error);
+        }
+        if unseen.is_some_and(|unseen| !unseen.is_empty()) {
+            return Unpacked::Failed(ReadError::Damaged(
+                "one or more selected members are missing".to_owned(),
+            ));
         }
         // Folders get their own times and modes last: adding their
         // contents changed them. Deepest first.

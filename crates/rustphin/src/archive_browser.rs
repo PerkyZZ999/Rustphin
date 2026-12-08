@@ -1,7 +1,8 @@
-//! Browses the selected archive's catalogue without opening its members.
+//! Browses the selected archive's catalogue and hands selected paths to the operation engine.
 
 use std::{
     borrow::Cow,
+    collections::BTreeMap,
     path::PathBuf,
     sync::{
         Arc,
@@ -9,8 +10,11 @@ use std::{
     },
 };
 
-use rune::{Color, El, Key, KeyEvent, Tx, col, el, icon, row, text};
-use rustphin_core::display_name;
+use rune::{Color, El, FileDialogOptions, Key, KeyEvent, Tx, col, el, icon, row, text};
+use rustphin_core::{
+    display_name,
+    ops::{ArchiveMember, Request},
+};
 use rustphin_platform::archive_browser::{self, Catalogue, LoadError, Member, MemberKind};
 use rustphin_view::{
     archives, format,
@@ -24,10 +28,13 @@ const LIST: &str = "archive-browser/list";
 
 pub struct Browser {
     title: String,
+    archive: PathBuf,
     cancelled: Arc<AtomicBool>,
     outcome: Option<Result<Listing, LoadError>>,
     folder: PathBuf,
     selected: usize,
+    marked: BTreeMap<usize, ArchiveMember>,
+    extraction_error: Option<String>,
     version: u64,
 }
 
@@ -53,6 +60,24 @@ impl Browser {
         tx.focus_when_shown("archive-browser", false);
         tx.scroll_to_instant(LIST, 0.0, 0.0);
     }
+
+    fn toggle(&mut self, index: usize) {
+        let Some(member) = self.children().get(index) else {
+            return;
+        };
+        if member.kind == MemberKind::Special {
+            return;
+        }
+        let id = member.id;
+        let entry = ArchiveMember {
+            path: member.path.clone(),
+            directory: member.kind == MemberKind::Directory,
+        };
+        self.selected = index;
+        if self.marked.remove(&id).is_none() {
+            self.marked.insert(id, entry);
+        }
+    }
 }
 
 impl Drop for Browser {
@@ -72,10 +97,13 @@ pub fn open(s: &mut Ui) {
     let cancelled = Arc::new(AtomicBool::new(false));
     s.archive_browser = Some(Browser {
         title,
+        archive: path.clone(),
         cancelled: cancelled.clone(),
         outcome: None,
         folder: PathBuf::new(),
         selected: 0,
+        marked: BTreeMap::new(),
+        extraction_error: None,
         version: 0,
     });
     let poster = s.poster();
@@ -128,6 +156,55 @@ fn close(s: &mut Ui) {
     s.archive_browser = None;
 }
 
+fn extract(s: &mut Ui, tx: &mut Tx) {
+    let Some(browser) = &mut s.archive_browser else {
+        return;
+    };
+    let Some(expected) = browser
+        .listing()
+        .and_then(|listing| listing.catalogue.source())
+    else {
+        return;
+    };
+    if browser.marked.is_empty() {
+        return;
+    }
+    browser.extraction_error = None;
+    let archive = browser.archive.clone();
+    let members = browser.marked.values().cloned().collect();
+    let ticket = browser.cancelled.clone();
+    let options = FileDialogOptions {
+        title: "Extract selected archive members to".to_owned(),
+        directory: archive.parent().map(std::path::Path::to_path_buf),
+        ..FileDialogOptions::default()
+    };
+    tx.open_folder(options, move |s: &mut Ui, chosen, _| {
+        if ticket.load(Ordering::Relaxed) {
+            return;
+        }
+        match chosen {
+            Ok(Some(into)) => {
+                close(s);
+                crate::hub::start(
+                    Request::ExtractMembers {
+                        archive,
+                        into,
+                        members,
+                        expected,
+                    },
+                    false,
+                );
+            }
+            Ok(None) => {}
+            Err(error) => {
+                if let Some(browser) = &mut s.archive_browser {
+                    browser.extraction_error = Some(format!("Could not choose a folder: {error}."));
+                }
+            }
+        }
+    });
+}
+
 fn up(browser: &mut Browser, tx: &mut Tx) {
     if let Some(parent) = browser.folder.parent().map(std::path::Path::to_path_buf) {
         browser.show(parent, tx);
@@ -148,13 +225,17 @@ fn key(s: &mut Ui, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     };
     let last = browser.children().len().saturating_sub(1);
-    let next = match event.key {
+    let next = match &event.key {
         Key::Backspace => {
             up(browser, tx);
             return true;
         }
         Key::Enter => {
             activate(browser, browser.selected, tx);
+            return true;
+        }
+        Key::Text(typed) if typed == " " && !event.mods.ctrl && !event.mods.alt => {
+            browser.toggle(browser.selected);
             return true;
         }
         Key::Up => browser.selected.saturating_sub(1),
@@ -243,7 +324,30 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
             );
         }
     }
-    let content = content.child(row().justify_end().child(widgets::dialog_button(
+    if let Some(error) = &browser.extraction_error {
+        content = content.child(text(error).font(t.body()).color(t.danger).wrap());
+    }
+    let marked = browser.marked.len();
+    let mut footer = row().gap(space::SM).center_y().justify_end();
+    if browser.listing().is_some() {
+        let count = format!("{} selected", format::count(marked));
+        footer = footer.child(
+            el().grow(1.0)
+                .role("status")
+                .label(count.clone())
+                .child(text(count).font(t.body()).color(t.text_muted)),
+        );
+        footer = footer.child(widgets::dialog_button(
+            t,
+            "archive-browser/extract",
+            "Extract Selected To…",
+            Some(&icons::ARCHIVE_RESTORE),
+            Style::Primary,
+            marked > 0,
+            extract,
+        ));
+    }
+    let content = content.child(footer.child(widgets::dialog_button(
         t,
         "archive-browser/close",
         "Close",
@@ -349,6 +453,7 @@ fn member_row(s: &Ui, index: usize) -> El {
         } else {
             Color::TRANSPARENT
         }))
+        .child(mark_box(s, browser, member, index, name.as_ref()))
         .child(icon(glyph, size::ICON).color(muted))
         .child(
             text(name.as_ref())
@@ -366,4 +471,35 @@ fn member_row(s: &Ui, index: usize) -> El {
             activate(browser, index, tx);
         }
     })
+}
+
+fn mark_box(s: &Ui, browser: &Browser, member: &Member, index: usize, name: &str) -> El {
+    let t = &s.theme;
+    let box_area = el().size(size::ROW, size::ROW).center();
+    if member.kind == MemberKind::Special {
+        return box_area;
+    }
+    let version = browser.version;
+    let on = browser.marked.contains_key(&member.id);
+    box_area
+        .key(format!("archive-browser/mark/{}", member.id))
+        .role("checkbox")
+        .label(format!("Select {name} for extraction"))
+        .checked(on)
+        .preserve_focus_on_press(true)
+        .on_press(move |s: &mut Ui| {
+            if let Some(browser) = &mut s.archive_browser
+                && browser.version == version
+            {
+                browser.toggle(index);
+            }
+        })
+        .child(
+            el().size(size::ICON, size::ICON)
+                .center()
+                .radius(size::RADIUS)
+                .border(1.0, t.border_strong)
+                .fill(if on { t.accent } else { Color::TRANSPARENT })
+                .children(on.then(|| icon(&icons::CHECK, size::ICON_SMALL).color(t.on_button))),
+        )
 }

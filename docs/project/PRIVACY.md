@@ -57,6 +57,10 @@ Browse Archive (W-233) reads one selected local archive through built-in
 libarchive readers. Its catalogue of relative member names and sizes lives
 in memory until the browser closes. Browsing creates no extraction folder,
 runs no external decoder and asks for no archive password.
+Extract Selected To… (W-234) asks the desktop's FileChooser portal over
+session D-Bus to choose an existing destination. The request includes the
+archive's parent folder as a starting location. The selected destination is
+passed to the same operation engine and recorded in Undo as with Extract.
 
 Rustphin asks kio-fuse to mount an address typed in the location bar or a
 network bookmark (`org.kde.KIOFuse.VFS.mountUrl` on the session bus,

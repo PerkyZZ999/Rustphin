@@ -179,7 +179,14 @@ impl OperationBoard {
     pub fn on_event(&mut self, event: OpEvent, now: Instant) -> FollowUp {
         match event {
             OpEvent::Started { id, request, undo } => {
-                if !undo && matches!(request, Request::Extract { .. } | Request::Compress { .. }) {
+                if !undo
+                    && matches!(
+                        request,
+                        Request::Extract { .. }
+                            | Request::ExtractMembers { .. }
+                            | Request::Compress { .. }
+                    )
+                {
                     self.reveal.insert(id);
                 }
                 let (label, done) = match self.words.get(&id) {

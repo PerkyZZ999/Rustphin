@@ -5793,7 +5793,7 @@ mod tests {
             &mut |_, why| panic!("fixture member omitted: {why}"),
         )
         .unwrap();
-        let (_dir, mut rt) = preview_window(&[("sample.zip", zip.get_ref())], (900.0, 600.0));
+        let (dir, mut rt) = preview_window(&[("sample.zip", zip.get_ref())], (900.0, 600.0));
         select_named(&mut rt, "sample.zip");
         rt.update(|s, tx| {
             crate::commands::run(s, Action::Pane(PaneCommand::BrowseArchive), tx);
@@ -5805,6 +5805,18 @@ mod tests {
             mods: Mods::default(),
         });
         until_said(&mut rt, "readme.txt");
+        rt.key(KeyEvent {
+            key: Key::Text(" ".to_owned()),
+            mods: Mods::default(),
+        });
+        until_said(&mut rt, "1 selected");
+        press_button(&mut rt, "Extract Selected To…");
+        let (kind, options) = rt.file_dialog().unwrap();
+        assert_eq!(kind, rune::FileDialogKind::Folder);
+        assert_eq!(options.directory.as_deref(), Some(dir.path()));
+        rt.resolve_file_dialog(None).unwrap();
+        until_said(&mut rt, "1 selected");
+        assert!(!dir.path().join("sample").exists());
     }
 
     #[test]

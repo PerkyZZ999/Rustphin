@@ -129,6 +129,165 @@ fn no_leftovers(dir: &Path) -> bool {
     !names(dir).iter().any(|name| name.contains(TEMP_PREFIX))
 }
 
+fn extract_members(archive: &Path, into: &Path, members: &[(&str, bool)]) -> Request {
+    Request::ExtractMembers {
+        archive: archive.to_owned(),
+        into: into.to_owned(),
+        expected: RealFs.info(archive).unwrap(),
+        members: members
+            .iter()
+            .map(|(name, directory)| ArchiveMember {
+                path: PathBuf::from(name),
+                directory: *directory,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn selective_archive_extraction_keeps_only_chosen_paths_and_uses_the_conflict_question() {
+    let d = dirs();
+    let archive = d.src.join("pack.zip");
+    let bytes = zip_of(
+        &[
+            ("docs/one.txt", "one"),
+            ("docs/sub/two.txt", "two"),
+            ("third.txt", "three"),
+            ("docs-extra/skip.txt", &"x".repeat(5_000)),
+        ],
+        None,
+    );
+    fs::write(&archive, &bytes).unwrap();
+    fs::create_dir(d.dst.join("pack")).unwrap();
+    file(d.dst.join("pack/original.txt"), "keep me");
+    let mut controller = Archivist {
+        conflicts: [ConflictChoice::KeepBoth].into(),
+        ..Archivist::default()
+    };
+    let outcome = run(
+        &FaultFs::new().with_free_space(1_000),
+        &NoTrash,
+        &NoForeignReader,
+        &extract_members(&archive, &d.dst, &[("docs", true), ("third.txt", false)]),
+        &mut controller,
+    )
+    .unwrap();
+    assert!(outcome.completed && outcome.skipped.is_empty());
+    assert_eq!(controller.asked.len(), 1);
+    assert_eq!(read(d.dst.join("pack/original.txt")), "keep me");
+    let result = &controller.asked[0].keep_both;
+    assert_eq!(
+        names(result),
+        [
+            "docs",
+            "docs/one.txt",
+            "docs/sub",
+            "docs/sub/two.txt",
+            "third.txt"
+        ]
+    );
+    assert_eq!(read(result.join("docs/sub/two.txt")), "two");
+    assert_eq!(read(result.join("third.txt")), "three");
+    assert_eq!(fs::read(&archive).unwrap(), bytes);
+    assert!(matches!(&outcome.changes[..], [Change::Copied { to, .. }] if to == result));
+    assert!(no_leftovers(&d.dst));
+}
+
+#[test]
+fn selective_archive_extraction_refuses_a_changed_archive() {
+    let d = dirs();
+    let archive = d.src.join("pack.zip");
+    fs::write(&archive, zip_of(&[("a.txt", "old")], None)).unwrap();
+    let request = extract_members(&archive, &d.dst, &[("a.txt", false)]);
+    fs::write(&archive, zip_of(&[("a.txt", "replaced data")], None)).unwrap();
+    let result = run(
+        &RealFs,
+        &NoTrash,
+        &NoForeignReader,
+        &request,
+        &mut Archivist::default(),
+    );
+    assert!(matches!(result, Err(OpError::ArchiveChanged(path)) if path == archive));
+    assert!(names(&d.dst).is_empty());
+
+    let request = extract_members(&archive, &d.dst, &[("a.txt", false)]);
+    let changing = archive.clone();
+    let fs = FaultFs::new().with_meddler(move |step| {
+        if step == 0 {
+            fs::write(
+                &changing,
+                zip_of(&[("a.txt", "changed during staging")], None),
+            )
+            .unwrap();
+        }
+    });
+    let result = run(
+        &fs,
+        &NoTrash,
+        &NoForeignReader,
+        &request,
+        &mut Archivist::default(),
+    );
+    assert!(matches!(result, Err(OpError::ArchiveChanged(path)) if path == archive));
+    assert!(names(&d.dst).is_empty());
+}
+
+#[test]
+fn selective_archive_extraction_leaves_nothing_when_a_requested_path_is_missing() {
+    let d = dirs();
+    let archive = d.src.join("pack.zip");
+    fs::write(
+        &archive,
+        zip_of(&[("a.txt", "a"), ("unselected.txt", "other")], None),
+    )
+    .unwrap();
+    let request = extract_members(
+        &archive,
+        &d.dst,
+        &[("a.txt", false), ("missing.txt", false)],
+    );
+    let result = run(
+        &RealFs,
+        &NoTrash,
+        &NoForeignReader,
+        &request,
+        &mut Archivist::default(),
+    );
+    assert!(matches!(result, Err(OpError::Damaged { path, .. }) if path == archive));
+    assert!(names(&d.dst).is_empty());
+}
+
+#[test]
+fn selective_archive_extraction_faults_leave_no_stage_or_unselected_file() {
+    let d = dirs();
+    let archive = d.src.join("pack.zip");
+    let bytes = zip_of(&[("a.txt", "a"), ("b.txt", "b")], None);
+    fs::write(&archive, &bytes).unwrap();
+    for step in 0.. {
+        let into = tempfile::tempdir_in(&d.dst).unwrap();
+        let fs = FaultFs::failing_at(step, Fault::Error);
+        let result = run(
+            &fs,
+            &NoTrash,
+            &NoForeignReader,
+            &extract_members(&archive, into.path(), &[("a.txt", false)]),
+            &mut Archivist::default(),
+        );
+        let listed = names(into.path());
+        assert!(
+            listed.is_empty() || listed == ["pack", "pack/a.txt"],
+            "step {step}: {listed:?}"
+        );
+        assert_eq!(fs::read(&archive).unwrap(), bytes);
+        if !fs.hit() {
+            assert!(result.unwrap().completed);
+            assert_eq!(listed, ["pack", "pack/a.txt"]);
+            assert!(step > 3);
+            break;
+        }
+    }
+}
+
 #[test]
 fn extract_here_keeps_one_top_folder_and_gathers_several_in_a_new_one() {
     let d = dirs();

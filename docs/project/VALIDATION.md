@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-08 — W-234 Extract selected archive members
+
+- Checkboxes or Space mark individual archive members and folder subtrees. Extract Selected To… uses the desktop folder picker. The engine verifies the archive version before staging and before publishing, checks member paths and stages the subset in a privately owned folder. It then uses the normal conflict and Undo handling.
+- AB4–AB5 passed with a locked debug build in isolated KWin using KWin-MCP EIS input, screenshots and the GTK FileChooser portal. Cancelling the picker retained both marks and wrote nothing. The first extraction and Keep Both left exactly the selected file and folder subtree in each result, with no staging folder left and unchanged archive hashes. The result notice offered Undo.
+- The tests exercised archive replacement before and during staging, missing and unselected members, conflict handling, injected I/O faults and picker cancellation. Deliberately breaking the member filter, source and missing-member checks, or the picker's starting directory caused the corresponding tests to fail. `rust-tc doctor` passed with 1,490 workspace tests passed and 3 skipped. DESIGN.md lint had zero errors and the five baseline warnings.
+- The enabled RUNE file-dialog feature uses the existing D-Bus stack on Linux. The sets of normal Linux dependency packages and versions before and after enabling it matched. The added `rfd` lock entry is used on macOS by RUNE.
+
 ### 2026-12-08 — W-233 Browse Archive
 
 - The file context menu and command palette open a read-only catalogue for one local archive. The worker is cancellable and limits input and catalogue size. Rows are virtual, folders can be implied by member paths, and the catalogue neither starts an external reader nor extracts members.

@@ -362,7 +362,7 @@ Conventions:
 - L-008 — Native network protocols (beyond kio-fuse paths)
 - L-009 — Light theme and following the system colour scheme
 - L-010 — Tags, ratings and comments
-- L-011 — Archive browsing and compress/extract actions. Compress and extract done as R-021 (W-111, W-119). W-233 adds Browse Archive for one selected local archive, including folders implied by member names. The browser reads headers in the background. Selective extraction, nested archives and opening members remain in the approved follow-on queue.
+- L-011 — Archive browsing and compress/extract actions. Compress and extract done as R-021 (W-111, W-119). W-233 adds Browse Archive for one selected local archive, including folders implied by member names. The browser reads headers in the background. W-234 extracts marked members and folder subtrees into a new archive-named folder in the chosen destination. It stages and records the operation through the usual engine and checks whether the source archive changed. To extract members of an archive reached through a symbolic link, open the original archive. Nested archives and opening members remain in the approved follow-on queue.
 - L-012 — Packaging (Arch package, Flatpak)
 - L-013 — Translations
 - L-014 — Running operations with elevated privileges. Done as Act as Administrator through KDE's kio-admin helper (D-027, D-028, W-098; ADMIN_MODE.md); the real-desktop check W-098e is open.

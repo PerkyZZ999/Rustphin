@@ -99,6 +99,29 @@ pub struct FileInfo {
     pub mode: u32,
 }
 
+impl From<&fs::Metadata> for FileInfo {
+    fn from(metadata: &fs::Metadata) -> Self {
+        let file_type = metadata.file_type();
+        Self {
+            kind: if file_type.is_dir() {
+                EntryKind::Directory
+            } else if file_type.is_file() {
+                EntryKind::File
+            } else if file_type.is_symlink() {
+                EntryKind::Symlink
+            } else {
+                EntryKind::Other
+            },
+            size: metadata.len(),
+            modified_ns: i128::from(metadata.mtime()) * 1_000_000_000
+                + i128::from(metadata.mtime_nsec()),
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            mode: metadata.mode() & 0o7777,
+        }
+    }
+}
+
 /// Bytes copied per step of [`Fs::copy_file`]; progress is reported, and
 /// cancellation checked, once per step.
 pub const COPY_STEP: usize = 4 * 1024 * 1024;
@@ -433,25 +456,7 @@ impl Fs for RealFs {
     }
 
     fn info(&self, path: &Path) -> io::Result<FileInfo> {
-        let metadata = fs::symlink_metadata(path)?;
-        let file_type = metadata.file_type();
-        Ok(FileInfo {
-            kind: if file_type.is_dir() {
-                EntryKind::Directory
-            } else if file_type.is_file() {
-                EntryKind::File
-            } else if file_type.is_symlink() {
-                EntryKind::Symlink
-            } else {
-                EntryKind::Other
-            },
-            size: metadata.len(),
-            modified_ns: i128::from(metadata.mtime()) * 1_000_000_000
-                + i128::from(metadata.mtime_nsec()),
-            device: metadata.dev(),
-            inode: metadata.ino(),
-            mode: metadata.mode() & 0o7777,
-        })
+        fs::symlink_metadata(path).map(|metadata| FileInfo::from(&metadata))
     }
 
     fn create_dir(&self, path: &Path, mode: u32) -> io::Result<()> {

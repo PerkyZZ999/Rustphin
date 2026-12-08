@@ -52,7 +52,7 @@ marked so.
 | Translucent window | `WindowOptions { transparent: true }` | `crates/rune/src/window/spec.rs` |
 | Raw window handle | `App::on_window(|w| w.with_raw_handle(..))` gives the `wl_surface`; the display handle is not exposed (libwayland's `wl_proxy_get_display` recovers it) | `crates/rune/src/window/handle.rs:178` |
 | Clipboard | text, HTML, PNG through arboard; file lists stay ours (`rustphin-platform::clipboard`, data-control) | |
-| Portal file dialogs | `tx.open_folder(..)` with the `native-file-dialog` feature (XDG portal over zbus) | |
+| Portal file dialogs | `tx.open_folder(..)` with the `native-file-dialog` feature (XDG portal over zbus) | Enabled on the pinned RUNE revision for W-234. |
 | Reduced motion | read from KDE's animation duration factor; `Cx::reduced_motion` | |
 | Tests without a window | `Runtime::new(state, view, size, env)`, `rt.find`, `rt.pointer_down/up`, `rt.key`, `rt.presented(key)`, `rt.accessibility_json()`; `--snap`, `--tree`, `--script` on any debug binary | README "Agent tooling" |
 

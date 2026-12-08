@@ -137,6 +137,17 @@ pub enum Request {
         /// Trash the archive afterwards.
         trash_archive: bool,
     },
+    /// Unpack only the named members, keeping their paths inside a new folder.
+    ExtractMembers {
+        /// The archive shown in the browser.
+        archive: PathBuf,
+        /// Existing directory for the result.
+        into: PathBuf,
+        /// The entries the user chose. Selecting a folder includes its subtree.
+        members: Vec<ArchiveMember>,
+        /// Archive metadata from the open-file descriptor used for listing.
+        expected: FileInfo,
+    },
     /// Pack each of `sources`, with everything inside it, into the new
     /// archive `archive` (W-111). Nothing is ever replaced.
     Compress {
@@ -241,6 +252,9 @@ pub enum OpError {
     /// Rustphin cannot open or make this kind of archive itself.
     #[error("\"{}\" is not an archive Rustphin can open", .0.display())]
     NotAnArchive(PathBuf),
+    /// The selected members came from an earlier version of this archive.
+    #[error("\"{}\" changed since it was listed. Reopen Browse Archive to choose its members again", .0.display())]
+    ArchiveChanged(PathBuf),
     /// The archive is damaged or not what it claims to be.
     #[error("\"{}\" is damaged: {reason}", path.display())]
     Damaged {
@@ -608,6 +622,12 @@ pub fn run(
             layout,
             trash_archive,
         } => engine.extract(archive, into, *layout, *trash_archive)?,
+        Request::ExtractMembers {
+            archive,
+            into,
+            members,
+            expected,
+        } => engine.extract_members(archive, into, members, *expected)?,
         Request::Compress {
             sources,
             archive,
@@ -1644,7 +1664,7 @@ mod undo;
 mod undo_tests;
 mod worker;
 
-pub use archive::Layout;
+pub use archive::{ArchiveMember, Layout};
 pub use undo::{History, Record, UndoError, UndoFailure, kept, undo, undoable};
 pub use worker::{Finished, OpEvent, OpId, Operations, PROGRESS_INTERVAL};
 #[cfg(test)]

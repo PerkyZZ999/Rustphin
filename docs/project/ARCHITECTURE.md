@@ -167,6 +167,15 @@ omits unusable names, and never follows an archive member link. The window
 discards replies for closed or replaced browsers and renders virtual rows of
 only the current member folder.
 
+Selective extraction (W-234) passes the marked relative paths and the
+source file metadata from the catalogue's open descriptor to `Request::ExtractMembers`.
+The operation engine checks the source version before staging and before
+publishing. A folder selects its subtree by path components. The reader's
+whole-archive byte total does not apply to a subset. The engine uses the
+usual entry and link validation, private staging, conflict prompt and Undo
+record. A missing or ambiguous selected member aborts before publication.
+The result keeps the member paths inside a new folder named for the archive.
+
 ## Trust & boundaries
 
 - **Authn/z:** none of its own. Rustphin runs with the user's permissions and never elevates itself.

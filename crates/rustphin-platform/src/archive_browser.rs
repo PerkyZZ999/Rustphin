@@ -11,7 +11,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rustphin_core::archive::{Header, Kind, ReadError, entry_path};
+use rustphin_core::{
+    FileInfo,
+    archive::{Header, Kind, ReadError, entry_path},
+};
 
 use crate::{file_read::open_regular, libarchive};
 
@@ -56,6 +59,7 @@ pub struct Catalogue {
     rows: usize,
     path_bytes: usize,
     omitted: usize,
+    source: Option<FileInfo>,
 }
 
 impl Catalogue {
@@ -72,6 +76,11 @@ impl Catalogue {
     /// Headers omitted because their names cannot be used as member paths.
     pub fn omitted(&self) -> usize {
         self.omitted
+    }
+
+    /// The file version whose headers were read.
+    pub fn source(&self) -> Option<FileInfo> {
+        self.source
     }
 
     fn add(&mut self, header: Header, size_known: bool) -> io::Result<()> {
@@ -151,6 +160,9 @@ pub enum LoadError {
     /// A password is required before the headers can be read.
     #[error("This archive needs a password. Use Extract to enter it.")]
     Encrypted,
+    /// The open file changed while its headers were read.
+    #[error("This archive changed while it was being read. Close the browser and reopen it.")]
+    Changed,
     /// Opening or reading failed, or the format is unsupported.
     #[error("Could not read this archive. Check the file or try Extract from its file menu.")]
     Unreadable,
@@ -173,7 +185,12 @@ pub fn load(path: &Path, cancelled: &AtomicBool) -> Result<Catalogue, LoadError>
     let header_len = input.read(&mut head).map_err(io_error)?;
     input.rewind().map_err(io_error)?;
 
-    let mut catalogue = Catalogue::default();
+    let before = input.file.metadata().map_err(io_error)?;
+    let source = FileInfo::from(&before);
+    let mut catalogue = Catalogue {
+        source: Some(source),
+        ..Catalogue::default()
+    };
     let name = path.file_name().map_or(&[][..], OsStrExt::as_bytes);
     let mut seen = 0;
     let input_deadline = input.deadline;
@@ -203,6 +220,9 @@ pub fn load(path: &Path, cancelled: &AtomicBool) -> Result<Catalogue, LoadError>
         });
     }
     input.check().map_err(io_error)?;
+    if FileInfo::from(&input.file.metadata().map_err(io_error)?) != source {
+        return Err(LoadError::Changed);
+    }
     Ok(catalogue)
 }
 
