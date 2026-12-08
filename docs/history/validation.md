@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-08 — W-238 Smaller documents in Agent-STE
+
+- **Change:** 37 files in `docs/project/` became 9 living documents in `docs/` and 4 records in `docs/history/`. A script re-pointed every relative link and name. `commands.rs` reads `docs/keyboard.md`.
+- **Lint:** the Agent-STE linter with `docs/terminology.md` as the glossary reports 0 errors and 0 warnings for keyboard.md and privacy.md. AGENTS.md, README.md and status.md were rewritten in the same style. The linter still reports errors in requirements.md, architecture.md, testing.md and DESIGN.md (status.md, Other open work).
+- **Tests:** `keyboard_md_lists_the_table_s_keys` passes on the rewritten keyboard.md.
+- **Gate:** `rust-tc doctor` PASS.
+
 ### 2026-12-08 — W-237 Dependencies to their latest
 
 - RUNE `dev` was still `f22ab04c` (checked with a fresh clone): no change. `cargo update` took 16 compatible updates (accesskit_consumer 0.39.3, cc 1.13, memchr 2.8.4, r-efi 7.2 and others; the fuzz lock too). The one newer major is libc 1.0, still an alpha: not taken.

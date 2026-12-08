@@ -2,8 +2,6 @@
 
 The crates, their data flow and trust boundaries, the toolkit notes and the administrator-mode threat model.
 
-## Architecture
-
 Status: drafted 2026-10-12; brought in line with the code on 2026-11-14, after W-144, and on 2026-11-21 at the switch to RUNE (W-173i). Consistent with locked decisions D-002, D-003, D-006, D-008 to D-011, D-017 and D-042 (which superseded D-034, which had superseded D-001).
 
 ### Overview

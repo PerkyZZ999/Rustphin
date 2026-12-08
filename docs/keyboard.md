@@ -9,21 +9,20 @@ by keyboard in an isolated session; "—" means bound but not replayed yet.
 
 Last reviewed: 2026-11-08 (W-076o to W-076r), Dolphin source at `master`;
 Rustphin's column checked against `commands.rs` on 2026-11-14.
-Since W-123 (2026-11-14) every key Rustphin binds is written once, in
-`crates/rustphin-view/src/commands.rs`; the first key of a command is the
-one menus, tooltips and the palette show, and Settings, Shortcuts lists
-them all. The test `keyboard_md_lists_the_table_s_keys` fails when a row
-below and the table disagree (the selection-movement, type-to-jump and
-context-menu rows and the places panel's prose are not checked).
+Since W-123 (2026-11-14), `crates/rustphin-view/src/commands.rs` defines every key that Rustphin binds, once.
+Menus, tooltips and the palette show the first key of a command. Settings, Shortcuts lists all keys.
+The test `keyboard_md_lists_the_table_s_keys` fails when a row in this file and the table disagree.
+The test does not check the selection-movement, type-to-jump and context-menu rows, or the prose about the places panel.
 
-Each key is caught by one part of the window (`Catcher` in `commands.rs`).
-Window shortcuts work wherever the focus is. The file commands caught by
-the list (copy, cut, paste, copy location, duplicate, move to trash, delete,
-properties, copy or move to the other view) work only while the file list
-has the keyboard and no text field does. Keys that also edit text (arrows,
-Enter, Backspace, Home, End, Tab, Escape), and F2, F10, Ctrl+Shift+N,
-Ctrl+A, Ctrl+Shift+A and /, belong to the pane's or the places panel's own
-key handler, so they never fire while a name is being typed.
+One part of the window catches each key (`Catcher` in `commands.rs`).
+Window shortcuts work wherever the focus is.
+The list catches the file commands: copy, cut, paste, copy location, duplicate, move to trash, delete, properties, and copy or move to the other pane.
+These commands work only while the file list has the keyboard and no text field has it.
+
+7 keys also edit text: the arrows, Enter, Backspace, Home, End, Tab and Escape.
+The key handler of the pane or the places panel owns these keys.
+It also owns F2, F10, Ctrl+Shift+N, Ctrl+A, Ctrl+Shift+A and /.
+So these keys never act while you type a name.
 
 ## Navigation
 
@@ -40,13 +39,14 @@ key handler, so they never fire while a name is being typed.
 | Move selection, first/last, page | arrows, Home/End, Page Up/Down | same, with Shift to extend | S6, F12, L1 |
 | Type to jump to a name | letters | letters | K10 |
 
-While editing the location, typing an absolute path, a relative path or a
-path under `~/` suggests matching local folders (W-225). To suggest a hidden
-folder, start its name with a dot. With suggestions visible, Up and Down
-move the highlight, Tab completes the highlighted or
-first folder, and Enter opens the highlighted folder or submits the typed
-path. Escape dismisses suggestions before leaving the field. Without
-suggestions, Tab follows the normal focus order. See N5e in docs/testing.md.
+While you edit the location, Rustphin suggests matching local folders for an absolute path, a relative path or a path under `~/` (W-225).
+To get a suggestion for a hidden folder, start its name with a dot.
+
+While suggestions show, Up and Down move the highlight.
+Tab completes the highlighted folder, or the first folder.
+Enter opens the highlighted folder, or submits the typed path.
+Escape closes the suggestions before it leaves the field.
+Without suggestions, Tab follows the normal focus order. See N5e in docs/testing.md.
 
 Filename search (W-226) looks inside the active local folder and its
 subfolders. Up and Down highlight a result while the query keeps focus.
@@ -116,23 +116,28 @@ the current folder. Settings uses its own page search.
 
 ## Places panel (focused)
 
-Up/Down move, Enter opens (or mounts a device), F2 renames, Delete removes,
-H hides or shows, Alt+Up/Down reorder, Left/Right fold and unfold a section
-(Delete and Alt+Up/Down act on a separator too: W-152),
-G moves the place to the next group, the Menu key or
-Shift+F10 opens the places menu (on a drive card, the drive menu: Open, Open
-in new tab, Mount or Unmount, Safely remove, Copy location; W-148), Tab moves
-on to the view,
-Escape returns to the view. A drive's actions (Mount, Unmount, Safely remove)
-have no key of their own: they are in its menu. H and G act only without a modifier, and all
-these keys apply only while the panel has focus and no text field is being
-edited (K7, K8). The panel takes Alt+Up and Alt+Down ahead of the window's
-Alt+Up (up one folder) while it has the focus (W-123). Ctrl+Shift+G (new
-group) is a window shortcut: it works from anywhere and takes the keyboard
-to the panel to name the group. "List or hide hidden places" has no key; it
-is in the panel's menu and the palette. Change icon… is in the menu (Menu
-key or Shift+F10): in its dialog the arrows choose, Enter applies and Escape
-cancels (W-209).
+These keys act only while the places panel has the focus and no text field is in edit (K7, K8).
+
+| Key | Action |
+|---|---|
+| Up, Down | Move the cursor. |
+| Enter | Open the place, or mount the device. |
+| F2 | Rename. |
+| Delete | Remove. Also acts on a separator (W-152). |
+| H | Hide or show. Only without a modifier. |
+| Alt+Up, Alt+Down | Move the place up or down. Also acts on a separator (W-152). While the panel has the focus, it takes these keys before the window's Alt+Up (up one folder) (W-123). |
+| Left, Right | Fold or unfold a group. |
+| G | Move the place to the next group. Only without a modifier. |
+| Menu, Shift+F10 | Open the places menu. On a drive card, open the drive menu: Open, Open in new tab, Mount or Unmount, Safely remove, Copy location (W-148). |
+| Tab | Move the focus to the pane. |
+| Escape | Return to the pane. |
+
+A drive's actions (Mount, Unmount, Safely remove) have no key. The drive menu has them.
+
+Ctrl+Shift+G (new group) is a window shortcut. It works from anywhere and moves the keyboard to the panel to name the group.
+
+"List or hide hidden places" has no key. The panel's menu and the palette have it.
+Change icon… is in the places menu. In its dialog, the arrow keys choose, Enter applies and Escape cancels (W-209).
 
 ## Not offered yet
 
@@ -142,8 +147,9 @@ cancels (W-209).
   columns view, and new windows open only for launches and other
   applications (Settings, General).
 - Changing keys: Settings, Shortcuts lists them read-only.
-- Commands with no key, reached through menus, the toolbar or the palette:
-  folders first, sorting by a column (each of the nine), Extract and Compress, Recover original
-  names, the trash's actions (open, restore, empty), showing the running
-  operations (the transfer dialog, W-149), stopping operations and dismissing
-  the notice.
+- These commands have no key. Use the menus, the toolbar or the palette:
+  - Folders first, and sort by each of the 9 columns.
+  - Extract, Compress, and Recover original names.
+  - The trash actions: open, restore, empty.
+  - The running operations (the transfer dialog, W-149), stop an operation,
+    and close the notice.

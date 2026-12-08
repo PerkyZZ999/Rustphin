@@ -305,6 +305,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-086 — Compact view in columns, as Dolphin and the mockup: entries fill 240 px columns top to bottom and the view scrolls sideways; arrow keys follow the columns. Approved by the maintainer on 2026-11-09; done 2026-11-09 (see VALIDATION.md).
 
 ## Done (recent)
+- [x] W-238 — Merge the documents into a smaller `docs/` layout (9 living documents, 4 history records) and rewrite AGENTS.md, README.md, status.md, keyboard.md and privacy.md in Agent-STE with a glossary (`docs/terminology.md`). Requirements, architecture, testing and DESIGN.md still have lint errors (2026-12-08).
 - [x] W-237 — Every crates.io dependency at its latest compatible version; RUNE already at `dev` (2026-12-08).
 - [x] W-236 — Preview a text member of a browsed archive in memory (512 KiB at most, the same excerpt and Copy as the preview), refusing a duplicated or changed member. AB6 passed on isolated KWin (2026-12-08). Nested archives stay queued.
 - [x] W-235 — Advance RUNE and its workspace patches to upstream `dev` at `f22ab04c`. Headless listing, isolated KWin AB4–AB5 and the full quality gate passed. Check `dev` at the start of Rustphin work and advance the pin as a separate verified step.

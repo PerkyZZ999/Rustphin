@@ -25,7 +25,7 @@ python3 ~/.agents/skills/documentation/agent-ste/scripts/agent_ste_lint.py --glo
 | operation engine | file manager core | The code in `rustphin-core` (`ops`) that runs every change to files (D-011). |
 | notice | toast, snackbar | The line at the bottom of the window that reports an operation or a problem. |
 | gate | checks (alone) | `rust-tc doctor`. A task is complete only when the gate passes. |
-| isolated session | test desktop, sandbox | A KWin session that kwin-mcp starts with its own home folder and session bus. |
+| isolated session | test desktop | A KWin session that kwin-mcp starts with its own home folder and session bus. |
 | trial build | deployment | The release build that the maintainer uses each day. |
 | maintainer | user (for this person), author | The owner of the project. |
 | user | - | A person who uses Rustphin. |

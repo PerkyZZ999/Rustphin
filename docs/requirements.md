@@ -2,8 +2,6 @@
 
 What Rustphin is for, what it must do, which slices deliver it, and which acceptance criteria are still open.
 
-## Requirements
-
 Status: **MVP boundary confirmed by the user, 2026-10-12.**
 
 Conventions:
