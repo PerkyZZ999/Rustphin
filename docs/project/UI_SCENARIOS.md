@@ -883,6 +883,7 @@ preview is the one that can stall.
 | QP2 | Move on through the other files; Page Down on the large text | The small picture at most twice its size; the damaged one says it could not be read, with facts; source and the extensionless file as text; the 1 GiB text as fast, "Showing the first 256 KiB."; the `.iso` and the SVG say "No preview for this type."; the text scrolls a page |
 | QP3 | Escape; Home; Space; Space; then Space on the text and Enter | The focus is on the entry previewed last; the folder shows "30 items" and 20 names; Space closes; Enter starts the fixture with that one file and closes |
 | QP4 | With the accessibility bus on: open, read the tree, press Tab | A focused dialog "Preview of <name>"; Open with and Close are named buttons and Tab reaches them; the footer's keys have a name |
+| QP5 | Open two windows on the same isolated picture folder. In one, use Space and move to the next photo while thumbnails are loading. Close the card, switch among Details, Icons and Compact, edit a visible photo and reload, then preview it in both windows | The selected photo opens and follows the arrow. The views show the new thumbnail and both Space cards show the new picture and dimensions. Dismissed or superseded reads do not change the card. |
 
 ## Scroll bars (W-215)
 

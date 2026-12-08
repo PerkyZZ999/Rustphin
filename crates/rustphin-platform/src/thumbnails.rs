@@ -9,16 +9,11 @@
 //! only means "no thumbnail".
 
 use std::{
-    collections::VecDeque,
     fs,
     io::{self, BufWriter},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
-    sync::{
-        Arc, Condvar, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
-    thread,
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use md5::{Digest, Md5};
@@ -31,9 +26,6 @@ const MAX_FILE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_IMAGE_EDGE: u32 = 16_384;
 /// Memory a single decode may allocate.
 const MAX_DECODE_BYTES: u64 = 512 * 1024 * 1024;
-/// Requests kept waiting; older ones are dropped, since what they are for
-/// has most likely scrolled out of view.
-const MAX_WAITING: usize = 64;
 /// Marks our "could not be thumbnailed" records, as the specification asks.
 const FAIL_DIR: &str = concat!("fail/rustphin-", env!("CARGO_PKG_VERSION"));
 
@@ -72,6 +64,56 @@ impl ThumbSize {
             Self::Normal => "normal",
             Self::Large => "large",
             Self::XLarge => "x-large",
+        }
+    }
+}
+
+/// Identity and subsecond timestamps of the file at a read boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Revision {
+    device: u64,
+    inode: u64,
+    bytes: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+impl Revision {
+    /// Reads the file's revision. Use on a filesystem worker.
+    pub fn read(path: &Path) -> io::Result<Self> {
+        let facts = fs::metadata(path)?;
+        Ok(Self {
+            device: facts.dev(),
+            inode: facts.ino(),
+            bytes: facts.len(),
+            modified: (facts.mtime(), facts.mtime_nsec()),
+            changed: (facts.ctime(), facts.ctime_nsec()),
+        })
+    }
+
+    fn token(self) -> String {
+        let Self {
+            device,
+            inode,
+            bytes,
+            modified: (sec, nano),
+            changed: (change, change_nano),
+        } = self;
+        format!("{device}:{inode}:{bytes}:{sec}:{nano}:{change}:{change_nano}")
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Stamp {
+    mtime: i64,
+    revision: Option<Revision>,
+}
+
+impl From<Revision> for Stamp {
+    fn from(revision: Revision) -> Self {
+        Self {
+            mtime: revision.modified.0,
+            revision: Some(revision),
         }
     }
 }
@@ -136,32 +178,66 @@ impl ThumbnailCache {
 
     /// Whether the PNG at `thumb` records `mtime` as its original's
     /// modification time.
-    fn is_current(thumb: &Path, mtime: i64) -> bool {
+    fn is_current(thumb: &Path, stamp: Stamp) -> bool {
         let Ok(file) = fs::File::open(thumb) else {
             return false;
         };
         let Ok(reader) = png::Decoder::new(io::BufReader::new(file)).read_info() else {
             return false;
         };
-        let expected = mtime.to_string();
-        reader
-            .info()
-            .uncompressed_latin1_text
+        let expected = stamp.mtime.to_string();
+        let chunks = &reader.info().uncompressed_latin1_text;
+        if !chunks
             .iter()
             .any(|chunk| chunk.keyword == "Thumb::MTime" && chunk.text == expected)
+        {
+            return false;
+        }
+        stamp.revision.is_none_or(|revision| {
+            chunks.iter().all(|chunk| match chunk.keyword.as_str() {
+                "Rustphin::Revision" => chunk.text == revision.token(),
+                "Thumb::Size" => chunk.text.parse::<u64>() == Ok(revision.bytes),
+                _ => true,
+            })
+        })
     }
 
     /// The cached thumbnail of `file` if it is still valid for a file last
     /// modified at `mtime`.
     pub fn lookup(&self, file: &Path, mtime: i64, size: ThumbSize) -> Option<PathBuf> {
         let thumb = self.path_for(file, size);
-        Self::is_current(&thumb, mtime).then_some(thumb)
+        Self::is_current(
+            &thumb,
+            Stamp {
+                mtime,
+                revision: None,
+            },
+        )
+        .then_some(thumb)
+    }
+
+    /// A disk-cache thumbnail for the current source version. Standard
+    /// entries from other applications are valid without Rustphin's stamp.
+    pub fn lookup_revision(
+        &self,
+        file: &Path,
+        revision: Revision,
+        size: ThumbSize,
+    ) -> Option<PathBuf> {
+        let thumb = self.path_for(file, size);
+        Self::is_current(&thumb, revision.into()).then_some(thumb)
     }
 
     /// Whether an earlier attempt on this version of the file failed, so
     /// trying again is pointless.
     pub fn has_failed(&self, file: &Path, mtime: i64) -> bool {
-        Self::is_current(&self.fail_path(file), mtime)
+        Self::is_current(
+            &self.fail_path(file),
+            Stamp {
+                mtime,
+                revision: None,
+            },
+        )
     }
 
     /// Writes a thumbnail PNG atomically, readable by its owner only.
@@ -169,7 +245,7 @@ impl ThumbnailCache {
         &self,
         target: &Path,
         uri: &str,
-        mtime: i64,
+        stamp: Stamp,
         (width, height): (u32, u32),
         pixels: &[u8],
         original: Option<(u32, u32)>,
@@ -181,18 +257,15 @@ impl ThumbnailCache {
             .recursive(true)
             .mode(0o700)
             .create(dir)?;
-        let temporary = dir.join(format!(
-            ".rustphin-{}-{}",
-            std::process::id(),
-            target.file_name().unwrap_or_default().to_string_lossy()
-        ));
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let temporary = dir.join(format!(".rustphin-{}-{id}", std::process::id()));
+        let out = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)?;
         let written = (|| {
-            let out = fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&temporary)?;
             let mut encoder =
                 png::Encoder::new(BufWriter::with_capacity(32 * 1024, out), width, height);
             encoder.set_color(png::ColorType::Rgba);
@@ -203,9 +276,13 @@ impl ThumbnailCache {
             let encode = |error: png::EncodingError| ThumbError::Unreadable(error.to_string());
             let mut text = vec![
                 ("Thumb::URI".to_owned(), uri.to_owned()),
-                ("Thumb::MTime".to_owned(), mtime.to_string()),
+                ("Thumb::MTime".to_owned(), stamp.mtime.to_string()),
                 ("Software".to_owned(), "Rustphin".to_owned()),
             ];
+            if let Some(revision) = stamp.revision {
+                text.push(("Thumb::Size".to_owned(), revision.bytes.to_string()));
+                text.push(("Rustphin::Revision".to_owned(), revision.token()));
+            }
             if let Some((width, height)) = original {
                 text.push(("Thumb::Image::Width".to_owned(), width.to_string()));
                 text.push(("Thumb::Image::Height".to_owned(), height.to_string()));
@@ -249,7 +326,10 @@ impl ThumbnailCache {
         size: ThumbSize,
     ) -> Result<PathBuf, ThumbError> {
         let (uri, name) = Self::key_for(file);
-        self.generate_with_key(file, &uri, &name, mtime, size)
+        let revision = Revision::read(file)
+            .ok()
+            .filter(|rev| rev.modified.0 == mtime);
+        self.generate_with_key(file, &uri, &name, Stamp { mtime, revision }, size)
     }
 
     fn generate_with_key(
@@ -257,7 +337,7 @@ impl ThumbnailCache {
         file: &Path,
         uri: &str,
         name: &str,
-        mtime: i64,
+        stamp: Stamp,
         size: ThumbSize,
     ) -> Result<PathBuf, ThumbError> {
         // Thumbnails of thumbnails would fill the cache with itself.
@@ -268,6 +348,16 @@ impl ThumbnailCache {
         // take the application down.
         let rendered = std::panic::catch_unwind(|| Self::render(file, size))
             .unwrap_or_else(|_| Err(ThumbError::Unreadable("the decoder failed".to_owned())));
+        if stamp
+            .revision
+            .is_some_and(|before| Revision::read(file).ok() != Some(before))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "the source changed during decoding",
+            )
+            .into());
+        }
         match rendered {
             Ok((pixels, original)) => {
                 let target = self.root.join(size.dir()).join(name);
@@ -275,7 +365,7 @@ impl ThumbnailCache {
                 self.store(
                     &target,
                     uri,
-                    mtime,
+                    stamp,
                     dimensions,
                     pixels.as_raw(),
                     Some(original),
@@ -285,7 +375,7 @@ impl ThumbnailCache {
             Err(error) => {
                 // A 1 × 1 marker; only its text chunks matter.
                 let fail = self.root.join(FAIL_DIR).join(name);
-                let _ = self.store(&fail, uri, mtime, (1, 1), &[0; 4], None);
+                let _ = self.store(&fail, uri, stamp, (1, 1), &[0; 4], None);
                 Err(error)
             }
         }
@@ -301,23 +391,33 @@ impl ThumbnailCache {
     /// gets none, and no failure is recorded, so a higher limit later
     /// brings its thumbnail back (Settings, Views, W-106c2).
     pub fn get_within(&self, file: &Path, size: ThumbSize, max_bytes: u64) -> Option<PathBuf> {
-        let metadata = fs::metadata(file).ok()?;
-        if metadata.len() > max_bytes {
+        self.get_revision(file, size, max_bytes, Revision::read(file).ok()?)
+    }
+
+    /// Gets a thumbnail using a revision just measured by the caller.
+    pub fn get_revision(
+        &self,
+        file: &Path,
+        size: ThumbSize,
+        max_bytes: u64,
+        revision: Revision,
+    ) -> Option<PathBuf> {
+        if revision.bytes > max_bytes {
             return None;
         }
-        let mtime = metadata.mtime();
+        let stamp = revision.into();
         // Compute canonical URI and MD5 cache name once across lookup,
         // failure check, and generation instead of repeating canonicalize+MD5.
         let (uri, name) = Self::key_for(file);
         let thumb = self.root.join(size.dir()).join(&name);
-        if Self::is_current(&thumb, mtime) {
+        if Self::is_current(&thumb, stamp) {
             return Some(thumb);
         }
         let fail = self.root.join(FAIL_DIR).join(&name);
-        if Self::is_current(&fail, mtime) {
+        if Self::is_current(&fail, stamp) {
             return None;
         }
-        self.generate_with_key(file, &uri, &name, mtime, size).ok()
+        self.generate_with_key(file, &uri, &name, stamp, size).ok()
     }
 }
 
@@ -376,114 +476,6 @@ pub(crate) fn decode(
         return Err(ThumbError::Unreadable("the image has no pixels".to_owned()));
     }
     Ok(image)
-}
-
-/// A finished request: the file, and its thumbnail if there is one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Thumbnail {
-    /// The original file.
-    pub file: PathBuf,
-    /// The size class that was asked for.
-    pub size: ThumbSize,
-    /// The thumbnail's PNG, or `None` when the file cannot be thumbnailed.
-    pub thumb: Option<PathBuf>,
-}
-
-#[derive(Default)]
-struct Queue {
-    waiting: VecDeque<(PathBuf, ThumbSize)>,
-    closed: bool,
-}
-
-/// Makes thumbnails on background threads, newest request first.
-pub struct Thumbnailer {
-    queue: Arc<(Mutex<Queue>, Condvar)>,
-    /// The largest file given a thumbnail, in bytes.
-    limit: Arc<AtomicU64>,
-}
-
-fn lock(queue: &Mutex<Queue>) -> std::sync::MutexGuard<'_, Queue> {
-    queue
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-impl Thumbnailer {
-    /// Starts `workers` threads serving `cache`. Finished requests arrive on
-    /// the returned channel, in no particular order.
-    pub fn start(cache: ThumbnailCache, workers: usize) -> (Self, flume::Receiver<Thumbnail>) {
-        let (results, receiver) = flume::unbounded();
-        let queue: Arc<(Mutex<Queue>, Condvar)> = Arc::default();
-        let limit = Arc::new(AtomicU64::new(MAX_FILE_BYTES));
-        for _ in 0..workers.max(1) {
-            let (queue, cache, results) = (Arc::clone(&queue), cache.clone(), results.clone());
-            let limit = Arc::clone(&limit);
-            let spawned = thread::Builder::new()
-                .name("rustphin-thumbnails".to_owned())
-                .spawn(move || {
-                    loop {
-                        let (file, size) = {
-                            let (mutex, wake) = &*queue;
-                            let mut state = lock(mutex);
-                            loop {
-                                if state.closed {
-                                    return;
-                                }
-                                // The newest request is the one on screen now.
-                                if let Some(job) = state.waiting.pop_back() {
-                                    break job;
-                                }
-                                state = wake.wait(state).unwrap_or_else(|p| p.into_inner());
-                            }
-                        };
-                        let thumb = cache.get_within(&file, size, limit.load(Ordering::Relaxed));
-                        if results.send(Thumbnail { file, size, thumb }).is_err() {
-                            return;
-                        }
-                    }
-                });
-            if let Err(error) = spawned {
-                // Fewer workers, or none: requests then simply never finish.
-                let _ = error;
-            }
-        }
-        (Self { queue, limit }, receiver)
-    }
-
-    /// Thumbnails only files of at most `bytes` from now on (never more than
-    /// the decoder's own limit).
-    pub fn set_limit(&self, bytes: u64) {
-        self.limit
-            .store(bytes.min(MAX_FILE_BYTES), Ordering::Relaxed);
-    }
-
-    /// Asks for the thumbnail of `file`. When too many requests wait, the
-    /// oldest is dropped and never answered: ask again if it is still wanted.
-    pub fn request(&self, file: PathBuf, size: ThumbSize) -> Option<(PathBuf, ThumbSize)> {
-        let (mutex, wake) = &*self.queue;
-        let mut state = lock(mutex);
-        state.waiting.push_back((file, size));
-        let dropped = if state.waiting.len() > MAX_WAITING {
-            state.waiting.pop_front()
-        } else {
-            None
-        };
-        wake.notify_one();
-        dropped
-    }
-
-    /// Drops every waiting request and returns them; none will be answered.
-    pub fn clear(&self) -> Vec<(PathBuf, ThumbSize)> {
-        lock(&self.queue.0).waiting.drain(..).collect()
-    }
-}
-
-impl Drop for Thumbnailer {
-    fn drop(&mut self) {
-        let (mutex, wake) = &*self.queue;
-        lock(mutex).closed = true;
-        wake.notify_all();
-    }
 }
 
 #[cfg(test)]
@@ -791,57 +783,36 @@ mod tests {
     }
 
     #[test]
-    fn requests_are_answered_in_the_background_including_failures() {
+    fn a_cached_thumbnail_is_invalid_after_a_same_second_same_size_edit() {
         let f = fixture();
-        let good = f.dir.join("good.png");
-        picture(&good, 300, 200);
-        let bad = f.dir.join("bad.png");
-        fs::write(&bad, "nope").unwrap();
-        let (thumbnailer, results) = Thumbnailer::start(f.cache.clone(), 2);
-
-        thumbnailer.request(good.clone(), ThumbSize::Normal);
-        thumbnailer.request(bad.clone(), ThumbSize::Normal);
-
-        let mut answers = vec![
-            results.recv_timeout(Duration::from_secs(20)).unwrap(),
-            results.recv_timeout(Duration::from_secs(20)).unwrap(),
-        ];
-        answers.sort_by(|a, b| a.file.cmp(&b.file));
+        let file = f.dir.join("edited.bmp");
+        let write = |pixel, nanos| {
+            image::RgbImage::from_pixel(16, 16, image::Rgb([pixel, 0, 0]))
+                .save(&file)
+                .unwrap();
+            let timestamp = std::time::UNIX_EPOCH + Duration::new(1_700_000_000, nanos);
+            fs::File::open(&file)
+                .unwrap()
+                .set_times(fs::FileTimes::new().set_modified(timestamp))
+                .unwrap();
+            Revision::read(&file).unwrap()
+        };
+        let size = ThumbSize::Normal;
+        let before = write(32, 1_000);
+        let thumbnail = f.cache.get(&file, size).unwrap();
         assert_eq!(
-            answers,
-            [
-                Thumbnail {
-                    file: bad,
-                    size: ThumbSize::Normal,
-                    thumb: None
-                },
-                Thumbnail {
-                    file: good.clone(),
-                    size: ThumbSize::Normal,
-                    thumb: Some(f.cache.path_for(&good, ThumbSize::Normal))
-                },
-            ]
+            f.cache.lookup_revision(&file, before, size),
+            Some(thumbnail.clone())
         );
-    }
 
-    #[test]
-    fn when_too_many_requests_wait_the_oldest_are_dropped_and_handed_back() {
-        let f = fixture();
-        // No worker ever runs: the queue is closed first.
-        let (thumbnailer, _results) = Thumbnailer::start(f.cache.clone(), 1);
-        lock(&thumbnailer.queue.0).closed = true;
-        thumbnailer.queue.1.notify_all();
-        let name = |n: usize| PathBuf::from(format!("/pictures/{n}.png"));
-
-        let dropped: Vec<_> = (0..MAX_WAITING + 3)
-            .filter_map(|n| thumbnailer.request(name(n), ThumbSize::Normal))
-            .map(|(file, _)| file)
-            .collect();
-
-        assert_eq!(dropped, [name(0), name(1), name(2)]);
-        let cleared = thumbnailer.clear();
-        assert_eq!(cleared.len(), MAX_WAITING);
-        assert_eq!(cleared[0].0, name(3));
-        assert!(thumbnailer.clear().is_empty());
+        let after = write(224, 2_000);
+        assert_eq!(before.modified.0, after.modified.0);
+        assert_eq!(before.bytes, after.bytes);
+        assert_eq!(f.cache.lookup_revision(&file, after, size), None);
+        assert_eq!(f.cache.get(&file, size), Some(thumbnail.clone()));
+        assert_eq!(
+            image::open(thumbnail).unwrap().to_rgba8().get_pixel(0, 0).0,
+            [224, 0, 0, 255]
+        );
     }
 }

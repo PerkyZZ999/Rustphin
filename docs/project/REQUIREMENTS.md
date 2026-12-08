@@ -133,7 +133,7 @@ Conventions:
 - **Priority:** must
 - **Acceptance:**
   - [x] File-type icons come from the system icon theme by MIME type.
-  - [x] Images show thumbnails, generated off the UI thread and only for visible or nearly visible entries; scrolling away cancels pending work.
+  - [x] Images show thumbnails, generated off the UI thread and only for visible entries. Scrolling away releases pending work once no other view needs it (W-227).
   - [x] Thumbnails are read from and written to the shared freedesktop thumbnail cache, so they are reused by and from Dolphin.
   - [x] A corrupt or oversized image never crashes or stalls the application.
 - **Validation:** test (cache format, malformed inputs), manual
@@ -240,12 +240,13 @@ Conventions:
     arrow or another symbol took 266 ms, once per process. Since W-220 a file
     name with ☃ or 漢 lays out in 13–24 ms; a previewed text has not been
     re-measured.)
+  - [x] Space is prioritized over queued pane thumbnails and falls back to file facts after two seconds (W-227).
   - [x] The card is announced as a dialog named for the entry; every control
     has a name and the keys work without a pointer (R-107).
 - **Validation:** headless window tests (opening, moving, closing, the
   states), bounded-read unit tests, the frame log while moving through a
   folder of pictures, an isolated-session scenario (UI_SCENARIOS.md, new
-  QP1–QP4).
+  QP1–QP5).
 
 ### R-024 — Details columns (v0.2.0, the maintainer's request of 2026-11-22)
 - **Priority:** should.

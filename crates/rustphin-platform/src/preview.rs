@@ -7,10 +7,7 @@
 use std::{
     fs,
     io::Read as _,
-    os::unix::{
-        ffi::OsStrExt as _,
-        fs::{MetadataExt as _, OpenOptionsExt as _},
-    },
+    os::unix::{ffi::OsStrExt as _, fs::OpenOptionsExt as _},
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -85,10 +82,10 @@ pub fn picture(file: &Path, max_bytes: u64, room: (u32, u32)) -> Result<Picture,
 /// The largest thumbnail of `file` that is already in `cache` and current.
 /// Makes none.
 pub fn cached(cache: &ThumbnailCache, file: &Path) -> Option<PathBuf> {
-    let mtime = fs::metadata(file).ok()?.mtime();
+    let revision = crate::thumbnails::Revision::read(file).ok()?;
     [ThumbSize::XLarge, ThumbSize::Large, ThumbSize::Normal]
         .into_iter()
-        .find_map(|size| cache.lookup(file, mtime, size))
+        .find_map(|size| cache.lookup_revision(file, revision, size))
 }
 
 /// The first [`TEXT_BYTES`] of `file` as lines. Reads no further, however
@@ -189,6 +186,7 @@ fn list(folder: &Path, cancelled: &AtomicBool, limit: usize) -> std::io::Result<
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::MetadataExt as _;
 
     fn png(dir: &Path, width: u32, height: u32) -> PathBuf {
         let file = dir.join("picture.png");

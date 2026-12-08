@@ -10,8 +10,7 @@ use crate::format;
 
 /// A read longer than this gives way to the facts.
 pub const READ_TIME: Duration = Duration::from_secs(2);
-/// Reads running at once. One that hangs (a dead mount) holds one; the
-/// entry wanted last waits for a place.
+/// Space reads running at once across the process.
 pub const READS: usize = 2;
 /// How far a picture may be drawn larger than it is.
 pub const UPSCALE: f32 = 2.0;

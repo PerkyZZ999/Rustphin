@@ -4,17 +4,9 @@
 //! and the words are `rustphin_view::preview`'s; the reads are
 //! `rustphin_platform::preview`'s, off the UI thread and bounded.
 
-use std::{
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Instant,
-};
+use std::{path::PathBuf, sync::Arc, time::Instant};
 
 use rune::{El, Key, KeyEvent, Tx, col, el, icon, row, text};
-use rustphin_platform::{preview as reads, thumbnails::ThumbnailCache};
 use rustphin_view::{
     metrics::{size, space},
     preview as rules,
@@ -22,7 +14,13 @@ use rustphin_view::{
     questions::Style,
 };
 
-use crate::{app::Ui, icons, tabs::At, widgets};
+use crate::{
+    app::Ui,
+    icons,
+    image_work::{self, Answer, Lease, Output, Request},
+    tabs::At,
+    widgets,
+};
 
 /// The id the entry's icon flies by, between its row and the card.
 pub const FLIGHT: &str = "preview/flight";
@@ -35,7 +33,6 @@ const TEXT: &str = "preview/text";
 pub struct Preview {
     pane: At,
     location: Option<PathBuf>,
-    path: PathBuf,
     name: String,
     typed: Vec<u8>,
     type_name: String,
@@ -49,115 +46,27 @@ pub struct Preview {
     /// What was read has not reached the screen yet (the frame log).
     unseen: std::cell::Cell<bool>,
     number: u64,
-    cancelled: Arc<AtomicBool>,
+    listing: u64,
+    request: Request,
+    lease: Option<Lease>,
 }
 
-impl Drop for Preview {
-    fn drop(&mut self) {
-        self.cancelled.store(true, Ordering::Relaxed);
+impl Preview {
+    fn text(&self) -> Option<&image_work::Text> {
+        match &self.body {
+            Body::Ready(answer) => match answer.as_ref() {
+                Answer::Text(text) => Some(text),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 }
 
 enum Body {
     Reading,
-    Picture {
-        image: rune::Image,
-        size: (u32, u32),
-        /// It is the file itself, not a thumbnail of it.
-        own: bool,
-    },
-    Text {
-        lines: Vec<String>,
-        /// Made on the worker: the view lends them.
-        keys: Vec<Box<str>>,
-        cut: bool,
-    },
-    Folder(reads::Folder),
-    /// The facts, under what happened.
-    Facts(String),
-}
-
-/// What a worker read.
-enum Answer {
-    Picture(reads::Picture, bool),
-    Text {
-        lines: Vec<String>,
-        keys: Vec<Box<str>>,
-        cut: bool,
-    },
-    Folder(reads::Folder),
-    Facts(String),
-}
-
-/// One read, for a worker.
-pub struct Job {
-    number: u64,
-    path: PathBuf,
-    kind: Kind,
-    room: (u32, u32),
-    limit: u64,
-    cancelled: Arc<AtomicBool>,
-}
-
-/// The window's reads: at most [`rules::READS`] at once, and the newest
-/// waiting for a place.
-#[derive(Default)]
-pub struct Reads {
-    running: usize,
-    waiting: Option<Job>,
-    last: u64,
-}
-
-#[cfg(test)]
-impl Reads {
-    /// How many run now.
-    pub fn running(&self) -> usize {
-        self.running
-    }
-
-    /// None runs or waits.
-    pub fn idle(&self) -> bool {
-        self.running == 0 && self.waiting.is_none()
-    }
-}
-
-impl Job {
-    fn read(self) -> Option<Answer> {
-        if self.cancelled.load(Ordering::Relaxed) {
-            return None;
-        }
-        let kind = match self.kind {
-            Kind::Sniff => rules::sniffed(rustphin_platform::mime::by_content(&self.path)),
-            kind => kind,
-        };
-        Some(match kind {
-            Kind::Picture => match reads::picture(&self.path, self.limit, self.room) {
-                Ok(picture) => Answer::Picture(picture, true),
-                Err(error) => Answer::Facts(rules::picture_failed(&error)),
-            },
-            Kind::Text => match reads::text(&self.path) {
-                Ok(text) => Answer::Text {
-                    keys: (0..text.lines.len())
-                        .map(|line| line.to_string().into_boxed_str())
-                        .collect(),
-                    lines: text.lines,
-                    cut: text.cut,
-                },
-                Err(error) => Answer::Facts(rules::read_failed(kind, &error)),
-            },
-            Kind::Folder => match reads::folder(&self.path, &self.cancelled) {
-                Ok(folder) => Answer::Folder(folder),
-                Err(error) => Answer::Facts(rules::read_failed(kind, &error)),
-            },
-            Kind::Cached | Kind::Sniff => ThumbnailCache::for_user()
-                .and_then(|cache| reads::cached(&cache, &self.path))
-                .and_then(|thumb| reads::picture(&thumb, self.limit, self.room).ok())
-                .map_or_else(
-                    || Answer::Facts(rules::NO_PREVIEW.to_owned()),
-                    |picture| Answer::Picture(picture, false),
-                ),
-        })
-    }
+    Ready(Arc<Answer>),
+    TimedOut,
 }
 
 /// Space, or the palette's Quick preview: shows the active pane's focused
@@ -196,14 +105,35 @@ fn show(s: &mut Ui, entry: usize) -> bool {
         None => rustphin_platform::mime::UNKNOWN,
     };
     let kind = rules::kind(mime, folder, types.is_some_and(|types| types.is_text(mime)));
-    s.previews.last += 1;
-    let number = s.previews.last;
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let path = snapshot.entry_path(entry);
-    let shown = Preview {
+    let window = s
+        .size_seen
+        .get()
+        .unwrap_or([size::SETTINGS_WIDTH, size::SETTINGS_HEIGHT]);
+    let room = body_room(card_size(window));
+    let scale = s.scale.get();
+    let request = Request {
+        path: snapshot.entry_path(entry),
+        output: Output::Preview(
+            kind,
+            (
+                (room.0 * scale).ceil() as u32,
+                (room.1 * scale).ceil() as u32,
+            ),
+        ),
+        limit: limit(),
+    };
+    s.preview_number += 1;
+    // Release the old interest before subscribing again, even for the same
+    // path, so a refresh cannot join its only subscriber's old read.
+    s.preview = None;
+    let started = Instant::now();
+    let lease = s
+        .image_wake
+        .as_ref()
+        .and_then(|wake| image_work::request(request.clone(), wake));
+    s.preview = Some(Preview {
         pane: at,
         location: pane.location(),
-        path: path.clone(),
         name: rustphin_core::display_name(snapshot.name(entry)).into_owned(),
         type_name: types.map_or_else(String::new, |types| types.description(mime).to_string()),
         application: types
@@ -215,78 +145,19 @@ fn show(s: &mut Ui, entry: usize) -> bool {
         modified: metadata.map(|facts| facts.modified),
         kind,
         body: Body::Reading,
-        started: Instant::now(),
+        started,
         unseen: std::cell::Cell::new(false),
-        number,
-        cancelled: cancelled.clone(),
+        number: s.preview_number,
+        listing: snapshot.listing(),
         typed,
-    };
-    // shortcut: a picture read for the window's size now is not read again
-    // when the window grows; moving to it again reads it larger.
-    let window = s
-        .size_seen
-        .get()
-        .unwrap_or([size::SETTINGS_WIDTH, size::SETTINGS_HEIGHT]);
-    let room = body_room(card_size(window));
-    let scale = s.scale.get();
-    let job = Job {
-        number,
-        path,
-        kind,
-        room: (
-            (room.0 * scale).ceil() as u32,
-            (room.1 * scale).ceil() as u32,
-        ),
-        limit: crate::prefs::with(|store| store.settings().previews().limit_bytes()),
-        cancelled,
-    };
-    s.preview = Some(shown);
-    read(s, job);
+        request,
+        lease,
+    });
     true
 }
 
-fn read(s: &mut Ui, job: Job) {
-    if s.previews.running >= rules::READS {
-        s.previews.waiting = Some(job);
-        return;
-    }
-    s.previews.running += 1;
-    let number = job.number;
-    s.poster().spawn(
-        "rustphin-preview",
-        move || job.read(),
-        move |s, answer| finished(s, number, answer),
-    );
-}
-
-fn finished(s: &mut Ui, number: u64, answer: Option<Answer>) {
-    s.previews.running = s.previews.running.saturating_sub(1);
-    if let Some(job) = s.previews.waiting.take()
-        && !job.cancelled.load(Ordering::Relaxed)
-    {
-        read(s, job);
-    }
-    let (Some(answer), Some(preview)) = (answer, s.preview.as_mut()) else {
-        return;
-    };
-    // An answer for an entry left, or one that came after the two seconds.
-    if preview.number != number || !matches!(preview.body, Body::Reading) {
-        return;
-    }
-    preview.unseen.set(true);
-    preview.body = match answer {
-        Answer::Picture(picture, own) => match s.icons.as_ref() {
-            Some(loaded) => Body::Picture {
-                image: loaded.decoded(picture.width, picture.height, picture.pixels),
-                size: picture.original,
-                own,
-            },
-            None => Body::Facts(rules::NO_PREVIEW.to_owned()),
-        },
-        Answer::Text { lines, keys, cut } => Body::Text { lines, keys, cut },
-        Answer::Folder(folder) => Body::Folder(folder),
-        Answer::Facts(note) => Body::Facts(note),
-    };
+fn limit() -> u64 {
+    crate::prefs::with(|store| store.settings().previews().limit_bytes())
 }
 
 /// When the read under way gives way to the facts, to wake for it.
@@ -307,12 +178,46 @@ pub fn poll(s: &mut Ui, now: Instant) -> bool {
         s.preview = None;
         return true;
     }
-    if due(s).is_some_and(|due| now >= due)
-        && let Some(preview) = s.preview.as_mut()
+    let pane = s.pane();
+    if let Some(snapshot) = pane.snapshot()
+        && ((!snapshot.is_loading() && snapshot.listing() != preview.listing)
+            || preview.request.limit != limit())
     {
-        preview.cancelled.store(true, Ordering::Relaxed);
-        preview.body = Body::Facts(rules::TOO_SLOW.to_owned());
+        let row = preview.request.path.file_name().and_then(|name| {
+            let name = name.as_encoded_bytes();
+            pane.focus_row()
+                .filter(|&row| row < snapshot.len() && snapshot.name(row) == name)
+                .or_else(|| snapshot.row_of(name))
+        });
+        if !row.is_some_and(|row| show(s, row)) {
+            close(s);
+        }
         return true;
+    }
+    let Some(preview) = &mut s.preview else {
+        return false;
+    };
+    if !matches!(preview.body, Body::Reading) {
+        return false;
+    }
+    if now >= preview.started + rules::READ_TIME {
+        preview.lease = None;
+        preview.body = Body::TimedOut;
+        return true;
+    }
+    if let Some(answer) = preview.lease.as_ref().and_then(Lease::take) {
+        preview.lease = None;
+        if !matches!(*answer, Answer::Retry) {
+            preview.unseen.set(true);
+            preview.body = Body::Ready(answer);
+            return true;
+        }
+    }
+    if preview.lease.is_none() {
+        preview.lease = s
+            .image_wake
+            .as_ref()
+            .and_then(|wake| image_work::request(preview.request.clone(), wake));
     }
     false
 }
@@ -344,9 +249,9 @@ fn activate(s: &mut Ui) {
         return;
     };
     if preview.folder {
-        s.pane_mut().open(preview.path.clone());
+        s.pane_mut().open(preview.request.path.clone());
     } else {
-        crate::pane_ops::activate_files(s, vec![preview.path.clone()]);
+        crate::pane_ops::activate_files(s, vec![preview.request.path.clone()]);
     }
 }
 
@@ -414,11 +319,13 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         .zip(pane.snapshot())
         .map(|(entry, snapshot)| rules::position(entry, snapshot.len()))
         .unwrap_or_default();
-    let original = match preview.body {
-        Body::Picture {
-            size, own: true, ..
-        } => Some(size),
-        _ => None,
+    let original = if let Body::Ready(answer) = &preview.body
+        && let Answer::Picture(picture) = answer.as_ref()
+        && picture.own
+    {
+        Some(picture.original)
+    } else {
+        None
     };
     let glyph = s
         .icons
@@ -600,49 +507,56 @@ fn body_view(s: &Ui, preview: &Preview, card: (f32, f32)) -> El {
                     .color(t.text_muted)
                     .role("status"),
             ),
-        Body::Picture { image, size, .. } => {
-            let (width, height) = rules::fitted(*size, room, s.scale.get());
-            el().key("preview/picture")
-                .size(width, height)
-                .role("img")
-                .label(preview.name.clone())
-                .pixels_fit(image.pixels(), rune::SurfaceFit::Fit)
-        }
-        Body::Text { lines, cut, .. } => text_view(s, preview, lines.len(), *cut),
-        Body::Folder(folder) => {
-            let mut names = col().gap(space::XS);
-            for (name, is_folder) in &folder.first {
-                let glyph = if *is_folder {
-                    &icons::FOLDER
-                } else {
-                    &icons::FILE
-                };
-                names = names.child(
-                    row()
-                        .gap(space::SM)
-                        .center_y()
-                        .child(icon(glyph, size::ICON).color(t.text_muted))
-                        .child(
-                            text(rustphin_core::display_name(name).into_owned())
-                                .font(t.body())
-                                .color(t.text)
-                                .truncate_middle()
-                                .shrink(),
-                        ),
-                );
+        Body::Ready(answer) => match answer.as_ref() {
+            Answer::Picture(picture) => {
+                let (width, height) = rules::fitted(picture.original, room, s.scale.get());
+                el().key("preview/picture")
+                    .size(width, height)
+                    .role("img")
+                    .label(preview.name.clone())
+                    .pixels_fit(picture.image.pixels(), rune::SurfaceFit::Fit)
             }
-            col()
-                .key("preview/folder")
-                .max_h(room.1)
-                .scroll(rune::ScrollSpec {
-                    stick_bottom: false,
-                })
-                .gap(space::MD)
-                .child(text(rules::held(folder)).font(t.strong()).color(t.text))
-                .child(names)
-        }
-        Body::Facts(note) => facts_view(s, preview, note, room),
+            Answer::Text(text) => text_view(s, preview, text.lines.len(), text.cut),
+            Answer::Folder(folder) => folder_view(s, folder, room.1),
+            Answer::Facts(note) => facts_view(s, preview, note, room),
+            Answer::NoThumbnail | Answer::Retry => facts_view(s, preview, rules::NO_PREVIEW, room),
+        },
+        Body::TimedOut => facts_view(s, preview, rules::TOO_SLOW, room),
     }
+}
+
+fn folder_view(s: &Ui, folder: &rustphin_platform::preview::Folder, height: f32) -> El {
+    let t = &s.theme;
+    let mut names = col().gap(space::XS);
+    for (name, is_folder) in &folder.first {
+        let glyph = if *is_folder {
+            &icons::FOLDER
+        } else {
+            &icons::FILE
+        };
+        names = names.child(
+            row()
+                .gap(space::SM)
+                .center_y()
+                .child(icon(glyph, size::ICON).color(t.text_muted))
+                .child(
+                    text(rustphin_core::display_name(name).into_owned())
+                        .font(t.body())
+                        .color(t.text)
+                        .truncate_middle()
+                        .shrink(),
+                ),
+        );
+    }
+    col()
+        .key("preview/folder")
+        .max_h(height)
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
+        .gap(space::MD)
+        .child(text(rules::held(folder)).font(t.strong()).color(t.text))
+        .child(names)
 }
 
 fn text_view(s: &Ui, preview: &Preview, count: usize, cut: bool) -> El {
@@ -654,9 +568,9 @@ fn text_view(s: &Ui, preview: &Preview, count: usize, cut: bool) -> El {
         .virtual_rows(
             count,
             size::PREVIEW_LINE,
-            |s: &Ui, line| match s.preview.as_ref().map(|preview| &preview.body) {
-                Some(Body::Text { keys, .. }) => {
-                    std::borrow::Cow::Borrowed(keys.get(line).map_or("", |key| &**key))
+            |s: &Ui, line| match s.preview.as_ref().and_then(Preview::text) {
+                Some(text) => {
+                    std::borrow::Cow::Borrowed(text.keys.get(line).map_or("", |key| &**key))
                 }
                 _ => std::borrow::Cow::Borrowed(""),
             },
@@ -694,7 +608,7 @@ fn text_view(s: &Ui, preview: &Preview, count: usize, cut: bool) -> El {
 
 fn text_line(s: &Ui, line: usize) -> El {
     let t = &s.theme;
-    let Some(Body::Text { lines, .. }) = s.preview.as_ref().map(|preview| &preview.body) else {
+    let Some(preview) = s.preview.as_ref().and_then(Preview::text) else {
         return el();
     };
     row()
@@ -710,7 +624,7 @@ fn text_line(s: &Ui, line: usize) -> El {
             ),
         )
         .child(
-            text(lines.get(line).cloned().unwrap_or_default())
+            text(preview.lines.get(line).cloned().unwrap_or_default())
                 .font(t.data())
                 .color(t.text)
                 .truncate()
@@ -744,7 +658,7 @@ fn facts_view(s: &Ui, preview: &Preview, note: &str, room: (f32, f32)) -> El {
         &preview.type_name,
         preview.bytes,
         preview.modified,
-        &preview.path,
+        &preview.request.path,
         s.tabs.at(preview.pane).zone(),
     ) {
         facts = facts.child(

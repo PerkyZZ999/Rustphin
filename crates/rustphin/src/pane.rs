@@ -14,10 +14,7 @@ use rustphin_core::{
     DirectoryModel, EntryKind, FolderSizer, FolderTotals, LoadError, ModelEvent, NameFilter,
     Selection, Snapshot, SortKey, ViewOptions,
 };
-use rustphin_platform::{
-    thumbnails::{ThumbSize, Thumbnail},
-    tree_size::TreeWalker,
-};
+use rustphin_platform::tree_size::TreeWalker;
 use rustphin_view::{
     columns::{Column, Columns},
     folder_views::FolderView,
@@ -29,10 +26,10 @@ use rustphin_view::{
         status_parts,
     },
     pane_state::PaneState,
-    thumbs::{Thumbs, has_thumbnail},
+    thumbs::has_thumbnail,
 };
 
-use crate::{app::Ui, icons, tabs::At, theme::Theme};
+use crate::{app::Ui, icons, pane_thumbs::Thumbs, tabs::At, theme::Theme};
 
 /// Number of entry-id keys packed into one contiguous string buffer.
 const KEY_CHUNK: usize = 16_384;
@@ -253,8 +250,7 @@ pub struct Pane {
     /// which way the next folder's list slides in (W-174c).
     shown: std::cell::RefCell<Option<(PathBuf, bool)>>,
     /// Pictures' thumbnails, asked for by the cells as they are built.
-    pub thumbs: std::cell::RefCell<Thumbs>,
-    finished_thumbs: Option<flume::Receiver<Thumbnail>>,
+    thumbs: std::cell::RefCell<Thumbs>,
     /// Hidden entries' opacity (Settings, Appearance).
     pub hidden_opacity: f32,
     /// The default view's epoch this pane last took up.
@@ -338,7 +334,6 @@ impl Pane {
             reloaded_at: None,
             shown: std::cell::RefCell::default(),
             thumbs: std::cell::RefCell::default(),
-            finished_thumbs: None,
             hidden_opacity: rustphin_view::colors::HIDDEN_OPACITY,
             view_epoch: 0,
             error: None,
@@ -373,23 +368,7 @@ impl Pane {
     /// model's thread whenever a snapshot is ready.
     pub fn start(&mut self, folder: PathBuf, wake: rune::Waker, fs: Arc<dyn rustphin_core::Fs>) {
         self.wake = Some(wake.clone());
-        if let Some(results) = self.thumbs.get_mut().start() {
-            let (sender, finished) = flume::unbounded();
-            let wake = wake.clone();
-            let spawned = std::thread::Builder::new()
-                .name("rustphin-thumbs".into())
-                .spawn(move || {
-                    while let Ok(done) = results.recv() {
-                        if sender.send(done).is_err() {
-                            break;
-                        }
-                        wake();
-                    }
-                });
-            if spawned.is_ok() {
-                self.finished_thumbs = Some(finished);
-            }
-        }
+        self.thumbs.get_mut().set_waker(wake);
         self.list_through(fs, folder);
     }
 
@@ -469,16 +448,12 @@ impl Pane {
 
     /// Takes finished thumbnails; true when some arrived and rows must be
     /// drawn again.
-    pub fn take_thumbnails(&mut self) -> bool {
-        let Some(finished) = &self.finished_thumbs else {
+    pub fn take_thumbnails(&mut self, shown: bool) -> bool {
+        if !shown {
+            self.thumbs.get_mut().hidden();
             return false;
-        };
-        let mut any = false;
-        for done in finished.try_iter() {
-            self.thumbs.get_mut().remember(done);
-            any = true;
         }
-        any
+        self.thumbs.get_mut().poll()
     }
 
     fn forget_totals(&mut self) {
@@ -701,13 +676,13 @@ impl Pane {
             self.filter = None;
             self.check_writable(path.clone());
             self.find_trash(path.clone());
-            self.thumbs.get_mut().drop_waiting();
+            self.thumbs.get_mut().invalidate();
             if let Some(view) = crate::prefs::with(|store| store.view_for(&path)) {
                 self.take_view(view);
             }
         } else if arrival.reread {
             // The folder was read again: its pictures may have changed.
-            self.thumbs.get_mut().forget_folder(&path);
+            self.thumbs.get_mut().invalidate();
         }
         if arrival.visited {
             self.visited = Some(path);
@@ -985,9 +960,9 @@ impl Pane {
         self.chosen = chosen;
         self.folder_sizes = folder_sizes;
         self.hidden_opacity = hidden_opacity;
-        let thumbs = self.thumbs.get_mut();
-        thumbs.set_limit(previews.limit_bytes());
-        thumbs.set_shown(previews.shown);
+        self.thumbs
+            .get_mut()
+            .settings(previews.limit_bytes(), previews.shown);
     }
 
     /// Shows a folder's view: its mode, zoom, order and hidden files.
@@ -2144,6 +2119,9 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
             },
         )
         .virtual_overscan(0.75, 0.4)
+        .on_visible_rows(move |s: &mut Ui, range| {
+            s.tabs.at_mut(at).thumbs.get_mut().visible(range, lanes)
+        })
         .virtual_rows_version((generation, pane.zoom, lanes, pane.mode == ViewMode::Icons));
     let mut shown = col().w_full().grow(1.0).min_h(0.0).fill(t.content);
     if pane.mode == ViewMode::Details {
@@ -2248,6 +2226,9 @@ fn compact(s: &Ui, at: At, width: f32, height: f32) -> El {
             move |s: &Ui, column| compact_column(s, at, column),
         )
         .virtual_overscan(0.75, 0.4)
+        .on_visible_rows(move |s: &mut Ui, range| {
+            s.tabs.at_mut(at).thumbs.get_mut().visible(range, lanes)
+        })
         .virtual_rows_version((generation, pane.zoom, lanes));
     col()
         .key(pane.list_key())
@@ -2524,9 +2505,12 @@ fn thumbnail(s: &Ui, at: At, i: usize, mime: Option<&str>, side: f32) -> Option<
     if !place.may_preview() || !has_thumbnail(mime?) {
         return None;
     }
-    let size = ThumbSize::for_edge((side * s.scale.get()).round() as u32);
-    let png = pane.thumbs.borrow_mut().get(snapshot.entry_path(i), size)?;
-    Some(s.icons.as_ref()?.picture(&png, side, s.scale.get()))
+    let edge = (side * s.scale.get()).ceil() as u32;
+    pane.thumbs
+        .borrow_mut()
+        .get(snapshot.generation(), i, snapshot.entry_id(i), edge, || {
+            snapshot.entry_path(i)
+        })
 }
 
 /// Line `line` of the icons view: its entries side by side.

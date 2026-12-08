@@ -313,8 +313,7 @@ impl Icons {
         image
     }
 
-    /// A picture file (a thumbnail) at `size` points, kept while the window
-    /// lives.
+    /// A picture file or icon at `size` points, kept while the window lives.
     pub fn picture(&self, path: &Path, size: f32, scale: f32) -> Image {
         self.image(path, size, scale)
     }
@@ -333,11 +332,6 @@ impl Icons {
                 image
             }
         }
-    }
-
-    /// A picture decoded elsewhere (the quick preview's), straight RGBA.
-    pub fn decoded(&self, width: u32, height: u32, pixels: Vec<u8>) -> Image {
-        self.cache.rgba(width, height, pixels)
     }
 
     /// A drive's usage ring `side` points square: `used` of it (0 to 1) in

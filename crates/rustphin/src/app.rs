@@ -64,7 +64,8 @@ pub struct Ui {
     pub services_asked: u64,
     /// The quick preview, while it is open, and its reads.
     pub preview: Option<crate::preview::Preview>,
-    pub previews: crate::preview::Reads,
+    pub preview_number: u64,
+    pub image_wake: Option<Waker>,
     /// Text to put on the clipboard in the next frame.
     pub clip_text: Option<String>,
     /// The menu open, the pane's or the places panel's.
@@ -204,7 +205,8 @@ impl Ui {
             launched: Vec::new(),
             services_asked: 0,
             preview: None,
-            previews: crate::preview::Reads::default(),
+            preview_number: 0,
+            image_wake: None,
             admin_changes_seen: 0,
             changes_seen: 0,
             created_serial: 0,
@@ -346,6 +348,7 @@ pub fn setup(s: &mut Ui, waker: Waker) {
     s.icons = Some(crate::types::Icons::new(waker.clone()));
     s._hub_guard = Some(crate::hub::register(waker.clone()));
     s._prefs_guard = Some(crate::prefs::watch(waker.clone()));
+    s.image_wake = Some(waker.clone());
     s.tabs.start(waker);
     // Restored remote tabs wait for their mounts.
     for (at, address) in s.tabs.waiting_remote() {
@@ -495,18 +498,6 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         .all()
         .filter_map(crate::pane::Pane::reloaded_until)
         .min();
-    changed |= crate::preview::poll(s, std::time::Instant::now());
-    let resting = s.desktop.spring.due();
-    let previewing = crate::preview::due(s);
-    if let Some(next) = next
-        .into_iter()
-        .chain(reloaded)
-        .chain(resting)
-        .chain(previewing)
-        .min()
-    {
-        tx.wake_after(crate::hub::until(next));
-    }
     // An administrator operation finished: nothing watches the folders the
     // helper lists, so this window's panes read them again (as the Qt
     // build did).
@@ -549,6 +540,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed |= crate::pane_ops::follow_renames(s) | crate::places::follow_rename(s);
     changed |= crate::place_icon_view::poll(s, tx);
     let mut moved = false;
+    let searching = crate::search::active(s).then(|| s.pane().serial());
     for (pane, shown) in s.tabs.all_mut_shown() {
         let before = pane.location();
         // A refused rename's field was kicked last frame: it springs back
@@ -557,7 +549,9 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             tx.animated();
             changed = true;
         }
-        changed |= pane.take_snapshots() | pane.take_scroll() | pane.take_thumbnails();
+        changed |= pane.take_snapshots()
+            | pane.take_scroll()
+            | pane.take_thumbnails(shown && searching != Some(pane.serial()));
         changed |= pane.follow_folder_sizes(admin, shown);
         if operation_ended {
             pane.recount_folders();
@@ -575,6 +569,18 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     changed |= crate::search::follow(s, tx);
+    changed |= crate::preview::poll(s, std::time::Instant::now());
+    let resting = s.desktop.spring.due();
+    let previewing = crate::preview::due(s);
+    if let Some(next) = next
+        .into_iter()
+        .chain(reloaded)
+        .chain(resting)
+        .chain(previewing)
+        .min()
+    {
+        tx.wake_after(crate::hub::until(next));
+    }
     s.tabs.report();
     if let Some(keeper) = &mut s.session {
         keeper.keep(s.tabs.workspace());
@@ -5896,6 +5902,30 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_refresh_updates_the_open_preview_for_an_edited_picture() {
+        let picture = png_of(40, 20);
+        let (dir, mut rt) = preview_window(&[("p.png", &picture)], (1000.0, 700.0));
+        preview_of(&mut rt, "p.png");
+        until(&mut rt, |s| crate::preview::due(s).is_none());
+        assert!(words_shown(&rt).iter().any(|w| w.ends_with("40 \u{d7} 20")));
+        let listing = rt.state.pane().snapshot().unwrap().listing();
+
+        std::fs::write(dir.path().join("p.png"), png_of(20, 60)).unwrap();
+        rt.update(|s, _| {
+            s.pane_mut().reread();
+        });
+
+        until(&mut rt, |s| {
+            s.pane()
+                .snapshot()
+                .is_some_and(|snapshot| snapshot.listing() != listing)
+                && crate::preview::due(s).is_none()
+        });
+        assert!(words_shown(&rt).iter().any(|w| w.ends_with("20 \u{d7} 60")));
+        assert!(rt.find("preview/picture").is_some());
+    }
+
+    #[test]
     fn a_damaged_picture_says_it_could_not_be_read() {
         let (_dir, mut rt) = preview_window(&[("p.png", b"not a picture")], (900.0, 600.0));
         preview_of(&mut rt, "p.png");
@@ -5955,11 +5985,10 @@ mod tests {
         );
         // No poll has taken the answer: the read is as good as stuck.
         rt.update(|s, _| {
-            assert!(!crate::preview::poll(s, Instant::now()), "not before");
+            assert!(crate::preview::due(s).is_some());
             let late = Instant::now() + rustphin_view::preview::READ_TIME;
             assert!(crate::preview::poll(s, late));
         });
-        until(&mut rt, |s| s.previews.idle());
         until_said(&mut rt, "Taking too long to preview.");
         assert!(
             rt.find("preview/picture").is_none(),
@@ -5968,7 +5997,7 @@ mod tests {
     }
 
     #[test]
-    fn moving_fast_reads_two_at_once_and_ends_on_the_last() {
+    fn moving_fast_ends_on_the_last_preview() {
         let files: Vec<(String, String)> = (0..12)
             .map(|n| (format!("f{n:02}.txt"), format!("text number {n}")))
             .collect();
@@ -5980,7 +6009,6 @@ mod tests {
         preview_of(&mut rt, "f00.txt");
         for _ in 0..11 {
             preview_key(&mut rt, Key::Right);
-            assert!(rt.state.previews.running() <= rustphin_view::preview::READS);
         }
         until_said(&mut rt, "text number 11");
     }

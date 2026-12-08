@@ -4,6 +4,8 @@ Reviewed December 8, 2026. Luciole baseline is upstream `4399c6ca`, which includ
 
 **Recommendation.** After the current daily-driver work, start with location completion and recursive filename search. Both solve frequent navigation problems and fit the existing model. Next, give previews one shared work budget and a persistent side panel. Follow with read-only archive browsing. Reuse Luciole’s measurement approach immediately for the open W-205 check. Treat the rest as candidates for future slices.
 
+Rustphin has since implemented folder completion (W-225), recursive filename search (W-226) and the shared thumbnail and Space scheduler (W-227). The maintainer deferred the reproducible GUI benchmark. [Implementation evidence](VALIDATION.md)
+
 ## Feature comparison
 
 “Gap” describes an observable difference in the reviewed revisions. Where evidence is incomplete, the table says what could be established. Rustphin roadmap items are marked where applicable.

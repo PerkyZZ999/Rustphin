@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-08 — W-227 Shared thumbnail and Space preview scheduling
+
+- Pane thumbnails and Space previews share one bounded process-wide queue. Space takes priority and has a reserved worker slot. The decoded image cache retains up to 32 MiB and 512 entries. Existing freedesktop PNGs remain usable, and Rustphin records a finer revision in its own thumbnails and failure markers.
+- `rust-tc doctor` passed with 1,471 workspace tests passed and 3 skipped. Deliberately breaking the worker reservation, shared subscriptions, cancellation when the last subscriber left, the decoded-byte limit, disk revision validation and open-preview refresh caused the corresponding tests to fail. The restored code passed the full gate.
+- A locked debug build ran in private KWin sessions with isolated homes and D-Bus, using KWin-MCP EIS and AT-SPI. In a generated 105-entry folder, two windows showed the same listing. Observed visible thumbnails in Icons and Compact, the next photo on the arrow key, the edited photo's thumbnail and new dimensions after refresh, and Space showing the edit in the remaining window after closing the other. The headless RUNE test also verified refreshing an already-open Space card.
+- H4 passed in a separate isolated session. Rustphin displayed the PNG that Dolphin generated, and Dolphin displayed the PNG that Rustphin generated. Each cached PNG kept its bytes and nanosecond modification time through the other app's use. The reproducible GUI benchmarks and performance thresholds were deferred.
+
 ### 2026-12-08 — W-226 Recursive filename search
 
 - Added Ctrl+F for visible filenames under the active local folder. The bounded worker streams up to 1,000 matches and cancels old queries. Search keeps the regular selection intact until the user reveals a result.

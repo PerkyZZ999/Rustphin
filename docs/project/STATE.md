@@ -17,7 +17,8 @@
 - Latest passed gate: 5 Architecture (2026-10-12)
 - Quality gate restored on 2026-12-08 (W-224) with the targeted `serde_json` 1.0.157 update. See [validation](VALIDATION.md#2026-12-08--w-224-restore-the-dependency-gate).
 - Latest recorded trial build: `e5f9c6b` installed on 2026-12-05 (W-223a–e, VALIDATION.md).
-- The December 8 [Luciole comparison](LUCIOLE_COMPARISON.md) led to local folder completion in Location (W-225) and recursive filename search (W-226). Both passed their isolated KWin replays. Reproducible GUI benchmarks for W-205 are the next proposal for maintainer approval.
+- The December 8 [Luciole comparison](LUCIOLE_COMPARISON.md) led to local folder completion in Location (W-225), recursive filename search (W-226) and a shared worker pool for pane thumbnails and Space previews (W-227). Each passed its isolated KWin replay. W-227 also verified freedesktop cache sharing with Dolphin in both directions.
+- The maintainer deferred the reproducible GUI benchmarks for W-205. The optional side preview is the next proposal for approval.
 - Acceptance: ACCEPTANCE.md lists every open criterion and who can close it (re-mapped 2026-11-14 for the Qt interface; since W-173i its interface rows need a replay on RUNE).
 
 ## Open loops

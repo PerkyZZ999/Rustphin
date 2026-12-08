@@ -112,7 +112,7 @@ W-077g). A missing file is created on the first save.
 | Location | Stored information | Clearing or retention |
 |---|---|---|
 | `$XDG_DATA_HOME/user-places.xbel` (default `~/.local/share/…`) | KDE's shared bookmarks, including paths and metadata; Rustphin adds, renames, hides, removes and reorders them | Manage places through the panel. The file is shared with Dolphin and KDE's file dialogs; deleting it also removes their bookmarks. Rustphin never writes over a file it could not parse. |
-| `$XDG_CACHE_HOME/thumbnails/` | Shared PNG previews holding the original file's URI, modification time and sometimes image dimensions; Rustphin's failure markers in `fail/rustphin-<version>/` | No clear command. With thumbnail-producing applications closed, remove entries or use the desktop's cache controls; other applications can recreate them. Files Rustphin writes are 0600, folders it creates 0700. |
+| `$XDG_CACHE_HOME/thumbnails/` | Shared PNG previews holding the original file's URI, modification time and sometimes image dimensions. Rustphin adds the file size, device and inode numbers and subsecond modification and change times to detect revisions (W-227). Rustphin's failure markers in `fail/rustphin-<version>/` | No clear command. With thumbnail-producing applications closed, remove entries or use the desktop's cache controls; other applications can recreate them. Files Rustphin writes are 0600, folders it creates 0700. |
 | `$XDG_DATA_HOME/Trash/` and per-volume `.Trash-<uid>` / `.Trash/<uid>` | Trashed content and `.trashinfo` records with original path and deletion date | Restore items, or confirm Empty Trash for permanent removal. Clearing history never touches the trash. |
 | `$XDG_CONFIG_HOME/mimeapps.list` | Only after Settings › General › Default file manager › "Make Rustphin the default": Rustphin as the default for folders (`inode/directory`); after Open with › Other application… with "Always open “type” files with it" ticked, and after Properties' Change…: the chosen application as that type's default (W-169, W-170) | Change the default back in System Settings › Default Applications (File manager, or the file type under File Associations). |
 
@@ -122,12 +122,15 @@ KDE's `kdeglobals` (terminal, click behaviour, icon theme), `mimeapps.list`
 and the applications' `.desktop` files, KDE service menus
 (`kio/servicemenus` and `kservices5` in the data folders, W-180), the first
 4 KiB of a selected file whose name tells no type (to match service menus as
-its menu opens; at most 64 files), icon themes, the shared MIME database, what the quick preview shows of the
-entry it is on (a picture, a text's first 256 KiB, a folder's names, a
-thumbnail already cached; held in memory while shown, nothing written or
-executed, W-181), `user-dirs.dirs` and the templates folders, network-folder
-entries in `$XDG_DATA_HOME/remoteview/`, the mount table, and `/proc` (other
-running Rustphin copies, own memory).
+its menu opens; at most 64 files), icon themes, the shared MIME database,
+`user-dirs.dirs`, the templates folders, network-folder entries in
+`$XDG_DATA_HOME/remoteview/`, the mount table, and `/proc` (other running
+Rustphin copies, own memory).
+
+Space reads a picture, the first 256 KiB of a text file, a folder's names
+or an existing thumbnail (W-181). Decoded raster previews may stay in the shared
+32 MiB image cache until eviction or exit (W-227). Space creates no disk
+cache record and starts no program.
 
 ### Outside the files
 
