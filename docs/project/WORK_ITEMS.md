@@ -9,6 +9,8 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 
 **Done when:** the S11 roadmap checks pass with evidence: contrast, keyboard operation, parser robustness, dependency licences and privacy. Outstanding safety and performance requirements remain visible before the two-week daily-driver trial.
 
+The December 8 [Luciole comparison](LUCIOLE_COMPARISON.md) records investigated features and proposals for future slices. Its benchmarking proposal supports W-205.
+
 ## The RUNE interface (W-173, D-042)
 
 - [x] W-173a — Spike (`spikes/rune`): 500,000 entries shown again in 129–144 ms, no dropped frame scrolling them, first frame 0.3–0.5 s (1.1 s with an empty shader cache), 19.5 MB after the window closes, blur and drag and drop both ways with Dolphin through Rustphin's own Wayland code, rows over AT-SPI, licences ok, Rust 1.100. RUNE_NOTES.md and RUNE_MIGRATION_PLAN.md written (2026-11-21).

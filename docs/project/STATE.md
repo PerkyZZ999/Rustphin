@@ -16,7 +16,8 @@
 ## Current evidence
 - Latest passed gate: 5 Architecture (2026-10-12)
 - Quality gate restored on 2026-12-08 (W-224) with the targeted `serde_json` 1.0.157 update. See [validation](VALIDATION.md#2026-12-08--w-224-restore-the-dependency-gate).
-- Latest validation entry: VALIDATION.md, 2026-12-05 — Trial build of e5f9c6b installed (W-223a–e)
+- Latest recorded trial build: `e5f9c6b` installed on 2026-12-05 (W-223a–e, VALIDATION.md).
+- December 8 research compares Luciole with the local Rustphin code in [LUCIOLE_COMPARISON.md](LUCIOLE_COMPARISON.md). The recommendations are proposals. Location-bar completion is the first feature proposed for approval.
 - Acceptance: ACCEPTANCE.md lists every open criterion and who can close it (re-mapped 2026-11-14 for the Qt interface; since W-173i its interface rows need a replay on RUNE).
 
 ## Open loops
