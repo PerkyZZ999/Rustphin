@@ -20,6 +20,9 @@ pub struct FolderTotal {
     pub items: u64,
     /// Entries that could not be read, so are missing from `bytes`.
     pub unreadable: u64,
+    /// Entries directly inside, once the folder's own listing is read
+    /// (the Items column, W-241); 0 until then.
+    pub direct: u64,
 }
 
 /// How far one folder's count is.

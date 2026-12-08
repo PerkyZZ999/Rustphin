@@ -859,6 +859,7 @@ Use an isolated home with files modified today, yesterday, last month and in an 
 | DC1 | Open a folder with files in a window of the default size; narrow the window | Name, Type, Size, Modified, the cells under their headings; columns leave from the right and the name stays readable |
 | DC2 | Settings, Views: switch Owner and Permissions on, move Owner up, switch Type off; quit; start again | Each change shows at once in the open window; after the restart the same columns in the same order |
 | DC3 | Click the Permissions and Owner headings twice each | The list sorts by that fact and then the other way, with the arrow on that heading |
+| DC4 | Settings › Views: switch Items on. Look at a folder with 3 files and a subfolder, and at an empty folder (W-241). | The Items column shows "4 items" and "0 items", right-aligned, and nothing for files. Its heading does not sort. With folder sizes off in Settings, the column stays empty. |
 
 ## Folder sizes (R-025, W-189)
 

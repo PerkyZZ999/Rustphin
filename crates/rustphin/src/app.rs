@@ -1902,6 +1902,22 @@ mod tests {
     }
 
     #[test]
+    fn the_items_column_counts_the_entries_directly_in_each_folder() {
+        let (dir, mut rt) = window();
+        for name in ["a", "b", ".c"] {
+            fs::write(dir.path().join("Documents").join(name), "x").unwrap();
+        }
+        fs::create_dir_all(dir.path().join("Documents/deeper/deepest")).unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.set_viewport((1600.0, 700.0), 1.0);
+        let mut facts = rustphin_view::settings_form::Facts::default();
+        crate::settings::set("column-items", "true", &mut facts, None);
+        until_said(&mut rt, "4 items");
+        until_said(&mut rt, "0 items");
+        assert!(shown_headings(&rt).contains(&"Items".to_owned()));
+    }
+
+    #[test]
     fn columns_added_and_moved_in_settings_show_so_in_the_open_window() {
         let (_dir, mut rt) = window();
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));

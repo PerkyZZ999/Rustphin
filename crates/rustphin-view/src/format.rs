@@ -101,6 +101,20 @@ pub fn folder_size(count: Option<FolderCount>) -> String {
     }
 }
 
+/// A folder's direct entries, for the Items column (W-241): "3 items",
+/// with "…" while its own listing is still being read.
+pub fn folder_items(found: Option<FolderCount>) -> String {
+    match found {
+        Some(FolderCount::Counting(total)) if total.direct == 0 => "\u{2026}".to_owned(),
+        Some(FolderCount::Counting(total) | FolderCount::Counted(total)) => {
+            let n = usize::try_from(total.direct).unwrap_or(usize::MAX);
+            format!("{} {}", count(n), plural(n, "item", "items"))
+        }
+        Some(FolderCount::NotCounted) => "\u{2014}".to_owned(),
+        None => String::new(),
+    }
+}
+
 /// What a folder's size has to add, as its tooltip says it: why the "+".
 pub fn folder_size_note(total_count: Option<FolderCount>) -> Option<String> {
     let Some(FolderCount::Counted(total)) = total_count else {
@@ -214,9 +228,12 @@ mod tests {
             bytes,
             items: 9,
             unreadable,
+            direct: 2,
         };
         let done = |bytes, unreadable| Some(FolderCount::Counted(total(bytes, unreadable)));
         assert_eq!(folder_size(None), "");
+        assert_eq!(folder_items(done(0, 0)), "2 items");
+        assert_eq!(folder_items(Some(FolderCount::NotCounted)), "\u{2014}");
         let running = Some(FolderCount::Counting(total(1536, 0)));
         assert_eq!(folder_size(running), "1.5 KiB\u{2026}");
         assert_eq!(folder_size(done(0, 0)), "0 B");

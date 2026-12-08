@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-08 — W-241 Items column
+
+- **Change:** the folder count's walker stores the entries of the folder itself in `FolderTotal::direct` when it has read that folder. `Column::Items` ("items" in settings) shows it with `format::folder_items`. `Column::sort` is now an `Option`: the Items heading does not sort. Showing Items starts the folder count like Size.
+- **Tests:** the walker tests now expect the direct count; a format test; an interface test (4 items with a hidden file and a subfolder, 0 items). With the walker's store removed, three walker tests and the interface test failed.
+- **Seen (debug build, isolated KWin session, opaque):** DC4 with `columns = ["type", "size", "items", "modified"]` in a fresh settings file: Docs "4 items", Empty "0 items", nothing for note.txt, right-aligned under Items.
+- **Gate:** `rust-tc doctor` PASS, 1,501 tests.
+- **Not done:** a sort by item count; the column without the folder count (folder sizes off in Settings).
+
 ### 2026-12-08 — W-240 Show in groups
 
 - **Change:** `ViewOptions.groups`, saved in settings and folder views (older files load with groups off). The pane's model thread makes `rustphin_view::sections::Sections` with each snapshot. The Details list draws one heading line above each group, sticky, with no place in the accessibility count. The rubber band, the keyboard menu position and the rows told in view map lines to rows.

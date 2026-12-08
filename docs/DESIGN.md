@@ -1793,6 +1793,12 @@ muted text colour on the content surface. It sticks to the top of the list
 while its group scrolls. The keys and the rubber band select entries only.
 The Icons and Compact views show no groups yet.
 
+The Items column (W-241) shows, for a folder, the entries directly
+inside it ("4 items"), right-aligned in the data face like Size, with "…"
+until the folder count has read the folder. Files show nothing. Its heading
+does not sort. It needs the folder count, so it is empty while Settings
+turns folder sizes off.
+
 W-239 opens an archive inside the archive. An archive member shows the
 archive icon. Enter or a click lists its members in the same card. The path
 line shows the inner archives and the folder, joined with `/`. Up or

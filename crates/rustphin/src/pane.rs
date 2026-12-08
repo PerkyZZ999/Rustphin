@@ -491,7 +491,9 @@ impl Pane {
     /// Size column or a sort by size, never the trash or as administrator),
     /// and says what is in view; true when what the rows show changed.
     pub fn follow_folder_sizes(&mut self, admin: bool, shown: bool) -> bool {
-        let column = self.mode == ViewMode::Details && self.chosen.shown().contains(&Column::Size);
+        let column = self.mode == ViewMode::Details
+            && (self.chosen.shown().contains(&Column::Size)
+                || self.chosen.shown().contains(&Column::Items));
         let wanted = self.folder_sizes
             && !admin
             && (column || self.options.sort == SortKey::Size)
@@ -1569,8 +1571,9 @@ impl Pane {
     }
 
     fn headings(&self, t: &Theme, columns: &Columns, at: At) -> El {
-        let heading = |label: &'static str, key: SortKey, width: Option<f32>| {
-            let sorted = self.options.sort == key;
+        // A heading with no key sorts nothing: Items (W-241).
+        let heading = |label: &'static str, key: Option<SortKey>, width: Option<f32>| {
+            let sorted = key == Some(self.options.sort);
             // One arrow that turns when the order does (W-174d).
             let arrow = sorted.then_some(if self.options.descending {
                 std::f32::consts::PI
@@ -1585,17 +1588,20 @@ impl Pane {
                 .center_y()
                 .role("columnheader")
                 .label(label)
-                .focusable(true)
-                .hover(t.hover)
-                .on_press(move |s: &mut Ui| {
-                    s.focus_pane(at);
-                    s.tabs.at_mut(at).sort_by(key);
-                })
                 .child(text(label).font(t.body()).color(if sorted {
                     t.text
                 } else {
                     t.text_muted
                 }));
+            if let Some(key) = key {
+                cell = cell
+                    .focusable(true)
+                    .hover(t.hover)
+                    .on_press(move |s: &mut Ui| {
+                        s.focus_pane(at);
+                        s.tabs.at_mut(at).sort_by(key);
+                    });
+            }
             if let Some(turn) = arrow {
                 cell = cell.child(
                     el().key(self.part(&format!("sort-{label}/arrow")))
@@ -1604,7 +1610,7 @@ impl Pane {
                 );
             }
             // Over its figures, which read from the right.
-            if key == SortKey::Size {
+            if matches!(key, Some(SortKey::Size) | None) {
                 cell = cell.justify_end();
             }
             match width {
@@ -1620,7 +1626,7 @@ impl Pane {
             // The list's edge and then a row's own.
             .pr(space::XS + space::SM)
             .fill(t.chrome)
-            .child(heading("Name", SortKey::Name, None));
+            .child(heading("Name", Some(SortKey::Name), None));
         for &column in columns.shown() {
             line = line.child(heading(column.title(), column.sort(), Some(column.width())));
         }
@@ -2932,11 +2938,13 @@ fn column_cell(
     let folder = snapshot.is_container(i);
     let metadata = snapshot.metadata(i);
     // A folder being counted: a link to one is not.
-    let counted =
-        (column == Column::Size && pane.sizing && snapshot.kind(i) == EntryKind::Directory)
-            .then(|| pane.folder_count(snapshot, i));
+    let counted = (matches!(column, Column::Size | Column::Items)
+        && pane.sizing
+        && snapshot.kind(i) == EntryKind::Directory)
+        .then(|| pane.folder_count(snapshot, i));
     let words = match column {
         Column::Size if counted.is_some() => counted.map(format::folder_size),
+        Column::Items => counted.map(format::folder_items),
         Column::Type => types.zip(mime).map(|(types, mime)| {
             types
                 .description_nonblocking(mime, pane.wake.as_ref())
@@ -2970,6 +2978,12 @@ fn column_cell(
             Some(why) => cell.role("group").label(why.clone()).help(why),
             None => cell,
         }
+    } else if column == Column::Items {
+        row()
+            .w(column.width())
+            .pr(space::SM)
+            .justify_end()
+            .child(shown)
     } else {
         el().w(column.width()).px(space::SM).child(shown.truncate())
     }

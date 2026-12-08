@@ -1448,15 +1448,15 @@ mod tests {
     #[test]
     fn a_sort_by_an_added_column_is_saved_and_a_strange_one_costs_nothing_else() {
         for column in Column::ALL {
+            let Some(sort) = column.sort() else {
+                continue;
+            };
             let options = ViewOptions {
-                sort: column.sort(),
+                sort,
                 ..ViewOptions::default()
             };
             let settings = Settings::new(ViewMode::Details, 3, options);
-            assert_eq!(
-                Settings::parse(&settings.to_toml()).options().sort,
-                column.sort()
-            );
+            assert_eq!(Settings::parse(&settings.to_toml()).options().sort, sort);
         }
         let odd = Settings::parse("version = 3\n[view]\nmode = \"icons\"\nsort = \"colour\"\n");
         assert_eq!(odd.mode(), ViewMode::Icons);

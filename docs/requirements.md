@@ -260,6 +260,8 @@ Conventions:
   - [x] Created, Accessed, Permissions, Owner and Group can be added; each
     sorts from its heading and from the palette.
   - [x] R-101's re-sort and memory targets hold with the added details.
+  - [x] Items can be added (W-241): the entries directly inside each folder,
+    from the folder count. Its heading does not sort.
 - **Validation:** unit tests of order, fit and saving; headless window tests
   of both windows; an isolated-session scenario (docs/testing.md, DC1–DC3);
   `rust-tc bench-listing`.

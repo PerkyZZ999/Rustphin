@@ -108,6 +108,8 @@ struct Root {
     bytes: AtomicU64,
     items: AtomicU64,
     unreadable: AtomicU64,
+    /// Entries in the folder itself, once its listing is read.
+    direct: AtomicU64,
     /// It could not be listed itself.
     refused: AtomicBool,
     /// The files with several links met so far.
@@ -120,6 +122,7 @@ impl Root {
             bytes: self.bytes.load(Ordering::Relaxed),
             items: self.items.load(Ordering::Relaxed),
             unreadable: self.unreadable.load(Ordering::Relaxed),
+            direct: self.direct.load(Ordering::Relaxed),
         }
     }
 }
@@ -335,6 +338,7 @@ impl Walk<'_> {
             bytes: AtomicU64::new(0),
             items: AtomicU64::new(0),
             unreadable: AtomicU64::new(0),
+            direct: AtomicU64::new(0),
             refused: AtomicBool::new(false),
             linked: Mutex::default(),
         })
@@ -379,6 +383,7 @@ impl Walk<'_> {
         let mut names = Vec::new();
         let mut named = 0;
         let mut local_items: u64 = 0;
+        let mut direct: u64 = 0;
         let mut entries = RawDir::new(&dir, buffer);
         while let Some(entry) = entries.next() {
             if self.stopped() {
@@ -393,6 +398,7 @@ impl Walk<'_> {
                 continue;
             }
             local_items += 1;
+            direct += 1;
             match entry.file_type() {
                 FileType::Directory => folders.push(Job::Folder(below(&path, name))),
                 FileType::RegularFile | FileType::Symlink | FileType::Unknown => {
@@ -417,6 +423,9 @@ impl Walk<'_> {
         }
         if local_items > 0 {
             root.items.fetch_add(local_items, Ordering::Relaxed);
+        }
+        if path.is_empty() {
+            root.direct.store(direct, Ordering::Relaxed);
         }
         if !folders.is_empty() {
             self.hand_over(root, folders);
@@ -598,6 +607,7 @@ mod tests {
                 bytes: n as u64,
                 items: 3,
                 unreadable: 0,
+                direct: 1,
             };
             assert_eq!(found[&(n as u32)], FolderCount::Counted(expected), "{n}");
         }
@@ -617,6 +627,7 @@ mod tests {
             bytes: files as u64 * 2 + 3,
             items: files as u64 + 2,
             unreadable: 0,
+            direct: files as u64 + 1,
         };
         assert_eq!(total(dir.path()), expected);
     }
@@ -678,6 +689,7 @@ mod tests {
             bytes: 6,
             items: 51,
             unreadable: 0,
+            direct: 1,
         };
         assert_eq!(total(dir.path()), expected);
     }

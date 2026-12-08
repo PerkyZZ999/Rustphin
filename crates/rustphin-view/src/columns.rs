@@ -25,11 +25,13 @@ pub enum Column {
     Owner,
     /// Its group.
     Group,
+    /// The entries directly inside a folder (W-241).
+    Items,
 }
 
 impl Column {
     /// Every column, in the order Settings lists those that are off.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Type,
         Self::Size,
         Self::Modified,
@@ -38,11 +40,12 @@ impl Column {
         Self::Permissions,
         Self::Owner,
         Self::Group,
+        Self::Items,
     ];
 
     /// How settings name it.
     pub fn id(self) -> &'static str {
-        sort_id(self.sort())
+        self.sort().map_or("items", sort_id)
     }
 
     /// The column settings name `id`.
@@ -61,6 +64,7 @@ impl Column {
             Self::Permissions => "column-permissions",
             Self::Owner => "column-owner",
             Self::Group => "column-group",
+            Self::Items => "column-items",
         }
     }
 
@@ -75,12 +79,13 @@ impl Column {
             Self::Permissions => "Permissions",
             Self::Owner => "Owner",
             Self::Group => "Group",
+            Self::Items => "Items",
         }
     }
 
-    /// What its heading sorts by.
-    pub fn sort(self) -> SortKey {
-        match self {
+    /// What its heading sorts by; Items sorts by nothing.
+    pub fn sort(self) -> Option<SortKey> {
+        Some(match self {
             Self::Type => SortKey::Type,
             Self::Size => SortKey::Size,
             Self::Modified => SortKey::Modified,
@@ -89,14 +94,15 @@ impl Column {
             Self::Permissions => SortKey::Permissions,
             Self::Owner => SortKey::Owner,
             Self::Group => SortKey::Group,
-        }
+            Self::Items => return None,
+        })
     }
 
     /// Its width.
     pub fn width(self) -> f32 {
         match self {
             Self::Type => size::COLUMN_TYPE,
-            Self::Size => size::COLUMN_SIZE,
+            Self::Size | Self::Items => size::COLUMN_SIZE,
             Self::Modified | Self::Created | Self::Accessed => size::COLUMN_DATE,
             Self::Permissions => size::COLUMN_PERMISSIONS,
             Self::Owner | Self::Group => size::COLUMN_ACCOUNT,
@@ -224,7 +230,7 @@ pub fn sort_from_id(id: &str) -> Option<SortKey> {
     if id == sort_id(SortKey::Name) {
         Some(SortKey::Name)
     } else {
-        Column::from_id(id).map(Column::sort)
+        Column::from_id(id).and_then(Column::sort)
     }
 }
 
@@ -275,7 +281,7 @@ mod tests {
         assert!(Columns::from_ids(&[]).shown().is_empty());
         for column in Column::ALL {
             assert_eq!(Column::from_id(column.id()), Some(column));
-            assert_eq!(sort_from_id(column.id()), Some(column.sort()));
+            assert_eq!(sort_from_id(column.id()), column.sort());
             assert_eq!(column.setting(), format!("column-{}", column.id()));
         }
         assert_eq!(sort_from_id("name"), Some(SortKey::Name));
