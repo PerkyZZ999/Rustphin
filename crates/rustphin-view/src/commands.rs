@@ -186,6 +186,8 @@ pub enum WindowCommand {
     FocusOtherView,
     /// Focus the places panel.
     FocusPlaces,
+    /// Shows or hides the side preview.
+    TogglePreviewPanel,
     /// End Rustphin.
     Quit,
     /// Open Settings.
@@ -1090,6 +1092,12 @@ pub const COMMANDS: &[Command] = &[
         keys: &[window("Ctrl+P")],
     },
     Command {
+        id: "toggle-preview-panel",
+        label: "View: Toggle preview panel",
+        action: Action::Window(WindowCommand::TogglePreviewPanel),
+        keys: &[window("F11")],
+    },
+    Command {
         id: "quit",
         label: "Workspace: Quit",
         action: Action::Window(WindowCommand::Quit),
@@ -1770,6 +1778,7 @@ mod tests {
         ("Focus places panel", &["focus-places"]),
         ("Quit", &["quit"]),
         ("Quick preview", &["quick-preview"]),
+        ("Preview panel", &["toggle-preview-panel"]),
         ("Command palette", &["open-palette"]),
         ("Settings", &["open-settings"]),
     ];

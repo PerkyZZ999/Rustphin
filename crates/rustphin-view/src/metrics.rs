@@ -152,6 +152,20 @@ pub mod size {
     pub const PREVIEW_LINE: f32 = 20.;
     /// The quick preview's line numbers: six figures.
     pub const PREVIEW_NUMBER: f32 = 48.;
+    /// Preferred width of the optional preview panel.
+    pub const PREVIEW_PANEL: f32 = 280.;
+    /// Narrowest width of the preview panel.
+    pub const PREVIEW_PANEL_MIN: f32 = 224.;
+    /// Widest width of the preview panel.
+    pub const PREVIEW_PANEL_MAX: f32 = 384.;
+    /// The divider's hit target.
+    pub const PREVIEW_PANEL_GRIP: f32 = 12.;
+    /// How far one key press moves the divider.
+    pub const PREVIEW_PANEL_STEP: f32 = 16.;
+    /// Width to keep for one file view.
+    pub const PREVIEW_FILE_VIEW: f32 = 360.;
+    /// Width to keep for both file views in a split.
+    pub const PREVIEW_SPLIT_VIEW: f32 = 640.;
     /// One icon of the icon picker, pointer target and all (W-209).
     pub const ICON_CHOICE: f32 = 36.;
     /// The icon picker's grid, which scrolls beyond it.

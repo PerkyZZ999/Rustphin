@@ -181,6 +181,7 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
         // Tab: the left view, the right one when split, the places panel.
         W::OtherPane => other_pane(s),
         W::FocusPlaces if s.places_shown => crate::places::take_keyboard(s),
+        W::TogglePreviewPanel => crate::preview_panel::toggle(s, tx),
         W::ToggleSidebar => {
             s.places_shown = !s.places_shown;
             s.keyboard_in_places = false;

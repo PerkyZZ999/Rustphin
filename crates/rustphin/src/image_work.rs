@@ -5,7 +5,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak,
-        atomic::{AtomicBool, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
     },
 };
 
@@ -16,7 +16,7 @@ use rustphin_platform::{
 };
 use rustphin_view::preview::{self as rules, Kind};
 
-const WAITING_THUMBS: usize = 96;
+const WAITING_BACKGROUND: usize = 96;
 const WAITING_PREVIEWS: usize = 32;
 const CACHE_BYTES: usize = 32 * 1024 * 1024;
 const CACHE_ENTRIES: usize = 512;
@@ -71,6 +71,7 @@ pub enum Answer {
 struct Reply {
     value: Mutex<Option<Arc<Answer>>>,
     wake: Waker,
+    explicit: bool,
 }
 
 /// A consumer's interest in queued or running work. Drop it to unsubscribe.
@@ -87,6 +88,9 @@ impl Lease {
 
 impl Drop for Lease {
     fn drop(&mut self) {
+        if self.reply.explicit {
+            self.job.explicit.fetch_sub(1, Relaxed);
+        }
         let current = Arc::downgrade(&self.reply);
         let mut listeners = lock(&self.job.listeners);
         listeners.retain(|listener| !listener.ptr_eq(&current) && listener.strong_count() != 0);
@@ -99,6 +103,7 @@ impl Drop for Lease {
 struct Job {
     request: Request,
     cancelled: AtomicBool,
+    explicit: AtomicUsize,
     listeners: Mutex<Vec<Weak<Reply>>>,
 }
 
@@ -107,11 +112,16 @@ impl Job {
         Self {
             request,
             cancelled: AtomicBool::new(false),
+            explicit: AtomicUsize::new(0),
             listeners: Mutex::default(),
         }
     }
 
-    fn subscribe(self: &Arc<Self>, wake: &Waker) -> Option<Lease> {
+    fn explicit(&self) -> bool {
+        self.explicit.load(Relaxed) != 0
+    }
+
+    fn subscribe(self: &Arc<Self>, wake: &Waker, explicit: bool) -> Option<Lease> {
         let mut listeners = lock(&self.listeners);
         if self.cancelled.load(Relaxed) {
             return None;
@@ -119,7 +129,11 @@ impl Job {
         let reply = Arc::new(Reply {
             value: Mutex::default(),
             wake: wake.clone(),
+            explicit,
         });
+        if explicit {
+            self.explicit.fetch_add(1, Relaxed);
+        }
         listeners.push(Arc::downgrade(&reply));
         Some(Lease {
             job: self.clone(),
@@ -198,10 +212,16 @@ impl Cache {
 
 type WeakWake = Weak<dyn Fn() + Send + Sync>;
 
+struct Running {
+    job: Arc<Job>,
+    /// The capacity this job took when scheduled, held until it returns.
+    explicit: bool,
+}
+
 #[derive(Default)]
 struct Queue {
     waiting: VecDeque<Arc<Job>>,
-    running: Vec<Arc<Job>>,
+    running: Vec<Running>,
     /// Windows whose requests can be retried once a worker takes more work.
     waiting_for_space: Vec<WeakWake>,
 }
@@ -211,27 +231,26 @@ impl Queue {
         self.waiting.retain(|job| !job.cancelled.load(Relaxed));
     }
 
-    fn submit(&mut self, request: Request, wake: &Waker) -> Option<Lease> {
+    fn submit(&mut self, request: Request, wake: &Waker, explicit: bool) -> Option<Lease> {
         self.prune();
         if let Some(lease) = self
             .waiting
             .iter()
-            .chain(&self.running)
+            .chain(self.running.iter().map(|running| &running.job))
             .filter(|job| job.request == request)
-            .find_map(|job| job.subscribe(wake))
+            .find_map(|job| job.subscribe(wake, explicit))
         {
             return Some(lease);
         }
-        let preview = request.is_preview();
-        let limit = if preview {
+        let limit = if explicit {
             WAITING_PREVIEWS
         } else {
-            WAITING_THUMBS
+            WAITING_BACKGROUND
         };
         if self
             .waiting
             .iter()
-            .filter(|job| job.request.is_preview() == preview)
+            .filter(|job| job.explicit() == explicit)
             .count()
             >= limit
         {
@@ -248,37 +267,32 @@ impl Queue {
             return None;
         }
         let job = Arc::new(Job::new(request));
-        let lease = job.subscribe(wake);
+        let lease = job.subscribe(wake, explicit);
         self.waiting.push_back(job);
         lease
     }
 
     fn next(&mut self, workers: usize) -> Option<Arc<Job>> {
         self.prune();
-        let previews = self
-            .running
-            .iter()
-            .filter(|job| job.request.is_preview())
-            .count();
-        let thumbs = self.running.len() - previews;
-        let preview_at = (previews < rules::READS)
-            .then(|| {
-                self.waiting
-                    .iter()
-                    .rposition(|job| job.request.is_preview())
-            })
+        let previews = self.running.iter().filter(|job| job.explicit).count();
+        let background = self.running.len() - previews;
+        let explicit_at = (previews < rules::READS)
+            .then(|| self.waiting.iter().rposition(|job| job.explicit()))
             .flatten();
-        let at = preview_at.or_else(|| {
-            (thumbs < workers.saturating_sub(1))
-                .then(|| {
-                    self.waiting
-                        .iter()
-                        .position(|job| !job.request.is_preview())
-                })
-                .flatten()
+        let at = explicit_at.or_else(|| {
+            if background >= workers.saturating_sub(1) {
+                return None;
+            }
+            self.waiting
+                .iter()
+                .rposition(|job| !job.explicit() && job.request.is_preview())
+                .or_else(|| self.waiting.iter().position(|job| !job.explicit()))
         })?;
         let job = self.waiting.remove(at)?;
-        self.running.push(job.clone());
+        self.running.push(Running {
+            job: job.clone(),
+            explicit: explicit_at.is_some(),
+        });
         Some(job)
     }
 }
@@ -323,8 +337,18 @@ fn pool() -> &'static Arc<Pool> {
 
 /// Subscribes a pane or preview. When full, wakes the caller when it can retry.
 pub fn request(request: Request, wake: &Waker) -> Option<Lease> {
+    let explicit = request.is_preview();
+    subscribe(request, wake, explicit)
+}
+
+/// A side preview can share or promote to a Space read, but cannot occupy its reserved slot.
+pub fn side_preview(request: Request, wake: &Waker) -> Option<Lease> {
+    subscribe(request, wake, false)
+}
+
+fn subscribe(request: Request, wake: &Waker, explicit: bool) -> Option<Lease> {
     let pool = pool();
-    let lease = lock(&pool.queue).submit(request, wake);
+    let lease = lock(&pool.queue).submit(request, wake, explicit);
     if lease.is_some() {
         pool.available.notify_all();
     }
@@ -352,7 +376,9 @@ impl Pool {
             let result = self.work(&job);
             {
                 let mut queue = lock(&self.queue);
-                queue.running.retain(|running| !Arc::ptr_eq(running, &job));
+                queue
+                    .running
+                    .retain(|running| !Arc::ptr_eq(&running.job, &job));
             }
             job.deliver(result);
             self.available.notify_all();
@@ -471,16 +497,16 @@ mod tests {
         let preview = Output::Preview(Kind::Picture, (640, 480));
         let first = request("first.png", thumbnail);
         let queued = request("queued.png", thumbnail);
-        let _first = queue.submit(first.clone(), &wake).unwrap();
-        let _queued = queue.submit(queued.clone(), &wake).unwrap();
+        let _first = queue.submit(first.clone(), &wake, false).unwrap();
+        let _queued = queue.submit(queued.clone(), &wake, false).unwrap();
         let running = queue.next(2).unwrap();
         assert_eq!(running.request, first);
         assert!(queue.next(2).is_none(), "leave a worker for Space");
 
         let older = request("older.png", preview);
         let newer = request("newer.png", preview);
-        let _older = queue.submit(older.clone(), &wake).unwrap();
-        let _newer = queue.submit(newer.clone(), &wake).unwrap();
+        let _older = queue.submit(older.clone(), &wake, true).unwrap();
+        let _newer = queue.submit(newer.clone(), &wake, true).unwrap();
         assert_eq!(queue.next(2).unwrap().request, newer);
 
         queue.running.clear();
@@ -493,14 +519,37 @@ mod tests {
     }
 
     #[test]
+    fn side_preview_shares_the_space_request_without_taking_its_reserved_slot() {
+        let wake: Waker = Arc::new(|| {});
+        let mut queue = Queue::default();
+        let thumbnail = request("thumb.png", Output::Thumbnail(48));
+        let picture = request("picture.png", Output::Preview(Kind::Picture, (640, 480)));
+        let _thumbnail = queue.submit(thumbnail, &wake, false).unwrap();
+        queue.next(2).unwrap();
+        let side = queue.submit(picture.clone(), &wake, false).unwrap();
+        assert!(queue.next(2).is_none());
+
+        let abandoned = queue.submit(picture.clone(), &wake, true).unwrap();
+        drop(abandoned);
+        assert!(queue.next(2).is_none());
+
+        let space = queue.submit(picture, &wake, true).unwrap();
+        let job = queue.next(2).unwrap();
+        let result = Arc::new(Answer::NoThumbnail);
+        job.deliver(result.clone());
+        assert!(Arc::ptr_eq(&side.take().unwrap(), &result));
+        assert!(Arc::ptr_eq(&space.take().unwrap(), &result));
+    }
+
+    #[test]
     fn one_job_serves_all_viewers_and_waits_only_while_someone_needs_it() {
         let wake: Waker = Arc::new(|| {});
         let request = request("shared.png", Output::Thumbnail(48));
         let mut queue = Queue::default();
-        let first = queue.submit(request.clone(), &wake).unwrap();
-        let second = queue.submit(request.clone(), &wake).unwrap();
+        let first = queue.submit(request.clone(), &wake, false).unwrap();
+        let second = queue.submit(request.clone(), &wake, false).unwrap();
         let job = queue.next(2).unwrap();
-        let third = queue.submit(request.clone(), &wake).unwrap();
+        let third = queue.submit(request.clone(), &wake, false).unwrap();
         drop(first);
         let answer = Arc::new(Answer::NoThumbnail);
         job.deliver(answer.clone());
@@ -509,7 +558,7 @@ mod tests {
         assert!(queue.next(2).is_none());
         queue.running.clear();
 
-        let superseded = queue.submit(request, &wake).unwrap();
+        let superseded = queue.submit(request, &wake, false).unwrap();
         drop(superseded);
         assert!(
             queue.next(2).is_none(),

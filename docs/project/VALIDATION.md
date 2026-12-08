@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-08 — W-228 Optional Preview panel
+
+- F11 and the command palette toggle the panel. One selected item drives its contents. The panel saves its width and enabled state, releases the read when hidden, and shares the result with Space when both request the same output.
+- `rust-tc doctor` passed with 1,476 workspace tests passed and 3 skipped. Each of the five new tests failed under a deliberate break of its target behavior and passed after restoration. DESIGN.md lint had zero errors and the same five warnings as the baseline.
+- PP1–PP3 passed on a locked debug build in private KWin with an isolated home and D-Bus, using KWin-MCP EIS and AT-SPI. Observed rapid selection changes, the Space card, keyboard scrolling without changing the selected file, a divider drag saved from 280 to 340 points, picture preview in a split, and tab switches. Narrowing and widening the same window folded and restored the panel. A restart retained its width and enabled state. Headless RUNE tests also exercised keyboard resizing and releasing the preview when another window disables it.
+
 ### 2026-12-08 — W-227 Shared thumbnail and Space preview scheduling
 
 - Pane thumbnails and Space previews share one bounded process-wide queue. Space takes priority and has a reserved worker slot. The decoded image cache retains up to 32 MiB and 512 entries. Existing freedesktop PNGs remain usable, and Rustphin records a finer revision in its own thumbnails and failure markers.

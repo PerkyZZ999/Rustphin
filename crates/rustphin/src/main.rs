@@ -32,6 +32,7 @@ mod places;
 mod post;
 mod prefs;
 mod preview;
+mod preview_panel;
 mod properties;
 mod remote;
 mod ring;

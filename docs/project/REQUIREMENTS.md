@@ -356,7 +356,7 @@ Conventions:
 - L-002 — Embedded terminal panel
 - L-003 — KDE service menus in the context menu
 - L-004 — Version-control status overlays
-- L-005 — Information panel
+- L-005 — Preview panel. W-228 adds the optional, resizable, selection-driven panel using the same reads as Space. The panel saves its width and folds away on narrow windows. See UI_SCENARIOS.md, PP1–PP3.
 - L-006 — Miller columns view
 - L-007 — Quick preview (Space)
 - L-008 — Native network protocols (beyond kio-fuse paths)

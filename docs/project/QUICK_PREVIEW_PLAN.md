@@ -77,6 +77,7 @@ preview"). Nothing is written and nothing is executed.
 - `rustphin::preview`: the card, the keys (through the command table), the
   motion.
 - W-227 moved the reads to `rustphin::image_work`, shared across windows with pane thumbnails. Space is prioritized and the two-second fallback remains. A completed folder refresh or a size-limit change refreshes the shown entry.
+- W-228 adds a non-modal Preview panel for the active pane’s single selection (L-005). It shares the body, read size and limits with Space. Its lease is released when the selection changes or the panel closes or folds away.
 
 ## Questions for the maintainer
 

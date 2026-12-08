@@ -449,6 +449,11 @@ components:
     textColor: "{colors.text-muted}"
     typography: "{typography.data-sm}"
     width: 48px
+  preview-panel:
+    backgroundColor: "{colors.content-solid}"
+    width: 280px
+  preview-panel-grip:
+    width: 12px
   properties-thumbnail:
     width: 96px
     height: 64px
@@ -1413,6 +1418,18 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   never as characters, W-184), and "3 of 24". The entry's
   icon flies between its row and the head (`reflow`); the body cross-fades
   (`settle`).
+- **Preview panel** (W-228, L-005): off by default. F11 or the command
+  palette toggles one non-modal panel to the right of the active tab. The
+  chrome header reads "Preview" and has a Close button. The content shows
+  the name, available type, size and dimensions, and the same bounded reads
+  as Space. Select one item in the active file view. For filename search,
+  reveal a result in its folder first. The panel remembers a width of
+  224–384 px, starting at 280 px. The 12 px divider grip has a hairline,
+  highlights on hover, and can be dragged or moved in 16 px steps with Left
+  and Right while focused. Page Up and Page Down scroll focused preview text.
+  The panel folds away when there is too little
+  width for the 224 px panel, the grip and 360 px for the file view (640 px
+  for a split), after accounting for Places. It returns as space permits.
 - **Drive Properties** (`drive_view`, W-153): title "<name> —
   Properties" with the drive's `usb` or `hard-drive` icon and a Close icon
   button. Header: the 48 px icon, the name in `body-md-strong` and the
@@ -1743,6 +1760,9 @@ window has no room. An action shows its own icon, else the application
 outline; a submenu shows the menu outline. Actions ends with "Context menu
 settings…", which opens Settings › Context menu: a panel of rows, each an
 action's icon, name, where it comes from in small muted text, and a switch.
+
+The optional Preview panel (W-228) shares the quick preview's read and
+body rendering. It keeps its width and enabled setting across restarts.
 
 The quick preview (S16) is built as "Quick preview" above says. Mockup 42's
 footer names only ← and →; the build names ↑ and ↓ too (D-044), all four as

@@ -885,6 +885,18 @@ preview is the one that can stall.
 | QP4 | With the accessibility bus on: open, read the tree, press Tab | A focused dialog "Preview of <name>"; Open with and Close are named buttons and Tab reaches them; the footer's keys have a name |
 | QP5 | Open two windows on the same isolated picture folder. In one, use Space and move to the next photo while thumbnails are loading. Close the card, switch among Details, Icons and Compact, edit a visible photo and reload, then preview it in both windows | The selected photo opens and follows the arrow. The views show the new thumbnail and both Space cards show the new picture and dimensions. Dismissed or superseded reads do not change the card. |
 
+## Preview panel (W-228, L-005)
+
+Use an isolated home and start with a wide window carrying two text files
+with different contents and a PNG. Make a second folder with a different
+text file. Record the panel width from the rendered layout or the settings file.
+
+| ID | Action | Expectation |
+|---|---|---|
+| PP1 | With fresh settings, press F11. Select one file, move quickly to a different file, then open and dismiss Space | The panel starts off. The empty prompt gives way to the last selection. Space opens its regular card and Escape returns to browsing with the Preview panel present |
+| PP2 | Drag the divider. Focus it and press Left or Right. Narrow the window, then widen it again and restart | The divider changes the width. The panel folds away to leave room for the file views, comes back at its saved width, and keeps that preference across restart |
+| PP3 | Select a text file and page through the preview with its text focused. Open a split, select a picture in the other pane, then switch between tabs on the two folders | Preview text scrolls without changing the file selection. The panel follows the active pane and tab and shows the current picture or text |
+
 ## Scroll bars (W-215)
 
 Fixture: the mockup home, plus a folder of 300 files and twenty places added to

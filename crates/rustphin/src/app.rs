@@ -65,6 +65,7 @@ pub struct Ui {
     /// The quick preview, while it is open, and its reads.
     pub preview: Option<crate::preview::Preview>,
     pub preview_number: u64,
+    pub preview_panel: crate::preview_panel::Panel,
     pub image_wake: Option<Waker>,
     /// Text to put on the clipboard in the next frame.
     pub clip_text: Option<String>,
@@ -206,6 +207,7 @@ impl Ui {
             services_asked: 0,
             preview: None,
             preview_number: 0,
+            preview_panel: crate::preview_panel::Panel::new(),
             image_wake: None,
             admin_changes_seen: 0,
             changes_seen: 0,
@@ -375,6 +377,7 @@ pub fn adopt_settings(s: &mut Ui) -> bool {
     s.settings_revision = revision;
     s.follow_desktop();
     crate::places::adopt_settings(s);
+    crate::preview_panel::adopt_settings(s);
     for pane in s.tabs.all_mut() {
         pane.adopt_settings();
     }
@@ -569,7 +572,8 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     changed |= crate::search::follow(s, tx);
-    changed |= crate::preview::poll(s, std::time::Instant::now());
+    let now = std::time::Instant::now();
+    changed |= crate::preview::poll(s, now) | crate::preview_panel::poll(s, now);
     let resting = s.desktop.spring.due();
     let previewing = crate::preview::due(s);
     if let Some(next) = next
@@ -577,6 +581,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         .chain(reloaded)
         .chain(resting)
         .chain(previewing)
+        .chain(crate::preview_panel::due(s))
         .min()
     {
         tx.wake_after(crate::hub::until(next));
@@ -833,6 +838,13 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                 ),
         );
     }
+    let (width, height) = cx.window_size();
+    s.size_seen.set(Some([width, height]));
+    let preview_panel = crate::preview_panel::view(
+        s,
+        [width, height],
+        cx.layout_size(crate::preview_panel::BODY).map(|[_, h]| h),
+    );
     window = window.child(
         rune::row()
             .w_full()
@@ -846,7 +858,8 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                     .h_full()
                     .child(crate::tabs_view::strip(s, cx))
                     .child(crate::tabs_view::page(s, cx)),
-            ),
+            )
+            .children(preview_panel),
     );
     if let Some(note) = blur_note {
         window = window.child(note);
@@ -871,7 +884,6 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     }
     // The transfer or the problems dialog, under a question that comes.
     let size = cx.layout_size("window").unwrap_or([f32::MAX, f32::MAX]);
-    s.size_seen.set(cx.layout_size("window"));
     if let Some(dialog) = crate::ops_view::dialog(s, size) {
         window = window.child(dialog);
     }
@@ -5747,6 +5759,110 @@ mod tests {
             .unwrap();
         writer.finish().unwrap();
         bytes
+    }
+
+    #[test]
+    fn preview_panel_follows_the_active_split_and_space_still_opens() {
+        let (_dir, mut rt) = preview_window(
+            &[
+                ("alpha.txt", b"Contents of alpha"),
+                ("beta.txt", b"Contents of beta"),
+            ],
+            (1320.0, 700.0),
+        );
+        assert!(rt.find("preview-panel").is_none());
+        key(&mut rt, Key::Function(11), Mods::default());
+        until_said(&mut rt, "Select one item to preview it.");
+        select_named(&mut rt, "alpha.txt");
+        until_said(&mut rt, "Contents of alpha");
+
+        key(&mut rt, Key::Function(3), Mods::default());
+        until(&mut rt, |s| {
+            s.pane()
+                .snapshot()
+                .is_some_and(|snapshot| snapshot.len() == 2)
+        });
+        select_named(&mut rt, "beta.txt");
+        until_said(&mut rt, "Contents of beta");
+        rt.update(|s, _| s.tabs.focus_other());
+        until_said(&mut rt, "Contents of alpha");
+        assert!(
+            !words_shown(&rt)
+                .iter()
+                .any(|word| word == "Contents of beta")
+        );
+
+        key(&mut rt, Key::Text(" ".into()), Mods::default());
+        until(&mut rt, |s| {
+            s.preview.is_some() && crate::preview::due(s).is_none()
+        });
+        assert!(rt.find("preview/text").is_some());
+        assert!(rt.find("preview-panel/text").is_some());
+        preview_key(&mut rt, Key::Escape);
+        key(
+            &mut rt,
+            Key::Text("a".into()),
+            Mods {
+                ctrl: true,
+                ..Mods::default()
+            },
+        );
+        until_said(&mut rt, "Select one item to preview it.");
+        assert!(rt.find("preview-panel/text").is_none());
+    }
+
+    #[test]
+    fn preview_panel_releases_its_read_when_disabled_in_another_window() {
+        let (_dir, mut rt) =
+            preview_window(&[("note.txt", b"Shared preview text")], (1140.0, 600.0));
+        select_named(&mut rt, "note.txt");
+        key(&mut rt, Key::Function(11), Mods::default());
+        until_said(&mut rt, "Shared preview text");
+
+        crate::prefs::with(|store| store.update(|settings| settings.set_preview_panel(false)));
+        crate::prefs::changed();
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("preview-panel").is_none());
+        assert!(rt.state.preview_panel.current().is_none());
+    }
+
+    #[test]
+    fn preview_panel_preserves_its_width_after_auto_collapse() {
+        let (_dir, mut rt) = preview_window(&[("note.txt", b"Some text")], (1140.0, 600.0));
+        key(&mut rt, Key::Function(11), Mods::default());
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let panel_width = |rt: &Runtime<Ui>| {
+            rt.elements()
+                .into_iter()
+                .find(|node| node.key.as_deref() == Some("preview-panel") && !node.exiting)
+                .map(|node| node.rect[2])
+        };
+        let width = panel_width(&rt).unwrap();
+        rt.update(|_, tx| tx.focus("preview-panel/resize", true));
+        rt.key(KeyEvent {
+            key: Key::Left,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(panel_width(&rt), Some(width + size::PREVIEW_PANEL_STEP));
+
+        rt.set_viewport((720.0, 600.0), 1.0);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("preview-panel").is_none());
+        rt.set_viewport((1140.0, 600.0), 1.0);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(panel_width(&rt), Some(width + size::PREVIEW_PANEL_STEP));
     }
 
     #[test]

@@ -26,14 +26,35 @@ use crate::{
 pub const FLIGHT: &str = "preview/flight";
 /// The card.
 pub const CARD: &str = "preview";
-/// The text's scroll viewport.
-const TEXT: &str = "preview/text";
+/// Where a preview is rendered and with what scheduling priority.
+#[derive(Clone, Copy)]
+pub enum Surface {
+    Card,
+    Side,
+}
 
-/// The quick preview while it is open.
+impl Surface {
+    fn key(self, part: &str) -> String {
+        let prefix = match self {
+            Self::Card => "preview",
+            Self::Side => "preview-panel",
+        };
+        format!("{prefix}/{part}")
+    }
+
+    fn current(self, s: &Ui) -> Option<&Preview> {
+        match self {
+            Self::Card => s.preview.as_ref(),
+            Self::Side => s.preview_panel.current(),
+        }
+    }
+}
+
+/// An entry’s metadata and bounded read, as shown in either surface.
 pub struct Preview {
     pane: At,
     location: Option<PathBuf>,
-    name: String,
+    pub name: String,
     typed: Vec<u8>,
     type_name: String,
     application: Option<String>,
@@ -46,6 +67,7 @@ pub struct Preview {
     /// What was read has not reached the screen yet (the frame log).
     unseen: std::cell::Cell<bool>,
     number: u64,
+    surface: Surface,
     listing: u64,
     request: Request,
     lease: Option<Lease>,
@@ -87,85 +109,133 @@ pub fn open(s: &mut Ui, tx: &mut Tx) -> bool {
 
 /// Puts `row` of the active pane on the card and starts reading it.
 fn show(s: &mut Ui, entry: usize) -> bool {
-    let at = s.tabs.active_at();
-    let pane = s.tabs.at(at);
-    let Some(snapshot) = pane.snapshot().filter(|snapshot| entry < snapshot.len()) else {
+    let number = s.preview_number.wrapping_add(1);
+    let Some(mut preview) = Preview::new(s, entry, number, Surface::Card) else {
         return false;
     };
-    let folder = snapshot.is_container(entry);
-    let typed = snapshot
-        .link_target_name(entry)
-        .unwrap_or(snapshot.name(entry))
-        .to_vec();
-    let metadata = snapshot.metadata(entry);
-    let types = crate::types::get();
-    let mime = match types {
-        Some(types) => types.mime(&typed, folder),
-        None if folder => rustphin_platform::mime::DIRECTORY,
-        None => rustphin_platform::mime::UNKNOWN,
-    };
-    let kind = rules::kind(mime, folder, types.is_some_and(|types| types.is_text(mime)));
-    let window = s
-        .size_seen
-        .get()
-        .unwrap_or([size::SETTINGS_WIDTH, size::SETTINGS_HEIGHT]);
-    let room = body_room(card_size(window));
-    let scale = s.scale.get();
-    let request = Request {
-        path: snapshot.entry_path(entry),
-        output: Output::Preview(
-            kind,
-            (
-                (room.0 * scale).ceil() as u32,
-                (room.1 * scale).ceil() as u32,
-            ),
-        ),
-        limit: limit(),
-    };
-    s.preview_number += 1;
-    // Release the old interest before subscribing again, even for the same
-    // path, so a refresh cannot join its only subscriber's old read.
+    s.preview_number = number;
+    // Release this card's old subscription before refreshing the entry.
     s.preview = None;
-    let started = Instant::now();
-    let lease = s
-        .image_wake
-        .as_ref()
-        .and_then(|wake| image_work::request(request.clone(), wake));
-    s.preview = Some(Preview {
-        pane: at,
-        location: pane.location(),
-        name: rustphin_core::display_name(snapshot.name(entry)).into_owned(),
-        type_name: types.map_or_else(String::new, |types| types.description(mime).to_string()),
-        application: types
-            .filter(|_| !folder)
-            .and_then(|types| types.applications(mime).into_iter().next())
-            .map(|app| app.name),
-        folder,
-        bytes: metadata.filter(|_| !folder).map(|facts| facts.size),
-        modified: metadata.map(|facts| facts.modified),
-        kind,
-        body: Body::Reading,
-        started,
-        unseen: std::cell::Cell::new(false),
-        number: s.preview_number,
-        listing: snapshot.listing(),
-        typed,
-        request,
-        lease,
-    });
+    preview.subscribe(s.image_wake.as_ref());
+    s.preview = Some(preview);
     true
 }
 
-fn limit() -> u64 {
+pub fn limit() -> u64 {
     crate::prefs::with(|store| store.settings().previews().limit_bytes())
 }
 
-/// When the read under way gives way to the facts, to wake for it.
+impl Preview {
+    pub fn new(s: &Ui, entry: usize, number: u64, surface: Surface) -> Option<Self> {
+        let at = s.tabs.active_at();
+        let pane = s.tabs.at(at);
+        let snapshot = pane.snapshot().filter(|snapshot| entry < snapshot.len())?;
+        let folder = snapshot.is_container(entry);
+        let typed = snapshot
+            .link_target_name(entry)
+            .unwrap_or(snapshot.name(entry))
+            .to_vec();
+        let metadata = snapshot.metadata(entry);
+        let types = crate::types::get();
+        let mime = match types {
+            Some(types) => types.mime(&typed, folder),
+            None if folder => rustphin_platform::mime::DIRECTORY,
+            None => rustphin_platform::mime::UNKNOWN,
+        };
+        let kind = rules::kind(mime, folder, types.is_some_and(|types| types.is_text(mime)));
+        let window = s
+            .size_seen
+            .get()
+            .unwrap_or([size::SETTINGS_WIDTH, size::SETTINGS_HEIGHT]);
+        // Both surfaces request the card's physical size, so opening Space
+        // on a side preview can join its read or reuse its decoded image.
+        let room = body_room(card_size(window));
+        let scale = s.scale.get();
+        let request = Request {
+            path: snapshot.entry_path(entry),
+            output: Output::Preview(
+                kind,
+                (
+                    (room.0 * scale).ceil() as u32,
+                    (room.1 * scale).ceil() as u32,
+                ),
+            ),
+            limit: limit(),
+        };
+        Some(Self {
+            pane: at,
+            location: pane.location(),
+            name: rustphin_core::display_name(snapshot.name(entry)).into_owned(),
+            type_name: types.map_or_else(String::new, |types| types.description(mime).to_string()),
+            application: types
+                .filter(|_| !folder && matches!(surface, Surface::Card))
+                .and_then(|types| types.applications(mime).into_iter().next())
+                .map(|app| app.name),
+            folder,
+            bytes: metadata.filter(|_| !folder).map(|facts| facts.size),
+            modified: metadata.map(|facts| facts.modified),
+            kind,
+            body: Body::Reading,
+            started: Instant::now(),
+            unseen: std::cell::Cell::new(false),
+            number,
+            surface,
+            listing: snapshot.listing(),
+            typed,
+            request,
+            lease: None,
+        })
+    }
+
+    pub fn detail(&self) -> String {
+        let original = if let Body::Ready(answer) = &self.body
+            && let Answer::Picture(picture) = answer.as_ref()
+            && picture.own
+        {
+            Some(picture.original)
+        } else {
+            None
+        };
+        rules::detail(&self.type_name, self.bytes, original)
+    }
+
+    pub fn subscribe(&mut self, wake: Option<&rune::Waker>) {
+        self.lease = wake.and_then(|wake| match self.surface {
+            Surface::Card => image_work::request(self.request.clone(), wake),
+            Surface::Side => image_work::side_preview(self.request.clone(), wake),
+        });
+    }
+
+    pub fn due(&self) -> Option<Instant> {
+        matches!(self.body, Body::Reading).then_some(self.started + rules::READ_TIME)
+    }
+
+    pub fn advance(&mut self, now: Instant, wake: Option<&rune::Waker>) -> bool {
+        let Some(due) = self.due() else {
+            return false;
+        };
+        if now >= due {
+            self.lease = None;
+            self.body = Body::TimedOut;
+            return true;
+        }
+        if let Some(answer) = self.lease.as_ref().and_then(Lease::take) {
+            self.lease = None;
+            if !matches!(*answer, Answer::Retry) {
+                self.unseen.set(true);
+                self.body = Body::Ready(answer);
+                return true;
+            }
+        }
+        if self.lease.is_none() {
+            self.subscribe(wake);
+        }
+        false
+    }
+}
+
 pub fn due(s: &Ui) -> Option<Instant> {
-    s.preview
-        .as_ref()
-        .filter(|preview| matches!(preview.body, Body::Reading))
-        .map(|preview| preview.started + rules::READ_TIME)
+    s.preview.as_ref().and_then(Preview::due)
 }
 
 /// The two seconds, and a folder changed under the preview; true when the
@@ -194,32 +264,9 @@ pub fn poll(s: &mut Ui, now: Instant) -> bool {
         }
         return true;
     }
-    let Some(preview) = &mut s.preview else {
-        return false;
-    };
-    if !matches!(preview.body, Body::Reading) {
-        return false;
-    }
-    if now >= preview.started + rules::READ_TIME {
-        preview.lease = None;
-        preview.body = Body::TimedOut;
-        return true;
-    }
-    if let Some(answer) = preview.lease.as_ref().and_then(Lease::take) {
-        preview.lease = None;
-        if !matches!(*answer, Answer::Retry) {
-            preview.unseen.set(true);
-            preview.body = Body::Ready(answer);
-            return true;
-        }
-    }
-    if preview.lease.is_none() {
-        preview.lease = s
-            .image_wake
-            .as_ref()
-            .and_then(|wake| image_work::request(preview.request.clone(), wake));
-    }
-    false
+    s.preview
+        .as_mut()
+        .is_some_and(|preview| preview.advance(now, s.image_wake.as_ref()))
 }
 
 fn close(s: &mut Ui) {
@@ -319,14 +366,6 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         .zip(pane.snapshot())
         .map(|(entry, snapshot)| rules::position(entry, snapshot.len()))
         .unwrap_or_default();
-    let original = if let Body::Ready(answer) = &preview.body
-        && let Answer::Picture(picture) = answer.as_ref()
-        && picture.own
-    {
-        Some(picture.original)
-    } else {
-        None
-    };
     let glyph = s
         .icons
         .as_ref()
@@ -377,7 +416,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     // The quiet line gives way where the name and the button need the room.
     head = if width >= size::SETTINGS_NARROW {
         head.child(
-            text(rules::detail(&preview.type_name, preview.bytes, original))
+            text(preview.detail())
                 .font(t.data())
                 .color(t.text_muted)
                 .truncate()
@@ -430,7 +469,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .py(space::MD)
                 .items_center()
                 .justify_center()
-                .child(body_view(s, preview, (width, height))),
+                .child(body_view(s, preview, body_room((width, height)))),
         );
     let foot = row()
         .w_full()
@@ -486,12 +525,12 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     Some(widgets::on_scrim(t, "preview/scrim", card))
 }
 
-fn body_view(s: &Ui, preview: &Preview, card: (f32, f32)) -> El {
+pub fn body_view(s: &Ui, preview: &Preview, room: (f32, f32)) -> El {
     let t = &s.theme;
-    let room = body_room(card);
+    let surface = preview.surface;
     match &preview.body {
         Body::Reading => col()
-            .key("preview/reading")
+            .key(surface.key("reading"))
             .gap(space::MD)
             .items_center()
             .child(
@@ -510,14 +549,14 @@ fn body_view(s: &Ui, preview: &Preview, card: (f32, f32)) -> El {
         Body::Ready(answer) => match answer.as_ref() {
             Answer::Picture(picture) => {
                 let (width, height) = rules::fitted(picture.original, room, s.scale.get());
-                el().key("preview/picture")
+                el().key(surface.key("picture"))
                     .size(width, height)
                     .role("img")
                     .label(preview.name.clone())
                     .pixels_fit(picture.image.pixels(), rune::SurfaceFit::Fit)
             }
             Answer::Text(text) => text_view(s, preview, text.lines.len(), text.cut),
-            Answer::Folder(folder) => folder_view(s, folder, room.1),
+            Answer::Folder(folder) => folder_view(s, surface, folder, room.1),
             Answer::Facts(note) => facts_view(s, preview, note, room),
             Answer::NoThumbnail | Answer::Retry => facts_view(s, preview, rules::NO_PREVIEW, room),
         },
@@ -525,7 +564,12 @@ fn body_view(s: &Ui, preview: &Preview, card: (f32, f32)) -> El {
     }
 }
 
-fn folder_view(s: &Ui, folder: &rustphin_platform::preview::Folder, height: f32) -> El {
+fn folder_view(
+    s: &Ui,
+    surface: Surface,
+    folder: &rustphin_platform::preview::Folder,
+    height: f32,
+) -> El {
     let t = &s.theme;
     let mut names = col().gap(space::XS);
     for (name, is_folder) in &folder.first {
@@ -549,7 +593,7 @@ fn folder_view(s: &Ui, folder: &rustphin_platform::preview::Folder, height: f32)
         );
     }
     col()
-        .key("preview/folder")
+        .key(surface.key("folder"))
         .max_h(height)
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
@@ -561,20 +605,21 @@ fn folder_view(s: &Ui, folder: &rustphin_platform::preview::Folder, height: f32)
 
 fn text_view(s: &Ui, preview: &Preview, count: usize, cut: bool) -> El {
     let t = &s.theme;
+    let surface = preview.surface;
     let mut rows = col()
-        .key("preview/lines")
+        .key(surface.key("lines"))
         .w_full()
         .growth(rune::GrowthSpec::default())
         .virtual_rows(
             count,
             size::PREVIEW_LINE,
-            |s: &Ui, line| match s.preview.as_ref().and_then(Preview::text) {
+            move |s: &Ui, line| match surface.current(s).and_then(Preview::text) {
                 Some(text) => {
                     std::borrow::Cow::Borrowed(text.keys.get(line).map_or("", |key| &**key))
                 }
                 _ => std::borrow::Cow::Borrowed(""),
             },
-            text_line,
+            move |s, line| text_line(s, surface, line),
         )
         .virtual_rows_version(preview.number);
     if count == 0 {
@@ -584,19 +629,37 @@ fn text_view(s: &Ui, preview: &Preview, count: usize, cut: bool) -> El {
                 .color(t.text_muted),
         );
     }
-    let mut body = col().w_full().h_full().child(
-        col()
-            .key(TEXT)
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .role("document")
-            .label(format!("Text of {}", preview.name))
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(rows),
-    );
+    let viewport = col()
+        .key(surface.key("text"))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .role("document")
+        .label(format!("Text of {}", preview.name))
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(rows);
+    let viewport = if matches!(surface, Surface::Side) {
+        viewport.focusable(true).on_key(|_: &mut Ui, event, tx| {
+            if event.mods.ctrl || event.mods.alt || event.mods.logo || event.mods.cmd {
+                return false;
+            }
+            let text = "preview-panel/text";
+            match event.key {
+                Key::PageUp => tx.scroll_page(text, -1),
+                Key::PageDown => tx.scroll_page(text, 1),
+                Key::Home => tx.scroll_to_y(text, 0.0),
+                Key::End => tx.scroll_to_bottom(text),
+                Key::Escape => tx.blur(),
+                _ => return false,
+            }
+            true
+        })
+    } else {
+        viewport
+    };
+    let mut body = col().w_full().h_full().child(viewport);
     if cut {
         body = body.child(
             el().pt(space::SM)
@@ -606,9 +669,9 @@ fn text_view(s: &Ui, preview: &Preview, count: usize, cut: bool) -> El {
     body
 }
 
-fn text_line(s: &Ui, line: usize) -> El {
+fn text_line(s: &Ui, surface: Surface, line: usize) -> El {
     let t = &s.theme;
-    let Some(preview) = s.preview.as_ref().and_then(Preview::text) else {
+    let Some(preview) = surface.current(s).and_then(Preview::text) else {
         return el();
     };
     row()
@@ -678,7 +741,7 @@ fn facts_view(s: &Ui, preview: &Preview, note: &str, room: (f32, f32)) -> El {
         );
     }
     col()
-        .key("preview/facts")
+        .key(preview.surface.key("facts"))
         .max_h(room.1)
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
@@ -686,12 +749,12 @@ fn facts_view(s: &Ui, preview: &Preview, note: &str, room: (f32, f32)) -> El {
         .gap(space::MD)
         .items_center()
         .child(glyph)
-        .child(
+        .children(matches!(preview.surface, Surface::Card).then(|| {
             text(preview.name.clone())
                 .font(t.heading())
                 .color(t.text)
-                .truncate_middle(),
-        )
+                .truncate_middle()
+        }))
         .child(
             text(note.to_owned())
                 .font(t.body())

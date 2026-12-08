@@ -439,6 +439,25 @@ fn lenient_limit<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u3
         .unwrap_or(THUMBNAIL_LIMIT_MB))
 }
 
+fn preview_width(width: u32) -> u32 {
+    use crate::metrics::size;
+    width.clamp(
+        size::PREVIEW_PANEL_MIN as u32,
+        size::PREVIEW_PANEL_MAX as u32,
+    )
+}
+
+fn lenient_preview_width<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u32, D::Error> {
+    use crate::metrics::size;
+    let width: toml::Value = Deserialize::deserialize(deserializer)?;
+    Ok(width
+        .as_integer()
+        .and_then(|width| u32::try_from(width).ok())
+        .map_or(size::PREVIEW_PANEL as u32, preview_width))
+}
+
 /// Reads a value, or its default when it is not one this build knows, so
 /// one strange value does not cost the rest of the file.
 fn lenient<'de, D, T>(deserializer: D) -> Result<T, D::Error>
@@ -489,6 +508,10 @@ struct View {
     /// Pictures larger than this many megabytes keep their type icon.
     #[serde(deserialize_with = "lenient_limit")]
     thumbnail_limit_mb: u32,
+    #[serde(deserialize_with = "lenient")]
+    preview_panel: bool,
+    #[serde(deserialize_with = "lenient_preview_width")]
+    preview_panel_width: u32,
 }
 
 /// The largest picture previewed by default, in megabytes.
@@ -554,6 +577,8 @@ impl Default for View {
             folder_sizes: true,
             thumbnails: true,
             thumbnail_limit_mb: THUMBNAIL_LIMIT_MB,
+            preview_panel: false,
+            preview_panel_width: crate::metrics::size::PREVIEW_PANEL as u32,
         }
     }
 }
@@ -610,6 +635,8 @@ impl Settings {
             folder_sizes: self.view.folder_sizes,
             thumbnails: self.view.thumbnails,
             thumbnail_limit_mb: self.view.thumbnail_limit_mb,
+            preview_panel: self.view.preview_panel,
+            preview_panel_width: self.view.preview_panel_width,
             ..current
         };
         self.version = VERSION;
@@ -687,6 +714,23 @@ impl Settings {
     pub fn set_previews(&mut self, previews: Previews) {
         self.view.thumbnails = previews.shown;
         self.view.thumbnail_limit_mb = previews.limit_mb.max(1);
+        self.version = VERSION;
+    }
+
+    /// Whether to show the side preview and its preferred width in points.
+    pub fn preview_panel(&self) -> (bool, u32) {
+        (self.view.preview_panel, self.view.preview_panel_width)
+    }
+
+    /// Chooses whether the side preview is open when there is space.
+    pub fn set_preview_panel(&mut self, shown: bool) {
+        self.view.preview_panel = shown;
+        self.version = VERSION;
+    }
+
+    /// Saves the preferred width of the side preview.
+    pub fn set_preview_panel_width(&mut self, width: u32) {
+        self.view.preview_panel_width = preview_width(width);
         self.version = VERSION;
     }
 
@@ -1220,6 +1264,24 @@ mod tests {
         settings.set_animations(crate::motion::Animations::Full, 100);
         let (again, _) = Settings::read(Ok(Some(settings.to_toml())));
         assert_eq!(ViewMode::Details.layout(again.zoom()).icon, 32.);
+    }
+
+    #[test]
+    fn preview_panel_settings_survive_other_view_changes_and_a_restart() {
+        let mut settings = Settings::parse("version = 3\n[view]\nzoom = 3\n");
+        assert_eq!(settings.preview_panel(), (false, 280));
+        settings.set_preview_panel(true);
+        settings.set_preview_panel_width(300);
+        settings.set_view(ViewMode::Icons, 1, ViewOptions::default());
+        assert_eq!(
+            Settings::parse(&settings.to_toml()).preview_panel(),
+            (true, 300)
+        );
+
+        let invalid = Settings::parse(
+            "version = 3\n[view]\npreview_panel = true\npreview_panel_width = 900\n",
+        );
+        assert_eq!(invalid.preview_panel(), (true, 384));
     }
 
     #[test]

@@ -65,6 +65,9 @@ the current folder. Settings uses its own page search.
 | Columns view | Ctrl+4 | not offered (no columns view) | — |
 | Zoom in / out / reset | Ctrl++ / Ctrl+- / Ctrl+0 | same (Ctrl+= too) | V3 |
 | Zoom with the wheel | Ctrl+wheel | Ctrl+wheel, the line under the pointer staying put | — |
+| Preview panel | F11 | F11 | PP1 |
+| Resize the Preview panel | — | Left / Right on its focused divider | PP2 |
+| Page through text in the Preview panel | — | Page Up / Page Down with the preview text focused | PP3 |
 | Quick preview | not offered | Space (while a name is being typed it goes to the name) | QP1 |
 | Show hidden files | Ctrl+H, Alt+. | Ctrl+H, Alt+. | — |
 | Filter by name | Ctrl+I, / | Ctrl+I (toggles), / | K17 |

@@ -285,6 +285,7 @@ The December 8 [Luciole comparison](LUCIOLE_COMPARISON.md) records investigated 
 - [x] W-086 — Compact view in columns, as Dolphin and the mockup: entries fill 240 px columns top to bottom and the view scrolls sideways; arrow keys follow the columns. Approved by the maintainer on 2026-11-09; done 2026-11-09 (see VALIDATION.md).
 
 ## Done (recent)
+- [x] W-228 — Add the optional Preview panel (L-005), following one selected item in the active pane. Share Space’s read, keep the width across restarts, fold away on narrow windows, and support keyboard toggle, resizing and text paging. PP1–PP3 passed in isolated KWin.
 - [x] W-227 — Share the worker pool and decoded-image budget for pane thumbnails and Space previews across windows. Prioritize Space, release pending work when the last view leaves, and use source revisions to invalidate images after edits. Verified with focused tests, isolated KWin and two-way Dolphin cache reuse.
 - [x] W-226 — Implement local recursive filename search (L-001). Verify cancellation, bounded results, normal listing restoration and revealing a result. N8 passed on isolated KWin, including the 500,000-entry fixture and a private bind mount.
 - [x] W-225 — Add local folder completion to Location using a bounded background scan. Keyboard completion, byte-safe paths and stale-result handling are covered by tests. See the N5e evidence in VALIDATION.md.

@@ -95,7 +95,7 @@ W-077g). A missing file is created on the first save.
 
 | Location | Stored information | Clearing or retention |
 |---|---|---|
-| `$XDG_CONFIG_HOME/rustphin/settings.toml` (default `~/.config/…`) | The settings (D-029): start behaviour and start folder (as a saved location), which folders open in tabs, a terminal command, click behaviour, keep running and start at login; appearance (look, title bar, text size, hidden-file opacity); confirmations; places panel choices and width; toolbar items; the service menus' actions switched off (`context_menu.hidden`, as file name and action key); default view (mode, zoom, sorting, hidden files, folders first, per-folder views on or off, details columns and their order (with the three switches older builds read), date and size styles, whether folders' sizes are calculated (the sizes themselves are never saved), thumbnails and their size limit) | Settings' pages that hold settings each have "Reset to defaults". To reset everything, quit Rustphin (`rustphin --quit`) and remove the file. No configurable key-binding file exists. |
+| `$XDG_CONFIG_HOME/rustphin/settings.toml` (default `~/.config/…`) | The settings (D-029): start behaviour and start folder (as a saved location), which folders open in tabs, a terminal command, click behaviour, keep running and start at login; appearance (look, title bar, text size, hidden-file opacity); confirmations; places panel choices and width; toolbar items; the service menus' actions switched off (`context_menu.hidden`, as file name and action key); default view (mode, zoom, sorting, hidden files, folders first, per-folder views on or off, details columns and their order (with the three switches older builds read), date and size styles, whether folders' sizes are calculated (the sizes themselves are never saved), thumbnails and their size limit, whether the Preview panel is open and its preferred width) | Settings' pages that hold settings each have "Reset to defaults". To reset everything, quit Rustphin (`rustphin --quit`) and remove the file. No configurable key-binding file exists. |
 | `$XDG_CONFIG_HOME/rustphin/place-groups.toml` | Group titles, order, folded state (also of the Devices and Remote sections), the KDE bookmark identifiers each group holds (D-008), the places panel's separators with the bookmark identifier each one follows (W-152), and the icons chosen, by bookmark identifier or, for a drive, by its filesystem's UUID (W-209; a drive's stays after it is unplugged, until Use default) | Remove groups through the places panel; to reset all groups, quit Rustphin and remove the file. The shared bookmarks remain. |
 | `$XDG_STATE_HOME/rustphin/session.toml` (default `~/.local/state/…`) | The start window's open tabs: each pane's folder as a byte-safe local `file://` URI or a remote address without password, the active tab and pane (format 2; UTF-8 format 1 upgrades on save) | Quit Rustphin, then remove the file to forget saved tabs. Clearing recent folders does not clear it. Start with folders on the command line to choose other tabs. |
 | `$XDG_STATE_HOME/rustphin/recent-locations.toml` | At most 10,000 distinct folders visited successfully, newest first, as byte-safe local URIs or remote addresses without password | Ctrl+Shift+P → **History: Clear recent folders**; wait for **Recent folders cleared.** New visits are recorded again. A read or save error is shown in the palette; do not treat it as a successful clear. |
@@ -127,10 +127,9 @@ its menu opens; at most 64 files), icon themes, the shared MIME database,
 `$XDG_DATA_HOME/remoteview/`, the mount table, and `/proc` (other running
 Rustphin copies, own memory).
 
-Space reads a picture, the first 256 KiB of a text file, a folder's names
+Space and the optional Preview panel read a picture, the first 256 KiB of a text file, a folder's names
 or an existing thumbnail (W-181). Decoded raster previews may stay in the shared
-32 MiB image cache until eviction or exit (W-227). Space creates no disk
-cache record and starts no program.
+32 MiB image cache until eviction or exit (W-227). These previews create no disk cache record and start no program.
 
 ### Outside the files
 
