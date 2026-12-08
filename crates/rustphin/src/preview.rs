@@ -42,10 +42,18 @@ impl Surface {
         format!("{prefix}/{part}")
     }
 
-    fn current(self, s: &Ui) -> Option<&Preview> {
+    fn text_surface(self) -> TextSurface {
         match self {
-            Self::Card => s.preview.as_ref(),
-            Self::Side => s.preview_panel.current(),
+            Self::Card => TextSurface {
+                prefix: "preview",
+                excerpt: |s| s.preview.as_ref().and_then(Preview::text),
+                blur_on_escape: false,
+            },
+            Self::Side => TextSurface {
+                prefix: "preview-panel",
+                excerpt: |s| s.preview_panel.current().and_then(Preview::text),
+                blur_on_escape: true,
+            },
         }
     }
 }
@@ -601,7 +609,12 @@ pub fn body_view(s: &Ui, preview: &Preview, room: (f32, f32)) -> El {
             Answer::MediaFacts(details) => {
                 facts_view(s, preview, &rules::media_summary(details), room)
             }
-            Answer::Text(text) => text_view(s, preview, text.lines.len(), text.cut),
+            Answer::Text(_) => text_view(
+                s,
+                preview.surface.text_surface(),
+                &preview.name,
+                preview.number,
+            ),
             Answer::Folder(folder) => folder_view(s, surface, folder, room.1),
             Answer::Facts(note) => facts_view(s, preview, note, room),
             Answer::NoThumbnail | Answer::Retry => facts_view(s, preview, rules::NO_PREVIEW, room),
@@ -649,9 +662,25 @@ fn folder_view(
         .child(names)
 }
 
-fn text_view(s: &Ui, preview: &Preview, count: usize, cut: bool) -> El {
+#[derive(Clone, Copy)]
+pub struct TextSurface {
+    pub prefix: &'static str,
+    pub excerpt: fn(&Ui) -> Option<&image_work::Text>,
+    pub blur_on_escape: bool,
+}
+
+impl TextSurface {
+    fn key(self, part: &str) -> String {
+        format!("{}/{part}", self.prefix)
+    }
+}
+
+pub fn text_view(s: &Ui, surface: TextSurface, name: &str, version: u64) -> El {
+    let Some(excerpt) = (surface.excerpt)(s) else {
+        return el();
+    };
+    let count = excerpt.lines.len();
     let t = &s.theme;
-    let surface = preview.surface;
     let mut rows = col()
         .key(surface.key("lines"))
         .w_full()
@@ -659,7 +688,7 @@ fn text_view(s: &Ui, preview: &Preview, count: usize, cut: bool) -> El {
         .virtual_rows(
             count,
             size::PREVIEW_LINE,
-            move |s: &Ui, line| match surface.current(s).and_then(Preview::text) {
+            move |s: &Ui, line| match (surface.excerpt)(s) {
                 Some(text) => {
                     std::borrow::Cow::Borrowed(text.keys.get(line).map_or("", |key| &**key))
                 }
@@ -667,7 +696,7 @@ fn text_view(s: &Ui, preview: &Preview, count: usize, cut: bool) -> El {
             },
             move |s, line| text_line(s, surface, line),
         )
-        .virtual_rows_version(preview.number);
+        .virtual_rows_version(version);
     if count == 0 {
         rows = col().child(
             text("This file is empty.")
@@ -681,7 +710,7 @@ fn text_view(s: &Ui, preview: &Preview, count: usize, cut: bool) -> El {
         .grow(1.0)
         .min_h(0.0)
         .role("document")
-        .label(format!("Text of {}", preview.name))
+        .label(format!("Text of {name}"))
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
@@ -699,7 +728,7 @@ fn text_view(s: &Ui, preview: &Preview, count: usize, cut: bool) -> El {
             Style::Plain,
             true,
             move |s: &mut Ui, tx| {
-                if let Some(text) = surface.current(s).and_then(Preview::text) {
+                if let Some(text) = (surface.excerpt)(s) {
                     tx.copy(text.lines.join("\n"));
                 }
             },
@@ -710,7 +739,7 @@ fn text_view(s: &Ui, preview: &Preview, count: usize, cut: bool) -> El {
             .gap(space::SM)
             .center_y()
             .justify_end();
-        if cut {
+        if excerpt.cut {
             footer = footer.child(
                 text(rules::TEXT_CUT)
                     .font(t.small())
@@ -724,7 +753,7 @@ fn text_view(s: &Ui, preview: &Preview, count: usize, cut: bool) -> El {
     body
 }
 
-fn text_key(surface: Surface, event: &KeyEvent, tx: &mut Tx) -> bool {
+pub fn text_key(surface: TextSurface, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.mods.alt || event.mods.logo {
         return false;
     }
@@ -742,15 +771,15 @@ fn text_key(surface: Surface, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::PageDown => tx.scroll_page(viewport, 1),
         Key::Home => tx.scroll_to_y(viewport, 0.0),
         Key::End => tx.scroll_to_bottom(viewport),
-        Key::Escape if matches!(surface, Surface::Side) => tx.blur(),
+        Key::Escape if surface.blur_on_escape => tx.blur(),
         _ => return false,
     }
     true
 }
 
-fn text_line(s: &Ui, surface: Surface, line: usize) -> El {
+fn text_line(s: &Ui, surface: TextSurface, line: usize) -> El {
     let t = &s.theme;
-    let Some(preview) = surface.current(s).and_then(Preview::text) else {
+    let Some(preview) = (surface.excerpt)(s) else {
         return el();
     };
     row()

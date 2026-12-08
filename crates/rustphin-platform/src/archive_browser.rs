@@ -16,7 +16,11 @@ use rustphin_core::{
     archive::{Header, Kind, ReadError, entry_path},
 };
 
-use crate::{file_read::open_regular, libarchive};
+use crate::{
+    file_read::open_regular,
+    libarchive,
+    preview::{Text, text_excerpt},
+};
 
 const MAX_ROWS: usize = 100_000;
 const MAX_PATH_BYTES: usize = 8 * 1024 * 1024;
@@ -163,6 +167,14 @@ pub enum LoadError {
     /// The open file changed while its headers were read.
     #[error("This archive changed while it was being read. Close the browser and reopen it.")]
     Changed,
+    /// The selected member is missing or unsuitable for a preview.
+    #[error("This member could not be found as a regular file.")]
+    MissingMember,
+    /// The archive repeats the file path requested for preview.
+    #[error(
+        "This archive has more than one file with this path. Extract it to inspect the contents."
+    )]
+    AmbiguousMember,
     /// Opening or reading failed, or the format is unsupported.
     #[error("Could not read this archive. Check the file or try Extract from its file menu.")]
     Unreadable,
@@ -171,6 +183,47 @@ pub enum LoadError {
 /// Builds a bounded catalogue on the caller's worker thread. Reads only a
 /// regular archive, using one built-in reader and no external commands.
 pub fn load(path: &Path, cancelled: &AtomicBool) -> Result<Catalogue, LoadError> {
+    let mut catalogue = Catalogue::default();
+    catalogue.source = Some(scan(path, cancelled, None, |header, size_known, _| {
+        catalogue.add(header, size_known)
+    })?);
+    for rows in catalogue.folders.values_mut() {
+        rows.sort_by(|a, b| {
+            (a.kind != MemberKind::Directory, a.path.file_name())
+                .cmp(&(b.kind != MemberKind::Directory, b.path.file_name()))
+        });
+    }
+    Ok(catalogue)
+}
+
+/// Reads a bounded text excerpt from a unique regular member of the archive
+/// shown by the browser. The result lives in memory and no member is unpacked
+/// onto the filesystem.
+pub fn text_member(
+    archive: &Path,
+    member: &Path,
+    expected: FileInfo,
+    cancelled: &AtomicBool,
+) -> Result<Text, LoadError> {
+    let mut excerpt = None;
+    scan(archive, cancelled, Some(expected), |header, _, reader| {
+        if header.kind == Kind::File && entry_path(&header.name).is_ok_and(|path| path == member) {
+            if excerpt.is_some() {
+                return Err(io::Error::other(LoadError::AmbiguousMember));
+            }
+            excerpt = Some(text_excerpt(reader)?);
+        }
+        Ok(())
+    })?;
+    excerpt.ok_or(LoadError::MissingMember)
+}
+
+fn scan(
+    path: &Path,
+    cancelled: &AtomicBool,
+    expected: Option<FileInfo>,
+    mut visit: impl FnMut(Header, bool, &mut dyn Read) -> io::Result<()>,
+) -> Result<FileInfo, LoadError> {
     if SCANNING.swap(true, Ordering::AcqRel) {
         return Err(LoadError::Busy);
     }
@@ -181,16 +234,14 @@ pub fn load(path: &Path, cancelled: &AtomicBool) -> Result<Catalogue, LoadError>
         deadline: Instant::now() + SCAN_TIME,
         remaining: MAX_INPUT,
     };
+    let before = input.file.metadata().map_err(io_error)?;
+    let source = FileInfo::from(&before);
+    if expected.is_some_and(|expected| expected != source) {
+        return Err(LoadError::Changed);
+    }
     let mut head = [0; 6];
     let header_len = input.read(&mut head).map_err(io_error)?;
     input.rewind().map_err(io_error)?;
-
-    let before = input.file.metadata().map_err(io_error)?;
-    let source = FileInfo::from(&before);
-    let mut catalogue = Catalogue {
-        source: Some(source),
-        ..Catalogue::default()
-    };
     let name = path.file_name().map_or(&[][..], OsStrExt::as_bytes);
     let mut seen = 0;
     let input_deadline = input.deadline;
@@ -198,13 +249,13 @@ pub fn load(path: &Path, cancelled: &AtomicBool) -> Result<Catalogue, LoadError>
         name,
         &head[..header_len],
         Box::new(&mut input),
-        |header, size_known| {
+        |header, size_known, reader| {
             check_deadline(cancelled, input_deadline)?;
             seen += 1;
             if seen > MAX_ROWS {
                 return Err(io::Error::other(LoadError::Limit));
             }
-            catalogue.add(header, size_known)
+            visit(header, size_known, reader)
         },
     )
     .map_err(|error| match error {
@@ -213,17 +264,10 @@ pub fn load(path: &Path, cancelled: &AtomicBool) -> Result<Catalogue, LoadError>
         ReadError::Damaged(_) => LoadError::Unreadable,
     })?;
     input.check().map_err(io_error)?;
-    for rows in catalogue.folders.values_mut() {
-        rows.sort_by(|a, b| {
-            (a.kind != MemberKind::Directory, a.path.file_name())
-                .cmp(&(b.kind != MemberKind::Directory, b.path.file_name()))
-        });
-    }
-    input.check().map_err(io_error)?;
     if FileInfo::from(&input.file.metadata().map_err(io_error)?) != source {
         return Err(LoadError::Changed);
     }
-    Ok(catalogue)
+    Ok(source)
 }
 
 struct ScanSlot;
@@ -362,6 +406,78 @@ mod tests {
         assert!(matches!(
             load(file.path(), &AtomicBool::new(true)),
             Err(LoadError::Cancelled)
+        ));
+    }
+
+    fn member_archive(path: &Path, entries: &[(&[u8], &[u8])]) -> FileInfo {
+        let sources: Vec<Source> = entries
+            .iter()
+            .enumerate()
+            .map(|(index, (name, data))| Source {
+                path: PathBuf::from(index.to_string()),
+                name: name.to_vec(),
+                kind: Kind::File,
+                mode: 0o644,
+                modified: 0,
+                size: data.len() as u64,
+            })
+            .collect();
+        write_archive(
+            Format::Tar,
+            Level::Normal,
+            &mut File::create(path).unwrap(),
+            &sources,
+            &|index| {
+                let index: usize = index.to_str().unwrap().parse().unwrap();
+                Ok(Box::new(Cursor::new(entries[index].1.to_vec())))
+            },
+            &mut |_| ControlFlow::Continue(()),
+            &mut |_, why| panic!("fixture member omitted: {why}"),
+        )
+        .unwrap();
+        FileInfo::from(&std::fs::metadata(path).unwrap())
+    }
+
+    #[test]
+    fn archive_member_preview_reads_only_the_requested_text_up_to_the_excerpt_bound() {
+        let directory = tempfile::tempdir().unwrap();
+        let archive = directory.path().join("sample.tar");
+        let mut text = b"chosen\tline\n".to_vec();
+        text.extend(std::iter::repeat_n(b'a', crate::preview::TEXT_BYTES));
+        let source = member_archive(
+            &archive,
+            &[(b"notes.txt", b"another member"), (b"dir/notes.txt", &text)],
+        );
+        let excerpt = text_member(
+            &archive,
+            Path::new("dir/notes.txt"),
+            source,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(
+            excerpt.lines.first().map(String::as_str),
+            Some("chosen  line")
+        );
+        assert!(excerpt.cut);
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn archive_member_preview_refuses_duplicate_members_and_an_outdated_catalogue() {
+        let directory = tempfile::tempdir().unwrap();
+        let archive = directory.path().join("sample.tar");
+        let member = Path::new("notes.txt");
+        let source = member_archive(&archive, &[(b"notes.txt", b"one"), (b"notes.txt", b"two")]);
+        let cancelled = AtomicBool::new(false);
+        assert!(matches!(
+            text_member(&archive, member, source, &cancelled),
+            Err(LoadError::AmbiguousMember)
+        ));
+        member_archive(&archive, &[(b"notes.txt", b"three")]);
+        assert!(matches!(
+            text_member(&archive, member, source, &cancelled),
+            Err(LoadError::Changed)
         ));
     }
 }

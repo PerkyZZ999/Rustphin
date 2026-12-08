@@ -5776,6 +5776,7 @@ mod tests {
         use rustphin_view::commands::{Action, PaneCommand};
 
         let mut zip = std::io::Cursor::new(Vec::new());
+        let fixture = b"Archive member excerpt";
         write_archive(
             Format::Zip,
             Level::Normal,
@@ -5786,9 +5787,9 @@ mod tests {
                 kind: Kind::File,
                 mode: 0o644,
                 modified: 0,
-                size: 0,
+                size: fixture.len() as u64,
             }],
-            &|_| Ok(Box::new(std::io::empty())),
+            &|_| Ok(Box::new(std::io::Cursor::new(fixture))),
             &mut |_| std::ops::ControlFlow::Continue(()),
             &mut |_, why| panic!("fixture member omitted: {why}"),
         )
@@ -5815,6 +5816,17 @@ mod tests {
         assert_eq!(kind, rune::FileDialogKind::Folder);
         assert_eq!(options.directory.as_deref(), Some(dir.path()));
         rt.resolve_file_dialog(None).unwrap();
+        until_said(&mut rt, "1 selected");
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        press_button(&mut rt, "Preview Text");
+        until_said(&mut rt, "Archive member excerpt");
+        press_button(&mut rt, "Copy excerpt");
+        assert_eq!(
+            clipboard.text().as_deref().map(String::as_str),
+            Some("Archive member excerpt")
+        );
+        press_button(&mut rt, "Contents");
         until_said(&mut rt, "1 selected");
         assert!(!dir.path().join("sample").exists());
     }

@@ -19,7 +19,7 @@
 - Latest recorded trial build: `e5f9c6b` installed on 2026-12-05 (W-223a–e, VALIDATION.md).
 - The December 8 [Luciole comparison](LUCIOLE_COMPARISON.md) led to local folder completion in Location (W-225), recursive filename search (W-226) and a shared worker pool for pane thumbnails and Space previews (W-227). Each passed its isolated KWin replay. W-227 also verified freedesktop cache sharing with Dolphin in both directions.
 - W-228 added the optional Preview panel, W-229 added sandboxed first-page PDF previews, W-230 added video stills and W-231 added media facts. W-232 added larger selectable text previews and passed TXT1–TXT3 in isolated KWin. W-233 added Browse Archive and W-234 added selective extraction. AB1–AB5 passed in isolated KWin.
-- W-235 advanced RUNE to `f22ab04c`, the upstream `dev` head checked on 2026-12-08. The full gate and the headless and native smoke checks passed. The next approved Luciole work item is W-236, bounded archive-member preview. The reproducible GUI benchmarks for W-205 remain deferred.
+- W-235 advanced RUNE to `f22ab04c`, the upstream `dev` head checked on 2026-12-08. The full gate and the headless and native smoke checks passed. W-236 added archive member text preview; the next approved Luciole work is nested archives, then date and type grouping. The reproducible GUI benchmarks for W-205 remain deferred.
 - Acceptance: ACCEPTANCE.md lists every open criterion and who can close it (re-mapped 2026-11-14 for the Qt interface; since W-173i its interface rows need a replay on RUNE).
 
 ## Open loops

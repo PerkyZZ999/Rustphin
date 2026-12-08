@@ -1777,7 +1777,10 @@ empty folders, and unavailable catalogues each have a message in the body.
 W-234 adds a checkbox to each extractable member, a selection count, and
 Extract Selected To… in the footer. The keyboard cursor still opens folders
 with Enter. Space toggles the checkbox and the count follows the marked
-members across folders.
+members across folders. W-236 adds Preview Text in the footer: on a text
+member, it or Enter shows the member's first 512 KiB in the card, read into
+memory and never unpacked, with the preview's selection and Copy excerpt;
+Contents or Backspace returns to the listing.
 
 The quick preview (S16) is built as "Quick preview" above says. Mockup 42's
 footer names only ← and →; the build names ↑ and ↓ too (D-044), all four as

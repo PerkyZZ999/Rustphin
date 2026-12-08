@@ -507,12 +507,12 @@ pub fn read_entries(
     stream_entries(&reader, None, name, password, visit)
 }
 
-/// Visits only headers and uses no external decoder or passphrase.
+/// Visits archive members through built-in readers without a passphrase.
 pub(crate) fn browse(
     name: &[u8],
     head: &[u8],
     source: Box<dyn ReadSeek + '_>,
-    mut visit: impl FnMut(Header, bool) -> io::Result<()>,
+    mut visit: impl FnMut(Header, bool, &mut dyn Read) -> io::Result<()>,
 ) -> Result<(), ReadError> {
     let filters = match head {
         [0x1f, 0x8b, ..] => Filters::Gzip,
@@ -522,12 +522,24 @@ pub(crate) fn browse(
         _ => Filters::Plain,
     };
     let reader = Reader::with_filters(source, None, filters)?;
+    let failed = Cell::new(None);
     while let Some(entry) = reader.next(None)? {
         let header = header_of(entry, name, reader.is_raw())?;
         if header.kind != Kind::Directory || !matches!(header.name.as_slice(), b"." | b"./") {
             // SAFETY: `entry` is still the reader's current entry.
             let size_known = unsafe { ffi::archive_entry_size_is_set(entry.as_ptr()) } != 0;
-            visit(header, size_known)?;
+            let mut content = Content {
+                reader: &reader,
+                failed: &failed,
+            };
+            if let Err(error) = visit(header, size_known, &mut content) {
+                return Err(match failed.take() {
+                    Some(message) => {
+                        password_error(&message, None).unwrap_or(ReadError::Damaged(message))
+                    }
+                    None => ReadError::Io(error),
+                });
+            }
         }
     }
     Ok(())

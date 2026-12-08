@@ -5,7 +5,7 @@
 
 use std::{
     fs,
-    io::{Cursor, Read as _},
+    io::{Cursor, Read},
     os::unix::ffi::OsStrExt as _,
     path::{Path, PathBuf},
     process::Stdio,
@@ -379,9 +379,13 @@ pub fn cached(cache: &ThumbnailCache, file: &Path) -> Option<PathBuf> {
 /// The first [`TEXT_BYTES`] of `file` as lines. Reads no further, however
 /// large it is; a pipe or a device is refused unread.
 pub fn text(file: &Path) -> std::io::Result<Text> {
-    let opened = open_regular(file)?;
+    text_excerpt(open_regular(file)?)
+}
+
+/// Normalises the bounded prefix of a text stream for display.
+pub(crate) fn text_excerpt(reader: impl Read) -> std::io::Result<Text> {
     let mut bytes = Vec::new();
-    opened.take(TEXT_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+    reader.take(TEXT_BYTES as u64 + 1).read_to_end(&mut bytes)?;
     let cut = bytes.len() > TEXT_BYTES;
     bytes.truncate(TEXT_BYTES);
     let text = String::from_utf8_lossy(&bytes);

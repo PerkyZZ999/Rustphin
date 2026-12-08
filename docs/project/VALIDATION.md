@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-08 — W-236 Archive member text preview
+
+- **Change:** Browse Archive previews a regular text member: the same bounded scan reads that member only into memory (`archive_browser::text_member`), refuses a path the archive repeats and an archive that changed since its catalogue, and shows the excerpt through the preview's text view. Started by an earlier session and finished here.
+- **Tests:** two platform tests (the excerpt bound and nothing written; a duplicate member and a changed archive) and the archive browser's interface test (Preview Text, Copy excerpt, Contents). Three mutations, one per check, each failed a test.
+- **Gate:** `rust-tc doctor` PASS, 1,492 tests.
+- **Seen (debug build, isolated KWin session, opaque):** AB6: in `sample.zip`, docs → readme.txt with Enter showed its two lines with Contents and Copy excerpt; Backspace returned to docs; the folder still held only the archive.
+- **Not done:** nested archives.
+
 ### 2026-12-08 — W-235 RUNE f22ab04c
 
 - `git ls-remote` confirmed that [RUNE `dev`](https://github.com/anomalyco/rune/commit/f22ab04cad8ea08f2fd7641c376a8e48e7aa1989) resolved to `f22ab04cad8ea08f2fd7641c376a8e48e7aa1989`. Every RUNE Git package in the lockfile points to that revision. The toolkit's vendored Naga patch is active. The optional `sctk-adwaita` dependency dropped out because Rustphin uses its own window decorations. No application code changes were needed.

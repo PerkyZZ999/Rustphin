@@ -68,6 +68,18 @@ pub struct Text {
     pub cut: bool,
 }
 
+impl From<reads::Text> for Text {
+    fn from(text: reads::Text) -> Self {
+        Self {
+            keys: (0..text.lines.len())
+                .map(|line| line.to_string().into_boxed_str())
+                .collect(),
+            lines: text.lines,
+            cut: text.cut,
+        }
+    }
+}
+
 pub enum Answer {
     Picture(Picture),
     Text(Text),
@@ -493,13 +505,7 @@ impl Pool {
                 }
             }
             Kind::Text => match reads::text(path) {
-                Ok(text) => Answer::Text(Text {
-                    keys: (0..text.lines.len())
-                        .map(|line| line.to_string().into_boxed_str())
-                        .collect(),
-                    lines: text.lines,
-                    cut: text.cut,
-                }),
+                Ok(text) => Answer::Text(text.into()),
                 Err(error) => Answer::Facts(rules::read_failed(kind, &error)),
             },
             Kind::Folder => match reads::folder(path, &job.cancelled) {

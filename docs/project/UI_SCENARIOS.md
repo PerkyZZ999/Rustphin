@@ -840,6 +840,7 @@ with an empty folder, and a damaged file with an archive suffix.
 | AB3 | Open the damaged archive and close the error. Browse and dismiss a valid archive again. | The damaged archive shows an actionable error. No extracted files or changed archive bytes. |
 | AB4 | In a generated ZIP, check one file and an implicit folder. Cancel Extract Selected To… once, then choose a folder in the isolated home. | The checks survive cancellation. The new archive-named folder keeps the marked member paths and the selected folder's subtree. Unmarked siblings and the source archive stay unchanged. |
 | AB5 | Extract the same selection again and choose Keep Both when asked. | The original result stays in place. The new result gets the offered name and the operation reports that it can be undone. |
+| AB6 | Open a text member in a folder of the archive with Enter, then Backspace. | Its lines show in the card with Contents and Copy excerpt; Backspace returns to its folder; nothing is written beside the archive. |
 
 ## Details columns (R-024, W-187, W-188)
 

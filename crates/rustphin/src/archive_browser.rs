@@ -35,8 +35,36 @@ pub struct Browser {
     selected: usize,
     marked: BTreeMap<usize, ArchiveMember>,
     extraction_error: Option<String>,
+    preview: Option<MemberText>,
     version: u64,
 }
+
+struct MemberText {
+    name: String,
+    cancelled: Arc<AtomicBool>,
+    outcome: Option<Result<crate::image_work::Text, LoadError>>,
+}
+
+impl Drop for MemberText {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+}
+
+const MEMBER_TEXT: crate::preview::TextSurface = crate::preview::TextSurface {
+    prefix: "archive-browser/member",
+    excerpt: |s| {
+        s.archive_browser
+            .as_ref()?
+            .preview
+            .as_ref()?
+            .outcome
+            .as_ref()?
+            .as_ref()
+            .ok()
+    },
+    blur_on_escape: false,
+};
 
 struct Listing {
     catalogue: Catalogue,
@@ -104,6 +132,7 @@ pub fn open(s: &mut Ui) {
         selected: 0,
         marked: BTreeMap::new(),
         extraction_error: None,
+        preview: None,
         version: 0,
     });
     let poster = s.poster();
@@ -206,8 +235,80 @@ fn extract(s: &mut Ui, tx: &mut Tx) {
 }
 
 fn up(browser: &mut Browser, tx: &mut Tx) {
+    if browser.preview.take().is_some() {
+        tx.focus_when_shown("archive-browser", false);
+        return;
+    }
     if let Some(parent) = browser.folder.parent().map(std::path::Path::to_path_buf) {
         browser.show(parent, tx);
+    }
+}
+
+fn text_member(browser: &Browser) -> Option<&Member> {
+    let member = browser.children().get(browser.selected)?;
+    if member.kind != MemberKind::File {
+        return None;
+    }
+    let name = member.path.file_name()?.as_encoded_bytes();
+    let is_text = match crate::types::get() {
+        Some(types) => {
+            let mime = types.mime(name, false);
+            rustphin_view::preview::kind(mime, false, types.is_text(mime))
+                == rustphin_view::preview::Kind::Text
+        }
+        None => name.ends_with(b".txt"),
+    };
+    is_text.then_some(member)
+}
+
+fn preview_text(s: &mut Ui, tx: &mut Tx) {
+    let poster = s.poster();
+    let Some(browser) = &mut s.archive_browser else {
+        return;
+    };
+    let Some(member) = text_member(browser) else {
+        return;
+    };
+    let Some(source) = browser
+        .listing()
+        .and_then(|listing| listing.catalogue.source())
+    else {
+        return;
+    };
+    let member = member.path.clone();
+    let name = member.file_name().map_or_else(String::new, |name| {
+        display_name(name.as_encoded_bytes()).into_owned()
+    });
+    let archive = browser.archive.clone();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    browser.preview = Some(MemberText {
+        name,
+        cancelled: cancelled.clone(),
+        outcome: None,
+    });
+    browser.version += 1;
+    tx.focus_when_shown("archive-browser", false);
+    let worker = std::thread::Builder::new()
+        .name("archive-member-text".to_owned())
+        .spawn(move || {
+            let outcome =
+                archive_browser::text_member(&archive, &member, source, &cancelled).map(Into::into);
+            poster.post(move |s| {
+                if let Some(preview) = s
+                    .archive_browser
+                    .as_mut()
+                    .and_then(|browser| browser.preview.as_mut())
+                    && Arc::ptr_eq(&preview.cancelled, &cancelled)
+                {
+                    preview.outcome = Some(outcome);
+                }
+            });
+        });
+    if let Err(error) = worker {
+        eprintln!("rustphin: could not start archive member preview: {error}");
+        if let Some(preview) = &mut browser.preview {
+            preview.outcome = Some(Err(LoadError::Unreadable));
+        }
     }
 }
 
@@ -224,6 +325,13 @@ fn key(s: &mut Ui, event: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(browser) = &mut s.archive_browser else {
         return false;
     };
+    if browser.preview.is_some() {
+        if event.key == Key::Backspace {
+            up(browser, tx);
+            return true;
+        }
+        return crate::preview::text_key(MEMBER_TEXT, event, tx);
+    }
     let last = browser.children().len().saturating_sub(1);
     let next = match &event.key {
         Key::Backspace => {
@@ -231,7 +339,11 @@ fn key(s: &mut Ui, event: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         Key::Enter => {
-            activate(browser, browser.selected, tx);
+            if text_member(browser).is_some() {
+                preview_text(s, tx);
+            } else {
+                activate(browser, browser.selected, tx);
+            }
             return true;
         }
         Key::Text(typed) if typed == " " && !event.mods.ctrl && !event.mods.alt => {
@@ -255,16 +367,31 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     let width = size::RENAME_DIALOG.min(window[0] - 2.0 * space::LG);
     let height = size::DIALOG.min(window[1] - 2.0 * space::LG);
     let at_root = browser.folder.as_os_str().is_empty();
-    let path = if at_root {
+    let path = if let Some(preview) = &browser.preview {
+        Cow::Borrowed(preview.name.as_str())
+    } else if at_root {
         Cow::Borrowed("Archive root")
     } else {
         display_name(browser.folder.as_os_str().as_encoded_bytes())
     };
-    let body = match &browser.outcome {
-        None => message(s, "Reading archive contents…"),
-        Some(Err(error)) => message(s, &error.to_string()),
-        Some(Ok(_)) if browser.children().is_empty() => message(s, "This folder is empty."),
-        Some(Ok(_)) => rows(s, browser),
+    let body = if let Some(preview) = &browser.preview {
+        match &preview.outcome {
+            None => message(s, "Reading member text…"),
+            Some(Err(error)) => message(s, &error.to_string()),
+            Some(Ok(_)) => col().grow(1.0).min_h(0.0).child(crate::preview::text_view(
+                s,
+                MEMBER_TEXT,
+                &preview.name,
+                browser.version,
+            )),
+        }
+    } else {
+        match &browser.outcome {
+            None => message(s, "Reading archive contents…"),
+            Some(Err(error)) => message(s, &error.to_string()),
+            Some(Ok(_)) if browser.children().is_empty() => message(s, "This folder is empty."),
+            Some(Ok(_)) => rows(s, browser),
+        }
     };
     let title = format!("Browse Archive — {}", browser.title);
     let mut content = col()
@@ -292,10 +419,18 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .child(widgets::dialog_button(
                     t,
                     "archive-browser/up",
-                    "Up",
-                    Some(&icons::ARROW_UP),
+                    if browser.preview.is_some() {
+                        "Contents"
+                    } else {
+                        "Up"
+                    },
+                    Some(if browser.preview.is_some() {
+                        &icons::ARROW_LEFT
+                    } else {
+                        &icons::ARROW_UP
+                    }),
                     Style::Plain,
-                    !at_root,
+                    !at_root || browser.preview.is_some(),
                     |s: &mut Ui, tx| {
                         if let Some(browser) = &mut s.archive_browser {
                             up(browser, tx);
@@ -329,7 +464,16 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     }
     let marked = browser.marked.len();
     let mut footer = row().gap(space::SM).center_y().justify_end();
-    if browser.listing().is_some() {
+    if browser.listing().is_some() && browser.preview.is_none() {
+        footer = footer.child(widgets::dialog_button(
+            t,
+            "archive-browser/preview-text",
+            "Preview Text",
+            Some(&icons::FILE_TEXT),
+            Style::Plain,
+            text_member(browser).is_some(),
+            preview_text,
+        ));
         let count = format!("{} selected", format::count(marked));
         footer = footer.child(
             el().grow(1.0)
