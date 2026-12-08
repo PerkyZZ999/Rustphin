@@ -1,5 +1,10 @@
 # Validation evidence
 
+### 2026-12-08 — Trial build of 25d4b3e installed
+
+- `rust-tc build` (locked release) of `25d4b3e` (W-242, W-243), sha256 `a370cf5a65f7224c9d14…`. The same binary ran in an isolated KWin session: F7 showed the Folders panel with Home and Music.
+- The maintainer's Rustphin was not running. The old binary (`741e47e07c1909e2…`) was backed up to `~/.local/bin/rustphin.pre-w243-backup` and the new one moved into place atomically at `~/.local/bin/rustphin`.
+
 ### 2026-12-08 — W-243 Places drawer
 
 - **Change:** `size::PLACES_DOCK_MIN` (640 px). Under it the window docks no side column; `Ui::places_drawer` holds the open drawer and the folder it opened on. F9, Ctrl+P and a toolbar button open it (`places::drawer`) under the toolbar over a scrim. Escape, a press on the scrim, another folder or a wider window closes it. Tab, the preview panel's room and the Folders panel's border use the visible side column.
