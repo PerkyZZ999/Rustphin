@@ -18,10 +18,7 @@ recommendations on 2026-12-08. Continue each in order through the local quality
 gate. Location completion, filename search, the shared scheduler, the Preview
 panel, first-page PDFs and video stills are in the completed list below.
 
-The maintainer also asked to update RUNE to the latest available `dev` head.
-W-235 is the next verified work item before continuing this list.
-
-1. Bounded archive-member preview and nested archives.
+1. W-236 — Bounded archive-member preview, then nested archives.
 2. Date and type grouping, then a direct Items column.
 3. Adaptive Places, then a lazy folder tree.
 4. Miller columns.
@@ -308,6 +305,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-086 — Compact view in columns, as Dolphin and the mockup: entries fill 240 px columns top to bottom and the view scrolls sideways; arrow keys follow the columns. Approved by the maintainer on 2026-11-09; done 2026-11-09 (see VALIDATION.md).
 
 ## Done (recent)
+- [x] W-235 — Advance RUNE and its workspace patches to upstream `dev` at `f22ab04c`. Headless listing, isolated KWin AB4–AB5 and the full quality gate passed. Check `dev` at the start of Rustphin work and advance the pin as a separate verified step.
 - [x] W-234 — Extract marked archive members and folders through the normal operation engine. AB4–AB5 passed with the native desktop folder picker in isolated KWin.
 - [x] W-233 — Add Browse Archive for one selected local archive. Build a bounded read-only catalogue and browse it with the keyboard or pointer. AB1–AB3 passed on isolated KWin.
 - [x] W-232 — Increase the text preview to 512 KiB or 8,192 lines. Select and copy text in either preview surface, or use Copy excerpt. TXT1–TXT3 passed in isolated KWin.

@@ -12,9 +12,9 @@ all-features = true
 [advisories]
 yanked = "deny"
 # Informational lifecycle notices, not vulnerability exceptions. Rustphin's
-# own D-Bus code is on zbus 6 since W-212; zbus 5 stays only through RUNE's
-# accessibility (AccessKit's AT-SPI bridge, `accesskit_unix`), whose crates
-# were merged into zbus 6. Re-check at each RUNE upgrade. (The notices the
+# own D-Bus code is on zbus 6 since W-212. RUNE's Linux desktop services and
+# its AccessKit AT-SPI bridge (`accesskit_unix`) still use zbus 5. The ignored
+# standalone crates were merged into zbus 6. Re-check at each RUNE upgrade. (The notices the
 # GPUI toolkit brought in went with it in W-114i.)
 ignore = [
     # Approved by the maintainer on 2026-10-18: upstream merged these

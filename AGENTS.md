@@ -129,7 +129,7 @@ Hard rules:
 
 ## Development workflow
 
-- Keep RUNE on its pinned revision (workspace `Cargo.toml`, with its patches); an upgrade is its own planned work item. Never change toolkit versions as a side effect of another task.
+- Check the upstream RUNE `dev` head when starting Rustphin work. Advance the toolkit and its workspace patches to the latest available commit in a separate planned work item. Keep the verified revision pinned in `Cargo.toml` and `Cargo.lock`.
 - Add dependencies sparingly and check the licence first.
 - `spikes/` is throwaway reference code from Discovery, outside the workspace. Port ideas from it; do not depend on it or extend it.
 - When unsure of a RUNE API, read its source under `~/.cargo/git/checkouts/rune-*/<revision>/crates/rune/src/`; RUNE_NOTES.md keeps what was learned.

@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-08 — W-235 RUNE f22ab04c
+
+- `git ls-remote` confirmed that [RUNE `dev`](https://github.com/anomalyco/rune/commit/f22ab04cad8ea08f2fd7641c376a8e48e7aa1989) resolved to `f22ab04cad8ea08f2fd7641c376a8e48e7aa1989`. Every RUNE Git package in the lockfile points to that revision. The toolkit's vendored Naga patch is active. The optional `sctk-adwaita` dependency dropped out because Rustphin uses its own window decorations. No application code changes were needed.
+- The locked debug build linked, rendered a headless listing PNG, and emitted a tree with the generated file's `listitem` label. AB4–AB5 passed again through isolated KWin and the GTK FileChooser portal. Both results contained the selected paths and file contents, the source archive hashes matched, and Keep Both published the second folder.
+- `rust-tc doctor` passed with 1,490 workspace tests passed and 3 skipped. The Linux graph still has zbus 5 through RUNE and AccessKit and zbus 6 for Rustphin's platform code. The existing reviewed advisory entries remain in place. No new policy exceptions were needed.
+
 ### 2026-12-08 — W-234 Extract selected archive members
 
 - Checkboxes or Space mark individual archive members and folder subtrees. Extract Selected To… uses the desktop folder picker. The engine verifies the archive version before staging and before publishing, checks member paths and stages the subset in a privately owned folder. It then uses the normal conflict and Undo handling.
