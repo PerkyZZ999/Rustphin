@@ -49,6 +49,8 @@ pub struct Ui {
     pub keyboard_in_places: bool,
     /// Whether the places panel is shown (F9).
     pub places_shown: bool,
+    /// The Folders panel, while it is shown (F7).
+    pub folders: Option<crate::folders::Folders>,
     /// Administrator operations finished, as the board counts them, last
     /// seen: KDE's helper cannot watch folders, so the panes re-read.
     admin_changes_seen: u64,
@@ -204,6 +206,7 @@ impl Ui {
             menu: None,
             keyboard_in_places: false,
             places_shown: true,
+            folders: None,
             clip_text: None,
             launched: Vec::new(),
             services_asked: 0,
@@ -575,6 +578,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     changed |= crate::search::follow(s, tx);
+    changed |= crate::folders::follow(s);
     let now = std::time::Instant::now();
     changed |= crate::preview::poll(s, now) | crate::preview_panel::poll(s, now);
     let resting = s.desktop.spring.due();
@@ -856,7 +860,14 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .children(s.places_shown.then(|| crate::places::view(s)))
+            .children((s.places_shown || s.folders.is_some()).then(|| {
+                rune::col()
+                    .w(s.places.width)
+                    .h_full()
+                    .min_h(0.0)
+                    .children(s.places_shown.then(|| crate::places::view(s)))
+                    .children(crate::folders::view(s))
+            }))
             .child(
                 rune::col()
                     .grow(1.0)
@@ -6585,5 +6596,102 @@ mod tests {
         rt.frame(1.0 / 60.0);
         press_key(&mut rt, Key::Enter);
         until(&mut rt, |s| s.pane().loaded_rows() == Some(0));
+    }
+
+    fn tree_items(rt: &Runtime<Ui>) -> Vec<rune::ElementInfo> {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.role == "treeitem" && !e.exiting)
+            .collect()
+    }
+
+    #[test]
+    fn f7_shows_a_folder_tree_that_follows_the_pane_and_opens_lazily() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(3));
+        let name = dir
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        // The tree alone in the side column, so its rows fit the test window.
+        key(&mut rt, Key::Function(9), Mods::default());
+        key(&mut rt, Key::Function(7), Mods::default());
+        // The folders above the pane's open; its own folder is read only
+        // when it opens.
+        until(&mut rt, |s| {
+            s.folders.as_ref().is_some_and(|folders| {
+                folders.tree.current() == Some(dir.path())
+                    && folders.tree.rows().iter().any(|row| row.name == name)
+            })
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let items = tree_items(&rt);
+        let here = items
+            .iter()
+            .find(|e| e.label.as_deref() == Some(name.as_str()))
+            .unwrap();
+        assert!(
+            !items
+                .iter()
+                .any(|e| e.label.as_deref() == Some("Documents"))
+        );
+        // Its chevron opens it without leaving the folder shown.
+        let [_, y, _, h] = here.rect;
+        let chevron = rt
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.role == "button"
+                    && e.label.as_deref() == Some("Expand")
+                    && e.rect[1] >= y
+                    && e.rect[1] < y + h
+            })
+            .unwrap()
+            .rect;
+        rt.pointer_down(chevron[0] + 2.0, chevron[1] + 2.0);
+        rt.pointer_up(chevron[0] + 2.0, chevron[1] + 2.0);
+        until(&mut rt, |s| {
+            s.folders
+                .as_ref()
+                .is_some_and(|folders| folders.tree.rows().iter().any(|row| row.name == "Pictures"))
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.pane().location().as_deref(), Some(dir.path()));
+        let labels: Vec<String> = tree_items(&rt)
+            .into_iter()
+            .filter_map(|e| e.label)
+            .collect();
+        let at = labels.iter().position(|label| *label == name).unwrap();
+        assert_eq!(
+            labels[at + 1..at + 3],
+            ["Documents", "Pictures"],
+            "files are left out"
+        );
+        // A row opens its folder in the pane, and the tree follows.
+        rt.wheel(100.0, 300.0, -200.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let documents = tree_items(&rt)
+            .into_iter()
+            .find(|e| e.label.as_deref() == Some("Documents"))
+            .unwrap()
+            .rect;
+        rt.pointer_down(documents[0] + documents[2] / 2.0, documents[1] + 4.0);
+        rt.pointer_up(documents[0] + documents[2] / 2.0, documents[1] + 4.0);
+        let target = dir.path().join("Documents");
+        until(&mut rt, |s| {
+            s.pane().location().as_deref() == Some(target.as_path())
+        });
+        until(&mut rt, |s| {
+            s.folders.as_ref().unwrap().tree.current() == Some(target.as_path())
+        });
+        key(&mut rt, Key::Function(7), Mods::default());
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.folders.is_none());
+        assert!(tree_items(&rt).is_empty());
     }
 }

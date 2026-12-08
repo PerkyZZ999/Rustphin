@@ -188,6 +188,7 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
             s.places_shown = !s.places_shown;
             s.keyboard_in_places = false;
         }
+        W::ToggleFolders => crate::folders::toggle(s),
         W::AddPlace => {
             if let Some(folder) = s.pane().location() {
                 let effects = s.places.panel.add_folder(folder, None);

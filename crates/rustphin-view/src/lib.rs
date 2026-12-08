@@ -12,6 +12,7 @@ pub mod commands;
 pub mod dialogs;
 pub mod drive_properties;
 pub mod filename_search;
+pub mod folder_tree;
 pub mod folder_views;
 pub mod format;
 pub mod groups;

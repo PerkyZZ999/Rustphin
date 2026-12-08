@@ -1423,6 +1423,18 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   never as characters, W-184), and "3 of 24". The entry's
   icon flies between its row and the head (`reflow`); the body cross-fades
   (`settle`).
+- **Folders panel** (W-242): off by default, as in Dolphin. F7 or the
+  command palette shows a tree of folders in the side column, below the
+  places panel, or alone when the places panel is hidden. The root is
+  "Home" for a folder in the home folder, else `/`. The tree opens the
+  folders above the active pane's folder and marks that folder with the
+  selection colours; it scrolls into view. A row is 28 px with a 16 px
+  indent for each level, a chevron, a folder icon (open when the row is
+  open) and the name in the body type. A click opens the folder in the
+  active pane; the chevron opens or closes the row without leaving the
+  folder shown. A folder is read only when it opens, off the UI thread, at
+  most 10,000 folders. Hidden folders show as the pane shows hidden
+  entries; a hidden folder on the way to the shown one always shows.
 - **Preview panel** (W-228, L-005): off by default. F11 or the command
   palette toggles one non-modal panel to the right of the active tab. The
   chrome header reads "Preview" and has a Close button. The content shows

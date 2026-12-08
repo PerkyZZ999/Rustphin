@@ -44,9 +44,51 @@ pub fn folders(
     Ok(matching.into_iter().collect())
 }
 
+/// The most folders the folder tree shows in one folder.
+pub const SUBFOLDER_LIMIT: usize = 10_000;
+
+/// The folders directly in `parent`, links to folders included, for the
+/// Folders panel (W-242): hidden ones too, in no order, at most
+/// [`SUBFOLDER_LIMIT`]. Call off the UI thread.
+pub fn subfolders(parent: &Path) -> std::io::Result<Vec<OsString>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(parent)? {
+        let Ok(entry) = entry else {
+            continue;
+        };
+        let name = entry.file_name();
+        // An entry can disappear during the scan. A broken link is not a folder.
+        if entry
+            .file_type()
+            .is_ok_and(|kind| kind.is_dir() || (kind.is_symlink() && entry.path().is_dir()))
+        {
+            found.push(name);
+            if found.len() == SUBFOLDER_LIMIT {
+                break;
+            }
+        }
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subfolders_are_the_folders_and_links_to_folders_hidden_ones_included() -> std::io::Result<()>
+    {
+        let root = tempfile::tempdir()?;
+        fs::create_dir(root.path().join("music"))?;
+        fs::create_dir(root.path().join(".config"))?;
+        fs::write(root.path().join("notes.txt"), b"file")?;
+        std::os::unix::fs::symlink("music", root.path().join("tunes"))?;
+        std::os::unix::fs::symlink("missing", root.path().join("broken"))?;
+        let mut names = subfolders(root.path())?;
+        names.sort();
+        assert_eq!(names, [".config", "music", "tunes"]);
+        Ok(())
+    }
 
     #[test]
     fn returns_the_first_seven_matching_folders_in_byte_order() -> std::io::Result<()> {

@@ -214,6 +214,8 @@ pub enum WindowCommand {
     OtherPane,
     /// Show or hide the places panel.
     ToggleSidebar,
+    /// Show or hide the Folders panel.
+    ToggleFolders,
     /// Add the shown folder to the places.
     AddPlace,
     /// Open the command palette.
@@ -1238,6 +1240,12 @@ pub const COMMANDS: &[Command] = &[
         keys: &[window("F9")],
     },
     Command {
+        id: "toggle-folders",
+        label: "Workspace: Show or hide folders",
+        action: Action::Window(WindowCommand::ToggleFolders),
+        keys: &[window("F7")],
+    },
+    Command {
         id: "add-place",
         label: "Places: Add current folder",
         action: Action::Window(WindowCommand::AddPlace),
@@ -1791,6 +1799,7 @@ mod tests {
             &["copy-to-other-view", "move-to-other-view"],
         ),
         ("Places panel shown", &["toggle-sidebar"]),
+        ("Folders panel shown", &["toggle-folders"]),
         ("Add folder to Places", &["add-place"]),
         ("Focus places panel", &["focus-places"]),
         ("Quit", &["quit"]),

@@ -1406,7 +1406,6 @@ impl Pane {
     }
 
     /// The ordering and filtering the pane asks for.
-    #[cfg(test)]
     pub fn options(&self) -> ViewOptions {
         self.options
     }

@@ -12,6 +12,7 @@ mod chrome;
 mod commands;
 mod desktop;
 mod drive_view;
+mod folders;
 mod graph;
 mod history;
 mod hub;

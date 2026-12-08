@@ -684,8 +684,8 @@ pub fn view(s: &Ui) -> El {
     }
     let panel = col()
         .key("places")
-        .w(side.width)
-        .h_full()
+        .w_full()
+        .grow(1.0)
         .min_h(0.0)
         .fill(t.chrome)
         .border_sides([0.0, 1.0, 0.0, 0.0], t.border)

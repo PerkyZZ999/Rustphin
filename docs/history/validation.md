@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-08 — W-242 Folders panel
+
+- **Change:** `rustphin_view::folder_tree::FolderTree` holds the open folders and their rows. `rustphin_platform::directory_completion::subfolders` reads one folder's folders (hidden ones included, at most 10,000). The `folders` module of `rustphin` reads each wanted folder on a worker thread, follows the active pane in `poll` and draws the tree as a virtual list below the places panel. F7 runs "Workspace: Show or hide folders".
+- **Tests:** three `folder_tree` tests (following opens and reads only the folders above; open, close and leaf rows; hidden folders on request or on the way to the current one), one platform test and one interface test (F7, the chevron opens a row without moving the pane, a click opens the folder and the tree follows, F7 hides it). With the chevron's handler removed, the interface test failed; with the hidden-path rule removed, the hidden-folder test failed. The interface test first found that the tree did not scroll to the current row: the list reveals a row only when its name changes, so the tree now names it once it shows.
+- **Seen (debug build, isolated KWin session, opaque):** FT1: Home, Docs, Music marked; the chevron showed Jazz and Rock with the pane still on Music; Rock opened and was marked; with F9 the tree filled the column; Ctrl+H added `.cache`, `.config`, `.hiddenfolder`, `.local` at once.
+- **Gate:** `rust-tc doctor` PASS, 1,506 tests.
+- **Not done:** the shown state is not saved across restarts; no keyboard navigation inside the tree; no drop on a tree row; no context menu.
+
 ### 2026-12-08 — Trial build of fe9b46e installed
 
 - `rust-tc build` (locked release) of `fe9b46e` (W-236 to W-241), sha256 `741e47e07c1909e2…`. The same binary ran in an isolated KWin session: the folder opened and Show in groups drew its headings.
