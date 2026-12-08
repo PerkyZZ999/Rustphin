@@ -827,6 +827,18 @@ Test archives are made in the isolated home (`zip`, `tar`, `7z`, `gzip`; an AES 
 | AR9 | Select two archives; Extract › Extract each into its own folder; Keep both for each clash | Two operations run side by side, each with its own question; both folders appear |
 | AR10 | In the trash, and acting as administrator | No Extract or Compress entries in the context menu. Run from the palette, they say "Archives cannot be extracted or made in the trash. Restore the files first." and "Archives cannot be extracted or made as administrator." (W-140) |
 
+## Browse Archive (W-233, L-011)
+
+Use generated fixtures in an isolated home. Give a ZIP a root member and a
+nested member whose parent has no explicit header. Make a second archive
+with an empty folder, and a damaged file with an archive suffix.
+
+| ID | Steps | Expected |
+|---|---|---|
+| AB1 | Select the ZIP. Open Browse Archive from the file menu. Use Enter and Backspace on the folder rows, then Escape. | Folders are first. The implicit folders open, the file names and sizes appear, and the original file selection survives closing the browser. |
+| AB2 | Open the second archive from the palette. Open the empty folder using the pointer and use Up to return. | The empty folder explains its state. Up returns to the browser root. |
+| AB3 | Open the damaged archive and close the error. Browse and dismiss a valid archive again. | The damaged archive shows an actionable error. No extracted files or changed archive bytes. |
+
 ## Details columns (R-024, W-187, W-188)
 
 | ID | Steps | Expect |

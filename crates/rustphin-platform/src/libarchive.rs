@@ -63,6 +63,10 @@ mod ffi {
     unsafe extern "C" {
         pub fn archive_read_new() -> *mut Archive;
         pub fn archive_read_support_filter_all(archive: *mut Archive) -> c_int;
+        pub fn archive_read_support_filter_bzip2(archive: *mut Archive) -> c_int;
+        pub fn archive_read_support_filter_gzip(archive: *mut Archive) -> c_int;
+        pub fn archive_read_support_filter_xz(archive: *mut Archive) -> c_int;
+        pub fn archive_read_support_filter_zstd(archive: *mut Archive) -> c_int;
         pub fn archive_read_support_format_7zip(archive: *mut Archive) -> c_int;
         pub fn archive_read_support_format_ar(archive: *mut Archive) -> c_int;
         pub fn archive_read_support_format_cab(archive: *mut Archive) -> c_int;
@@ -121,11 +125,31 @@ struct Reader<'s> {
 /// Bytes libarchive reads at a time.
 const BUFFER: usize = 256 * 1024;
 
+/// Browsing allows one detected built-in decoder. Extraction keeps its
+/// existing broader format support.
+#[derive(Clone, Copy)]
+enum Filters {
+    All,
+    Plain,
+    Bzip2,
+    Gzip,
+    Xz,
+    Zstd,
+}
+
 impl<'s> Reader<'s> {
     /// Opens `source` with every filter libarchive has and the archive
     /// formats, raw (a lone compressed file) last. Not mtree, which takes
     /// any text for a list of files, nor libarchive's other text formats.
     fn open(source: Box<dyn ReadSeek + 's>, password: Option<&str>) -> Result<Self, ReadError> {
+        Self::with_filters(source, password, Filters::All)
+    }
+
+    fn with_filters(
+        source: Box<dyn ReadSeek + 's>,
+        password: Option<&str>,
+        filters: Filters,
+    ) -> Result<Self, ReadError> {
         let client = Box::new(Client {
             source,
             buffer: vec![0; BUFFER],
@@ -149,12 +173,29 @@ impl<'s> Reader<'s> {
             // A password with a NUL byte cannot be the right one.
             Err(_) => return Err(ReadError::WrongPassword),
         };
+        // SAFETY: `a` is a new reader this function owns. Filter registration
+        // does not open the input or start any decoder.
+        let filter_status = unsafe {
+            match filters {
+                Filters::All => ffi::archive_read_support_filter_all(a),
+                Filters::Plain => ffi::OK,
+                Filters::Bzip2 => ffi::archive_read_support_filter_bzip2(a),
+                Filters::Gzip => ffi::archive_read_support_filter_gzip(a),
+                Filters::Xz => ffi::archive_read_support_filter_xz(a),
+                Filters::Zstd => ffi::archive_read_support_filter_zstd(a),
+            }
+        };
+        // An optional filter that returned WARN may require an external tool.
+        if !matches!(filters, Filters::All) && filter_status != ffi::OK {
+            return Err(ReadError::Damaged(
+                "built-in archive compression support is unavailable".to_owned(),
+            ));
+        }
         // SAFETY: `a` is a new reader this function owns. The callbacks
         // have libarchive's signatures, and the data they get is
         // `reader.client`, which stays valid until `drop` has freed the
         // reader. libarchive copies the passphrase.
         let status = unsafe {
-            ffi::archive_read_support_filter_all(a);
             ffi::archive_read_support_format_7zip(a);
             ffi::archive_read_support_format_ar(a);
             ffi::archive_read_support_format_cab(a);
@@ -464,6 +505,32 @@ pub fn read_entries(
 ) -> Result<(), ReadError> {
     let reader = Reader::open(source, password)?;
     stream_entries(&reader, None, name, password, visit)
+}
+
+/// Visits only headers and uses no external decoder or passphrase.
+pub(crate) fn browse(
+    name: &[u8],
+    head: &[u8],
+    source: Box<dyn ReadSeek + '_>,
+    mut visit: impl FnMut(Header, bool) -> io::Result<()>,
+) -> Result<(), ReadError> {
+    let filters = match head {
+        [0x1f, 0x8b, ..] => Filters::Gzip,
+        [b'B', b'Z', b'h', ..] => Filters::Bzip2,
+        [0xfd, b'7', b'z', b'X', b'Z', 0, ..] => Filters::Xz,
+        [0x28, 0xb5, 0x2f, 0xfd, ..] => Filters::Zstd,
+        _ => Filters::Plain,
+    };
+    let reader = Reader::with_filters(source, None, filters)?;
+    while let Some(entry) = reader.next(None)? {
+        let header = header_of(entry, name, reader.is_raw())?;
+        if header.kind != Kind::Directory || !matches!(header.name.as_slice(), b"." | b"./") {
+            // SAFETY: `entry` is still the reader's current entry.
+            let size_known = unsafe { ffi::archive_entry_size_is_set(entry.as_ptr()) } != 0;
+            visit(header, size_known)?;
+        }
+    }
+    Ok(())
 }
 
 /// Probes and reads `source` in a single libarchive open pass. Returns

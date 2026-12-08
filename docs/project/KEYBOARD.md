@@ -69,6 +69,7 @@ the current folder. Settings uses its own page search.
 | Resize the Preview panel | — | Left / Right on its focused divider | PP2 |
 | Page through text in the Preview panel | — | Page Up / Page Down with the preview text focused | PP3 |
 | Select or copy preview text | — | Ctrl+A / Ctrl+C with preview text focused | TXT1 |
+| Browse Archive | (external archive opener) | Choose Browse Archive from the file menu or command palette. In the browser, use Up / Down, Home / End, Enter to open a folder, Backspace to go up, and Esc to close | AB1 |
 | Quick preview | not offered | Space (while a name is being typed it goes to the name) | QP1 |
 | Show hidden files | Ctrl+H, Alt+. | Ctrl+H, Alt+. | — |
 | Filter by name | Ctrl+I, / | Ctrl+I (toggles), / | K17 |

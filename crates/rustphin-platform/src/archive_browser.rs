@@ -1,0 +1,347 @@
+//! Read-only catalogue of an archive's headers. A catalogue owns no open
+//! file or temporary extraction and retains paths as bytes.
+
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{self, Read, Seek, SeekFrom},
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+
+use rustphin_core::archive::{Header, Kind, ReadError, entry_path};
+
+use crate::{file_read::open_regular, libarchive};
+
+const MAX_ROWS: usize = 100_000;
+const MAX_PATH_BYTES: usize = 8 * 1024 * 1024;
+const MAX_DEPTH: usize = 64;
+const MAX_INPUT: u64 = 64 * 1024 * 1024;
+const SCAN_TIME: Duration = Duration::from_secs(5);
+
+static SCANNING: AtomicBool = AtomicBool::new(false);
+
+/// One visible row. The member number also identifies duplicate names.
+#[derive(Debug)]
+pub struct Member {
+    /// Stable row number within the catalogue, including implicit folders.
+    pub id: usize,
+    /// Validated relative path inside the archive.
+    pub path: PathBuf,
+    /// The kind from the header, or Directory for an implicit parent.
+    pub kind: MemberKind,
+    /// Declared unpacked size, for regular files only.
+    pub size: Option<u64>,
+}
+
+/// Displayable archive member types. Links and special files are inert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemberKind {
+    /// File with a data stream.
+    File,
+    /// Explicit or implicit folder.
+    Directory,
+    /// Symbolic link, without its destination.
+    Link,
+    /// Any other kind, including hard links and devices.
+    Special,
+}
+
+/// Immediate children of each folder, sorted with folders first.
+#[derive(Debug, Default)]
+pub struct Catalogue {
+    folders: BTreeMap<PathBuf, Vec<Member>>,
+    rows: usize,
+    path_bytes: usize,
+    omitted: usize,
+}
+
+impl Catalogue {
+    /// Members in a relative folder. An empty path names the root.
+    pub fn children(&self, folder: &Path) -> &[Member] {
+        self.folders.get(folder).map_or(&[], Vec::as_slice)
+    }
+
+    /// Total visible rows, including implicit folders.
+    pub fn row_count(&self) -> usize {
+        self.rows
+    }
+
+    /// Headers omitted because their names cannot be used as member paths.
+    pub fn omitted(&self) -> usize {
+        self.omitted
+    }
+
+    fn add(&mut self, header: Header, size_known: bool) -> io::Result<()> {
+        let Ok(path) = entry_path(&header.name) else {
+            self.omitted += 1;
+            return Ok(());
+        };
+        if path.components().count() > MAX_DEPTH {
+            return Err(io::Error::other(LoadError::Limit));
+        }
+        if header.kind == Kind::Directory {
+            return self.add_folder(&path);
+        }
+        if let Some(parent) = path.parent() {
+            self.add_folder(parent)?;
+        }
+        // Link destinations are never followed or kept in the catalogue.
+        let size = (header.kind == Kind::File && size_known).then_some(header.size);
+        let kind = match header.kind {
+            Kind::File => MemberKind::File,
+            Kind::Directory => MemberKind::Directory,
+            Kind::Link(_) => MemberKind::Link,
+            Kind::Special => MemberKind::Special,
+        };
+        self.push(path, kind, size)
+    }
+
+    fn add_folder(&mut self, path: &Path) -> io::Result<()> {
+        if path.as_os_str().is_empty() || self.folders.contains_key(path) {
+            return Ok(());
+        }
+        if let Some(parent) = path.parent() {
+            self.add_folder(parent)?;
+        }
+        self.push(path.to_owned(), MemberKind::Directory, None)?;
+        self.folders.insert(path.to_owned(), Vec::new());
+        Ok(())
+    }
+
+    fn push(&mut self, path: PathBuf, kind: MemberKind, size: Option<u64>) -> io::Result<()> {
+        self.path_bytes += path.as_os_str().len();
+        if self.rows == MAX_ROWS || self.path_bytes > MAX_PATH_BYTES {
+            return Err(io::Error::other(LoadError::Limit));
+        }
+        let id = self.rows;
+        self.rows += 1;
+        if let Some(parent) = path.parent() {
+            self.folders
+                .entry(parent.to_owned())
+                .or_default()
+                .push(Member {
+                    id,
+                    path,
+                    kind,
+                    size,
+                });
+        }
+        Ok(())
+    }
+}
+
+/// Why the archive's catalogue was unavailable.
+#[derive(Debug, thiserror::Error)]
+pub enum LoadError {
+    /// Another catalogue is being read in this process.
+    #[error("Another archive is still being read. Close this browser and try again.")]
+    Busy,
+    /// The window asked the worker to stop.
+    #[error("Reading the archive was cancelled.")]
+    Cancelled,
+    /// The archive exceeded the read or catalogue budget.
+    #[error("This archive is too large to browse. You can still try Extract from its file menu.")]
+    Limit,
+    /// The scan did not finish in its time budget.
+    #[error("Reading this archive took too long. You can still try Extract from its file menu.")]
+    TimedOut,
+    /// A password is required before the headers can be read.
+    #[error("This archive needs a password. Use Extract to enter it.")]
+    Encrypted,
+    /// Opening or reading failed, or the format is unsupported.
+    #[error("Could not read this archive. Check the file or try Extract from its file menu.")]
+    Unreadable,
+}
+
+/// Builds a bounded catalogue on the caller's worker thread. Reads only a
+/// regular archive, using one built-in reader and no external commands.
+pub fn load(path: &Path, cancelled: &AtomicBool) -> Result<Catalogue, LoadError> {
+    if SCANNING.swap(true, Ordering::AcqRel) {
+        return Err(LoadError::Busy);
+    }
+    let _slot = ScanSlot;
+    let mut input = BoundedInput {
+        file: open_regular(path).map_err(|_| LoadError::Unreadable)?,
+        cancelled,
+        deadline: Instant::now() + SCAN_TIME,
+        remaining: MAX_INPUT,
+    };
+    let mut head = [0; 6];
+    let header_len = input.read(&mut head).map_err(io_error)?;
+    input.rewind().map_err(io_error)?;
+
+    let mut catalogue = Catalogue::default();
+    let name = path.file_name().map_or(&[][..], OsStrExt::as_bytes);
+    let mut seen = 0;
+    let input_deadline = input.deadline;
+    libarchive::browse(
+        name,
+        &head[..header_len],
+        Box::new(&mut input),
+        |header, size_known| {
+            check_deadline(cancelled, input_deadline)?;
+            seen += 1;
+            if seen > MAX_ROWS {
+                return Err(io::Error::other(LoadError::Limit));
+            }
+            catalogue.add(header, size_known)
+        },
+    )
+    .map_err(|error| match error {
+        ReadError::Io(error) => io_error(error),
+        ReadError::NeedsPassword | ReadError::WrongPassword => LoadError::Encrypted,
+        ReadError::Damaged(_) => LoadError::Unreadable,
+    })?;
+    input.check().map_err(io_error)?;
+    for rows in catalogue.folders.values_mut() {
+        rows.sort_by(|a, b| {
+            (a.kind != MemberKind::Directory, a.path.file_name())
+                .cmp(&(b.kind != MemberKind::Directory, b.path.file_name()))
+        });
+    }
+    input.check().map_err(io_error)?;
+    Ok(catalogue)
+}
+
+struct ScanSlot;
+
+impl Drop for ScanSlot {
+    fn drop(&mut self) {
+        SCANNING.store(false, Ordering::Release);
+    }
+}
+
+fn io_error(error: io::Error) -> LoadError {
+    error
+        .downcast::<LoadError>()
+        .unwrap_or(LoadError::Unreadable)
+}
+
+fn check_deadline(cancelled: &AtomicBool, deadline: Instant) -> io::Result<()> {
+    if cancelled.load(Ordering::Relaxed) {
+        return Err(io::Error::other(LoadError::Cancelled));
+    }
+    if Instant::now() >= deadline {
+        return Err(io::Error::other(LoadError::TimedOut));
+    }
+    Ok(())
+}
+
+struct BoundedInput<'a> {
+    file: File,
+    cancelled: &'a AtomicBool,
+    deadline: Instant,
+    remaining: u64,
+}
+
+impl BoundedInput<'_> {
+    fn check(&self) -> io::Result<()> {
+        check_deadline(self.cancelled, self.deadline)?;
+        if self.remaining == 0 {
+            return Err(io::Error::other(LoadError::Limit));
+        }
+        Ok(())
+    }
+}
+
+impl Read for BoundedInput<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.check()?;
+        let len = (buffer.len() as u64).min(self.remaining) as usize;
+        let read = self.file.read(&mut buffer[..len])?;
+        self.remaining -= read as u64;
+        Ok(read)
+    }
+}
+
+impl Seek for BoundedInput<'_> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.check()?;
+        self.file.seek(position)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::{io::Cursor, ops::ControlFlow};
+
+    use rustphin_core::archive::{Format, Level, Source, write_archive};
+
+    use super::*;
+
+    #[test]
+    fn archive_browser_reads_a_compressed_catalogue_and_synthesizes_byte_named_parents() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("catalogue.tar.gz");
+        let contents = b"sample";
+        let entries = [b"top/fo\xfflder/readme".as_slice(), b"plain"];
+        let entries: Vec<Source> = entries
+            .iter()
+            .map(|name| Source {
+                path: PathBuf::new(),
+                name: name.to_vec(),
+                kind: Kind::File,
+                mode: 0o644,
+                modified: 0,
+                size: contents.len() as u64,
+            })
+            .collect();
+        write_archive(
+            Format::TarGz,
+            Level::Normal,
+            &mut File::create(&path).unwrap(),
+            &entries,
+            &|_| Ok(Box::new(Cursor::new(contents))),
+            &mut |_| ControlFlow::Continue(()),
+            &mut |_, why| panic!("fixture member omitted: {why}"),
+        )
+        .unwrap();
+
+        let catalogue = load(&path, &AtomicBool::new(false)).unwrap();
+        let root = catalogue.children(Path::new(""));
+        assert_eq!(root[0].path, Path::new("top"));
+        assert_eq!(root[0].kind, MemberKind::Directory);
+        assert_eq!(root[1].path, Path::new("plain"));
+        let nested = &catalogue.children(Path::new("top"))[0];
+        assert_eq!(nested.path.as_os_str().as_bytes(), b"top/fo\xfflder");
+        let member = &catalogue.children(&nested.path)[0];
+        assert_eq!(member.path.file_name().unwrap(), "readme");
+        assert_eq!(member.size, Some(contents.len() as u64));
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn archive_browser_omits_names_that_cannot_be_used_as_relative_paths() {
+        let mut catalogue = Catalogue::default();
+        for name in [b"../outside".as_slice(), b"/absolute"] {
+            catalogue
+                .add(
+                    Header {
+                        name: name.to_vec(),
+                        kind: Kind::File,
+                        size: 0,
+                        mode: None,
+                        modified: None,
+                    },
+                    true,
+                )
+                .unwrap();
+        }
+        assert_eq!(catalogue.omitted(), 2);
+        assert!(catalogue.children(Path::new("")).is_empty());
+    }
+
+    #[test]
+    fn archive_browser_honors_cancellation_before_reading_the_first_header() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), b"unreadable archive").unwrap();
+        assert!(matches!(
+            load(file.path(), &AtomicBool::new(true)),
+            Err(LoadError::Cancelled)
+        ));
+    }
+}

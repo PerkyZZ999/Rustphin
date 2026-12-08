@@ -6,6 +6,7 @@
 
 mod admin;
 mod app;
+mod archive_browser;
 mod chooser;
 mod chrome;
 mod commands;

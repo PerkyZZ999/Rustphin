@@ -53,6 +53,11 @@ ends; both are open (W-176). The tool's own handling
 of `..` and links while it unpacks into the private cache folder is trusted
 until Rustphin reads the result back, which it checks.
 
+Browse Archive (W-233) reads one selected local archive through built-in
+libarchive readers. Its catalogue of relative member names and sizes lives
+in memory until the browser closes. Browsing creates no extraction folder,
+runs no external decoder and asks for no archive password.
+
 Rustphin asks kio-fuse to mount an address typed in the location bar or a
 network bookmark (`org.kde.KIOFuse.VFS.mountUrl` on the session bus,
 W-080). kio-fuse and its KIO worker make the connection and show any

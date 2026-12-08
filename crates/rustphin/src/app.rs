@@ -95,6 +95,8 @@ pub struct Ui {
     pub place_icon: Option<crate::place_icon_view::Open>,
     /// Batch rename or Compress to…, while one is open.
     pub dialogs: crate::op_dialogs::Dialogs,
+    /// Read-only archive browser for the selected file.
+    pub archive_browser: Option<crate::archive_browser::Browser>,
     /// A drive's Properties, while they are open.
     pub drive: Option<rustphin_view::drive_properties::DriveSheet>,
     /// Where the toolbar's New button is, for its menu.
@@ -228,6 +230,7 @@ impl Ui {
             owner: None,
             drive: None,
             dialogs: crate::op_dialogs::Dialogs::default(),
+            archive_browser: None,
             launching: None,
             launch_queue: std::collections::VecDeque::new(),
             chooser: None,
@@ -719,6 +722,7 @@ pub(crate) fn dialog_open(s: &Ui) -> bool {
         || s.chooser.is_some()
         || s.place_icon.is_some()
         || s.dialogs.open.is_some()
+        || s.archive_browser.is_some()
         || s.drive.is_some()
         || crate::ops_view::asking(s)
 }
@@ -893,6 +897,9 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         window = window.child(dialog);
     }
     if let Some(dialog) = crate::op_dialogs::view(s, size) {
+        window = window.child(dialog);
+    }
+    if let Some(dialog) = crate::archive_browser::view(s, size) {
         window = window.child(dialog);
     }
     if let Some(dialog) = crate::place_icon_view::view(s, size) {
@@ -5761,6 +5768,43 @@ mod tests {
             .unwrap();
         writer.finish().unwrap();
         bytes
+    }
+
+    #[test]
+    fn archive_browser_mounts_the_virtual_rows_and_opens_a_folder_by_keyboard() {
+        use rustphin_core::archive::{Format, Kind, Level, Source, write_archive};
+        use rustphin_view::commands::{Action, PaneCommand};
+
+        let mut zip = std::io::Cursor::new(Vec::new());
+        write_archive(
+            Format::Zip,
+            Level::Normal,
+            &mut zip,
+            &[Source {
+                path: PathBuf::new(),
+                name: b"documents/readme.txt".to_vec(),
+                kind: Kind::File,
+                mode: 0o644,
+                modified: 0,
+                size: 0,
+            }],
+            &|_| Ok(Box::new(std::io::empty())),
+            &mut |_| std::ops::ControlFlow::Continue(()),
+            &mut |_, why| panic!("fixture member omitted: {why}"),
+        )
+        .unwrap();
+        let (_dir, mut rt) = preview_window(&[("sample.zip", zip.get_ref())], (900.0, 600.0));
+        select_named(&mut rt, "sample.zip");
+        rt.update(|s, tx| {
+            crate::commands::run(s, Action::Pane(PaneCommand::BrowseArchive), tx);
+        });
+        until_said(&mut rt, "documents");
+        assert!(!words_shown(&rt).iter().any(|words| words == "readme.txt"));
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        until_said(&mut rt, "readme.txt");
     }
 
     #[test]

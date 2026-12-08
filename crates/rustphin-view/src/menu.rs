@@ -112,6 +112,8 @@ pub enum MenuCommand {
     Properties,
     /// The Properties of the folder shown (empty space), whatever is selected.
     FolderProperties,
+    /// Browse the contents of one archive.
+    BrowseArchive,
     /// Extract the selected archives (W-111).
     Extract(ExtractHow),
     /// Compress the selection into a new archive (W-111).
@@ -237,6 +239,7 @@ impl MenuCommand {
             Self::Properties => P::Properties,
             Self::NewFolder => P::NewFolder,
             Self::NewFile => P::NewFile,
+            Self::BrowseArchive => P::BrowseArchive,
             Self::Extract(how) => P::Extract(*how),
             Self::Compress(how) => P::Compress(*how),
             Self::Restore => P::RestoreTrash,
@@ -289,6 +292,7 @@ impl MenuCommand {
             Self::MoveToTrash | Self::EmptyTrash | Self::OpenTrash(_) => I::Trash,
             Self::Delete => I::CircleX,
             Self::Properties | Self::FolderProperties => I::Info,
+            Self::BrowseArchive => I::Archive,
             Self::Extract(ExtractHow::Here) => I::PackageOpen,
             Self::Extract(ExtractHow::NewFolder) => I::FolderArchive,
             Self::Extract(ExtractHow::AndTrash) => I::ArchiveX,
@@ -529,6 +533,8 @@ pub struct MenuFacts {
     pub types_ready: bool,
     /// Every selected entry is an archive something can open (W-111).
     pub all_archives: bool,
+    /// The current folder belongs to a kio-fuse remote mount.
+    pub remote: bool,
     /// The folder "Extract into" makes, when one archive is selected.
     pub extract_folder: Option<String>,
     /// The files Compress's two quick entries make, ZIP then TAR.GZ.
@@ -665,6 +671,9 @@ fn archive_menus(facts: &MenuFacts) -> Vec<MenuEntry> {
     let mut menus = Vec::new();
     if facts.all_archives {
         let several = facts.count > 1;
+        if !several && !facts.remote {
+            menus.push(item("Browse Archive", MenuCommand::BrowseArchive, true));
+        }
         let into = match &facts.extract_folder {
             Some(folder) if !several => format!("Extract into \u{201c}{folder}/\u{201d}"),
             _ => "Extract each into its own folder".to_owned(),
@@ -1026,6 +1035,7 @@ pub(crate) mod tests {
             }],
             types_ready: true,
             all_archives: false,
+            remote: false,
             extract_folder: None,
             compress_names: ["notes.zip".into(), "notes.tar.gz".into()],
             services: Default::default(),

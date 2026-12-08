@@ -5,15 +5,18 @@
 
 use std::{
     fs,
-    io::{self, Cursor, Read as _},
-    os::unix::{ffi::OsStrExt as _, fs::OpenOptionsExt as _},
+    io::{Cursor, Read as _},
+    os::unix::ffi::OsStrExt as _,
     path::{Path, PathBuf},
     process::Stdio,
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
-use crate::thumbnails::{self, ThumbError, ThumbSize, ThumbnailCache};
+use crate::{
+    file_read::open_regular,
+    thumbnails::{self, ThumbError, ThumbSize, ThumbnailCache},
+};
 
 /// How much of a text is shown.
 pub const TEXT_BYTES: usize = 512 * 1024;
@@ -388,17 +391,6 @@ pub fn text(file: &Path) -> std::io::Result<Text> {
         lines: shown,
         cut: cut || lines.next().is_some(),
     })
-}
-
-fn open_regular(file: &Path) -> io::Result<fs::File> {
-    let opened = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(file)?;
-    if !opened.metadata()?.is_file() {
-        return Err(std::io::Error::other("it is not a regular file"));
-    }
-    Ok(opened)
 }
 
 /// A line fit to draw: tabs as spaces, other controls replaced, cut at

@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-08 — W-233 Browse Archive
+
+- The file context menu and command palette open a read-only catalogue for one local archive. The worker is cancellable and limits input and catalogue size. Rows are virtual, folders can be implied by member paths, and the catalogue neither starts an external reader nor extracts members.
+- AB1–AB3 passed with a locked debug build, KWin-MCP EIS input and screenshot verification in an isolated KWin home and D-Bus. The 502-member ZIP scrolled to its last row and opened two implicit folders by keyboard. The palette opened an empty folder archive and a damaged ZIP, and the browser recovered on the next valid ZIP. All fixture file hashes and directory contents matched before and after. AT-SPI did not register the debug window during this replay.
+- Tests cover compressed byte-named folders, unusable member paths, cancellation, and mounting and navigating the browser. Each new test failed when its behavior was deliberately broken. `rust-tc doctor` passed with 1,486 workspace tests passed and 3 skipped. DESIGN.md lint reported zero errors and the five baseline warnings. `rust-tc miri` stopped before tests because the default Miri nightly is Rust 1.97 and the workspace requires 1.100. The native checks exercised libarchive.
+
 ### 2026-12-08 — W-232 Select and copy preview text
 
 - Both preview surfaces show up to 512 KiB or 8,192 lines. Text selection and Copy excerpt copy the displayed text without line numbers. The existing per-line limit still applies.

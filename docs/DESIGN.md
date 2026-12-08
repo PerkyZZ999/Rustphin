@@ -1769,6 +1769,12 @@ action's icon, name, where it comes from in small muted text, and a switch.
 The optional Preview panel (W-228) shares the quick preview's read and
 body rendering. It keeps its width and enabled setting across restarts.
 
+Browse Archive (W-233) uses a solid modal card with an archive heading, the
+current member folder, an Up button and a Close button. Its virtual list
+shows folders first with a folder icon, names, and declared file sizes when
+known. The keyboard cursor uses the file selection colours and bar. Reading,
+empty folders, and unavailable catalogues each have a message in the body.
+
 The quick preview (S16) is built as "Quick preview" above says. Mockup 42's
 footer names only ← and →; the build names ↑ and ↓ too (D-044), all four as
 `arrow-*` icons, and batch rename's arrow before a new name is `arrow-right`

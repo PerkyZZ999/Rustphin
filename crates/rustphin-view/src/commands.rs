@@ -91,6 +91,8 @@ pub enum PaneCommand {
     CopyLocation,
     /// Copy the selection beside itself (D-021).
     Duplicate,
+    /// Browse the selected archive's members.
+    BrowseArchive,
     /// Extract the selected archives.
     Extract(ExtractHow),
     /// Compress the selection.
@@ -784,6 +786,12 @@ pub const COMMANDS: &[Command] = &[
         label: "Files: Duplicate here",
         action: Action::Pane(PaneCommand::Duplicate),
         keys: &[list("Ctrl+D")],
+    },
+    Command {
+        id: "browse-archive",
+        label: "Files: Browse Archive",
+        action: Action::Pane(PaneCommand::BrowseArchive),
+        keys: &[],
     },
     Command {
         id: "extract-here",
@@ -1676,6 +1684,7 @@ mod tests {
             applications: Vec::new(),
             types_ready: true,
             all_archives: false,
+            remote: false,
             extract_folder: None,
             compress_names: ["a.zip".to_owned(), "a.tar.gz".to_owned()],
             services: Default::default(),

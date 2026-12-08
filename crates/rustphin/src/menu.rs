@@ -337,6 +337,8 @@ fn facts(s: &Ui, pane: At, on_selection: bool) -> MenuFacts {
         applications,
         types_ready: types.is_some(),
         all_archives,
+        remote: snapshot
+            .is_some_and(|snapshot| crate::remote::address_of(snapshot.path()).is_some()),
         extract_folder,
         compress_names,
         services: Default::default(),

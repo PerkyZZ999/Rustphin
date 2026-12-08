@@ -154,6 +154,19 @@ the depth-first walk. The window receives batches capped at 1,000 matches
 per query, rejects old generations and keeps navigation and selection in the
 regular pane while search displays its own results.
 
+### Archive catalogue (W-233)
+
+`rustphin-platform::archive_browser` hands a seekable, read-only regular file
+to libarchive on a worker. Browsing registers built-in readers only and
+doesn't call the extraction fallback. One scan runs per process. Input reads,
+names and generated folder rows have separate budgets (64 MiB input,
+8 MiB of member paths, 100,000 headers or rows and 64 levels). The worker
+checks for cancellation and the five-second deadline on input callbacks and
+between headers. The catalogue uses the core's relative entry path rule,
+omits unusable names, and never follows an archive member link. The window
+discards replies for closed or replaced browsers and renders virtual rows of
+only the current member folder.
+
 ## Trust & boundaries
 
 - **Authn/z:** none of its own. Rustphin runs with the user's permissions and never elevates itself.

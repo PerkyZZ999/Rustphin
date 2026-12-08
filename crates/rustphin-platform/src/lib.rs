@@ -6,6 +6,7 @@
 
 pub mod admin;
 pub mod apps;
+pub mod archive_browser;
 pub mod archive_tool;
 pub mod autostart;
 mod bus;
@@ -15,6 +16,7 @@ pub mod config;
 pub mod devices;
 pub mod directory_completion;
 pub mod file_manager;
+mod file_read;
 pub mod filename_search;
 pub mod icons;
 pub mod instance;
