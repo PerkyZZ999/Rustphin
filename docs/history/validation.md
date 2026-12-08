@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-08 — W-243 Places drawer
+
+- **Change:** `size::PLACES_DOCK_MIN` (640 px). Under it the window docks no side column; `Ui::places_drawer` holds the open drawer and the folder it opened on. F9, Ctrl+P and a toolbar button open it (`places::drawer`) under the toolbar over a scrim. Escape, a press on the scrim, another folder or a wider window closes it. Tab, the preview panel's room and the Folders panel's border use the visible side column.
+- **Tests:** one interface test in a 560 px window (no docked panel; F9 opens with the keyboard in it; Escape, the scrim and another folder close it; `places_shown` stays). With the scrim's close removed, and with the close on another folder removed, the test failed.
+- **Seen (debug build, isolated KWin session, opaque):** PD1: at 560 px no docked panel and a Places button; the drawer opened with the button filled; Escape closed it; maximised, the docked panel returned without the button.
+- **Gate:** `rust-tc doctor` PASS, 1,507 tests.
+- **Not done:** a drop on a place in the open drawer was not replayed; the drawer does not slide in.
+
 ### 2026-12-08 — W-242 Folders panel
 
 - **Change:** `rustphin_view::folder_tree::FolderTree` holds the open folders and their rows. `rustphin_platform::directory_completion::subfolders` reads one folder's folders (hidden ones included, at most 10,000). The `folders` module of `rustphin` reads each wanted folder on a worker thread, follows the active pane in `poll` and draws the tree as a virtual list below the places panel. F7 runs "Workspace: Show or hide folders".

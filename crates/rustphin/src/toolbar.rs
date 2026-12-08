@@ -145,6 +145,27 @@ pub fn view(s: &Ui, width: f32) -> El {
         .role("toolbar")
         .label("Toolbar");
     let mut parts: Vec<El> = Vec::new();
+    // A narrow window keeps its places in a drawer, behind this button.
+    if width < size::PLACES_DOCK_MIN {
+        parts.push(
+            el().key("toolbar/places-drawer")
+                .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
+                .center()
+                .radius(size::RADIUS)
+                .role("button")
+                .label("Places")
+                .help("Places (F9)")
+                .focusable(true)
+                .hover(t.hover)
+                .fill(if s.places_drawer.is_some() {
+                    t.selection
+                } else {
+                    Color::TRANSPARENT
+                })
+                .on_press(|s: &mut Ui| s.toggle_drawer())
+                .child(icon(&icons::PANEL_LEFT, size::ICON).color(t.text_muted)),
+        );
+    }
     // A separator only stands between two items shown.
     let mut pending_separator = false;
     for (item, _words) in &toolbar.items {

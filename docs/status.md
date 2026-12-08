@@ -37,7 +37,7 @@ The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole 
 
 1. Done: nested archives (W-239).
 2. Groups in Details (W-240) and the Items column (W-241) done. Groups in Icons remain.
-3. Lazy folder tree done (W-242). The places drawer for narrow windows remains.
+3. Done: the Folders panel (W-242) and the places drawer (W-243).
 4. Miller columns as a fourth view.
 5. Reports of completed operations, then checked redo. Study pause and resume for local copy and move.
 6. Disk Usage for a local folder, then a treemap.

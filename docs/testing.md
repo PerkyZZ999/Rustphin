@@ -911,6 +911,14 @@ preview is the one that can stall.
 | QP4 | With the accessibility bus on: open, read the tree, press Tab | A focused dialog "Preview of <name>"; Open with and Close are named buttons and Tab reaches them; the footer's keys have a name |
 | QP5 | Open two windows on the same isolated picture folder. In one, use Space and move to the next photo while thumbnails are loading. Close the card, switch among Details, Icons and Compact, edit a visible photo and reload, then preview it in both windows | The selected photo opens and follows the arrow. The views show the new thumbnail and both Space cards show the new picture and dimensions. Dismissed or superseded reads do not change the card. |
 
+## Places drawer (W-243)
+
+Use an isolated home whose `~/.local/state/rustphin/window.toml` holds `width = 560` and `height = 600`.
+
+| ID | Action | Expectation |
+|---|---|---|
+| PD1 | Start Rustphin. Click the Places button at the start of the toolbar. Press Escape. Maximise the window. | No docked panel at 560 px. The drawer opens over a scrim with the button filled, and Escape closes it. The maximised window docks the places panel again and shows no Places button. |
+
 ## Folders panel (W-242)
 
 Use an isolated home with `Music/Rock`, `Music/Jazz`, `Docs/Work`, `.hiddenfolder` and a file in `Music`.

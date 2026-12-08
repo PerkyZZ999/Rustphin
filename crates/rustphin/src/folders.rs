@@ -107,7 +107,7 @@ pub fn view(s: &Ui) -> Option<El> {
         // The folder shown scrolls into view, as in Dolphin.
         .reveal_selected(true)
         .virtual_selected_row(current);
-    let top = if s.places_shown { 1.0 } else { 0.0 };
+    let top = if s.places_visible() { 1.0 } else { 0.0 };
     let panel = col()
         .key("folders")
         .w_full()

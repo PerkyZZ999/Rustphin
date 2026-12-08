@@ -106,7 +106,7 @@ the current folder. Settings uses its own page search.
 | Split view | F3 | F3 | D1, K9, K10 |
 | Focus other view | Ctrl+F3 | Ctrl+F3 (toggles the two views), Tab (also visits the places panel) | Tab: K10. Ctrl+F3 is taken by KWin's default desktop switch, so it never reaches Dolphin or Rustphin on a default Plasma desktop |
 | Copy / move to other view | Shift+F5 / Shift+F6 | Shift+F5 / Shift+F6 | K10 |
-| Places panel shown | F9 | F9 | — |
+| Places panel shown | F9 | F9 (in a window under 640 px: opens or closes the places drawer) | PD1 |
 | Folders panel shown | F7 | F7 | FT1 |
 | Add folder to Places | (none) | Ctrl+Shift+D (Ctrl+D until D-021), button, drag | K2, K18 |
 | Focus places panel | Ctrl+P | Ctrl+P | K9 |

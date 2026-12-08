@@ -305,6 +305,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-086 — Compact view in columns, as Dolphin and the mockup: entries fill 240 px columns top to bottom and the view scrolls sideways; arrow keys follow the columns. Approved by the maintainer on 2026-11-09; done 2026-11-09 (see VALIDATION.md).
 
 ## Done (recent)
+- [x] W-243 — Places drawer: a window under 640 px opens the places and Folders panels as a drawer from a toolbar button, F9 or Ctrl+P; the docked choice stays. PD1 passed on isolated KWin (2026-12-08).
 - [x] W-242 — Folders panel on F7, as in Dolphin: a lazily read tree of folders under Home or `/` that follows the active pane, below the places panel. FT1 passed on isolated KWin (2026-12-08).
 - [x] W-241 — Items column: the entries directly inside each folder, from the folder count (`FolderTotal::direct`); its heading does not sort. DC4 passed on isolated KWin (2026-12-08).
 - [x] W-240 — Show in groups in the Details view: a sticky heading above each group of the sort key (dates, first letter, size ranges, extension, folders), saved with the view. GR1 and GR2 passed on isolated KWin (2026-12-08). Groups in Icons and the Items column are next.

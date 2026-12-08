@@ -708,6 +708,36 @@ pub fn view(s: &Ui) -> El {
     rune_kit::ScrollBar::scroll_bar_styled(panel, crate::widgets::scroll_bar(t))
 }
 
+/// The places panel and the Folders panel as a drawer over a narrow
+/// window, below the toolbar, `height` high: a press beside it closes it.
+pub fn drawer(s: &Ui, top: f32, height: f32) -> El {
+    let t = &s.theme;
+    row()
+        .key("places-drawer")
+        .absolute(0.0, top)
+        .w_full()
+        .h(height)
+        .fill(t.scrim)
+        .transition(crate::motion::scrim())
+        .on_press(|s: &mut Ui| {
+            s.places_drawer = None;
+            s.keyboard_in_places = false;
+        })
+        .child(
+            col()
+                .w(s.places.width)
+                .h_full()
+                .min_h(0.0)
+                .fill(t.chrome)
+                .role("dialog")
+                .label("Places")
+                // A press on the drawer stays in it.
+                .on_press(|_: &mut Ui| {})
+                .child(view(s))
+                .children(crate::folders::view(s)),
+        )
+}
+
 /// One row: a place, a volume, a heading or a separator.
 fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
     let t = &s.theme;

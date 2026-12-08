@@ -95,11 +95,7 @@ pub fn toggle(s: &mut Ui, tx: &mut Tx) {
 }
 
 fn available(s: &Ui, window: f32) -> f32 {
-    let places = if s.places_shown || s.folders.is_some() {
-        s.places.width
-    } else {
-        0.0
-    };
+    let places = if s.side_docked() { s.places.width } else { 0.0 };
     let files = if s.tabs.workspace().active().is_split() {
         size::PREVIEW_SPLIT_VIEW
     } else {

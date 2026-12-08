@@ -49,6 +49,9 @@ pub struct Ui {
     pub keyboard_in_places: bool,
     /// Whether the places panel is shown (F9).
     pub places_shown: bool,
+    /// The places drawer of a narrow window is open, over the folder it
+    /// opened on; `places_shown` keeps the docked choice (W-243).
+    pub places_drawer: Option<Option<PathBuf>>,
     /// The Folders panel, while it is shown (F7).
     pub folders: Option<crate::folders::Folders>,
     /// Administrator operations finished, as the board counts them, last
@@ -206,6 +209,7 @@ impl Ui {
             menu: None,
             keyboard_in_places: false,
             places_shown: true,
+            places_drawer: None,
             folders: None,
             clip_text: None,
             launched: Vec::new(),
@@ -245,6 +249,38 @@ impl Ui {
         };
         ui.follow_desktop();
         ui
+    }
+
+    /// The window is too narrow to dock the places panel: it opens as a
+    /// drawer.
+    pub fn narrow(&self) -> bool {
+        self.size_seen
+            .get()
+            .is_some_and(|[width, _]| width < size::PLACES_DOCK_MIN)
+    }
+
+    /// Whether the places panel shows: docked, or as the open drawer.
+    pub fn places_visible(&self) -> bool {
+        if self.narrow() {
+            self.places_drawer.is_some()
+        } else {
+            self.places_shown
+        }
+    }
+
+    /// The side column is docked beside the tabs.
+    pub fn side_docked(&self) -> bool {
+        !self.narrow() && (self.places_shown || self.folders.is_some())
+    }
+
+    /// Opens or closes the places drawer; opening gives it the keyboard.
+    pub fn toggle_drawer(&mut self) {
+        if self.places_drawer.take().is_some() {
+            self.keyboard_in_places = false;
+        } else {
+            self.places_drawer = Some(self.pane().location());
+            crate::places::take_keyboard(self);
+        }
     }
 
     /// The pane that has the keyboard.
@@ -579,6 +615,14 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     }
     changed |= crate::search::follow(s, tx);
     changed |= crate::folders::follow(s);
+    // The drawer closes once a place opened or the window grew.
+    if let Some(from) = &s.places_drawer
+        && (!s.narrow() || s.pane().location() != *from)
+    {
+        s.places_drawer = None;
+        s.keyboard_in_places = false;
+        changed = true;
+    }
     let now = std::time::Instant::now();
     changed |= crate::preview::poll(s, now) | crate::preview_panel::poll(s, now);
     let resting = s.desktop.spring.due();
@@ -666,7 +710,7 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let typing = tx.focused().is_some_and(is_field);
     let focus = if typing || s.location.editing.is_some() || crate::search::active(s) {
         Focus::Field
-    } else if s.keyboard_in_places && s.places_shown {
+    } else if s.keyboard_in_places && s.places_visible() {
         Focus::Places
     } else {
         Focus::List
@@ -687,6 +731,7 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             Key::Escape => {
                 s.keyboard_in_places = false;
+                s.places_drawer = None;
                 return true;
             }
             _ => {}
@@ -860,7 +905,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .children((s.places_shown || s.folders.is_some()).then(|| {
+            .children(s.side_docked().then(|| {
                 rune::col()
                     .w(s.places.width)
                     .h_full()
@@ -893,6 +938,10 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
             crate::toolbar::suggestions(s, cx.layout(crate::toolbar::LOCATION))
     {
         window = window.child(suggestions);
+    }
+    if s.narrow() && s.places_drawer.is_some() {
+        let top = cx.layout("toolbar").map_or(0.0, |[_, y, _, h]| y + h);
+        window = window.child(crate::places::drawer(s, top, height - top));
     }
     // The palette floats over everything else.
     let window_width = cx.layout_size("toolbar").map_or(f32::MAX, |[w, _]| w);
@@ -6693,5 +6742,48 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.folders.is_none());
         assert!(tree_items(&rt).is_empty());
+    }
+
+    #[test]
+    fn a_narrow_window_opens_its_places_as_a_drawer_and_keeps_the_docked_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("Documents")).unwrap();
+        let ui = Ui::with_store(dir.path().to_owned(), Store::new(Loaded::default()));
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = Runtime::new(ui, view, (560.0, 600.0), env);
+        rt.update(|s, _| setup(s, std::sync::Arc::new(|| {})));
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(1));
+        let shown = |rt: &Runtime<Ui>, key: &str| {
+            rt.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+        };
+        assert!(!shown(&rt, "places"), "no docked panel");
+        // F9 opens the drawer with the keyboard in it; Escape closes it.
+        key(&mut rt, Key::Function(9), Mods::default());
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(shown(&rt, "places-drawer") && shown(&rt, "places"));
+        assert!(rt.state.keyboard_in_places);
+        key(&mut rt, Key::Escape, Mods::default());
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(!shown(&rt, "places-drawer"));
+        // The toolbar button opens it; a press beside it closes it.
+        press_button(&mut rt, "Places");
+        assert!(rt.state.places_drawer.is_some());
+        rt.pointer_down(500.0, 400.0);
+        rt.pointer_up(500.0, 400.0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.places_drawer.is_none());
+        // Another folder in the pane closes it.
+        press_button(&mut rt, "Places");
+        let documents = dir.path().join("Documents");
+        rt.update(|s, _| s.pane_mut().open(documents.clone()));
+        until(&mut rt, |s| s.places_drawer.is_none());
+        assert!(rt.state.places_shown, "the docked choice stays");
     }
 }

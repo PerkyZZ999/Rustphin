@@ -164,6 +164,8 @@ pub mod size {
     pub const PREVIEW_PANEL_STEP: f32 = 16.;
     /// Width to keep for one file view.
     pub const PREVIEW_FILE_VIEW: f32 = 360.;
+    /// A narrower window opens the places panel as a drawer (W-243).
+    pub const PLACES_DOCK_MIN: f32 = 640.;
     /// Width to keep for both file views in a split.
     pub const PREVIEW_SPLIT_VIEW: f32 = 640.;
     /// One icon of the icon picker, pointer target and all (W-209).

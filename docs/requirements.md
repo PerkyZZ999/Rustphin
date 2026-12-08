@@ -120,6 +120,7 @@ Conventions:
   - [x] A group's collapsed state and order persist between sessions.
   - [x] A grouped place still appears, ungrouped, in Dolphin and KDE file dialogs; the shared file remains valid for them after any Rustphin edit.
   - [x] Deleting a group does not delete its places.
+  - [x] A window under 640 px opens the places panel as a drawer and keeps the docked choice for a wider window (W-243, PD1).
   - [x] F7 shows a Folders panel, as in Dolphin: a tree that follows the active pane and reads each folder only when it opens (W-242, FT1).
   - [x] A place's or drive's icon can be chosen from about 100 bundled ones (half for development, the internet and computers) through its menu and put back; the choice persists and is never written to the shared file. (Asked for by the maintainer on 2026-11-22; W-209.)
 - **Validation:** test (shared-file round trip against fixtures), ui-test, manual (Dolphin interop)

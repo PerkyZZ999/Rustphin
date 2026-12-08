@@ -182,8 +182,10 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
         W::FocusOtherView => s.tabs.focus_other(),
         // Tab: the left view, the right one when split, the places panel.
         W::OtherPane => other_pane(s),
-        W::FocusPlaces if s.places_shown => crate::places::take_keyboard(s),
+        W::FocusPlaces if s.narrow() && s.places_drawer.is_none() => s.toggle_drawer(),
+        W::FocusPlaces if s.places_visible() => crate::places::take_keyboard(s),
         W::TogglePreviewPanel => crate::preview_panel::toggle(s, tx),
+        W::ToggleSidebar if s.narrow() => s.toggle_drawer(),
         W::ToggleSidebar => {
             s.places_shown = !s.places_shown;
             s.keyboard_in_places = false;
@@ -211,7 +213,7 @@ fn other_pane(s: &mut Ui) {
         (false, 0) => FocusStop::Left,
         (false, _) => FocusStop::Right,
     };
-    match next_focus(from, split, s.places_shown, false) {
+    match next_focus(from, split, s.places_visible(), false) {
         FocusStop::Places => crate::places::take_keyboard(s),
         FocusStop::Left => s.focus_pane(crate::tabs::At {
             tab: at.tab,

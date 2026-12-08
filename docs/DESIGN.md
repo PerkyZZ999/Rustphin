@@ -1423,6 +1423,14 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   never as characters, W-184), and "3 of 24". The entry's
   icon flies between its row and the head (`reflow`); the body cross-fades
   (`settle`).
+- **Places drawer** (W-243): a window narrower than 640 px docks no side
+  column. A Places button (`panel-left`, tooltip "Places (F9)") starts the
+  toolbar. It, F9 or Ctrl+P opens the places panel and the Folders panel as
+  a drawer of the panel's width under the toolbar, over a scrim, with the
+  keyboard in the places panel. The button shows the selection fill while
+  the drawer is open. Escape, a press on the scrim, another folder in the
+  pane or a wider window closes it. The drawer does not change whether the
+  wide window docks the places panel.
 - **Folders panel** (W-242): off by default, as in Dolphin. F7 or the
   command palette shows a tree of folders in the side column, below the
   places panel, or alone when the places panel is hidden. The root is
