@@ -59,6 +59,7 @@ pub struct Picture {
     pub image: Image,
     pub original: (u32, u32),
     pub source: PictureSource,
+    pub media: Option<reads::MediaDetails>,
 }
 
 pub struct Text {
@@ -71,6 +72,7 @@ pub enum Answer {
     Picture(Picture),
     Text(Text),
     Folder(reads::Folder),
+    MediaFacts(reads::MediaDetails),
     Facts(String),
     NoThumbnail,
     Retry,
@@ -450,19 +452,21 @@ impl Pool {
                 Err(error) => Answer::Facts(rules::picture_failed(&error)),
             },
             Kind::Pdf | Kind::Video => {
-                let (image, source) = if kind == Kind::Pdf {
-                    (
-                        reads::pdf(path, *limit, room, &job.cancelled),
-                        PictureSource::FirstPage,
-                    )
+                let rendered = if kind == Kind::Pdf {
+                    reads::pdf(path, *limit, room, &job.cancelled)
+                        .map(|picture| (picture, PictureSource::FirstPage, None))
                 } else {
-                    (
-                        reads::video(path, *limit, room, &job.cancelled),
-                        PictureSource::VideoStill,
-                    )
+                    reads::video(path, *limit, room, &job.cancelled)
+                        .map(|video| (video.picture, PictureSource::VideoStill, video.details))
                 };
-                match image {
-                    Ok(picture) => self.picture(picture, source).unwrap_or_else(no_preview),
+                match rendered {
+                    Ok((picture, source, media)) => match self.picture(picture, source) {
+                        Some(Answer::Picture(mut picture)) => {
+                            picture.media = media;
+                            Answer::Picture(picture)
+                        }
+                        _ => no_preview(),
+                    },
                     Err(reads::RenderError::Cancelled) => Answer::Retry,
                     Err(error) => {
                         let cached = (error != reads::RenderError::TooLarge)
@@ -472,6 +476,20 @@ impl Pool {
                             Answer::Facts(rules::render_failed(kind, error).to_owned())
                         })
                     }
+                }
+            }
+            Kind::Audio => {
+                let media = reads::audio_details(path, *limit, &job.cancelled);
+                if job.cancelled.load(Relaxed) {
+                    return Answer::Retry;
+                }
+                match (self.cached(path, *limit, room), media) {
+                    (Some(Answer::Picture(mut picture)), media) => {
+                        picture.media = media;
+                        Answer::Picture(picture)
+                    }
+                    (_, Some(media)) => Answer::MediaFacts(media),
+                    _ => no_preview(),
                 }
             }
             Kind::Text => match reads::text(path) {
@@ -511,6 +529,7 @@ impl Pool {
             image,
             original: picture.original,
             source,
+            media: None,
         }))
     }
 }
@@ -627,6 +646,7 @@ mod tests {
                 image,
                 original: (edge, edge),
                 source: PictureSource::File,
+                media: None,
             }))
         };
         let request = request("picture.png", Output::Preview(Kind::Picture, (2048, 2048)));

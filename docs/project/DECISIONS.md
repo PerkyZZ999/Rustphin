@@ -517,3 +517,13 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Consequences:** video stills use the same renderer limits and fallback as PDF previews. Rustphin adds no playback service and writes no still to disk.
 - **Confirmed by / date:** maintainer approval of the Luciole recommendations, 2026-12-08
 - **Supersedes / superseded by:** extends D-050 to the fixed video renderer
+
+## D-052 — Show bounded media facts in previews
+
+- **Status:** locked
+- **Date:** 2026-12-08
+- **Context:** the maintainer approved useful media metadata in the Luciole follow-on work.
+- **Decision:** the fixed FFprobe binary uses the preview sandbox and the same single selected descriptor. Its output is limited to named facts. Video shows duration, coded dimensions and codec when available. Audio shows duration, codec, sample rate and channels. The video still and its probe share the render deadline. A failed probe leaves the existing image or file facts available.
+- **Consequences:** the preview displays only the selected media facts and starts no player. FFprobe is part of the optional FFmpeg package.
+- **Confirmed by / date:** maintainer approval of the Luciole recommendations, 2026-12-08
+- **Supersedes / superseded by:** extends D-051 with the fixed metadata probe

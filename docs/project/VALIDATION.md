@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-08 — W-231 Media facts in previews
+
+- A bounded FFprobe read adds selected audio and video facts in the existing sandbox (D-052). Video stills and the extra probe share the render deadline. Only typed fields appear in the UI.
+- MED1–MED3 passed on a locked debug build in an isolated KWin home and D-Bus session. Observed a two-second 192 × 108 MPEG4 clip in Space and the Preview panel, duration and PCM_S16LE at 44.1 kHz with two channels for the WAV, and file facts for the damaged sample.
+- The parser test caught a deliberately discarded audio sample rate. `rust-tc doctor` passed with 1,480 workspace tests passed and 3 skipped. DESIGN.md lint reported zero errors and the five baseline warnings.
+
 ### 2026-12-08 — W-230 Video still previews
 
 - Both preview surfaces show a still from the first decodable video frame. FFmpeg runs through the existing preview sandbox with a seekable input descriptor, fixed container and protocol allowlists, and the existing time, memory and output limits (D-051).

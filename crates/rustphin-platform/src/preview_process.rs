@@ -13,7 +13,7 @@ use rustix::{
     io::Errno,
 };
 
-const WALL_TIME: Duration = Duration::from_millis(1_500);
+pub(crate) const WALL_TIME: Duration = Duration::from_millis(1_500);
 const CANCELLATION_POLL: Duration = Duration::from_millis(25);
 
 #[derive(Debug, PartialEq, Eq)]
@@ -100,7 +100,7 @@ pub fn capture(
     capture_within(command, max_bytes, cancelled, WALL_TIME)
 }
 
-fn capture_within(
+pub(crate) fn capture_within(
     mut command: Command,
     max_bytes: usize,
     cancelled: &AtomicBool,

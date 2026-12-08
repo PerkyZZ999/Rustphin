@@ -10,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
 };
 
 use crate::thumbnails::{self, ThumbError, ThumbSize, ThumbnailCache};
@@ -124,13 +125,37 @@ pub fn pdf(
     rendered_picture(command, edge, cancelled)
 }
 
+/// Optional facts about the first relevant stream in a media file.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct MediaDetails {
+    /// Length of the container, if known.
+    pub duration: Option<Duration>,
+    /// Name of the selected stream's codec.
+    pub codec: Option<String>,
+    /// Coded video dimensions in pixels.
+    pub dimensions: Option<(u32, u32)>,
+    /// Audio sample rate in Hz.
+    pub sample_rate: Option<u32>,
+    /// Number of audio channels.
+    pub channels: Option<u8>,
+}
+
+/// A rendered still and any metadata gathered within the same request budget.
+pub struct Video {
+    /// First decoded frame, reduced to the requested size.
+    pub picture: Picture,
+    /// Facts about the video, if its probe completed.
+    pub details: Option<MediaDetails>,
+}
+
 /// Reads the first picture of a local video through FFmpeg in the preview sandbox.
 pub fn video(
     file: &Path,
     limit: u64,
     room: (u32, u32),
     cancelled: &AtomicBool,
-) -> Result<Picture, RenderError> {
+) -> Result<Video, RenderError> {
+    let started = Instant::now();
     const FFMPEG: &str = "/usr/bin/ffmpeg";
     let edge = render_edge(room);
     let mut command = renderer(file, limit, FFMPEG)?;
@@ -170,11 +195,112 @@ pub fn video(
             "scale=w='min(iw,{edge})':h='min(ih,{edge})':force_original_aspect_ratio=decrease"
         ))
         .args(["-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"]);
-    rendered_picture(command, edge, cancelled)
+    let picture = rendered_picture(command, edge, cancelled)?;
+    let remaining = crate::preview_process::WALL_TIME.saturating_sub(started.elapsed());
+    let details = probe_media(file, limit, Stream::Video, remaining, cancelled);
+    Ok(Video { picture, details })
 }
 
 // Containers that store their own media. Playlist and network protocols cannot open other files.
 const VIDEO_FORMATS: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,ogg,flv";
+
+#[derive(Clone, Copy)]
+enum Stream {
+    Video,
+    Audio,
+}
+
+/// Reads audio facts without playing or decoding any audio.
+pub fn audio_details(file: &Path, limit: u64, cancelled: &AtomicBool) -> Option<MediaDetails> {
+    probe_media(
+        file,
+        limit,
+        Stream::Audio,
+        crate::preview_process::WALL_TIME,
+        cancelled,
+    )
+}
+
+fn probe_media(
+    file: &Path,
+    limit: u64,
+    stream: Stream,
+    budget: Duration,
+    cancelled: &AtomicBool,
+) -> Option<MediaDetails> {
+    if budget.is_zero() || cancelled.load(Ordering::Relaxed) {
+        return None;
+    }
+    const FFPROBE: &str = "/usr/bin/ffprobe";
+    const AUDIO_FORMATS: &str = "mp3,wav,flac,aac,aiff,au,ac3,ape,wv";
+    let (which, entries, formats) = match stream {
+        Stream::Video => ("V:0", "codec_name,width,height", VIDEO_FORMATS.to_owned()),
+        Stream::Audio => (
+            "a:0",
+            "codec_name,sample_rate,channels",
+            format!("{AUDIO_FORMATS},{VIDEO_FORMATS}"),
+        ),
+    };
+    let mut command = renderer(file, limit, FFPROBE).ok()?;
+    command.args([
+        FFPROBE,
+        "-v",
+        "error",
+        "-max_alloc",
+        "67108864",
+        "-protocol_whitelist",
+        "fd",
+        "-format_whitelist",
+        &formats,
+        "-probesize",
+        "1048576",
+        "-analyzeduration",
+        "500000",
+        "-select_streams",
+        which,
+        "-show_entries",
+        &format!("stream={entries}:format=duration"),
+        "-of",
+        "default=noprint_wrappers=1",
+        "-i",
+        "fd:",
+    ]);
+    let output = crate::preview_process::capture_within(command, 4096, cancelled, budget).ok()?;
+    media_details(std::str::from_utf8(&output).ok()?)
+}
+
+fn media_details(output: &str) -> Option<MediaDetails> {
+    let mut details = MediaDetails::default();
+    let (mut width, mut height) = (None, None);
+    for (field, value) in output.lines().filter_map(|line| line.split_once('=')) {
+        match field {
+            "duration" => {
+                details.duration = value
+                    .parse::<f64>()
+                    .ok()
+                    .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok());
+            }
+            "codec_name"
+                if !value.is_empty()
+                    && value.len() <= 32
+                    && value
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') =>
+            {
+                details.codec = Some(value.to_owned());
+            }
+            "width" => width = value.parse::<u32>().ok().filter(|&value| value != 0),
+            "height" => height = value.parse::<u32>().ok().filter(|&value| value != 0),
+            "sample_rate" => {
+                details.sample_rate = value.parse::<u32>().ok().filter(|&value| value != 0)
+            }
+            "channels" => details.channels = value.parse::<u8>().ok().filter(|&value| value != 0),
+            _ => {}
+        }
+    }
+    details.dimensions = width.zip(height);
+    (details != MediaDetails::default()).then_some(details)
+}
 
 fn render_edge(room: (u32, u32)) -> u32 {
     room.0.max(room.1).clamp(1, RENDER_EDGE)
@@ -347,6 +473,25 @@ fn list(folder: &Path, cancelled: &AtomicBool, limit: usize) -> std::io::Result<
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    #[test]
+    fn media_details_keep_known_fields_and_discard_invalid_values() {
+        let metadata = media_details(
+            "duration=NaN\ncodec_name=pcm_s16le\nsample_rate=44100\nchannels=256\nwidth=192\nheight=0\n",
+        ).unwrap();
+        assert_eq!(metadata.codec.as_deref(), Some("pcm_s16le"));
+        assert_eq!(metadata.sample_rate, Some(44_100));
+        assert_eq!(metadata.duration, None);
+        assert_eq!(metadata.channels, None);
+        assert_eq!(metadata.dimensions, None);
+        assert_eq!(
+            media_details("duration=2.5\nwidth=192\nheight=108\n")
+                .unwrap()
+                .duration,
+            Some(Duration::from_millis(2500))
+        );
+        assert!(media_details("codec_name=bad codec\nduration=-1\nwidth=0\n").is_none());
+    }
+
     #[test]
     fn rendered_raster_cannot_exceed_its_requested_dimensions() {
         let mut encoded = Vec::new();

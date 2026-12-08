@@ -1415,7 +1415,9 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   20 px lines and 48 px line numbers in `text-muted`, a folder's count and
   first names, or the facts under the 48 px icon, the name and what happened.
   While reading: a still block in `hover` that pulses gently and "Reading the
-  picture…", no spinner. A 28 px foot: the keys (the arrows as 12 px icons,
+  picture…", no spinner. Available video facts appear beneath the still. Audio
+  facts show the duration, codec, sample rate and number of channels (W-231).
+  A 28 px foot: the keys (the arrows as 12 px icons,
   never as characters, W-184), and "3 of 24". The entry's
   icon flies between its row and the head (`reflow`); the body cross-fades
   (`settle`).

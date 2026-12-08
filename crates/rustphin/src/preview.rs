@@ -562,17 +562,44 @@ pub fn body_view(s: &Ui, preview: &Preview, room: (f32, f32)) -> El {
             ),
         Body::Ready(answer) => match answer.as_ref() {
             Answer::Picture(picture) => {
+                let room = if picture.media.is_some() {
+                    (
+                        room.0,
+                        (room.1 - 2.0 * size::PREVIEW_LINE - space::SM).max(1.0),
+                    )
+                } else {
+                    room
+                };
                 let (width, height) = rules::fitted(picture.original, room, s.scale.get());
                 let label = match picture.source {
                     PictureSource::FirstPage => format!("First page of {}", preview.name),
                     PictureSource::VideoStill => format!("Video still of {}", preview.name),
                     _ => preview.name.clone(),
                 };
-                el().key(surface.key("picture"))
+                let image = el()
+                    .key(surface.key("picture"))
                     .size(width, height)
                     .role("img")
                     .label(label)
-                    .pixels_fit(picture.image.pixels(), rune::SurfaceFit::Fit)
+                    .pixels_fit(picture.image.pixels(), rune::SurfaceFit::Fit);
+                if let Some(details) = &picture.media {
+                    col()
+                        .max_w(room.0)
+                        .items_center()
+                        .gap(space::SM)
+                        .child(image)
+                        .child(
+                            text(rules::media_summary(details))
+                                .font(t.small_data())
+                                .color(t.text_muted)
+                                .wrap(),
+                        )
+                } else {
+                    image
+                }
+            }
+            Answer::MediaFacts(details) => {
+                facts_view(s, preview, &rules::media_summary(details), room)
             }
             Answer::Text(text) => text_view(s, preview, text.lines.len(), text.cut),
             Answer::Folder(folder) => folder_view(s, surface, folder, room.1),

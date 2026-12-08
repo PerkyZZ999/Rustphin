@@ -129,7 +129,7 @@ Rustphin copies, own memory).
 
 Space and the optional Preview panel read a picture, the first 256 KiB of a text file, a folder's names
 or an existing thumbnail (W-181). Decoded raster previews may stay in the shared
-32 MiB image cache until eviction or exit (W-227). The sandbox passes an open file descriptor to Poppler for PDFs or to FFmpeg for video stills. The helper sees read-only system runtime files and fonts, with a private network namespace and no mounted home or session sockets. These previews create no disk cache record (D-050, D-051).
+32 MiB image cache until eviction or exit (W-227). The sandbox passes an open file descriptor to Poppler for PDFs or to FFmpeg for video stills. FFprobe reads a fixed set of audio and video facts. It uses the same sandbox and does not report arbitrary tags. The helper sees read-only system runtime files and fonts, with a private network namespace and no mounted home or session sockets. These previews create no disk cache record (D-050, D-051).
 
 ### Outside the files
 

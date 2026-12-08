@@ -919,6 +919,17 @@ colours and a damaged MP4 fixture.
 | VID2 | Move to the damaged MP4 | The preview shows file facts when there is no cached thumbnail. No player opens |
 | VID3 | Move rapidly between the videos | The last selection's still remains visible |
 
+## Media facts in previews (W-231, D-052)
+
+Use an isolated home with a short MP4 with known dimensions and codec,
+a stereo WAV with a known sample rate, and a damaged media file.
+
+| ID | Action | Expectation |
+|---|---|---|
+| MED1 | Open Space on the MP4, then select it with Preview open | The frame shows with its duration, coded dimensions and codec |
+| MED2 | Select the WAV | Duration, codec, sample rate and channel count appear without playing audio |
+| MED3 | Select the damaged file, then return to the MP4 | File facts appear for the damaged media. The MP4 facts and frame reappear for the final selection |
+
 ## Scroll bars (W-215)
 
 Fixture: the mockup home, plus a folder of 300 files and twenty places added to

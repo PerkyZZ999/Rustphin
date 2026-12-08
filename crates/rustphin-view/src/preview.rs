@@ -5,7 +5,7 @@ use std::{path::Path, time::Duration};
 
 use jiff::tz::TimeZone;
 use rustphin_platform::{
-    preview::{Folder, RenderError},
+    preview::{Folder, MediaDetails, RenderError},
     thumbnails::ThumbError,
 };
 
@@ -42,6 +42,8 @@ pub enum Kind {
     Pdf,
     /// A still from the first decodable video frame.
     Video,
+    /// Media facts and an existing cached thumbnail, where available.
+    Audio,
     /// The head of the file, as text.
     Text,
     /// What it holds.
@@ -67,6 +69,9 @@ pub fn kind(mime: &str, is_folder: bool, is_text: bool) -> Kind {
     if mime.starts_with("video/") {
         return Kind::Video;
     }
+    if mime.starts_with("audio/") && !mime.ends_with("mpegurl") {
+        return Kind::Audio;
+    }
     if mime == rustphin_platform::mime::UNKNOWN {
         return Kind::Sniff;
     }
@@ -87,6 +92,8 @@ pub fn sniffed(mime: &str) -> Kind {
         Kind::Pdf
     } else if mime.starts_with("video/") {
         Kind::Video
+    } else if mime.starts_with("audio/") && !mime.ends_with("mpegurl") {
+        Kind::Audio
     } else if mime.starts_with("text/") {
         Kind::Text
     } else {
@@ -97,6 +104,7 @@ pub fn sniffed(mime: &str) -> Kind {
 /// What the body says while `kind` is read.
 pub fn reading(kind: Kind) -> &'static str {
     match kind {
+        Kind::Audio => "Reading audio details\u{2026}",
         Kind::Video => "Rendering a video still\u{2026}",
         Kind::Pdf => "Rendering the first page\u{2026}",
         Kind::Picture => "Reading the picture\u{2026}",
@@ -118,6 +126,36 @@ pub fn detail(type_name: &str, size: Option<u64>, original: Option<(u32, u32)>) 
     }
     if let Some((width, height)) = original {
         parts.push(format!("{width} \u{d7} {height}"));
+    }
+    parts.join(" \u{b7} ")
+}
+
+/// A compact line of known audio or video facts.
+pub fn media_summary(details: &MediaDetails) -> String {
+    let mut parts = Vec::new();
+    if let Some(duration) = details.duration {
+        let seconds = duration.as_secs();
+        let hours = seconds / 3600;
+        let minutes = (seconds / 60) % 60;
+        let seconds = seconds % 60;
+        parts.push(if hours > 0 {
+            format!("{hours}:{minutes:02}:{seconds:02}")
+        } else {
+            format!("{minutes}:{seconds:02}")
+        });
+    }
+    if let Some((width, height)) = details.dimensions {
+        parts.push(format!("{width} \u{d7} {height}"));
+    }
+    if let Some(codec) = &details.codec {
+        parts.push(codec.to_ascii_uppercase());
+    }
+    if let Some(rate) = details.sample_rate {
+        parts.push(format!("{} kHz", f64::from(rate) / 1000.0));
+    }
+    if let Some(channels) = details.channels {
+        let words = format::plural(usize::from(channels), "channel", "channels");
+        parts.push(format!("{channels} {words}"));
     }
     parts.join(" \u{b7} ")
 }
@@ -242,6 +280,7 @@ mod tests {
         assert_eq!(kind("application/json", false, true), Kind::Text);
         assert_eq!(kind("application/pdf", false, false), Kind::Pdf);
         assert_eq!(kind("video/mp4", false, false), Kind::Video);
+        assert_eq!(kind("audio/flac", false, false), Kind::Audio);
         assert_eq!(kind("inode/directory", true, false), Kind::Folder);
         assert_eq!(kind("application/octet-stream", false, false), Kind::Sniff);
     }
