@@ -1,5 +1,10 @@
 # Validation evidence
 
+### 2026-12-08 — W-237 Dependencies to their latest
+
+- RUNE `dev` was still `f22ab04c` (checked with a fresh clone): no change. `cargo update` took 16 compatible updates (accesskit_consumer 0.39.3, cc 1.13, memchr 2.8.4, r-efi 7.2 and others; the fuzz lock too). The one newer major is libc 1.0, still an alpha: not taken.
+- **Gate:** `rust-tc doctor` PASS, 1,492 tests, `cargo deny` clean.
+
 ### 2026-12-08 — W-236 Archive member text preview
 
 - **Change:** Browse Archive previews a regular text member: the same bounded scan reads that member only into memory (`archive_browser::text_member`), refuses a path the archive repeats and an archive that changed since its catalogue, and shows the excerpt through the preview's text view. Started by an earlier session and finished here.
