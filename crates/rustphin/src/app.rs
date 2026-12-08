@@ -6050,8 +6050,8 @@ mod tests {
 
     #[test]
     fn a_type_without_a_preview_shows_its_facts_and_says_so() {
-        let (dir, mut rt) = preview_window(&[("doc.pdf", b"%PDF-1.4\x00")], (900.0, 600.0));
-        preview_of(&mut rt, "doc.pdf");
+        let (dir, mut rt) = preview_window(&[("disc.iso", b"ISO fixture")], (900.0, 600.0));
+        preview_of(&mut rt, "disc.iso");
         until_said(&mut rt, "No preview for this type.");
         let folder = dir.path().to_string_lossy().into_owned();
         assert!(words_shown(&rt).contains(&folder), "its Location");

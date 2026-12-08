@@ -11,6 +11,27 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 
 The December 8 [Luciole comparison](LUCIOLE_COMPARISON.md) records investigated features and proposals for future slices. Its benchmarking proposal supports W-205 and is deferred at the maintainer’s request.
 
+## Approved Luciole follow-on work
+
+The maintainer approved the "Highest value" and "Good follow-on slices"
+recommendations on 2026-12-08. Continue each in order through the local quality
+gate. Location completion, filename search, the shared scheduler, the Preview
+panel and first-page PDFs are in the completed list below.
+
+1. Video stills, then media metadata and improvements to reading and copying preview text.
+2. Read-only archive browsing, then selective extraction and bounded member preview.
+3. Date and type grouping, then a direct Items column.
+4. Adaptive Places, then a lazy folder tree.
+5. Miller columns.
+6. Completed-operation reports, then checked redo and local pause/resume feasibility.
+7. Local Disk Usage and a treemap.
+8. Select by Pattern, adjacent rename, duplicate tab and Move Tab to New Window. Then tab tear-out, link creation and archive drop actions as its platform dependencies allow.
+9. LUKS unlock through UDisks2 and the system authorization agent.
+10. Shortcut overrides, external settings reload, theme invalidation and translation infrastructure.
+11. Runtime dependency documentation and local release artifact verification.
+
+The reproducible GUI benchmark remains deferred at the maintainer’s request.
+
 ## The RUNE interface (W-173, D-042)
 
 - [x] W-173a — Spike (`spikes/rune`): 500,000 entries shown again in 129–144 ms, no dropped frame scrolling them, first frame 0.3–0.5 s (1.1 s with an empty shader cache), 19.5 MB after the window closes, blur and drag and drop both ways with Dolphin through Rustphin's own Wayland code, rows over AT-SPI, licences ok, Rust 1.100. RUNE_NOTES.md and RUNE_MIGRATION_PLAN.md written (2026-11-21).
@@ -285,6 +306,7 @@ The December 8 [Luciole comparison](LUCIOLE_COMPARISON.md) records investigated 
 - [x] W-086 — Compact view in columns, as Dolphin and the mockup: entries fill 240 px columns top to bottom and the view scrolls sideways; arrow keys follow the columns. Approved by the maintainer on 2026-11-09; done 2026-11-09 (see VALIDATION.md).
 
 ## Done (recent)
+- [x] W-229 — Render the first page of PDFs in Space and the Preview panel through the optional sandboxed Poppler renderer. Verify the output, dimensions and time limits, plus ordinary, damaged and password-protected PDFs in isolated KWin.
 - [x] W-228 — Add the optional Preview panel (L-005), following one selected item in the active pane. Share Space’s read, keep the width across restarts, fold away on narrow windows, and support keyboard toggle, resizing and text paging. PP1–PP3 passed in isolated KWin.
 - [x] W-227 — Share the worker pool and decoded-image budget for pane thumbnails and Space previews across windows. Prioritize Space, release pending work when the last view leaves, and use source revisions to invalidate images after edits. Verified with focused tests, isolated KWin and two-way Dolphin cache reuse.
 - [x] W-226 — Implement local recursive filename search (L-001). Verify cancellation, bounded results, normal listing restoration and revealing a result. N8 passed on isolated KWin, including the 500,000-entry fixture and a private bind mount.

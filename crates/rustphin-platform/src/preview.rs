@@ -1,14 +1,14 @@
 //! What the quick preview reads (S16, R-023, QUICK_PREVIEW_PLAN.md): a
 //! picture within the thumbnailer's limits, the head of a text, a folder's
 //! first names, a thumbnail another application left. Every read is bounded
-//! and for a worker thread. Nothing is written and nothing is executed
-//! (R-104, D-045).
+//! and for a worker thread. PDFs use a fixed sandboxed renderer (D-050).
 
 use std::{
     fs,
-    io::Read as _,
+    io::{self, Cursor, Read as _},
     os::unix::{ffi::OsStrExt as _, fs::OpenOptionsExt as _},
     path::{Path, PathBuf},
+    process::Stdio,
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -79,6 +79,90 @@ pub fn picture(file: &Path, max_bytes: u64, room: (u32, u32)) -> Result<Picture,
     .unwrap_or_else(|_| Err(ThumbError::Unreadable("the decoder failed".to_owned())))
 }
 
+/// Why the optional PDF preview fell back to file facts.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PdfError {
+    /// The optional system tools could not be found.
+    Unavailable,
+    /// The file exceeded the preview size limit.
+    TooLarge,
+    /// The renderer reached its deadline.
+    Deadline,
+    /// The last view left before the renderer finished.
+    Cancelled,
+    /// The file could not be read or the renderer could not produce a page.
+    Unreadable,
+}
+
+const PDF_RENDERER: &str = "/usr/bin/pdftoppm";
+const PDF_RENDER_EDGE: u32 = 1536;
+const PDF_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
+
+/// Renders page one to a bounded image. Uses an already-open input descriptor
+/// and a private namespace with no mounted home, session sockets or host network.
+pub fn pdf(
+    file: &Path,
+    limit: u64,
+    room: (u32, u32),
+    cancelled: &AtomicBool,
+) -> Result<Picture, PdfError> {
+    use crate::preview_process::{self, Failed};
+    let file = open_regular(file).map_err(|_| PdfError::Unreadable)?;
+    if file.metadata().map_err(|_| PdfError::Unreadable)?.len() > limit.min(128 * 1024 * 1024) {
+        return Err(PdfError::TooLarge);
+    }
+    for tool in ["/usr/bin/bwrap", "/usr/bin/prlimit", PDF_RENDERER] {
+        if !Path::new(tool).is_file() {
+            return Err(PdfError::Unavailable);
+        }
+    }
+    let edge = room.0.max(room.1).clamp(1, PDF_RENDER_EDGE);
+    let mut command = preview_process::sandbox(PDF_RENDERER);
+    command
+        .args([
+            PDF_RENDERER,
+            "-f",
+            "1",
+            "-l",
+            "1",
+            "-singlefile",
+            "-png",
+            "-scale-to",
+        ])
+        .arg(edge.to_string())
+        .arg("-")
+        .stdin(Stdio::from(file));
+    let png =
+        preview_process::capture(command, PDF_OUTPUT_BYTES, cancelled).map_err(
+            |error| match error {
+                Failed::Deadline => PdfError::Deadline,
+                Failed::Cancelled => PdfError::Cancelled,
+                Failed::Renderer | Failed::OutputLimit => PdfError::Unreadable,
+            },
+        )?;
+    pdf_picture(&png, edge)
+}
+
+fn pdf_picture(png: &[u8], edge: u32) -> Result<Picture, PdfError> {
+    let mut reader = image::ImageReader::with_format(Cursor::new(png), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(edge);
+    limits.max_image_height = Some(edge);
+    limits.max_alloc = Some(32 * 1024 * 1024);
+    reader.limits(limits);
+    let pixels = reader
+        .decode()
+        .map_err(|_| PdfError::Unreadable)?
+        .into_rgba8();
+    let (width, height) = pixels.dimensions();
+    Ok(Picture {
+        width,
+        height,
+        pixels: pixels.into_raw(),
+        original: (width, height),
+    })
+}
+
 /// The largest thumbnail of `file` that is already in `cache` and current.
 /// Makes none.
 pub fn cached(cache: &ThumbnailCache, file: &Path) -> Option<PathBuf> {
@@ -91,13 +175,7 @@ pub fn cached(cache: &ThumbnailCache, file: &Path) -> Option<PathBuf> {
 /// The first [`TEXT_BYTES`] of `file` as lines. Reads no further, however
 /// large it is; a pipe or a device is refused unread.
 pub fn text(file: &Path) -> std::io::Result<Text> {
-    let opened = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(file)?;
-    if !opened.metadata()?.is_file() {
-        return Err(std::io::Error::other("it is not a regular file"));
-    }
+    let opened = open_regular(file)?;
     let mut bytes = Vec::new();
     opened.take(TEXT_BYTES as u64 + 1).read_to_end(&mut bytes)?;
     let cut = bytes.len() > TEXT_BYTES;
@@ -107,6 +185,17 @@ pub fn text(file: &Path) -> std::io::Result<Text> {
         lines: text.lines().map(shown).collect(),
         cut,
     })
+}
+
+fn open_regular(file: &Path) -> io::Result<fs::File> {
+    let opened = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(file)?;
+    if !opened.metadata()?.is_file() {
+        return Err(std::io::Error::other("it is not a regular file"));
+    }
+    Ok(opened)
 }
 
 /// A line fit to draw: tabs as spaces, other controls replaced, cut at
@@ -185,6 +274,25 @@ fn list(folder: &Path, cancelled: &AtomicBool, limit: usize) -> std::io::Result<
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    #[test]
+    fn a_pdf_raster_is_rejected_when_it_exceeds_its_requested_dimensions() {
+        let mut encoded = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut encoded, 2, 1);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[255; 6])
+                .unwrap();
+        }
+        assert!(matches!(
+            pdf_picture(&encoded, 1),
+            Err(PdfError::Unreadable)
+        ));
+        assert_eq!(pdf_picture(&encoded, 2).unwrap().original, (2, 1));
+    }
+
     use super::*;
     use std::os::unix::fs::MetadataExt as _;
 

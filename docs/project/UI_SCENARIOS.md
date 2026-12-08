@@ -897,6 +897,17 @@ text file. Record the panel width from the rendered layout or the settings file.
 | PP2 | Drag the divider. Focus it and press Left or Right. Narrow the window, then widen it again and restart | The divider changes the width. The panel folds away to leave room for the file views, comes back at its saved width, and keeps that preference across restart |
 | PP3 | Select a text file and page through the preview with its text focused. Open a split, select a picture in the other pane, then switch between tabs on the two folders | Preview text scrolls without changing the file selection. The panel follows the active pane and tab and shows the current picture or text |
 
+## First-page PDF preview (W-229, D-050)
+
+Use a two-page PDF with a different solid colour on each page, a truncated
+PDF and a PDF that requires an open password. Use an isolated KWin home.
+
+| ID | Action | Expectation |
+|---|---|---|
+| PDF1 | Select the two-page PDF and open Space, then toggle the Preview panel | Both show the colour of page one. The image is announced as the first page of the document |
+| PDF2 | Open the truncated PDF and the password-protected PDF | Each shows file facts when there is no cached thumbnail. No password dialog or external window opens |
+| PDF3 | Move from a failed preview back to the ordinary PDF | The first page returns and focus stays in the file view |
+
 ## Scroll bars (W-215)
 
 Fixture: the mockup home, plus a folder of 300 files and twenty places added to

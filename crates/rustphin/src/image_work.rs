@@ -42,15 +42,22 @@ impl Request {
     fn cacheable(&self) -> bool {
         matches!(
             self.output,
-            Output::Thumbnail(_) | Output::Preview(Kind::Picture, _)
+            Output::Thumbnail(_) | Output::Preview(Kind::Picture | Kind::Pdf, _)
         )
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PictureSource {
+    File,
+    Thumbnail,
+    FirstPage,
 }
 
 pub struct Picture {
     pub image: Image,
     pub original: (u32, u32),
-    pub own: bool,
+    pub source: PictureSource,
 }
 
 pub struct Text {
@@ -182,6 +189,11 @@ impl Cache {
         let Answer::Picture(picture) = &*answer else {
             return;
         };
+        if matches!(request.output, Output::Preview(Kind::Pdf, _))
+            && picture.source != PictureSource::FirstPage
+        {
+            return;
+        }
         let bytes = picture.image.decoded_bytes();
         if bytes == 0 || bytes > CACHE_BYTES {
             return;
@@ -420,7 +432,7 @@ impl Pool {
                     .zip(revision)
                     .and_then(|(cache, revision)| cache.get_revision(path, size, *limit, revision))
                     .and_then(|png| reads::picture(&png, u64::MAX, (edge, edge)).ok())
-                    .and_then(|picture| self.picture(picture, false))
+                    .and_then(|picture| self.picture(picture, PictureSource::Thumbnail))
                     .unwrap_or(Answer::NoThumbnail);
             }
         };
@@ -431,8 +443,22 @@ impl Pool {
         };
         match kind {
             Kind::Picture => match reads::picture(path, *limit, room) {
-                Ok(picture) => self.picture(picture, true).unwrap_or_else(no_preview),
+                Ok(picture) => self
+                    .picture(picture, PictureSource::File)
+                    .unwrap_or_else(no_preview),
                 Err(error) => Answer::Facts(rules::picture_failed(&error)),
+            },
+            Kind::Pdf => match reads::pdf(path, *limit, room, &job.cancelled) {
+                Ok(page) => self
+                    .picture(page, PictureSource::FirstPage)
+                    .unwrap_or_else(no_preview),
+                Err(reads::PdfError::Cancelled) => Answer::Retry,
+                Err(error) => {
+                    let cached = (error != reads::PdfError::TooLarge)
+                        .then(|| self.cached(path, *limit, room))
+                        .flatten();
+                    cached.unwrap_or_else(|| Answer::Facts(rules::pdf_failed(error).to_owned()))
+                }
             },
             Kind::Text => match reads::text(path) {
                 Ok(text) => Answer::Text(Text {
@@ -448,17 +474,21 @@ impl Pool {
                 Ok(folder) => Answer::Folder(folder),
                 Err(error) => Answer::Facts(rules::read_failed(kind, &error)),
             },
-            Kind::Cached | Kind::Sniff => self
-                .disk
-                .as_ref()
-                .and_then(|cache| reads::cached(cache, path))
-                .and_then(|thumb| reads::picture(&thumb, *limit, room).ok())
-                .and_then(|picture| self.picture(picture, false))
-                .unwrap_or_else(no_preview),
+            Kind::Cached | Kind::Sniff => {
+                self.cached(path, *limit, room).unwrap_or_else(no_preview)
+            }
         }
     }
 
-    fn picture(&self, picture: reads::Picture, own: bool) -> Option<Answer> {
+    fn cached(&self, path: &std::path::Path, limit: u64, room: (u32, u32)) -> Option<Answer> {
+        self.disk
+            .as_ref()
+            .and_then(|cache| reads::cached(cache, path))
+            .and_then(|thumb| reads::picture(&thumb, limit, room).ok())
+            .and_then(|picture| self.picture(picture, PictureSource::Thumbnail))
+    }
+
+    fn picture(&self, picture: reads::Picture, source: PictureSource) -> Option<Answer> {
         let image = self
             .frames
             .rgba(picture.width, picture.height, picture.pixels);
@@ -466,7 +496,7 @@ impl Pool {
         Some(Answer::Picture(Picture {
             image,
             original: picture.original,
-            own,
+            source,
         }))
     }
 }
@@ -582,7 +612,7 @@ mod tests {
             Arc::new(Answer::Picture(Picture {
                 image,
                 original: (edge, edge),
-                own: true,
+                source: PictureSource::File,
             }))
         };
         let request = request("picture.png", Output::Preview(Kind::Picture, (2048, 2048)));

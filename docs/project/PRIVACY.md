@@ -129,7 +129,7 @@ Rustphin copies, own memory).
 
 Space and the optional Preview panel read a picture, the first 256 KiB of a text file, a folder's names
 or an existing thumbnail (W-181). Decoded raster previews may stay in the shared
-32 MiB image cache until eviction or exit (W-227). These previews create no disk cache record and start no program.
+32 MiB image cache until eviction or exit (W-227). First-page PDF rendering passes an open file descriptor to Poppler in Bubblewrap. The helper sees read-only system runtime files and fonts, with a private network namespace and no mounted home or session sockets. These previews create no disk cache record (D-050).
 
 ### Outside the files
 

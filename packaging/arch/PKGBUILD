@@ -22,6 +22,9 @@ makedepends=('cargo' 'git')
 optdepends=(
   'kio-fuse: remote folders (sftp, smb, …)'
   'kio-admin: administrator mode'
+  'poppler: first-page PDF previews (with bubblewrap and util-linux)'
+  'bubblewrap: isolate optional preview renderers'
+  'util-linux: resource limits for optional preview renderers'
   '7zip: archives libarchive cannot read (encrypted 7z, RAR, ARJ…)'
   'unrar: RAR archives when 7-Zip is not installed'
 )

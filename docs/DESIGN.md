@@ -1410,7 +1410,7 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   icon, the name in `headline-sm`, "type · size · dimensions" in the data
   face `text-muted` (left out on a card under 720 px), "Open with
   <application>" and a Close icon button. The body is opaque `content`: a
-  picture fitted (never past twice its size), text in the data face with
+  picture fitted (never past twice its size), the first page of a PDF when rendering is available, text in the data face with
   20 px lines and 48 px line numbers in `text-muted`, a folder's count and
   first names, or the facts under the 48 px icon, the name and what happened.
   While reading: a still block in `hover` that pulses gently and "Reading the

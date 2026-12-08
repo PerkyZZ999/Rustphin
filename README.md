@@ -124,7 +124,7 @@ X11, other desktops' compositors, macOS or Windows.
 | | Packages (Arch Linux names) |
 |---|---|
 | Required | `wayland` (1.23 or later), a Vulkan driver (`vulkan-icd-loader` and your GPU's, such as `vulkan-intel` or `vulkan-radeon`), `libarchive` |
-| Optional | `7zip` or `unrar` for encrypted RAR and 7Z, `kio-fuse` for remote folders, `kio-admin` for administrator mode |
+| Optional | `7zip` or `unrar` for encrypted RAR and 7Z, `kio-fuse` for remote folders, `kio-admin` for administrator mode, `poppler`, `bubblewrap` and `util-linux` for first-page PDF previews |
 
 To build it you also need Rust 1.100 or newer (through [rustup](https://rustup.rs))
 and the development files of the packages above.

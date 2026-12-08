@@ -24,6 +24,7 @@ pub mod memory;
 pub mod mime;
 pub mod places;
 pub mod preview;
+mod preview_process;
 pub mod process;
 pub mod properties;
 pub mod remote;

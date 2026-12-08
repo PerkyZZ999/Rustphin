@@ -497,3 +497,13 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Reopen criteria:** the maintainer wants more or less of it.
 - **Confirmed by / date:** asked for by the maintainer on 2026-11-22 as a fix; the result awaits their look in the trial
 - **Supersedes / superseded by:** amends D-043 (the folder push of MOTION_PLAN.md only)
+
+## D-050 — First-page PDF previews with a sandboxed renderer
+
+- **Status:** locked
+- **Date:** 2026-12-08
+- **Context:** the maintainer approved first-page PDF previews using a separate resource-limited renderer. D-045 allowed only cached thumbnails for PDFs.
+- **Decision:** Space and the Preview panel can render page one through the distribution's fixed Poppler binary inside Bubblewrap. The child gets the selected input on a read-only descriptor, a private network namespace, and read-only mounts for its runtime files and fonts. The parent limits its lifetime and output, and the child runs with CPU and address-space limits. The existing thumbnail and file facts provide fallback.
+- **Consequences:** browsing still runs no application or action from file contents. The PDF renderer is optional and can only run with the required sandbox and resource limits. No preview data is written to disk.
+- **Confirmed by / date:** the maintainer's explicit approval of the first-page PDF slice on 2026-12-08
+- **Supersedes / superseded by:** replaces D-045's cached-only PDF rule. The other choices in D-045 still apply.

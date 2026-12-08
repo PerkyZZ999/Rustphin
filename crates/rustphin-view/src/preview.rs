@@ -4,7 +4,10 @@
 use std::{path::Path, time::Duration};
 
 use jiff::tz::TimeZone;
-use rustphin_platform::{preview::Folder, thumbnails::ThumbError};
+use rustphin_platform::{
+    preview::{Folder, PdfError},
+    thumbnails::ThumbError,
+};
 
 use crate::format;
 
@@ -35,6 +38,8 @@ pub const TEXT_CUT: &str = "Showing the first 256 KiB.";
 pub enum Kind {
     /// Decoded: the types the thumbnailer reads.
     Picture,
+    /// The first page of a PDF, rendered separately.
+    Pdf,
     /// The head of the file, as text.
     Text,
     /// What it holds.
@@ -54,6 +59,9 @@ pub fn kind(mime: &str, is_folder: bool, is_text: bool) -> Kind {
     if crate::thumbs::has_thumbnail(mime) {
         return Kind::Picture;
     }
+    if mime == "application/pdf" {
+        return Kind::Pdf;
+    }
     if mime == rustphin_platform::mime::UNKNOWN {
         return Kind::Sniff;
     }
@@ -70,7 +78,9 @@ pub fn kind(mime: &str, is_folder: bool, is_text: bool) -> Kind {
 
 /// [`Kind::Sniff`] answered by the type its content tells.
 pub fn sniffed(mime: &str) -> Kind {
-    if mime.starts_with("text/") {
+    if mime == "application/pdf" {
+        Kind::Pdf
+    } else if mime.starts_with("text/") {
         Kind::Text
     } else {
         Kind::Cached
@@ -80,6 +90,7 @@ pub fn sniffed(mime: &str) -> Kind {
 /// What the body says while `kind` is read.
 pub fn reading(kind: Kind) -> &'static str {
     match kind {
+        Kind::Pdf => "Rendering the first page\u{2026}",
         Kind::Picture => "Reading the picture\u{2026}",
         Kind::Text => "Reading the text\u{2026}",
         Kind::Folder => "Reading the folder\u{2026}",
@@ -154,6 +165,18 @@ pub fn picture_failed(error: &ThumbError) -> String {
     }
 }
 
+/// What the fallback says about a PDF that could not be rendered.
+pub fn pdf_failed(error: PdfError) -> &'static str {
+    match error {
+        PdfError::Unavailable => "PDF preview requires Poppler and Bubblewrap.",
+        PdfError::TooLarge => "This PDF is over the preview limit (Settings \u{203a} Views).",
+        PdfError::Deadline => TOO_SLOW,
+        PdfError::Cancelled | PdfError::Unreadable => {
+            "Could not show the first page. The PDF may be damaged or password-protected."
+        }
+    }
+}
+
 /// Why a text or a folder was not shown.
 pub fn read_failed(kind: Kind, error: &std::io::Error) -> String {
     let what = if kind == Kind::Folder {
@@ -200,7 +223,7 @@ mod tests {
         assert_eq!(kind("image/jpeg", false, false), Kind::Picture);
         assert_eq!(kind("text/markdown", false, true), Kind::Text);
         assert_eq!(kind("application/json", false, true), Kind::Text);
-        assert_eq!(kind("application/pdf", false, false), Kind::Cached);
+        assert_eq!(kind("application/pdf", false, false), Kind::Pdf);
         assert_eq!(kind("inode/directory", true, false), Kind::Folder);
         assert_eq!(kind("application/octet-stream", false, false), Kind::Sniff);
     }

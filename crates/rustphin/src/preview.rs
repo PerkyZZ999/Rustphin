@@ -17,7 +17,7 @@ use rustphin_view::{
 use crate::{
     app::Ui,
     icons,
-    image_work::{self, Answer, Lease, Output, Request},
+    image_work::{self, Answer, Lease, Output, PictureSource, Request},
     tabs::At,
     widgets,
 };
@@ -188,15 +188,24 @@ impl Preview {
     }
 
     pub fn detail(&self) -> String {
-        let original = if let Body::Ready(answer) = &self.body
-            && let Answer::Picture(picture) = answer.as_ref()
-            && picture.own
-        {
-            Some(picture.original)
-        } else {
-            None
+        let picture = match &self.body {
+            Body::Ready(answer) => match answer.as_ref() {
+                Answer::Picture(picture) => Some(picture),
+                _ => None,
+            },
+            _ => None,
         };
-        rules::detail(&self.type_name, self.bytes, original)
+        let original = picture
+            .filter(|picture| picture.source == PictureSource::File)
+            .map(|picture| picture.original);
+        let mut detail = rules::detail(&self.type_name, self.bytes, original);
+        if picture.is_some_and(|picture| picture.source == PictureSource::FirstPage) {
+            if !detail.is_empty() {
+                detail.push_str(" \u{b7} ");
+            }
+            detail.push_str("First page");
+        }
+        detail
     }
 
     pub fn subscribe(&mut self, wake: Option<&rune::Waker>) {
@@ -549,10 +558,15 @@ pub fn body_view(s: &Ui, preview: &Preview, room: (f32, f32)) -> El {
         Body::Ready(answer) => match answer.as_ref() {
             Answer::Picture(picture) => {
                 let (width, height) = rules::fitted(picture.original, room, s.scale.get());
+                let label = if picture.source == PictureSource::FirstPage {
+                    format!("First page of {}", preview.name)
+                } else {
+                    preview.name.clone()
+                };
                 el().key(surface.key("picture"))
                     .size(width, height)
                     .role("img")
-                    .label(preview.name.clone())
+                    .label(label)
                     .pixels_fit(picture.image.pixels(), rune::SurfaceFit::Fit)
             }
             Answer::Text(text) => text_view(s, preview, text.lines.len(), text.cut),

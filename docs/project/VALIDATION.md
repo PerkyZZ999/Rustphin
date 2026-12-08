@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-08 — W-229 First-page PDF previews
+
+- Space and the Preview panel render page one through optional Poppler in Bubblewrap. Resource limits are applied with `prlimit`. Only the selected file’s read-only descriptor, declared system runtime files and fonts reach the sandbox. Output stays in memory. A missing or unsuccessful renderer falls back to a cached thumbnail or file facts (D-050).
+- PDF1–PDF3 passed in isolated KWin with a throwaway home and D-Bus using KWin-MCP EIS and AT-SPI. The two-page fixture showed its first page in both surfaces. The damaged and password-protected fixtures showed facts. Returning to the valid file restored its preview. The host test used Poppler 26.11.0 and Bubblewrap 0.13.1.
+- The three new tests caught deliberate breaks of the output byte cap, wall deadline and raster dimensions. `rust-tc doctor` passed with 1,479 workspace tests passed and 3 skipped. DESIGN.md lint reported zero errors and the five baseline warnings. The locked debug build linked for the KWin replay.
+
 ### 2026-12-08 — W-228 Optional Preview panel
 
 - F11 and the command palette toggle the panel. One selected item drives its contents. The panel saves its width and enabled state, releases the read when hidden, and shares the result with Space when both request the same output.
