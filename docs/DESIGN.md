@@ -1687,6 +1687,12 @@ rules, the keyboard model and solid floating surfaces did not change.
 
 ## Implementation status
 
+The editable location field offers up to seven local folder suggestions
+in a solid surface directly beneath the location bar (W-225). It uses the
+menu row height, padding and radius, with the file selection fill and its
+leading marker for the highlighted option. The list floats above the pane
+and the text field keeps the keyboard while an option is highlighted.
+
 The interface is RUNE (D-042, W-173, switched 2026-11-21 from Qt 6 and
 QML, D-034); `crates/rustphin/src/` draws every screen above with the tokens
 through `theme`, and the colours and sizes in the front matter are the

@@ -19,6 +19,7 @@ pub mod icons;
 pub mod launch;
 pub mod layout;
 pub mod location;
+pub mod location_completion;
 pub mod menu;
 pub mod metrics;
 pub mod motion;

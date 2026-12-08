@@ -13,6 +13,7 @@ pub mod checksum;
 pub mod clipboard;
 pub mod config;
 pub mod devices;
+pub mod directory_completion;
 pub mod file_manager;
 pub mod icons;
 pub mod instance;

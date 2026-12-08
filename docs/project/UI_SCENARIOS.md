@@ -67,6 +67,7 @@ Details view, name order, hidden files off: folders Documents, empty, locked, on
 | N5b | Start Rustphin with the locked folder as its argument; click Go up | The same state with "Go up" and "…or go up to the folder that contains it."; Go up shows the parent with "locked" selected |
 | N5c | Open a folder, make it unreadable (`chmod 000`), press F5 | Its listing stays, under the red banner "Could not open …: you do not have permission…" |
 | N5d | Ctrl+L, type `1sftp://host/x`, Enter (W-140) | Nothing opens and nothing is read as a relative path: a notice says "“1sftp://host/x” is not an address Rustphin can open." Seen in W-140 |
+| N5e | With `completion-one` and `completion-two` folders in an isolated fixture, press Ctrl+L and type `completion-`. Press Down twice, Tab, then Enter | The list below Location offers both folders without moving the pane. Down highlights one at a time with keyboard focus still in the field. Tab fills `completion-two/` and Enter opens it. On another edit, Escape hides the list and a second Escape restores breadcrumbs. A pane switch removes the old pane's suggestions. |
 | N6 | Enter "only-hidden" | The eye-off icon, "This folder has only hidden items", "1 hidden item is not shown.", a "Show hidden" button (tooltip "Show hidden files (Ctrl+H)") |
 | N7 | Ctrl+H in the fixture | `.hidden` appears; status "18 items (…)"; press again to hide |
 | S1 | Click row 1, Ctrl+click rows 4 and 7 | Three separate rows selected; status "3 items selected (…)" before "17 items (…), 1 hidden" |

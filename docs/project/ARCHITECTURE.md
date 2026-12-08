@@ -139,6 +139,13 @@ flowchart LR
 
 Stale results are discarded by generation number, so a fast navigation never shows a previous directory's late results.
 
+Location completion (W-225) parses the typed parent and prefix in
+`rustphin-view::location_completion`. One cancellable read per window scans
+the parent through `rustphin-platform::directory_completion`, retaining up to
+seven names. The window coalesces edits and discards replies for an older edit
+or pane. The suggestions carry exact paths and use local file URIs for names
+that require escaping in the field.
+
 ## Trust & boundaries
 
 - **Authn/z:** none of its own. Rustphin runs with the user's permissions and never elevates itself.

@@ -847,6 +847,12 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if let Some(bar) = crate::ops_view::notice_bar(s) {
         window = window.child(bar);
     }
+    if s.location.suggesting()
+        && let Some(suggestions) =
+            crate::toolbar::suggestions(s, cx.layout(crate::toolbar::LOCATION))
+    {
+        window = window.child(suggestions);
+    }
     // The palette floats over everything else.
     let window_width = cx.layout_size("toolbar").map_or(f32::MAX, |[w, _]| w);
     if let Some(palette) = crate::palette::view(s, window_width) {
@@ -3593,6 +3599,80 @@ mod tests {
             let at: Vec<_> = rt.elements().into_iter().filter(|e| e.focused).collect();
             assert!(at.is_empty(), "focus left on {:?}", at[0].key);
         }
+    }
+
+    #[test]
+    fn location_completion_inserts_the_highlighted_folder_then_opens_it() {
+        let (dir, mut rt) = window();
+        fs::create_dir(dir.path().join("Reports-1")).unwrap();
+        fs::create_dir(dir.path().join("Reports-2")).unwrap();
+        until(&mut rt, |s| s.pane().location().is_some());
+
+        key(&mut rt, Key::Command('l'), ctrl());
+        until_typing(&mut rt, crate::toolbar::FIELD);
+        type_text(&mut rt, "Rep");
+        until(&mut rt, |s| s.location.suggesting());
+        let offered: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| !e.exiting && e.role == "option")
+            .filter_map(|e| e.label)
+            .collect();
+        assert_eq!(offered, ["Reports-1", "Reports-2"]);
+
+        press_key(&mut rt, Key::Down);
+        press_key(&mut rt, Key::Down);
+        press_key(&mut rt, Key::Tab);
+        assert_eq!(
+            rt.state.location.editing.as_ref().unwrap().text,
+            "Reports-2/"
+        );
+        assert_eq!(rt.state.pane().location_path(), Some(dir.path()));
+        press_key(&mut rt, Key::Enter);
+        let destination = dir.path().join("Reports-2");
+        until(&mut rt, |s| {
+            s.pane().location_path() == Some(destination.as_path())
+        });
+    }
+
+    #[test]
+    fn location_completion_tab_preserves_filename_bytes() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt as _};
+
+        let (dir, mut rt) = window();
+        let destination = dir.path().join(OsStr::from_bytes(b"raw-\xff"));
+        fs::create_dir(&destination).unwrap();
+        until(&mut rt, |s| s.pane().location().is_some());
+        key(&mut rt, Key::Command('l'), ctrl());
+        until_typing(&mut rt, crate::toolbar::FIELD);
+        type_text(&mut rt, "raw-");
+        until(&mut rt, |s| s.location.suggesting());
+
+        press_key(&mut rt, Key::Tab);
+        assert_eq!(
+            rt.state.location.editing.as_ref().unwrap().text,
+            format!("{}/", rustphin_platform::uri::file_uri(&destination))
+        );
+        press_key(&mut rt, Key::Enter);
+        until(&mut rt, |s| {
+            s.pane().location_path() == Some(destination.as_path())
+        });
+    }
+
+    #[test]
+    fn location_completion_escape_dismisses_before_leaving_the_field() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().location().is_some());
+        key(&mut rt, Key::Command('l'), ctrl());
+        until_typing(&mut rt, crate::toolbar::FIELD);
+        type_text(&mut rt, "Pic");
+        until(&mut rt, |s| s.location.suggesting());
+
+        press_key(&mut rt, Key::Escape);
+        assert!(!rt.state.location.suggesting());
+        assert_eq!(rt.state.location.editing.as_ref().unwrap().text, "Pic");
+        press_key(&mut rt, Key::Escape);
+        assert!(rt.state.location.editing.is_none());
     }
 
     /// W-202: without a ring Enter is still the dialog's default.

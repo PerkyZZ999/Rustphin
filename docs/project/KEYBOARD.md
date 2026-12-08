@@ -39,6 +39,14 @@ key handler, so they never fire while a name is being typed.
 | Move selection, first/last, page | arrows, Home/End, Page Up/Down | same, with Shift to extend | S6, F12, L1 |
 | Type to jump to a name | letters | letters | K10 |
 
+While editing the location, typing an absolute path, a relative path or a
+path under `~/` suggests matching local folders (W-225). To suggest a hidden
+folder, start its name with a dot. With suggestions visible, Up and Down
+move the highlight, Tab completes the highlighted or
+first folder, and Enter opens the highlighted folder or submits the typed
+path. Escape dismisses suggestions before leaving the field. Without
+suggestions, Tab follows the normal focus order. See N5e in UI_SCENARIOS.md.
+
 ## Selection and view
 
 | Action | Dolphin | Rustphin | Replayed |

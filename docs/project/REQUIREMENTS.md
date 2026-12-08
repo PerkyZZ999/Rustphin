@@ -17,6 +17,7 @@ Conventions:
   - [x] Opening a directory lists every entry Dolphin lists for it, with hidden files off by default and a toggle to show them. (W-078: K15 side-by-side with Dolphin, same 10 entries and order; S1 checks for Ctrl+H.)
   - [x] Back, forward and up work with mouse and keyboard; history is kept per tab. (W-078: K14 toolbar clicks, Alt+Left/Right, Alt+Up, Backspace; separate history per tab.)
   - [x] A breadcrumb location bar switches to an editable path field; an invalid path shows an inline error and keeps the current view. (W-078: Slice S1 checks, N5/K8.)
+  - Location suggestions (W-225) complete local folder names without blocking the window. Selection preserves filename bytes. Changing panes, editing the path again or dismissing the list discards earlier results. Remote addresses submit directly through the existing mount action.
   - [x] Activating a file opens it with the system default application; executables and `.desktop` files ask before running.
   - [x] An unreadable directory shows an inline error state, not a crash or an empty view. (W-078: Slice S1 checks, N4.)
 - **Validation:** test (model), ui-test (navigation), manual (open-with)

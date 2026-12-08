@@ -62,6 +62,11 @@ remote address are remembered in memory for the run. Saved tabs, recent
 folders and each folder's view store a remote folder by its address without
 password.
 
+While editing Location, completion can read names in the parent directory
+before a path is submitted. Draft text and suggestions are transient. The
+completion worker issues no mount request and skips known kio-fuse paths
+and administrator mode (W-225).
+
 The W-077d traces (five application lifetimes, 60 socket calls, all
 AF_UNIX) were made on the GPUI build. No trace has been repeated on the Qt
 or RUNE builds: that their sockets are local only is not verified.

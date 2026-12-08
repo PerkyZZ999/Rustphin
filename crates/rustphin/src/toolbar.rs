@@ -3,7 +3,9 @@
 //! crumbs, each opening its folder, or a field for a typed location (Ctrl+L,
 //! W-076s), read as `rustphin_view::pane::interpret_typed` reads it.
 
-use rune::{Color, El, Key, KeyEvent, TextEdit, Tx, el, icon, row, text, text_input};
+mod completion;
+
+use rune::{AutoComplete, Color, El, TextEdit, Tx, el, icon, row, text, text_input};
 use rustphin_view::{
     commands::{Action, PaneCommand, WindowCommand},
     metrics::{size, space},
@@ -15,6 +17,8 @@ use crate::{app::Ui, commands::run, icons, theme::Theme};
 
 /// The location field's key, to focus it.
 pub const FIELD: &str = "toolbar/location-field";
+pub const LOCATION: &str = "toolbar/location";
+pub use completion::suggestions;
 
 /// The location bar's state: crumbs, or a field being typed in.
 #[derive(Default)]
@@ -23,6 +27,7 @@ pub struct Location {
     pub editing: Option<TextEdit>,
     /// The pane and the folder the field was opened on.
     of: Option<(String, Option<std::path::PathBuf>)>,
+    completion: completion::Completion,
     /// What the field edits in the frame it closes in (RUNE asks for the
     /// edit after the field has gone).
     spare: TextEdit,
@@ -34,6 +39,16 @@ impl Location {
     pub fn spare(&mut self) -> &mut TextEdit {
         &mut self.spare
     }
+
+    /// The current edit has matching folders to show.
+    pub fn suggesting(&self) -> bool {
+        !self.completion.rows.is_empty()
+    }
+
+    fn close(&mut self) {
+        self.editing = None;
+        self.completion.clear();
+    }
 }
 
 /// Shows the location as a field with all of it selected, so typing replaces
@@ -43,9 +58,10 @@ pub fn edit_location(s: &mut Ui) {
     if let Some(edit) = &s.location.editing
         && edit.selected() == edit.text
     {
-        s.location.editing = None;
+        s.location.close();
         return;
     }
+    s.location.completion.clear();
     let text = s
         .pane()
         .location()
@@ -64,6 +80,12 @@ fn edited(s: &Ui) -> (String, Option<std::path::PathBuf>) {
     (s.pane().list_key().to_owned(), s.pane().location())
 }
 
+fn editing_here(s: &Ui) -> bool {
+    s.location.of.as_ref().is_some_and(|(pane, folder)| {
+        pane == s.pane().list_key() && folder.as_deref() == s.pane().location_path()
+    })
+}
+
 /// The crumbs come back once the field is left: the keyboard went elsewhere
 /// in the window, or another tab, pane or folder is shown (W-207). True when
 /// they just did.
@@ -71,10 +93,10 @@ pub fn follow_editing(s: &mut Ui, tx: &mut Tx) -> bool {
     let Some(focused) = s.location.editing.as_ref().map(|edit| edit.focused) else {
         return false;
     };
-    if focused && s.location.of.as_ref() == Some(&edited(s)) {
+    if focused && editing_here(s) {
         return false;
     }
-    s.location.editing = None;
+    s.location.close();
     if focused {
         // Else the next button takes the keyboard (W-202).
         tx.blur();
@@ -87,6 +109,7 @@ fn submit(s: &mut Ui) {
     let Some(edit) = s.location.editing.take() else {
         return;
     };
+    s.location.completion.clear();
     let base = s.pane().location().unwrap_or_default();
     let home = rustphin_platform::xdg::home();
     match interpret_typed(&edit.text, &base, home.as_deref()) {
@@ -326,7 +349,7 @@ fn tool(t: &Theme, item: &Item, turn: f32, act: impl Fn(&mut Ui, &mut Tx) + 'sta
 fn location(s: &Ui, width: f32) -> El {
     let t = &s.theme;
     let shell = row()
-        .key("toolbar/location")
+        .key(LOCATION)
         .grow(1.0)
         .shrink()
         .min_w(size::TOOLBAR_LOCATION_MIN)
@@ -336,35 +359,37 @@ fn location(s: &Ui, width: f32) -> El {
         .radius(size::RADIUS)
         .fill(t.content);
     if let Some(edit) = &s.location.editing {
-        return shell.border(2.0, t.accent).child(
-            text_input(edit, t.body())
-                .key(FIELD)
-                // The crumbs' box stays; its words cross-fade (W-174c).
-                .transition(crate::motion::grow())
-                .single_line()
-                .grow(1.0)
-                .color(t.text)
-                .label("Location")
-                .on_edit(|s: &mut Ui| match s.location.editing.as_mut() {
-                    Some(edit) => edit,
-                    None => &mut s.location.spare,
-                })
-                .on_submit(|s: &mut Ui, tx| {
-                    submit(s);
-                    // Else the next button takes the keyboard (W-202).
-                    if s.location.editing.is_none() {
-                        tx.blur();
-                    }
-                })
-                .on_input_key(|s: &mut Ui, key: &KeyEvent, tx| {
-                    if key.key == Key::Escape {
-                        s.location.editing = None;
-                        tx.blur();
-                        return true;
-                    }
-                    false
-                }),
-        );
+        let mut field = text_input(edit, t.body())
+            .key(FIELD)
+            // The crumbs' box stays; its words cross-fade (W-174c).
+            .transition(crate::motion::grow())
+            .single_line()
+            .grow(1.0)
+            .color(t.text)
+            .role("combobox")
+            .label("Location")
+            .auto_complete(AutoComplete::List)
+            .expanded(s.location.suggesting())
+            .on_edit(|s: &mut Ui| match s.location.editing.as_mut() {
+                Some(edit) => edit,
+                None => &mut s.location.spare,
+            })
+            .on_submit(|s: &mut Ui, tx| {
+                submit(s);
+                // Else the next button takes the keyboard (W-202).
+                if s.location.editing.is_none() {
+                    tx.blur();
+                }
+            })
+            .on_input_change(|s: &mut Ui, _| completion::changed(s))
+            .on_input_key(completion::key);
+        if s.location.suggesting() {
+            field = field.controls(completion::LIST);
+        }
+        if let Some(selected) = s.location.completion.selected {
+            field = field.active_descendant(completion::row_key(selected));
+        }
+        return shell.border(2.0, t.accent).child(field);
     }
     let shell = shell.border(1.0, t.border_strong).gap(space::XS);
     let Some(folder) = s.pane().location() else {

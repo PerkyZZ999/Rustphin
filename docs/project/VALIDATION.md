@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-08 — W-225 Complete local folders in Location
+
+- Added an asynchronous list of up to seven local folder suggestions. Keyboard selection stays in Location. A generation check rejects old replies, and file URI completion preserves non-UTF-8 names.
+- `rust-tc quick` and `rust-tc doctor` passed, with 1,462 workspace tests passed and 3 skipped. The six new tests each failed when their target behavior was deliberately broken and passed after it was restored. The locked debug application linked for the native replay.
+- N5e passed on isolated KWin with throwaway HOME and session bus, using KWin-MCP EIS input and AT-SPI. Observed the listbox below Location, the selected second row, Tab completing without navigation, Enter opening the second folder, Escape dismissing in two steps, and dismissal on tab and split-pane switches. KWin-MCP's session launcher timed out. Starting the private compositor directly and waiting for its D-Bus service allowed the replay.
+- DESIGN.md lint reported zero errors and the same five warnings as the baseline.
+
 ### 2026-12-08 — W-224 Restore the dependency gate
 
 - Updated only `serde_json` in the application lockfile from 1.0.154 to 1.0.157 to clear [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html) and [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html). RUNE remains pinned to `852f162f`.
