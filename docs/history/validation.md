@@ -1,5 +1,10 @@
 # Validation evidence
 
+### 2026-12-08 — Trial build of fe9b46e installed
+
+- `rust-tc build` (locked release) of `fe9b46e` (W-236 to W-241), sha256 `741e47e07c1909e2…`. The same binary ran in an isolated KWin session: the folder opened and Show in groups drew its headings.
+- The maintainer's Rustphin (`107945226e2cb7ce…`, PID 7304) did no CPU or disk work for 10 seconds. It was backed up to `~/.local/bin/rustphin.pre-w241-backup`, quit with `--quit`, and replaced atomically at `~/.local/bin/rustphin`.
+
 ### 2026-12-08 — W-241 Items column
 
 - **Change:** the folder count's walker stores the entries of the folder itself in `FolderTotal::direct` when it has read that folder. `Column::Items` ("items" in settings) shows it with `format::folder_items`. `Column::sort` is now an `Option`: the Items heading does not sort. Showing Items starts the folder count like Size.

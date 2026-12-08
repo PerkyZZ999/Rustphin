@@ -12,7 +12,7 @@ Read this file before you start work. Update it when you finish a task.
 | Next release | 0.2.0, "Daily driver" (D-040). |
 | Phase | Implement. Slices S1 to S12, S15 and S16 are done. S13 (fixes and hardening) and S14 (the Arch package) are open. |
 | Interface | RUNE (D-042), pinned to `dev` at `f22ab04c`. |
-| Trial build | `e5f9c6b`, installed 2026-12-05. The maintainer uses it as the default file manager. |
+| Trial build | `fe9b46e`, installed 2026-12-08. The maintainer uses it as the default file manager. |
 | Pushed | Nothing since `v0.1.0`. The maintainer asks for each push (D-037). |
 | Success signal | The maintainer uses Rustphin in place of Dolphin for 2 weeks. A 500,000-entry folder opens, sorts and scrolls without a visible stall. |
 
