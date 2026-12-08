@@ -49,6 +49,8 @@ For an encrypted archive that one of these tools reads:
 
 Browse Archive (W-233) reads one selected local archive through the built-in libarchive readers. The list of relative member names and sizes stays in memory until the browser closes. Browsing creates no extraction folder, runs no external decoder and asks for no archive password.
 
+To browse an archive inside the archive (W-239), Rustphin reads that member into memory, at most 64 MiB, and never writes it to disk. Rustphin opens at most 4 levels of archives inside archives. Each copy is released when its read ends.
+
 Extract Selected To… (W-234) asks the FileChooser portal of the desktop, over the session D-Bus, for an existing destination. The request includes the parent folder of the archive as the start location. The operation engine gets the selected destination, and Undo records it as for Extract.
 
 Remote folders (W-080):

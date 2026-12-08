@@ -841,6 +841,7 @@ with an empty folder, and a damaged file with an archive suffix.
 | AB4 | In a generated ZIP, check one file and an implicit folder. Cancel Extract Selected To… once, then choose a folder in the isolated home. | The checks survive cancellation. The new archive-named folder keeps the marked member paths and the selected folder's subtree. Unmarked siblings and the source archive stay unchanged. |
 | AB5 | Extract the same selection again and choose Keep Both when asked. | The original result stays in place. The new result gets the offered name and the operation reports that it can be undone. |
 | AB6 | Open a text member in a folder of the archive with Enter, then Backspace. | Its lines show in the card with Contents and Copy excerpt; Backspace returns to its folder; nothing is written beside the archive. |
+| AB7 | Make a ZIP that holds `bundles/inner.tar`, and put a text file in the TAR. Browse the ZIP. Open `inner.tar` with Enter, then open the text file. Press Backspace twice. | The inner archive shows the archive icon. Its list shows the text file, the path line `bundles/inner.tar`, no checkboxes and the footer sentence about inner archives. The text shows. Backspace returns to the list, then to `inner.tar` in the ZIP. Nothing is written beside the archive (W-239). |
 
 ## Details columns (R-024, W-187, W-188)
 

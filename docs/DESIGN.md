@@ -1782,6 +1782,14 @@ member, it or Enter shows the member's first 512 KiB in the card, read into
 memory and never unpacked, with the preview's selection and Copy excerpt;
 Contents or Backspace returns to the listing.
 
+W-239 opens an archive inside the archive. An archive member shows the
+archive icon. Enter or a click lists its members in the same card. The path
+line shows the inner archives and the folder, joined with `/`. Up or
+Backspace at the root of an inner archive returns to the member in the
+archive that holds it. The list of an inner archive has no checkboxes. Its
+footer keeps Preview Text and, in place of the count and Extract, says: "To extract members of an inner archive, extract the inner
+archive first."
+
 The quick preview (S16) is built as "Quick preview" above says. Mockup 42's
 footer names only ← and →; the build names ↑ and ↓ too (D-044), all four as
 `arrow-*` icons, and batch rename's arrow before a new name is `arrow-right`

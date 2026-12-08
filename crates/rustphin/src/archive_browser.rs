@@ -1,4 +1,5 @@
-//! Browses the selected archive's catalogue and hands selected paths to the operation engine.
+//! Browses the selected archive's catalogue, and the archives inside it, and
+//! hands selected paths of the outer archive to the operation engine.
 
 use std::{
     borrow::Cow,
@@ -37,6 +38,17 @@ pub struct Browser {
     extraction_error: Option<String>,
     preview: Option<MemberText>,
     version: u64,
+    /// The archives inside the selected archive that the list shows, outermost first.
+    inner: Vec<PathBuf>,
+    /// The state of each archive that holds the one shown, outermost first.
+    parents: Vec<Level>,
+}
+
+struct Level {
+    cancelled: Arc<AtomicBool>,
+    outcome: Option<Result<Listing, LoadError>>,
+    folder: PathBuf,
+    selected: usize,
 }
 
 struct MemberText {
@@ -93,7 +105,8 @@ impl Browser {
         let Some(member) = self.children().get(index) else {
             return;
         };
-        if member.kind == MemberKind::Special {
+        // shortcut: only members of the outer archive can be extracted; the engine reads no nested archive.
+        if member.kind == MemberKind::Special || !self.inner.is_empty() {
             return;
         }
         let id = member.id;
@@ -122,11 +135,10 @@ pub fn open(s: &mut Ui) {
     let title = path.file_name().map_or_else(String::new, |name| {
         display_name(name.as_encoded_bytes()).into_owned()
     });
-    let cancelled = Arc::new(AtomicBool::new(false));
     s.archive_browser = Some(Browser {
         title,
-        archive: path.clone(),
-        cancelled: cancelled.clone(),
+        archive: path,
+        cancelled: Arc::new(AtomicBool::new(false)),
         outcome: None,
         folder: PathBuf::new(),
         selected: 0,
@@ -134,17 +146,33 @@ pub fn open(s: &mut Ui) {
         extraction_error: None,
         preview: None,
         version: 0,
+        inner: Vec::new(),
+        parents: Vec::new(),
     });
+    load(s, None);
+}
+
+/// Reads the catalogue of the archive that the browser shows, on a worker.
+fn load(s: &mut Ui, expected: Option<rustphin_core::FileInfo>) {
     let poster = s.poster();
+    let Some(browser) = &s.archive_browser else {
+        return;
+    };
+    let path = browser.archive.clone();
+    let inner = browser.inner.clone();
+    let cancelled = browser.cancelled.clone();
     let worker = std::thread::Builder::new()
         .name("archive-catalogue".to_owned())
         .spawn(move || {
-            let outcome = archive_browser::load(&path, &cancelled).map(|catalogue| Listing {
-                keys: (0..catalogue.row_count())
-                    .map(|id| id.to_string())
-                    .collect(),
-                catalogue,
-            });
+            let outcome =
+                archive_browser::load(&path, &inner, expected, &cancelled).map(|catalogue| {
+                    Listing {
+                        keys: (0..catalogue.row_count())
+                            .map(|id| id.to_string())
+                            .collect(),
+                        catalogue,
+                    }
+                });
             poster.post(move |s| {
                 if let Some(browser) = &mut s.archive_browser
                     && Arc::ptr_eq(&browser.cancelled, &cancelled)
@@ -195,7 +223,7 @@ fn extract(s: &mut Ui, tx: &mut Tx) {
     else {
         return;
     };
-    if browser.marked.is_empty() {
+    if browser.marked.is_empty() || !browser.inner.is_empty() {
         return;
     }
     browser.extraction_error = None;
@@ -241,6 +269,59 @@ fn up(browser: &mut Browser, tx: &mut Tx) {
     }
     if let Some(parent) = browser.folder.parent().map(std::path::Path::to_path_buf) {
         browser.show(parent, tx);
+    } else if let Some(level) = browser.parents.pop() {
+        browser.cancelled.store(true, Ordering::Relaxed);
+        browser.inner.pop();
+        browser.cancelled = level.cancelled;
+        browser.outcome = level.outcome;
+        browser.show(level.folder, tx);
+        browser.selected = level.selected;
+        tx.scroll_to_y(LIST, level.selected as f32 * size::CONTROL);
+    }
+}
+
+/// The selected member, if it is an archive that the browser can open.
+fn inner_archive(browser: &Browser) -> Option<&Member> {
+    let member = browser.children().get(browser.selected)?;
+    let name = member.path.file_name()?.as_encoded_bytes();
+    let mime = crate::types::get().map(|types| types.mime(name, false));
+    (member.kind == MemberKind::File && archives::opener(name, mime).is_some()).then_some(member)
+}
+
+/// Shows the selected inner archive in place of the one that holds it.
+fn enter(s: &mut Ui, tx: &mut Tx) {
+    let Some(browser) = &mut s.archive_browser else {
+        return;
+    };
+    let Some(path) = inner_archive(browser).map(|member| member.path.clone()) else {
+        return;
+    };
+    let expected = browser
+        .listing()
+        .and_then(|listing| listing.catalogue.source());
+    let level = Level {
+        cancelled: std::mem::replace(&mut browser.cancelled, Arc::new(AtomicBool::new(false))),
+        outcome: browser.outcome.take(),
+        folder: std::mem::take(&mut browser.folder),
+        selected: browser.selected,
+    };
+    browser.parents.push(level);
+    browser.inner.push(path);
+    browser.show(PathBuf::new(), tx);
+    load(s, expected);
+}
+
+/// What Enter or a click does to the selected member.
+fn open_selected(s: &mut Ui, tx: &mut Tx) {
+    let Some(browser) = &mut s.archive_browser else {
+        return;
+    };
+    if text_member(browser).is_some() {
+        preview_text(s, tx);
+    } else if inner_archive(browser).is_some() {
+        enter(s, tx);
+    } else {
+        activate(browser, browser.selected, tx);
     }
 }
 
@@ -280,6 +361,7 @@ fn preview_text(s: &mut Ui, tx: &mut Tx) {
         display_name(name.as_encoded_bytes()).into_owned()
     });
     let archive = browser.archive.clone();
+    let inner = browser.inner.clone();
     let cancelled = Arc::new(AtomicBool::new(false));
     browser.preview = Some(MemberText {
         name,
@@ -292,7 +374,8 @@ fn preview_text(s: &mut Ui, tx: &mut Tx) {
         .name("archive-member-text".to_owned())
         .spawn(move || {
             let outcome =
-                archive_browser::text_member(&archive, &member, source, &cancelled).map(Into::into);
+                archive_browser::text_member(&archive, &inner, &member, source, &cancelled)
+                    .map(Into::into);
             poster.post(move |s| {
                 if let Some(preview) = s
                     .archive_browser
@@ -339,11 +422,7 @@ fn key(s: &mut Ui, event: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         Key::Enter => {
-            if text_member(browser).is_some() {
-                preview_text(s, tx);
-            } else {
-                activate(browser, browser.selected, tx);
-            }
+            open_selected(s, tx);
             return true;
         }
         Key::Text(typed) if typed == " " && !event.mods.ctrl && !event.mods.alt => {
@@ -366,13 +445,18 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     let t = &s.theme;
     let width = size::RENAME_DIALOG.min(window[0] - 2.0 * space::LG);
     let height = size::DIALOG.min(window[1] - 2.0 * space::LG);
-    let at_root = browser.folder.as_os_str().is_empty();
+    let nested = !browser.inner.is_empty();
+    let at_root = browser.folder.as_os_str().is_empty() && !nested;
     let path = if let Some(preview) = &browser.preview {
         Cow::Borrowed(preview.name.as_str())
     } else if at_root {
         Cow::Borrowed("Archive root")
     } else {
-        display_name(browser.folder.as_os_str().as_encoded_bytes())
+        let mut shown: PathBuf = browser.inner.iter().collect();
+        if !browser.folder.as_os_str().is_empty() {
+            shown.push(&browser.folder);
+        }
+        Cow::Owned(display_name(shown.as_os_str().as_encoded_bytes()).into_owned())
     };
     let body = if let Some(preview) = &browser.preview {
         match &preview.outcome {
@@ -474,6 +558,16 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
             text_member(browser).is_some(),
             preview_text,
         ));
+    }
+    if browser.listing().is_some() && browser.preview.is_none() && nested {
+        footer = footer.child(
+            text("To extract members of an inner archive, extract the inner archive first.")
+                .font(t.body())
+                .color(t.text_muted)
+                .wrap()
+                .grow(1.0),
+        );
+    } else if browser.listing().is_some() && browser.preview.is_none() {
         let count = format!("{} selected", format::count(marked));
         footer = footer.child(
             el().grow(1.0)
@@ -555,8 +649,19 @@ fn member_row(s: &Ui, index: usize) -> El {
         return el();
     };
     let t = &s.theme;
+    let name_bytes = member
+        .path
+        .file_name()
+        .map_or(&[][..], |name| name.as_encoded_bytes());
+    let archive = member.kind == MemberKind::File
+        && archives::opener(
+            name_bytes,
+            crate::types::get().map(|types| types.mime(name_bytes, false)),
+        )
+        .is_some();
     let (glyph, kind) = match member.kind {
         MemberKind::Directory => (&icons::FOLDER, "Folder"),
+        MemberKind::File if archive => (&icons::ARCHIVE, "Archive"),
         MemberKind::File => (&icons::FILE, "File"),
         MemberKind::Link => (&icons::LINK, "Link"),
         MemberKind::Special => (&icons::FILE, "Special entry"),
@@ -566,7 +671,7 @@ fn member_row(s: &Ui, index: usize) -> El {
         |name| display_name(name.as_encoded_bytes()),
     );
     let detail = member.size.map_or_else(|| kind.to_owned(), format::size);
-    let directory = member.kind == MemberKind::Directory;
+    let directory = member.kind == MemberKind::Directory || archive;
     let selected = browser.selected == index;
     let foreground = if selected { t.on_selection } else { t.text };
     let muted = if selected {
@@ -612,7 +717,11 @@ fn member_row(s: &Ui, index: usize) -> El {
             && browser.version == version
         {
             browser.selected = index;
-            activate(browser, index, tx);
+            if inner_archive(browser).is_some() {
+                enter(s, tx);
+            } else {
+                activate(browser, index, tx);
+            }
         }
     })
 }
@@ -620,7 +729,7 @@ fn member_row(s: &Ui, index: usize) -> El {
 fn mark_box(s: &Ui, browser: &Browser, member: &Member, index: usize, name: &str) -> El {
     let t = &s.theme;
     let box_area = el().size(size::ROW, size::ROW).center();
-    if member.kind == MemberKind::Special {
+    if member.kind == MemberKind::Special || !browser.inner.is_empty() {
         return box_area;
     }
     let version = browser.version;

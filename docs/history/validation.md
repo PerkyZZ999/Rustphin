@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-08 — W-239 Nested archives in Browse Archive
+
+- **Change:** an archive member of a browsed archive opens in the same card. `archive_browser::load` and `text_member` take the chain of inner archives. Each inner archive is a unique regular member, read into memory up to 64 MiB, at most 4 levels. Up or Backspace at the root of an inner archive returns to the archive that holds it. Inner lists have no checkboxes; the footer explains that the inner archive must be extracted first.
+- **Tests:** two platform tests (a TAR in a ZIP in a TAR, listed and previewed with nothing written; a missing, repeated or too deep inner archive) and one interface test (enter, Preview Text, back twice). Four mutations (nesting limit, duplicate check, in-memory read, return to the parent) each failed a test.
+- **Seen (debug build, isolated KWin session, opaque):** AB7. The first replay showed a trailing `/` on the path line and no Preview Text in the inner list. Both fixed with a failing test assertion first; the second replay showed `bundles/inner.tar` and Preview Text.
+- **Gate:** `rust-tc doctor` PASS, 1,495 tests.
+- **Not done:** extraction of members of an inner archive, and opening members with an application.
+
 ### 2026-12-08 — W-238 Smaller documents in Agent-STE
 
 - **Change:** 37 files in `docs/project/` became 9 living documents in `docs/` and 4 records in `docs/history/`. A script re-pointed every relative link and name. `commands.rs` reads `docs/keyboard.md`.

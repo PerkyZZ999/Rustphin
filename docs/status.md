@@ -35,7 +35,7 @@ The maintainer decides:
 
 The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole comparison in [history/plans.md](history/plans.md#luciole-and-rustphin-feature-comparison). Do them in order. Give each item a new W number when you start it.
 
-1. Nested archives: browse an archive that is a member of an archive.
+1. Done: nested archives (W-239).
 2. Group by date or type, then a direct Items column.
 3. Adaptive Places, then a lazy folder tree.
 4. Miller columns as a fourth view.

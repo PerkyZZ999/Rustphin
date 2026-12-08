@@ -4,7 +4,7 @@
 use std::{
     collections::BTreeMap,
     fs::File,
-    io::{self, Read, Seek, SeekFrom},
+    io::{self, Cursor, Read, Seek, SeekFrom},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
@@ -27,6 +27,8 @@ const MAX_PATH_BYTES: usize = 8 * 1024 * 1024;
 const MAX_DEPTH: usize = 64;
 const MAX_INPUT: u64 = 64 * 1024 * 1024;
 const SCAN_TIME: Duration = Duration::from_secs(5);
+/// Archives inside archives that one scan may open, each held in memory.
+pub const MAX_NESTING: usize = 4;
 
 static SCANNING: AtomicBool = AtomicBool::new(false);
 
@@ -170,6 +172,9 @@ pub enum LoadError {
     /// The selected member is missing or unsuitable for a preview.
     #[error("This member could not be found as a regular file.")]
     MissingMember,
+    /// The archives inside archives go deeper than [`MAX_NESTING`].
+    #[error("These archives are nested too deeply to browse. Extract the outer archive first.")]
+    TooDeep,
     /// The archive repeats the file path requested for preview.
     #[error(
         "This archive has more than one file with this path. Extract it to inspect the contents."
@@ -182,11 +187,25 @@ pub enum LoadError {
 
 /// Builds a bounded catalogue on the caller's worker thread. Reads only a
 /// regular archive, using one built-in reader and no external commands.
-pub fn load(path: &Path, cancelled: &AtomicBool) -> Result<Catalogue, LoadError> {
+///
+/// `inner` names archives inside archives: each is a unique regular member
+/// of the one before, read into memory (at most 64 MiB) and never unpacked
+/// onto the filesystem. The catalogue is of the last one. `expected` refuses
+/// an outer file that changed since its own catalogue was read.
+pub fn load(
+    path: &Path,
+    inner: &[PathBuf],
+    expected: Option<FileInfo>,
+    cancelled: &AtomicBool,
+) -> Result<Catalogue, LoadError> {
     let mut catalogue = Catalogue::default();
-    catalogue.source = Some(scan(path, cancelled, None, |header, size_known, _| {
-        catalogue.add(header, size_known)
-    })?);
+    catalogue.source = Some(scan(
+        path,
+        inner,
+        cancelled,
+        expected,
+        |header, size_known, _| catalogue.add(header, size_known),
+    )?);
     for rows in catalogue.folders.values_mut() {
         rows.sort_by(|a, b| {
             (a.kind != MemberKind::Directory, a.path.file_name())
@@ -197,33 +216,59 @@ pub fn load(path: &Path, cancelled: &AtomicBool) -> Result<Catalogue, LoadError>
 }
 
 /// Reads a bounded text excerpt from a unique regular member of the archive
-/// shown by the browser. The result lives in memory and no member is unpacked
-/// onto the filesystem.
+/// shown by the browser, inside the archives that `inner` names (see
+/// [`load`]). The result lives in memory and no member is unpacked onto the
+/// filesystem.
 pub fn text_member(
     archive: &Path,
+    inner: &[PathBuf],
     member: &Path,
     expected: FileInfo,
     cancelled: &AtomicBool,
 ) -> Result<Text, LoadError> {
     let mut excerpt = None;
-    scan(archive, cancelled, Some(expected), |header, _, reader| {
+    scan(
+        archive,
+        inner,
+        cancelled,
+        Some(expected),
+        unique(member, |reader| {
+            excerpt = Some(text_excerpt(reader)?);
+            Ok(())
+        }),
+    )?;
+    excerpt.ok_or(LoadError::MissingMember)
+}
+
+/// A visitor that hands the one regular member at `member` to `read`, and
+/// fails if the archive repeats that path.
+fn unique<'a>(
+    member: &'a Path,
+    mut read: impl FnMut(&mut dyn Read) -> io::Result<()> + 'a,
+) -> impl FnMut(Header, bool, &mut dyn Read) -> io::Result<()> + 'a {
+    let mut found = false;
+    move |header, _, reader| {
         if header.kind == Kind::File && entry_path(&header.name).is_ok_and(|path| path == member) {
-            if excerpt.is_some() {
+            if found {
                 return Err(io::Error::other(LoadError::AmbiguousMember));
             }
-            excerpt = Some(text_excerpt(reader)?);
+            found = true;
+            read(reader)?;
         }
         Ok(())
-    })?;
-    excerpt.ok_or(LoadError::MissingMember)
+    }
 }
 
 fn scan(
     path: &Path,
+    inner: &[PathBuf],
     cancelled: &AtomicBool,
     expected: Option<FileInfo>,
-    mut visit: impl FnMut(Header, bool, &mut dyn Read) -> io::Result<()>,
+    visit: impl FnMut(Header, bool, &mut dyn Read) -> io::Result<()>,
 ) -> Result<FileInfo, LoadError> {
+    if inner.len() > MAX_NESTING {
+        return Err(LoadError::TooDeep);
+    }
     if SCANNING.swap(true, Ordering::AcqRel) {
         return Err(LoadError::Busy);
     }
@@ -239,18 +284,51 @@ fn scan(
     if expected.is_some_and(|expected| expected != source) {
         return Err(LoadError::Changed);
     }
+    let deadline = input.deadline;
+    let mut name = path.file_name().map_or(&[][..], OsStrExt::as_bytes);
+    let mut held: Option<Vec<u8>> = None;
+    for member in inner {
+        let mut bytes = None;
+        let read = unique(member, |reader| {
+            bytes = Some(read_member(reader)?);
+            Ok(())
+        });
+        match held.take() {
+            None => browse(name, &mut input, cancelled, deadline, read)?,
+            Some(outer) => browse(name, &mut Cursor::new(outer), cancelled, deadline, read)?,
+        }
+        held = Some(bytes.ok_or(LoadError::MissingMember)?);
+        name = member.file_name().map_or(&[][..], OsStrExt::as_bytes);
+    }
+    match held {
+        None => browse(name, &mut input, cancelled, deadline, visit)?,
+        Some(bytes) => browse(name, &mut Cursor::new(bytes), cancelled, deadline, visit)?,
+    }
+    input.check().map_err(io_error)?;
+    if FileInfo::from(&input.file.metadata().map_err(io_error)?) != source {
+        return Err(LoadError::Changed);
+    }
+    Ok(source)
+}
+
+/// Visits the members of one archive, which `input` holds from its start.
+fn browse(
+    name: &[u8],
+    input: &mut (impl Read + Seek + Send),
+    cancelled: &AtomicBool,
+    deadline: Instant,
+    mut visit: impl FnMut(Header, bool, &mut dyn Read) -> io::Result<()>,
+) -> Result<(), LoadError> {
     let mut head = [0; 6];
     let header_len = input.read(&mut head).map_err(io_error)?;
     input.rewind().map_err(io_error)?;
-    let name = path.file_name().map_or(&[][..], OsStrExt::as_bytes);
     let mut seen = 0;
-    let input_deadline = input.deadline;
     libarchive::browse(
         name,
         &head[..header_len],
-        Box::new(&mut input),
+        Box::new(input),
         |header, size_known, reader| {
-            check_deadline(cancelled, input_deadline)?;
+            check_deadline(cancelled, deadline)?;
             seen += 1;
             if seen > MAX_ROWS {
                 return Err(io::Error::other(LoadError::Limit));
@@ -262,12 +340,17 @@ fn scan(
         ReadError::Io(error) => io_error(error),
         ReadError::NeedsPassword | ReadError::WrongPassword => LoadError::Encrypted,
         ReadError::Damaged(_) => LoadError::Unreadable,
-    })?;
-    input.check().map_err(io_error)?;
-    if FileInfo::from(&input.file.metadata().map_err(io_error)?) != source {
-        return Err(LoadError::Changed);
+    })
+}
+
+/// The whole content of an inner archive, refused above the input budget.
+fn read_member(reader: &mut dyn Read) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader.take(MAX_INPUT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_INPUT {
+        return Err(io::Error::other(LoadError::Limit));
     }
-    Ok(source)
+    Ok(bytes)
 }
 
 struct ScanSlot;
@@ -365,7 +448,7 @@ mod tests {
         )
         .unwrap();
 
-        let catalogue = load(&path, &AtomicBool::new(false)).unwrap();
+        let catalogue = load(&path, &[], None, &AtomicBool::new(false)).unwrap();
         let root = catalogue.children(Path::new(""));
         assert_eq!(root[0].path, Path::new("top"));
         assert_eq!(root[0].kind, MemberKind::Directory);
@@ -404,12 +487,16 @@ mod tests {
         let file = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(file.path(), b"unreadable archive").unwrap();
         assert!(matches!(
-            load(file.path(), &AtomicBool::new(true)),
+            load(file.path(), &[], None, &AtomicBool::new(true)),
             Err(LoadError::Cancelled)
         ));
     }
 
     fn member_archive(path: &Path, entries: &[(&[u8], &[u8])]) -> FileInfo {
+        member_archive_as(Format::Tar, path, entries)
+    }
+
+    fn member_archive_as(format: Format, path: &Path, entries: &[(&[u8], &[u8])]) -> FileInfo {
         let sources: Vec<Source> = entries
             .iter()
             .enumerate()
@@ -423,7 +510,7 @@ mod tests {
             })
             .collect();
         write_archive(
-            Format::Tar,
+            format,
             Level::Normal,
             &mut File::create(path).unwrap(),
             &sources,
@@ -450,6 +537,7 @@ mod tests {
         );
         let excerpt = text_member(
             &archive,
+            &[],
             Path::new("dir/notes.txt"),
             source,
             &AtomicBool::new(false),
@@ -471,13 +559,77 @@ mod tests {
         let source = member_archive(&archive, &[(b"notes.txt", b"one"), (b"notes.txt", b"two")]);
         let cancelled = AtomicBool::new(false);
         assert!(matches!(
-            text_member(&archive, member, source, &cancelled),
+            text_member(&archive, &[], member, source, &cancelled),
             Err(LoadError::AmbiguousMember)
         ));
         member_archive(&archive, &[(b"notes.txt", b"three")]);
         assert!(matches!(
-            text_member(&archive, member, source, &cancelled),
+            text_member(&archive, &[], member, source, &cancelled),
             Err(LoadError::Changed)
+        ));
+    }
+
+    #[test]
+    fn archive_browser_lists_and_previews_an_archive_inside_an_archive_in_memory() {
+        let directory = tempfile::tempdir().unwrap();
+        let innermost = directory.path().join("innermost.tar");
+        member_archive(&innermost, &[(b"deep/notes.txt", b"three levels down")]);
+        let middle = directory.path().join("middle.zip");
+        member_archive_as(
+            Format::Zip,
+            &middle,
+            &[(b"pack/innermost.tar", &std::fs::read(&innermost).unwrap())],
+        );
+        let outer = directory.path().join("outer.tar");
+        let source = member_archive(
+            &outer,
+            &[
+                (b"readme", b"outer member"),
+                (b"bundles/middle.zip", &std::fs::read(&middle).unwrap()),
+            ],
+        );
+        std::fs::remove_file(&innermost).unwrap();
+        std::fs::remove_file(&middle).unwrap();
+        let inner = [
+            PathBuf::from("bundles/middle.zip"),
+            PathBuf::from("pack/innermost.tar"),
+        ];
+        let cancelled = AtomicBool::new(false);
+
+        let catalogue = load(&outer, &inner, Some(source), &cancelled).unwrap();
+        assert_eq!(catalogue.source(), Some(source));
+        let root = catalogue.children(Path::new(""));
+        assert_eq!(root.len(), 1);
+        assert_eq!(root[0].path, Path::new("deep"));
+        let notes = Path::new("deep/notes.txt");
+        assert_eq!(catalogue.children(Path::new("deep"))[0].path, notes);
+        let excerpt = text_member(&outer, &inner, notes, source, &cancelled).unwrap();
+        assert_eq!(
+            excerpt.lines.first().map(String::as_str),
+            Some("three levels down")
+        );
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn archive_browser_refuses_a_missing_or_repeated_inner_archive_and_deep_nesting() {
+        let directory = tempfile::tempdir().unwrap();
+        let outer = directory.path().join("outer.tar");
+        let source = member_archive(&outer, &[(b"a.tar", b"x"), (b"a.tar", b"y")]);
+        let cancelled = AtomicBool::new(false);
+        let load_inner =
+            |inner: &[PathBuf]| load(&outer, inner, Some(source), &cancelled).map(|_| ());
+        assert!(matches!(
+            load_inner(&[PathBuf::from("a.tar")]),
+            Err(LoadError::AmbiguousMember)
+        ));
+        assert!(matches!(
+            load_inner(&[PathBuf::from("b.tar")]),
+            Err(LoadError::MissingMember)
+        ));
+        assert!(matches!(
+            load_inner(&vec![PathBuf::from("a.tar"); MAX_NESTING + 1]),
+            Err(LoadError::TooDeep)
         ));
     }
 }

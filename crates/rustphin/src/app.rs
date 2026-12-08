@@ -5832,6 +5832,68 @@ mod tests {
     }
 
     #[test]
+    fn archive_browser_opens_an_archive_inside_the_archive_and_returns_to_it() {
+        use rustphin_core::archive::{Format, Kind, Level, Source, write_archive};
+        use rustphin_view::commands::{Action, PaneCommand};
+
+        let archive = |format, name: &[u8], data: &[u8]| {
+            let mut out = std::io::Cursor::new(Vec::new());
+            let data = data.to_vec();
+            write_archive(
+                format,
+                Level::Normal,
+                &mut out,
+                &[Source {
+                    path: PathBuf::new(),
+                    name: name.to_vec(),
+                    kind: Kind::File,
+                    mode: 0o644,
+                    modified: 0,
+                    size: data.len() as u64,
+                }],
+                &|_| Ok(Box::new(std::io::Cursor::new(data.clone()))),
+                &mut |_| std::ops::ControlFlow::Continue(()),
+                &mut |_, why| panic!("fixture member omitted: {why}"),
+            )
+            .unwrap();
+            out.into_inner()
+        };
+        let inner = archive(Format::Tar, b"notes.txt", b"Nested member text");
+        let outer = archive(Format::Zip, b"bundles/inner.tar", &inner);
+        let (dir, mut rt) = preview_window(&[("outer.zip", &outer)], (900.0, 600.0));
+        let enter = |rt: &mut rune::Runtime<Ui>, key| {
+            rt.key(KeyEvent {
+                key,
+                mods: Mods::default(),
+            });
+        };
+        select_named(&mut rt, "outer.zip");
+        rt.update(|s, tx| {
+            crate::commands::run(s, Action::Pane(PaneCommand::BrowseArchive), tx);
+        });
+        until_said(&mut rt, "bundles");
+        enter(&mut rt, Key::Enter);
+        until_said(&mut rt, "inner.tar");
+        enter(&mut rt, Key::Enter);
+        until_said(&mut rt, "notes.txt");
+        until_said(&mut rt, "To extract members of an inner archive");
+        assert!(
+            words_shown(&rt)
+                .iter()
+                .any(|words| words == "bundles/inner.tar")
+        );
+        press_button(&mut rt, "Preview Text");
+        until_said(&mut rt, "Nested member text");
+        enter(&mut rt, Key::Backspace);
+        until_said(&mut rt, "notes.txt");
+        enter(&mut rt, Key::Backspace);
+        until_said(&mut rt, "inner.tar");
+        until_said(&mut rt, "0 selected");
+        assert!(!words_shown(&rt).iter().any(|words| words == "notes.txt"));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
     fn preview_text_selection_and_the_excerpt_copy_only_the_shown_text() {
         let (_dir, mut rt) =
             preview_window(&[("a.txt", b"alpha first\nbeta second\n")], (1140.0, 600.0));
