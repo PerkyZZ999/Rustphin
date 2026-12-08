@@ -283,6 +283,7 @@ Earlier: S11 — Hardening for daily use. The interface is Qt 6 and QML since W-
 - [x] W-086 — Compact view in columns, as Dolphin and the mockup: entries fill 240 px columns top to bottom and the view scrolls sideways; arrow keys follow the columns. Approved by the maintainer on 2026-11-09; done 2026-11-09 (see VALIDATION.md).
 
 ## Done (recent)
+- [x] W-224 — Update the locked `serde_json` to 1.0.157 to restore the dependency gate. `rust-tc doctor` passed on 2026-12-08.
 - [x] W-083 — Interrupted batch renames recovered at startup (D-020): saved-tab and recent local folders (200) checked for a rename journal in the background, recovered through the journal-checked engine path with a notice that stays; skipped while another live Rustphin runs (zombies ignored). Core journal check, platform /proc reader, candidates and lasting notices tested; 4 mutations; replay BR0 with genuine SIGKILLed batches (launch folder, second instance, recent history). R-103 ticked. Full gate 474 tests.
 - [x] W-082 — Filter bar as in Dolphin: Ctrl+I (toggle) or /, case-insensitive unanchored glob (`*`, `?`), live narrowing, Enter back to the list, Escape clears and closes, cleared by navigation, kept by reload and live updates; status "N of M items match"; filtered empty state with Clear filter; palette entry. Core NameFilter + model filter with tests and 5 mutations; replay K17; full gate 469 tests. Closes R-106.
 - [x] W-078d — Unit test pins floating surfaces opaque in the glass theme; R-105 criterion ticked with source citations.
