@@ -164,6 +164,8 @@ pub mod size {
     pub const PREVIEW_PANEL_STEP: f32 = 16.;
     /// Width to keep for one file view.
     pub const PREVIEW_FILE_VIEW: f32 = 360.;
+    /// A group's heading in the Icons view; in Details it has a row's height.
+    pub const GROUP_HEADING: f32 = 32.;
     /// A narrower window opens the places panel as a drawer (W-243).
     pub const PLACES_DOCK_MIN: f32 = 640.;
     /// Width to keep for both file views in a split.

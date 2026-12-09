@@ -1811,7 +1811,10 @@ when folders come first. Permissions, Owner and Group make no groups. A
 heading has the height of a row, the `label` type in upper case and the
 muted text colour on the content surface. It sticks to the top of the list
 while its group scrolls. The keys and the rubber band select entries only.
-The Icons and Compact views show no groups yet.
+The Icons view shows groups too (W-244): each group starts a new line of
+icons under a 32 px heading. Up and Down keep the column and pass over the
+headings; on a shorter line they go to its last icon. The Compact view
+shows no groups.
 
 The Items column (W-241) shows, for a folder, the entries directly
 inside it ("4 items"), right-aligned in the data face like Size, with "…"

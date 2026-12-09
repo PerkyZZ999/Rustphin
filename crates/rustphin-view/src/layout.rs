@@ -173,7 +173,7 @@ pub enum Step {
 }
 
 /// Lines moved by Page Up and Page Down in a view that scrolls up and down.
-const PAGE_LINES: isize = 15;
+pub const PAGE_LINES: isize = 15;
 
 /// Where `len` entries sit when drawn with `layout` in `flow` order, `lanes`
 /// to a line (across) or to a column (down). Positions are in list

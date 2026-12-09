@@ -208,6 +208,9 @@ pub struct Pane {
     keys: Keys,
     /// The sections of a snapshot, made with it on the model's thread.
     sections: (std::sync::Weak<Snapshot>, Arc<Sections>),
+    /// The sections laid out at the icons to a line last drawn, with the
+    /// address of the sections they came from.
+    laid: std::cell::RefCell<(usize, Arc<Sections>)>,
     type_ahead: TypeAhead,
     options: ViewOptions,
     zone: TimeZone,
@@ -326,6 +329,7 @@ impl Pane {
             trash_dir: Arc::default(),
             keys: Keys::default(),
             sections: (std::sync::Weak::new(), Arc::default()),
+            laid: std::cell::RefCell::default(),
             type_ahead: TypeAhead::default(),
             options: ViewOptions {
                 details: true,
@@ -528,7 +532,9 @@ impl Pane {
         let bottom = line(top + self.list_rect.get()[3]) + 1;
         let (first, last) = match self.sections() {
             Some(sections) => {
-                let rows = sections.rows(line(top)..bottom, snapshot.len());
+                let heading = self.heading_height();
+                let line = |y: f32| sections.line_at(y.max(0.0), height, heading);
+                let rows = sections.rows(line(top)..line(top + self.list_rect.get()[3]) + 1);
                 (rows.start, rows.end)
             }
             None => (
@@ -1266,12 +1272,20 @@ impl Pane {
                 let Some(start) = self.band_start else { return };
                 let band = Rect::between(start, at(drag.x, drag.y));
                 let rows = match self.sections() {
-                    Some(sections) if band.bottom >= 0.0 => {
-                        let height = self.layout().row_height.max(1.0);
-                        let line = |y: f32| (y.max(0.0) / height) as usize;
-                        sections
-                            .rows(line(band.top)..line(band.bottom) + 1, snapshot.len())
-                            .collect()
+                    Some(sections) if band.bottom >= 0.0 && band.right >= 0.0 => {
+                        let layout = self.layout();
+                        let heading = self.heading_height();
+                        let line =
+                            |y: f32| sections.line_at(y.max(0.0), layout.row_height, heading);
+                        // A list's row is touched across its width.
+                        let columns = match layout.cell_width {
+                            Some(width) if self.mode == ViewMode::Icons => {
+                                let column = |x: f32| (x.max(0.0) / width) as usize;
+                                column(band.left)..=column(band.right)
+                            }
+                            _ => 0..=0,
+                        };
+                        sections.band(line(band.top)..=line(band.bottom), columns)
                     }
                     Some(_) => Vec::new(),
                     None => self.grid(snapshot.len()).rows_in(band),
@@ -1302,7 +1316,10 @@ impl Pane {
             return;
         };
         let focus = self.state.selection().focus_row(&snapshot);
-        let target = self.grid(snapshot.len()).step(focus, step);
+        let target = match self.sections() {
+            Some(sections) if self.mode == ViewMode::Icons => sections.step(focus, step),
+            _ => self.grid(snapshot.len()).step(focus, step),
+        };
         self.focus_on(target, extend, tx);
     }
 
@@ -1412,14 +1429,37 @@ impl Pane {
 
     /// The headings that the list shows, in the details view of a listing
     /// in groups.
-    fn sections(&self) -> Option<&Sections> {
+    fn sections(&self) -> Option<Arc<Sections>> {
         let (made_for, sections) = &self.sections;
         let shown = self.state.snapshot()?;
-        (self.mode == ViewMode::Details
-            && self.options.groups
-            && !sections.is_empty()
-            && std::ptr::eq(made_for.as_ptr(), Arc::as_ptr(shown)))
-        .then_some(sections.as_ref())
+        let lanes = match self.mode {
+            ViewMode::Details => 1,
+            ViewMode::Icons => self.lanes.get().max(1),
+            ViewMode::Compact => return None,
+        };
+        if !self.options.groups
+            || sections.is_empty()
+            || !std::ptr::eq(made_for.as_ptr(), Arc::as_ptr(shown))
+        {
+            return None;
+        }
+        if lanes == 1 {
+            return Some(Arc::clone(sections));
+        }
+        let mut laid = self.laid.borrow_mut();
+        let from = Arc::as_ptr(sections) as usize;
+        if laid.0 != from || laid.1.lanes() != lanes {
+            *laid = (from, Arc::new(sections.as_ref().clone().in_lanes(lanes)));
+        }
+        Some(Arc::clone(&laid.1))
+    }
+
+    /// A heading's height: a row's in Details, shorter in Icons.
+    fn heading_height(&self) -> f32 {
+        match self.mode {
+            ViewMode::Icons => size::GROUP_HEADING,
+            _ => self.layout().row_height,
+        }
     }
 
     /// Groups under headings by the sort key, or one plain list (W-240).
@@ -2022,12 +2062,11 @@ pub fn menu_for_keyboard(s: &mut Ui) -> bool {
     let on_selection = !pane.selected_rows().is_empty();
     let row_height = pane.layout().row_height;
     let below = focus.map_or(0.0, |row| {
-        let line = pane
-            .sections()
-            .map_or(row / pane.lanes.get().max(1), |sections| {
-                sections.line_of(row)
-            });
-        (line + 1) as f32 * row_height - pane.scrolled.get()[1]
+        let bottom = pane.sections().map_or(
+            (row / pane.lanes.get().max(1) + 1) as f32 * row_height,
+            |sections| sections.top(sections.line_of(row) + 1, row_height, pane.heading_height()),
+        );
+        bottom - pane.scrolled.get()[1]
     });
     let (mx, my) = (x + (2.0 * space::LG).min(w), y + below.clamp(0.0, h));
     crate::menu::open(s, at, mx, my, on_selection);
@@ -2171,11 +2210,13 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     };
     pane.lanes.set(lanes);
     let count = pane.state.snapshot().map_or(0, |s| s.len());
-    let sections = pane.sections();
-    let lines = sections.map_or(count.div_ceil(lanes), |sections| sections.lines(count));
-    let headings: Vec<usize> =
-        sections.map_or_else(Vec::new, |sections| sections.heading_lines().collect());
-    let grouped = sections.map(|_| Arc::clone(&pane.sections.1));
+    let grouped = pane.sections();
+    let lines = grouped
+        .as_ref()
+        .map_or(count.div_ceil(lanes), |sections| sections.lines());
+    let headings: Vec<usize> = grouped
+        .as_ref()
+        .map_or_else(Vec::new, |sections| sections.heading_lines().collect());
     let sections_made = grouped
         .as_ref()
         .map_or(0, |sections| Arc::as_ptr(sections) as usize);
@@ -2212,12 +2253,7 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
         .virtual_overscan(0.75, 0.4)
         .on_visible_rows(move |s: &mut Ui, range| {
             let pane = s.tabs.at_mut(at);
-            let rows = match (pane.sections(), pane.state.snapshot()) {
-                (Some(sections), Some(snapshot)) => {
-                    Some(sections.rows(range.clone(), snapshot.len()))
-                }
-                _ => None,
-            };
+            let rows = pane.sections().map(|sections| sections.rows(range.clone()));
             match rows {
                 Some(rows) => pane.thumbs.get_mut().visible(rows, 1),
                 None => pane.thumbs.get_mut().visible(range, lanes),
@@ -2232,9 +2268,17 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
             sections_made,
         ));
     // Headings are not entries: they get no place in the list's count.
+    // In Icons they are shorter than a line of icons.
     let rows = match grouped {
+        Some(sections) if pane.mode == ViewMode::Icons => {
+            let (height, heading) = (layout.row_height, size::GROUP_HEADING);
+            rows.virtual_row_heights(move |_: &Ui, line| match sections.line(line) {
+                Line::Heading(_) => heading,
+                Line::Entries(_) => height,
+            })
+        }
         Some(sections) => rows.virtual_row_set_pos(move |line| match sections.line(line) {
-            Line::Entry(row) => Some((row + 1, Some(count))),
+            Line::Entries(rows) => Some((rows.start + 1, Some(count))),
             Line::Heading(_) => None,
         }),
         None => rows,
@@ -2487,13 +2531,14 @@ fn compact_cell(s: &Ui, at: At, i: usize) -> El {
 /// heading's text.
 fn line_key(s: &Ui, at: At, line: usize) -> Cow<'_, str> {
     let pane = s.tabs.at(at);
-    let first = match pane.sections().map(|sections| sections.line(line)) {
+    let sections = pane.sections();
+    let first = match sections.as_ref().map(|sections| sections.line(line)) {
         Some(Line::Heading(n)) => {
             // Few headings, so their keys may be made here.
-            let label = pane.sections().map_or("", |sections| sections.label(n));
+            let label = sections.as_ref().map_or("", |sections| sections.label(n));
             return Cow::Owned(format!("section:{label}"));
         }
-        Some(Line::Entry(row)) => row,
+        Some(Line::Entries(rows)) => rows.start,
         None => line * pane.lanes.get().max(1),
     };
     let key = pane
@@ -2645,8 +2690,11 @@ fn icon_line(s: &Ui, at: At, line: usize) -> El {
         return el();
     };
     let lanes = pane.lanes.get().max(1);
-    let start = line * lanes;
-    let end = (start + lanes).min(snapshot.len());
+    let (start, end) = match pane.sections().map(|sections| sections.line(line)) {
+        Some(Line::Heading(n)) => return group_heading(s, at, n, size::GROUP_HEADING),
+        Some(Line::Entries(rows)) => (rows.start, rows.end),
+        None => (line * lanes, (line * lanes + lanes).min(snapshot.len())),
+    };
     let layout = pane.layout();
     row()
         .w_full()
@@ -2743,24 +2791,29 @@ pub(crate) fn dragged_paths(pane: &Pane, id: u32) -> Vec<PathBuf> {
 fn details_line(s: &Ui, at: At, line: usize) -> El {
     let pane = s.tabs.at(at);
     match pane.sections().map(|sections| sections.line(line)) {
-        Some(Line::Heading(n)) => {
-            let t = &s.theme;
-            let label = pane
-                .sections()
-                .map_or(String::new(), |sections| sections.label(n).to_uppercase());
-            row()
-                .w_full()
-                .h(pane.layout().row_height)
-                .px(space::SM)
-                .center_y()
-                .fill(t.content)
-                .role("group")
-                .label(label.clone())
-                .child(text(label).font(t.label()).color(t.text_muted))
-        }
-        Some(Line::Entry(row)) => entry_row(s, at, row),
+        Some(Line::Heading(n)) => group_heading(s, at, n, pane.layout().row_height),
+        Some(Line::Entries(rows)) => entry_row(s, at, rows.start),
         None => entry_row(s, at, line),
     }
+}
+
+/// The heading of group `n`, `height` high.
+fn group_heading(s: &Ui, at: At, n: usize, height: f32) -> El {
+    let t = &s.theme;
+    let label = s
+        .tabs
+        .at(at)
+        .sections()
+        .map_or(String::new(), |sections| sections.label(n).to_uppercase());
+    row()
+        .w_full()
+        .h(height)
+        .px(space::SM)
+        .center_y()
+        .fill(t.content)
+        .role("group")
+        .label(label.clone())
+        .child(text(label).font(t.label()).color(t.text_muted))
 }
 
 fn entry_row(s: &Ui, at: At, i: usize) -> El {

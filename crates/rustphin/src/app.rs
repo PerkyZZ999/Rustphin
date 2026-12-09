@@ -6021,6 +6021,79 @@ mod tests {
     }
 
     #[test]
+    fn icons_in_groups_start_each_group_on_its_own_line_under_a_short_heading() {
+        use rustphin_view::commands::{Action, PaneCommand};
+
+        let (_dir, mut rt) = preview_window(
+            &[
+                ("a1.txt", b"1"),
+                ("a2.txt", b"2"),
+                ("b1.txt", b"3"),
+                ("b2.txt", b"4"),
+                ("b3.txt", b"5"),
+            ],
+            (900.0, 600.0),
+        );
+        rt.update(|s, _| {
+            s.pane_mut()
+                .set_mode(rustphin_view::layout::ViewMode::Icons)
+        });
+        until_said(&mut rt, "b1.txt");
+        rt.update(|s, tx| {
+            crate::commands::run(s, Action::Pane(PaneCommand::ToggleGroups), tx);
+        });
+        let rect = |rt: &Runtime<Ui>, label: &str, role: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.role == role && !e.exiting && e.label.as_deref() == Some(label))
+                .map(|e| e.rect)
+        };
+        let start = Instant::now();
+        while rect(&rt, "B", "group").is_none() {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let heading = rect(&rt, "B", "group").unwrap();
+        assert_eq!(heading[3], size::GROUP_HEADING);
+        let cell = |rt: &Runtime<Ui>, name: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.role != "group" && e.label.as_deref() == Some(name))
+                .map(|e| e.rect)
+                .unwrap()
+        };
+        let (a1, a2, b1) = (
+            cell(&rt, "a1.txt"),
+            cell(&rt, "a2.txt"),
+            cell(&rt, "b1.txt"),
+        );
+        assert_eq!(a1[1], a2[1], "a group shares its line");
+        assert_eq!(b1[0], a1[0], "the next group starts its own line");
+        assert!(b1[1] >= heading[1] + heading[3]);
+        // Down keeps the column, over the heading.
+        select_named(&mut rt, "a2.txt");
+        key(&mut rt, Key::Down, Mods::default());
+        let focused = |s: &Ui| {
+            let pane = s.pane();
+            let snapshot = pane.snapshot().unwrap();
+            pane.selected_rows()
+                .iter()
+                .map(|&row| String::from_utf8_lossy(snapshot.name(row)).into_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(focused(&rt.state), ["b2.txt"]);
+        key(&mut rt, Key::Right, Mods::default());
+        key(&mut rt, Key::Up, Mods::default());
+        assert_eq!(focused(&rt.state), ["a2.txt"], "the last of a shorter line");
+    }
+
+    #[test]
     fn preview_text_selection_and_the_excerpt_copy_only_the_shown_text() {
         let (_dir, mut rt) =
             preview_window(&[("a.txt", b"alpha first\nbeta second\n")], (1140.0, 600.0));

@@ -36,7 +36,7 @@ The maintainer decides:
 The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole comparison in [history/plans.md](history/plans.md#luciole-and-rustphin-feature-comparison). Do them in order. Give each item a new W number when you start it.
 
 1. Done: nested archives (W-239).
-2. Groups in Details (W-240) and the Items column (W-241) done. Groups in Icons remain.
+2. Done: groups in Details (W-240) and Icons (W-244), the Items column (W-241).
 3. Done: the Folders panel (W-242) and the places drawer (W-243).
 4. Miller columns as a fourth view.
 5. Reports of completed operations, then checked redo. Study pause and resume for local copy and move.

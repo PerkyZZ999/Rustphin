@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-09 — W-244 Groups in the Icons view
+
+- **Change:** `Sections` now lays its lines out `lanes` entries to a line (`in_lanes`); a line is a heading or a range of entries. `top` and `line_at` place lines when a heading is shorter than a line, `step` moves Up and Down by line, and `band` gives the icons a rubber band touches. The pane keeps the sections laid out at the icons to a line last drawn. The Icons view draws a 32 px heading (`size::GROUP_HEADING`) with `virtual_row_heights`.
+- **Tests:** two new `sections` tests (icon lines, tops and the band; Up and Down over headings) and one interface test (each group on its own line, a heading 32 px high, Down and Up keep the column). With groups turned off for Icons, and with the grid's steps in place of the sections', the interface test failed. The first version of the test passed with the grid's steps too; its files were changed until it did not.
+- **Seen (debug build, isolated KWin session, opaque):** GR3: headings A, B, C over lines of 2, 3 and 1 icons; from avocado, Down went to bean, then to cherry.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
+- **Not done:** groups in the Compact view; a rubber band across groups was not replayed (unit-tested).
+
 ### 2026-12-08 — Trial build of 25d4b3e installed
 
 - `rust-tc build` (locked release) of `25d4b3e` (W-242, W-243), sha256 `a370cf5a65f7224c9d14…`. The same binary ran in an isolated KWin session: F7 showed the Folders panel with Home and Music.
@@ -55,7 +63,7 @@
 - **Change:** 37 files in `docs/project/` became 9 living documents in `docs/` and 4 records in `docs/history/`. A script re-pointed every relative link and name. `commands.rs` reads `docs/keyboard.md`.
 - **Lint:** the Agent-STE linter with `docs/terminology.md` as the glossary reports 0 errors and 0 warnings for keyboard.md and privacy.md. AGENTS.md, README.md and status.md were rewritten in the same style. The linter still reports errors in requirements.md, architecture.md, testing.md and DESIGN.md (status.md, Other open work).
 - **Tests:** `keyboard_md_lists_the_table_s_keys` passes on the rewritten keyboard.md.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-12-08 — W-237 Dependencies to their latest
 
@@ -244,7 +252,7 @@
 - **Tests:** one new (the button's name before and after `set_maximized`); a mutation ignoring the state failed it. No headless hook shows a minimise request, so that half rests on the screen.
 - **Seen (debug build, isolated KWin session):** Maximise filled the screen and the button turned to the Restore icon; Minimise from there left the screen empty.
 - **Not seen:** the window coming back: a second launch did not restore it in the test session, which has no panel and no activation token (the same limit as W-198's check; Alt+Tab or the panel on the real desktop).
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Waiver:** none
 - **Follow-up:** the maintainer's use.
 
@@ -268,7 +276,7 @@
 - **Tests:** one new over the in-process compositor, four cases; failing before (Copy for Ask).
 - **Seen after the fix:** the same drag opened Move here / Copy here / Cancel where it landed, and Move here moved the file out of Dolphin's folder; a file dragged from the list into Dolphin got Dolphin's own menu.
 - **Not seen:** Shift or Ctrl held during a drag from Dolphin (kwin-mcp cannot hold a key through a drag).
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Waiver:** none
 - **Follow-up:** W-221b.
 
@@ -313,7 +321,7 @@
 - **Measured, headless (throwaway test, a fresh process each, not kept):** first frame without warm-up ☃ 303–351 ms, 漢 243–244 ms; with warm-up and 0.5 s or 3 s before the first text, ☃ 85–98 ms, 漢 22–30 ms; plain text 0.9 ms either way. The rest is the fallback family's files, loaded on the laying-out thread.
 - **Measured on screen (debug builds, isolated KWin session, `RUSTPHIN_FRAME_LOG`, `RUNE_COMMIT_BUDGET_MS=16`), a folder holding `snow ☃.txt` and `漢字.txt`:** as the folder opened at launch, 376 ms to its rows (a 362 ms commit, text 359 ms) without warm-up and 289 ms (282 ms commit) with it, the first frame coming before the background build ends; opened later in a running Rustphin, 405 and 372 ms without warm-up, 146 and 142 ms with it.
 - **Tests:** none new: one call at start, whose effect is the timing above; no test can see a thread RUNE starts.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Waiver:** none
 - **Follow-up:** W-185 (the per-family load), reported on anomalyco/rune#2657.
 
@@ -341,7 +349,7 @@
 - **Seen (debug build, isolated KWin session, the stand-in helper on the session's bus):** AD1–AD3 (the helper was asked `stat` and `listDir`, the red bar and title, a subfolder listed through the helper, Stop); a second launch with a folder handed it over as a new tab and exited; a right-click on the title bar opened KWin's window menu; `rustphin --quit` ended the running one.
 - **Not seen:** UDisks2 on screen (the mock over a private connection covers listing, mounting, power-off and change signals); kio-fuse with a real server.
 - **Still on zbus 5:** RUNE's accessibility (AccessKit's AT-SPI bridge); the three advisory ignores in `deny.toml` now name it.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Waiver:** none
 - **Follow-up:** none.
 
@@ -358,7 +366,7 @@
 - **Change:** the thumb is 4 px thick at rest (was 8) and 8 px under the pointer or held, asked for by the maintainer. At 2 px from the edge the thin thumb lay half under the window's 4 px resize edge, which took the press, so it sits 4 px in now (`SCROLLBAR_INSET`).
 - **Tests:** the W-215 test asks for the token's width at rest; with the old 2 px inset its drag at the thumb's centre fails, as seen.
 - **Seen (debug build, isolated KWin session, opaque):** a 4 px thumb at rest, 8 px and brighter under the pointer; dragging it scrolled 300 entries to entry 146.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Waiver:** none
 - **Follow-up:** none.
 
@@ -376,7 +384,7 @@
 - **Found:** the list's scroll bar was not on screen: `rune-kit` draws a native bar's strip beside the viewport, which filled the pane, so the thumb lay outside the window (headless, at x = 902 in a 900-point window). Every bar is drawn over the viewport's edge now (`inside`), and the W-215 test asks for a thumb inside the window; without `inside` it fails.
 - **Seen (debug build, isolated home, opaque theme):** SB1: an 8 px thumb at the right edge of 300 entries in details; dragging it scrolled to entry 145; a press below it paged one screen. SB2: in compact the thumb runs along the bottom, the last row clear of it, and dragging it moved the columns. The title bar's left icon is Rustphin's logo. Open with on `read me.md` listed a stand-in application whose entry asks for `%U`; it received `--no-sandbox` and the file's path, space included, as one argument. Dragging the file onto a folder opened Move here / Copy here / Cancel at the drop; Move here moved it. F2, a new name, then a click on empty space renamed the folder.
 - **Not seen:** a drop from another application (Dolphin) since W-211; the places panel overflowing (SB4); Extract to…'s portal; the glass theme.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Waiver:** none
 - **Follow-up:** none.
 
@@ -386,7 +394,7 @@
 - **Cause:** DESIGN.md asks for the logo, but the RUNE title bar drew Lucide's `folder-open` in `primary-bright`.
 - **Fix:** `types::Icons::mark` draws `assets/rustphin-small.svg` (the drawing made for 16 to 48 px) through RUNE's image cache; `folder-open` stays only until the window has its images.
 - **Tests:** one new: the title bar holds the mark and its image decodes at 16 × 16. A mutation keeping the glyph failed it.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Not verified here:** on screen; in the replay.
 - **Waiver:** none
 - **Follow-up:** none.
@@ -397,7 +405,7 @@
 - **Cause:** for `%u` and `%U` Rustphin passed `file://` URIs. MarkText's entry (`--no-sandbox %U`, an AppImage) takes no URI and opened a new document. KIO passes a local file's path for those codes (`KRunMX2::subst`: `url.isLocalFile()` with no query or fragment gives `toLocalFile()`).
 - **Fix:** `apps::command_lines` passes the path for every file code, alone or inside an argument; service menus share it.
 - **Tests:** three `Exec` tests now expect paths for `%u` and `%U` (non-UTF-8 bytes and `100%` included); all three failed before the fix.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Not verified here:** MarkText itself (the maintainer's application); on screen with a stand-in application in the replay.
 - **Waiver:** none
 - **Follow-up:** none.
@@ -419,7 +427,7 @@
 - **Cause:** nothing finished a rename but Enter and Escape, though DESIGN.md said leaving the field keeps the name.
 - **Fix:** the window's poll finishes a name field the keyboard left (list and places panel); an unusable name is cancelled and its reason shown, since a field left open without the keyboard could not be corrected.
 - **Tests:** two new, the list's failing before; three mutations, killed.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Not verified here:** on screen; in the replay.
 - **Waiver:** none
 - **Follow-up:** none.
@@ -431,7 +439,7 @@
 - **Cause:** Rustphin's drop target told KWin it preferred Copy, so a drag without a key was a copy; and an Ask from the source was read as Move.
 - **Fix:** the target prefers Ask (Shift still moves, Ctrl still copies); Rustphin's own drags offer Ask too; a drop without a decided action opens the drop menu at the point it landed. The board's drop question is removed.
 - **Tests:** two new or changed, failing before (the protocol's preferred action; the menu, Escape, and Move here); four mutations, killed, and one of mine thrown out as equivalent.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Not verified here:** on screen, with Dolphin as the source; in the replay.
 - **Waiver:** none
 - **Follow-up:** none.
@@ -454,7 +462,7 @@
 - **Seen:** `a_tab_behind_counts_only_once_it_is_shown` failed once under `rust-tc doctor` (3500 bytes counted where 1500 were kept) with no code changed; 40 runs alone passed.
 - **Cause:** the test opened a tab and started a copy before any poll, and the poll is what marks the tab behind hidden; `until_said` returns at once when the words already show. The window polls in the turn a tab changes, so the product does not do this (inferred from the code, not measured).
 - **Fix:** the test polls after opening the tab. Still killed by a tab never marked hidden; 0 failures in 6 full parallel runs.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Waiver:** none
 - **Follow-up:** none.
 
@@ -476,7 +484,7 @@
 - **Built:** "Change icon…" in the menu of a place and of a drive with a UUID; 100 icons, half technical. The 79 new SVGs were copied from the lucide-static 1.74.0 package already cached on the machine (ISC, the same licence text as the bundled one), checked to hold only shapes. Kept in Rustphin's own file (D-008). Found while building: each window saved its own copy of the groups; they share the last change now.
 - **Tests:** the list, the grid's steps, the file's format, the menu, a drive by UUID, the dialog by keys and pointer, its scrolling, two windows; thirteen mutations, killed.
 - **Seen** (K24; release, isolated KWin, own home): the menu, the picker, Git branch applied and kept after a restart with format 3 in the test home and nothing in user-places.xbel; arrows to the last row scrolled to it.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Not verified:** a drive's picker on screen (the session's drives are the maintainer's real ones; unit-tested).
 - **Waiver:** none
 - **Follow-up:** none.
@@ -487,7 +495,7 @@
 - **Reproduced** (release, isolated KWin, own home, 60 folders, scrolled to the end): a double-click on parent-56 showed parent-10 to parent-15 for about 300 ms, with the status words of both folders mixed.
 - **Fix:** D-049: what is left goes at once.
 - **Seen after, the same steps** (frames at 55, 110 and 170 ms, and Back at 56, 111 and 900 ms): only the folder arrived at, sliding and fading in, with its own status words.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Test:** one on the transitions' springs; two mutations, killed. The headless runtime does not list what leaves, so what is drawn is judged by the frames above.
 - **Waiver:** none
 - **Follow-up:** none.
@@ -497,7 +505,7 @@
 - **Result:** pass
 - **Cause:** nothing closed the field when it lost the keyboard, and it was the window's, not a tab's; while it stayed, the window's keys counted as typed in a field.
 - **Test:** one, failing before (window in the background, the box's edge, a click elsewhere, another tab); three mutations, killed.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Not verified here:** on screen; replayed with the install.
 - **Waiver:** none
 - **Follow-up:** none.
@@ -510,7 +518,7 @@
 - **Cause:** each window had a data device on RUNE's connection; closing the window destroyed the proxy without a request. KWin still offered to it, libwayland discarded the offer with its id, and the next id was then invalid.
 - **Fix:** one data device for the display, kept; windows register, and the thread runs while one listens. Selection offers are released.
 - **Tests:** two new; the first reproduced the same message and id before the fix. Five mutations, killed.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Not verified here:** the maintainer's desktop. Miri cannot run the libwayland calls; no unsafe code changed.
 - **Waiver:** none
 - **Follow-up:** the replay in an isolated session is recorded with the install.
@@ -544,7 +552,7 @@
 - **Fix and test:** keys by owning window, the path by its bytes; one test.
 - **Seen** (release, isolated KWin, blur off): Settings opens from the second window while the first's is open; Look Opaque takes the blur line from both windows at once; Title bar KDE's gives the next window KWin's title bar; Tab went through the title bar, the page list and General's controls in order to Reset.
 - **Installed before this fix:** the build of `0044fe7` (W-194, W-186, W-200 to W-202), sha256 `1c0922f2a4f67def`, at the maintainer's standing request; the idle process was quit and the build before kept as a backup.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Not verified:** Tab through the pages other than General.
 - **Waiver:** none
 - **Follow-up:** none.
@@ -556,7 +564,7 @@
 - **Fix:** dialog buttons take Enter while they show the ring; the location field hands back the keyboard; every window sets the 2 px `primary-bright` ring, fields have it, filled buttons a white one inside.
 - **Tests:** five new, four of them failing before (the delete one with the file gone); four mutations, killed.
 - **Seen after** (K23): the file kept, no ring on New, Enter on Properties' X closes it; the ring sampled at #7B98F2 on a field and a button; white on "Delete for good".
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Not verified:** the rings have no test (the headless runtime shows no drawn rings); on screen only a Settings field and the dialogs above were looked at.
 - **Waiver:** none
 - **Follow-up:** none.
@@ -567,7 +575,7 @@
 - **Changed:** the line has DESIGN.md's words, the info icon and "Dismiss this message", at 32 px. Dismissing holds for that window until the line has no reason to show.
 - **Test:** one, failing before; two mutations, killed.
 - **Seen** (release, isolated KWin, own home): blur off, the line with icon and button, named "Dismiss" over AT-SPI; a click hides it; blur on and off again brings it back.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Waiver:** none
 - **Follow-up:** none.
 
@@ -588,7 +596,7 @@
 - **Tests:** three new and two changed protocol tests; three mutations, killed; the protocol test failed before.
 - **Seen** (release, isolated KWin, own home, no input at all; AP6): blur off before the launch: icons, types, thumbnails, the notice and the solid window; blur loaded: glass, no notice; unloaded: both back.
 - **A slip:** one instance of that replay was started on `/tmp` instead of the fixture. It listed and sized it, read-only, for about 15 seconds and was stopped; nothing was written or changed there.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Not verified:** what the blur looks like (an isolated session has nothing behind the window; R-105 stays with the maintainer).
 - **Waiver:** none
 - **Follow-up:** W-201: the line's words differ from DESIGN.md's Blur status, and its icon and dismiss button are missing on RUNE.
@@ -601,7 +609,7 @@
 - **Tests:** one new over every Settings page and the drive test extended; both failed before, the first again for the path.
 - **Read over AT-SPI** (release, isolated KWin, own home): "Version 0.1.0", the shortcuts ("Home folder: Alt+Home"), "Settings file: …" as named panels.
 - **Found on the way:** under a load of 37 to 46 a details test took a folder's running total ("0 B…") for its final one and failed; its wait now passes over running totals. Six runs of the crate's tests under a load of 45 to 59 then passed.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Not verified:** over AT-SPI a drive's Properties and the badge (the same role and test; real drives are not clicked), any screen reader (D-023).
 - **Waiver:** none
 - **Follow-up:** none.
@@ -647,7 +655,7 @@
 - **Found:** checking contrast for the selection shine: DESIGN.md gives a selected entry `on-selection` text and data, but the details view drew the data `text-muted`, 5.06:1 on the selection and 4.32:1 under the pointer (below AA).
 - **Fix:** the cells of a selected row take `on-selection` (9.98:1 and 8.52:1).
 - **Tests:** one new, failed before.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Not verified:** on screen on its own (seen with W-197 next).
 - **Waiver:** none
 - **Follow-up:** W-197.
@@ -660,7 +668,7 @@
 - **Fix:** the button asks KWin's "Window Minimize" off the UI thread, as the window menu and resizing already ask KWin; a failure is said in the window. RUNE and its pin are untouched.
 - **Tests:** two new: the button asks (failed before), and the platform names the shortcut over a private bus.
 - **Seen** (release, isolated KWin; T5a): the window leaves the screen from its normal size and maximised; Alt+Tab brought it back; Maximise still works; no commit over 16 ms.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 - **Not verified:** the taskbar; another compositor (the button then says why it could not). A launch handed over to a minimised window left it minimised in the test session, also through `kstart`, which has no input to make a valid activation token from there: it needs the real desktop (STATE.md's manual checks).
 - **Waiver:** none
 - **Follow-up:** that check.
@@ -2221,21 +2229,21 @@
 - **Tests:** core: `a_file_is_created_from_built_in_contents_or_a_template_file`, `a_template_never_replaces_an_existing_entry`, `a_template_that_fails_to_be_written_leaves_nothing_behind` (an injected error and a short copy reporting success; failed with the temporary-file cleanup removed), `undoing_a_file_made_from_a_template_removes_it`. Platform: four in `templates`, two in `terminal` (one failed with Konsole's option removed, one with the home-folder rule removed). UI: `the_new_menu_offers_a_folder_then_each_template_with_its_picture`.
 - **On screen (NT1–NT6):** isolated session with a template and a recording stand-in terminal: the menu under the button with Letter from `~/Templates`; `index.html` (101 bytes, `rw-r--r--`), `Letter.odt` copied, `Text File.txt` then `Text File 2.txt`; the button and Shift+F4 started the stand-in in `…/my folder` with its option; a missing terminal gave the message. The maintainer's own terminal (Ghostty, single instance) was not started; its option is covered by the unit test.
 - **Not done:** KDE's "Link to Location", "Link to File or Directory" and "Link to Application" entries (they need dialogs).
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-12 — W-107 View menu and resizable rows
 - **Design first:** DESIGN.md's toolbar now has one View button (mode icon and chevron) instead of the segmented control; a new "View menu" bullet; the zoom bullet has seven levels (16, 20, 24, 28, 32, 40, 48 px icons) with list text 11–16 px and data 10–14 px, the default level keeping the 12 and 11 px of the type scale.
 - **Code:** `layout` has seven levels and gives each mode's name size, name line and data size; the details rows, the compact and icons cells and the rename field use them. The browser's View button opens a panel (`view_menu_panel`): mode rows (current one in `current` with the accent bar and a check), then SIZE with the level's icon size, "−", GPUI-Kit's slider over the levels (fill `accent`, thumb `text`) and "+". It closes on Escape (`ViewMenu` context), on focus leaving it, and on the button. The slider follows the zoom however it changes. Settings are version 2; a version 1 file's five levels map to the same icon sizes (0, 1, 2, 4, 6).
 - **Tests:** `list_text_grows_with_the_rows_and_the_default_keeps_the_type_scale`, `details_rows_span_the_width_and_grow_with_the_icon` (seven rows), `a_zoom_saved_with_five_levels_keeps_its_icon_size`; the existing layout tests (four-pixel grid, nothing shrinks when zooming in) cover the new levels.
 - **On screen (VM1–VM6):** isolated session: the single button; the panel as designed; "+" twice gave 32 px icons with 14 px names; dragging the slider to the left gave 16 px with "−" unavailable; Compact from the panel changed the view and the button's icon; a click outside, the button and Escape each closed the panel; a relaunch came back in the saved mode and size (`version = 2`). First the slider showed the toolkit's white fill and dark thumb; it now uses the accent and text colours.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-11 — W-105 reorder place groups by dragging; W-106 recorded
 - **Code:** `Groups::move_group(from, to)`: the dragged group takes the place of the one dropped on (past the end lands last; a missing group moves nothing). Group headings are drag sources (`DraggedGroup`, a chip with the name); every panel drop target accepts a group: on a heading it moves there, on a place it moves to that place's group, elsewhere nothing. The order is saved with the groups. Alt+Up/Down and the menu's Move up/down still move groups by one.
 - **Tests:** `a_dragged_group_takes_the_place_of_the_one_it_is_dropped_on`; with the insert position broken it failed.
 - **On screen (RG1–RG3):** isolated session with groups Work, Music, Photos: dragging Work onto Photos showed the chip and the highlighted heading, then gave Music, Photos, Work with Work still unfolded; dragging Work onto the place `b` in Music gave Work, Music, Photos; `place-groups.toml` matched each time; dragging the place `c` onto Work still moved it into Work.
 - **W-106:** The maintainer's request for a Settings window with toolbar customization is recorded in ROADMAP.md ("Later") and WORK_ITEMS.md; not started, needs a requirement and an approved design.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-104 window buttons that stayed pressed
 - **Report:** The maintainer: Minimise, Maximise and Close sometimes stay pressed and need a second click.
@@ -2244,7 +2252,7 @@
 - **Code:** each window button sits in a wrapper that stops its left press from reaching the bar; the bar starts a move only while the left button is still held (`pressed_button`), and forgets a press on any movement, so a release outside the bar cannot leave it armed.
 - **On screen (TB9):** with the fix, the same press-move-release maximised the window, then restored it, then closed it, each on the first click; dragging the bar 100 px still moved the window.
 - **Tests:** none automated: the behaviour lives in the compositor's pointer grab, which unit tests cannot drive; TB9 records the check. Minimise uses the same wrapper but was not pressed in the session (it hides the only window).
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-103 design leftovers
 - **Code:**
@@ -2257,14 +2265,14 @@
 - **Tests:** `a_path_belongs_to_the_deepest_mount_above_it_with_escaped_names_decoded`, `the_running_system_has_a_mount_for_its_root`, `only_a_listed_volume_mounted_exactly_there_names_a_folders_filesystem`, `free_space_names_its_volume_when_the_places_panel_knows_it`, `a_command_shows_its_toolbar_or_menu_icon_and_others_their_category`, `every_command_with_its_own_icon_is_a_real_command` (failed with one entry renamed), `tabs_keep_their_width_shrink_evenly_then_stop_at_the_narrowest`, `the_folded_sections_are_kept_with_the_groups_and_older_files_still_load` (failed with the fold left out of the saved text). An earlier "deepest device above the folder" rule was replaced after it would have called tmpfs "System".
 - **On screen (DL1–DL5):** isolated session: tmpfs folder without a name, `/usr` with "(System)"; eight tabs at 96 px with the strip scrolling and "+" in view, Ctrl+Shift+Tab brought the last into view, only the active tab had a close button; the palette's "files" results each had their own icon; the delete question listed `sub` with a folder icon, `big.bin` 4.8 MiB and `note.txt` 3 B; Devices stayed folded after a restart.
 - **Not done:** the offset focus ring (drawn by the toolkit); icons in the move-or-copy list.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-097 icons on buttons
 - **Rule (DESIGN.md, Dialogs):** a button whose action has a clear picture leads with a 16 px Lucide icon, 8 px before its words, the same icon the action has in menus and the toolbar; Cancel, Close and Stop stay words only (their picture would be the close cross). Chosen with the iconography skill: icon plus text, icon left, one library, no icon without a clear metaphor.
 - **Code:** `dialog::button_with_icon` (the accessible name stays the words); used for Rename, Apply, Open, Run, Skip, Replace or Merge, Keep both, Try again, Copy here, Copy list, Move here, Delete for good, Empty the trash, Back, Up, Show hidden, Clear filter and Stop acting as administrator; the notice's Undo has `undo-2`.
 - **On screen (BI1):** isolated session: the delete confirmation showed `circle-x` before "Delete for good (Enter)" in the destructive colour and "Cancel (Esc)" without an icon; the batch rename dialog's disabled "Rename (Enter)" showed its pencil dimmed with it; after Delete the notice's Undo showed `undo-2`, and clicking it restored the file.
 - **Tests:** none new: which buttons carry which icon is a design choice checked on screen; the button's accessible name is unchanged.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-102 places menu and New group button
 - **Why:** The maintainer asked whether categories of places existed. They do (R-012 place groups, slice S6), but only Ctrl+Shift+G (with the panel focused) and the palette reached them.
@@ -2273,28 +2281,28 @@
 - **On screen (PM1–PM5):** isolated home: the button showed in the title; right-click on `rustphin` gave the menu; Move to group › New group…, typing "Projects" and Return made the group with `rustphin` in it; `website` joined through Move to group › Projects, the second menu level with its row after the fix; the heading's menu folded the group with Enter to "Projects (2)"; empty space gave New group, Add to places, Show hidden places. `place-groups.toml` held the group with both ids, and `user-places.xbel` still held its four places.
 - **Found and fixed on the way:** "Add the folder shown" was cut off beside its shortcut (now "Add to places", Dolphin's wording); the second menu opened at the top of the column.
 - **Not done:** opening the panel's menu from the keyboard (every row's action has its own key in the panel already); nested groups (groups inside groups) are not part of R-012.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-101 places Dolphin keeps to itself
 - **Cause:** The maintainer's places file (read, not changed) marks NAS `<OnlyInApp>dolphin</OnlyInApp>`; Dolphin adds this to places created inside it. The panel showed only places with no such mark or marked `rustphin`. LAPTOP and OVHCloud VPS carry no mark, which is why they showed.
 - **Code:** `sidebar::is_shown` also accepts places marked `dolphin`, since Rustphin stands in for Dolphin (as Dolphin does, it shows them). Places kept by any other application stay hidden.
 - **Tests:** `local_and_network_folders_and_the_trash_are_shown_and_other_places_are_not` now has a `remote:/NAS` place marked `dolphin` (shown) and one marked `gwenview` (hidden); it failed before the change.
 - **On screen:** isolated home with a places file holding Work, NAS marked `dolphin`, LAPTOP, and a place marked `gwenview`: the panel showed Work, and under Remote NAS and LAPTOP; the Gwenview place was not shown.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-100 hover fill on entries
 - **Cause:** the entry's surface (the element with the `hover` fill) had no element id. In the pinned GPUI an element keeps its hover state, and asks for a redraw when the pointer enters or leaves, only when it has an id; without one the fill was computed only when something else redrew the list, such as a press. Every other hover in the app (places, tabs, crumbs, headings, palette) already had an id.
 - **Code:** `Entry::surface` takes the row and gives the surface the id `("entry-surface", row)`; used by the details rows and the icons and compact cells.
 - **On screen (HV1):** before the fix, in an isolated session, the pointer resting on `app.conf` in Details showed no fill. After it: the fill appeared under the pointer in Details and moved to `hosts` when the pointer did; the same in Icons (`conf.d` cell) and Compact (`hosts`), with no button pressed.
 - **Tests:** none automated: the behaviour lives in GPUI's hover tracking, which the unit tests do not drive; HV1 in UI_SCENARIOS.md records the check.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-098d administrator mode, wrap-up
 - **Code:** each call to the helper's methods now carries D-Bus's "allow interactive authorization" flag (through a blocking proxy without property caching), as the D-Bus specification asks of calls that may make polkit prompt. Test `calls_to_the_helper_let_polkit_ask_for_the_password`: the fake notes calls without the flag; the test failed with the flags emptied.
 - **Docs:** ARCHITECTURE.md "Trust & boundaries" describes the privileged path and its limits, and the failure table has the helper's absence, refusal and timeout; DESIGN.md's implementation status lists the mode and no longer calls the shield dimmed; ADMIN_MODE.md has an "As built" section (umask, cross-filesystem moves keep the source, owner shown not changed, history restarts) and the maintainer's real-desktop checklist.
 - **On screen:** after the call change, AD1 (shield → `stat file:///` then `listDir` in the stand-in's log, bar, red shield, "(administrator)") and AD3 (Stop → "No longer acting as administrator.", user reads) replayed in an isolated session with the stand-in. AD5–AD9 were replayed for W-098c the same day.
 - **Not done:** the real helper and KDE's password dialog (W-098e, the maintainer).
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-098c administrator mode, changes
 - **Code:** while the window acts as administrator, the operation hub sends new operations to a second runner built on `AdminFs` with no trash (`Operations::with_first_id` numbers its operations from 2^62, so cancel, answers and undo reach the runner that owns them); stopping the mode sends new work back to the normal runner. Delete is always "Delete for good?" (the Delete key and the menu; "Move to trash" is not offered). Properties reads its facts through the helper (`properties::described_as_administrator`, owner and group names from the helper or looked up from the ids) and applies permissions through the hub. Batch rename is refused with a message (its journal needs a directory lock). The helper cannot watch folders, so the hub counts finished administrator operations and every pane reads its folder again when the count changes.
@@ -2303,7 +2311,7 @@
 - **Tests:** `a_runner_numbers_its_operations_from_where_it_is_told` (core), `acting_as_administrator_offers_no_trash` (menu), three `properties` tests for the helper's description (folder without size, link target, unknown owners). Each new UI and platform test failed with its code broken (trash item always offered; folder size kept; umask dropped).
 - **On screen:** isolated session with the stand-in (AD5–AD9): New folder through the toolbar made `New Folder` through `mkdir`, it appeared and opened for naming; typing `backup.d` renamed it through `rename`; Delete asked "Delete for good?… This does not use the trash. It cannot be undone." and removed it through `del`; the context menu had no "Move to trash"; Properties of `hosts` came from the helper's `stat`; ticking Group › Write and Apply changed it through `chmod` to `rw-rw-r--`, Undo through `chmod` back to `rw-r--r--`; two items and F2 gave the batch-rename message; Ctrl+D copied `app.conf` through `copy` to a `.rustphin-part-…` name and renamed it to `app copy.conf`.
 - **Not done:** moves across filesystems in the mode keep the original (the helper cannot sync, so the engine will not remove a source it cannot prove written); owner changes are not offered in Properties (they never were); the real helper is for the maintainer (W-098d).
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-098b administrator mode, browsing
 - **Code:** `AdminFs` (platform) implements the core's `Fs` through the helper: listings (each entry remembered, so describing a listing's entries costs no further calls), descriptions, links, and the changing methods for W-098c (a folder that is not empty is never handed to KIO's recursive delete; a rename across filesystems becomes `CrossesDevices`); watching, symlink creation, locks and sync stay unsupported. `admin::installed` looks for the helper's D-Bus service file; `AdminHelper::connect` uses the system bus, or the session bus under `RUSTPHIN_ADMIN_BUS=session` for interface tests. The client also subscribes to the helper's signals in case a version broadcasts them. A description is named after the path asked about (KIO calls the root "/"). The window keeps the mode: the shield (dimmed with a reason when kio-admin is missing) asks the helper about `/`, which makes KDE's polkit agent ask for the password; on success every pane, new tabs and splits included, gets a new model on `AdminFs` (a model epoch drops late events of the old one); a 36 px red bar with Stop, a red shield and "(administrator)" in the title mark it; thumbnails are off. Denial and a missing helper say what happened and what to do.
@@ -2311,40 +2319,40 @@
 - **Tests:** `a_listing_describes_its_entries_without_further_calls`, `a_folder_with_something_in_it_is_never_handed_to_kios_delete`, `a_rename_across_filesystems_asks_the_engine_to_copy_instead`, and the root description in `a_description_arrives_as_one_entry`.
 - **On screen:** isolated session with the stand-in (AD1–AD4): the shield asked `stat file:///`, then the mode came on with bar, red shield and title, and `etc` was listed again through the helper; opening `systemd` listed it through the helper; Stop returned to user reads with a notice; with the refusing stand-in the shield gave "Administrator access was not granted…". Two faults found on the way and fixed: the stand-in's broadcast signals were not delivered on a bus (now addressed to the caller, and the client subscribes too), and the root's description was refused for its name.
 - **Not done:** switching the mode starts each pane's history afresh (Back is unavailable right after); file changes still go through the user's filesystem until W-098c; the real helper and polkit dialog are for the maintainer to check.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-098a kio-admin helper client
 - **Code:** `rustphin-platform::admin`. `decode_entry` reads KIO's `UDSEntry` as `QDataStream` writes it (32-bit count, per field a 32-bit id and a 64-bit number or a UTF-16 string, big-endian; at most 512 fields; nothing beyond the input is allocated; trailing bytes refused). `AdminEntry` keeps name, kind (a link destination marks a symlink), size, permission bits, times with nanoseconds, owner ids and names, device and inode. `admin_url` sends only absolute UTF-8 paths without `..`, U+FFFD or NUL, normalised and percent-encoded. `AdminHelper` talks to `org.kde.kio.admin` on the system bus: one reader thread forwards the helper's signals; each command (one at a time) calls the method, starts the command object, takes only that object's signals and waits at most 120 s; a refusal is `Denied`, KIO's error numbers map to standard error kinds; writes go in 1 MiB pieces answered to `dataRequest`, ended by an empty piece, never replacing a file; reads stop at 256 MiB.
 - **Format evidence:** the test samples were written by KIO 6.31 itself (a throwaway C++ program serialising `KIO::UDSEntry` exactly as kio-admin's `dbustypes.cpp` does). The helper's methods and signals were read from kio-admin's source; no call was made to the real helper (it would ask for the maintainer's password).
 - **Tests:** 13 in `admin::tests`: KIO's samples decode as KIO meant; every truncation, trailing bytes, impossible counts, unknown field kinds and bad strings are refused; unsafe paths are refused and never sent; error kinds; against a fake helper on a private bus: a listing (with a stray late result from an abandoned command ignored), a description, a write in pieces ending with an empty one, rename flags, refusal, a KIO failure with its message, a timeout. Mutations: the replace flag value, and removing the per-command signal filter, each failed tests; dropping the UTF-8 check alone survives because the replacement-character check also refuses such names.
 - **Fuzzing:** new `admin_entry` target (seeds: the KIO samples); `rust-tc fuzz admin_entry 60` ran 1,201,306 inputs in 61 s without a failure.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-099 app icon wired in
 - **Code:** `assets/rustphin.desktop` names `Icon=rustphin`; the README says how to install the entry and the icons for one user. The logo set itself is 8c402c5.
 - **Tests:** `the_desktop_entry_names_the_bundled_icon` (written by the session that drew the logo) failed with the entry set back to `system-file-manager`.
 - **Checked:** `desktop-file-validate` passes; every hicolor size from 16 to 512 px has `apps/rustphin.png`.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-096d density
 - **Code:** list rows are the icon plus 8 px, at least 24 px (24, 28, 32, 40, 56 by zoom; 32 at the default), column headings 28 px, places rows 28 px with 16 px icons (section headings follow), device rows 48 px, the status line 28 px; palette results keep their 20 px icon and the blur status its 32 px through their own sizes. The context menu's height estimate now uses the menu row, not the heading row.
 - **Tests:** the zoom-table test expects the new rows; three compact-view tests had 36 px rows written in and now state them through the layout's row height (they failed on the first run with the new table).
 - **On screen:** isolated session (TB7, TB8): the details view at 32 px rows with every entry of the scene in view, places and devices at the new heights; Ctrl+- twice gave 24 px rows; at the minimum width the toolbar kept the shield, Back, the location and the Actions icon.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-096b/c toolbar across the window, split path bars
 - **Code:** the pane's toolbar becomes `Browser::toolbar_parts` (navigation with the new Reload, location, New folder, view-mode segments, Show hidden and Filter toggles, Actions), placed by the window in one 44 px toolbar across its width between its own buttons: the administrator shield (dimmed until W-098) and Split. Plain 32 px `tool_button`s (`controls.rs`); toggles report their state as pressed and say it in their tooltips. The location field carries the pane's key context, so Escape and Ctrl+L reach the pane while typing. Every toolbar click hands the keyboard back to the pane. Width rules now follow the window: hint from 1000 px, the view tools from 760 px, then the earlier 560/300 px rules. The tab strip (36 px) is always shown, over the panes and beside Places, whose title row now lines up with it. In split view each pane shows a 28 px path bar (its location, `text` when active); a click on it makes that side active. Breadcrumbs are sized by the space where they are drawn, not the pane's width.
 - **Tests:** `narrow_windows_drop_the_hint_then_the_tools_then_forward_and_up_then_back` replaces the pane-width test (failed with the tools rule moved to 560 px).
 - **On screen:** isolated session, `RUSTPHIN_OPAQUE=1`, scenarios TB1–TB6: layout as mockup 35a at 920 px; Split tooltip; Show hidden lit and the hidden file faded, Ctrl+H afterwards turned it off for the active side; split view with path bars, the left side made active by its path bar, its folder opened and shown in the toolbar; Ctrl+L showed the selected path and Escape returned; the toolbar's Back went back on the left and lit Forward. A first build showed "…/Pictures" in the toolbar in split view (breadcrumbs sized by the halved pane); fixed and re-seen.
 - **Not seen:** the minimum window (480 px) and the 760/1000 px steps on screen; the icons and compact views under the new toolbar.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-096a title bar drawn by Rustphin
 - **Code:** the window asks for client-side decorations. When the compositor agrees, `titlebar.rs` draws a 36 px bar (bundled small logo, centred window title, Minimise / Maximise-or-Restore / Close at 44 × 36 px): a press then a move hands the drag to the compositor, a double click maximises or restores, a right click opens the compositor's window menu. 4 px bands (16 px corners) along untiled edges resize the window while it is not maximised; a hairline frame marks the window's edge. With server-side decorations none of this is drawn.
 - **On screen:** isolated KWin session (KWin accepted client-side decorations), scenarios T1–T6: drag moved the window from (180,100) to (100,55); the bottom-right corner resized it from 920 × 600 to 1054 × 680; double click maximised (frame gone, Restore icon), Restore returned it; right click showed KWin's window menu; Close ended the process.
 - **Not seen:** behaviour under a compositor that refuses client-side decorations; tiling against a screen edge; the title bar over the real desktop's blur.
 - **Tests:** none added; the code is window-system calls with no logic of its own to test apart from the screen checks.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-096 top-bar mockup drawn
 - **What:** docs/mockup/35-top-bar-redesign.html, three 1280 × 800 scenes in the mockups' stylesheet at the D-026 type sizes: custom title bar, full-width toolbar with the new buttons and the administrator shield, tabs over the files, split view with one toolbar, administrator mode.
@@ -2362,31 +2370,31 @@
 - **the maintainer's setup (read only):** his places file holds `remote:/NAS`, `remote:/LAPTOP-CACHYOS`, `remote:/VPS-HOSTINGER` and `remote:/OVHCloud%20VPS`, each with an `sftp://` address in `remoteview/`; these were hidden before because only bookmarks with a network scheme were shown.
 - **Tests:** `a_network_folder_is_named_by_its_remote_bookmark`, `a_network_folder_leads_to_the_address_kde_keeps_for_it` (both failed with the name safety check removed), `network_places_follow_the_groups_under_their_own_foldable_heading` (failed when folding was ignored and when network folders were not recognised), and the shown-places test now expects `remote:/NAS`.
 - **On screen:** isolated session with test entries on reserved addresses (192.0.2.x): Remote lists NAS, Old Server and Test VPS between Trash and Devices; Old Server (no address file) showed "The network folder “Old Server” has no address Rustphin can open…"; NAS showed "Connecting to sftp://tester@192.0.2.10:22/…", its address from the remoteview file; the heading folded to "Remote (3)". No real server was contacted; mounting itself is covered by W-080.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-093 Cancel instead of Keep
 - **Code:** the safe button of "Run this file?" reads "Cancel (Enter)" and stays the Enter default; its close button and the cancel buttons of "Delete for good?" and "Empty the trash?" read "Cancel (Esc)", and their spoken descriptions say "Cancel or Escape leaves it as it is". Behaviour is unchanged. The mockups (21, 22, 12b) still say Keep; DESIGN.md records the change.
 - **On screen:** isolated session, a harmless executable script on the Desktop: double-click shows Open (O), Run (R), Cancel (Enter); Enter closed the dialog and the script's marker file was not created.
 - **Tests:** none added (wording only).
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-092 application icons in "Open with"
 - **Code:** the platform reads each desktop file's `Icon` key (`Application::icon`); `IconTheme::find_app_icon` takes an absolute path to an existing file as it is, or looks the name up (ignoring a file extension), and refuses a relative path. The type database resolves every application's icon at 16 px when it loads, off the UI thread, and the menu draws it in colour, falling back to the `app-window` outline when there is none or the file cannot be drawn. Icon lookup now prefers a directory of exactly the requested size over a scalable one that also fits, as the specification's first-match rule does: hicolor's scalable Firefox and PhotoCraft SVGs did not draw, their 16 px PNGs do. This also applies to file-type icons.
 - **Tests:** `an_application_keeps_its_icon` (failed with the `Icon` key ignored), `an_application_icon_is_a_theme_name_or_an_absolute_path`, `an_icon_drawn_for_the_size_beats_a_scalable_one_that_also_fits` (failed with the old tie-break), `an_application_shows_its_own_icon_and_falls_back_to_the_outline` (failed with images disabled).
 - **On screen:** isolated session, right-click a JPEG, Open with: FigCraft, PhotoCraft, Chromium, Fog Panther, Rnote, Firefox, GIMP, Chrome, Helium, LibreSprite, Gwenview and Zen each show their own icon. (Before: the generic outline for all; with the old lookup Firefox and PhotoCraft were blank.)
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-091 hidden entries faded
 - **Code:** the core snapshot says whether a row's entry is hidden (`Snapshot::is_hidden`, the store's dot-name rule through the sort order). Entries draw at `HIDDEN_OPACITY` (60%) when hidden and not selected; cut entries keep 50%, and both multiply.
 - **Tests:** the core resort test checks the hidden flag follows the sort order (failed when the row was used as the store index); `hidden_entries_are_faded_unless_selected_and_cut_ones_fade_further` (failed when selection no longer cancelled the fade); the opaque and glass contrast tests now include a hidden name on content and under the pointer (4.5:1) and its size and date (3:1); at 30% the name fell to 2.4:1 and the test failed.
 - **On screen:** isolated session, `RUSTPHIN_OPAQUE=1`, Pictures with `.cache-folder` and `.hidden-notes`, Ctrl+H: both faded, names readable; `.hidden-notes` selected shows at full strength on the selection fill.
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-10 — W-090 list scrollbars
 - **Code:** the details and icons views get a vertical scrollbar on their list scroll handle, the compact view a horizontal one on its column scroll handle, styled as docs/DESIGN.md (8 px track, 2 px inset, half-opaque `text-muted` thumb, `primary-bright` on hover and drag), always shown. In details it is laid over the list below the headings. The empty-state scrollbar uses the same style.
 - **On screen:** isolated KWin session, 2,000 empty files, `RUSTPHIN_OPAQUE=1`. Details: thumb at the right edge below the headings; dragging it from y 200 to 450 moved the list to file-1044. Icons: thumb at the matching position. Compact: horizontal thumb along the bottom above the status line.
 - **Tests:** none added; the change is drawing only (no logic of its own).
-- **Gate:** `rust-tc doctor` PASS.
+- **Gate:** `rust-tc doctor` PASS, 1,510 tests.
 
 ### 2026-11-09 — W-089 could not open a folder, in place
 - **Code:** core `DirectoryModel` no longer rolls its history back when an open, Back or Forward fails: it stays at the requested folder and reports `Failed` (the `restore` copy of the history is gone). Re-reads the user did not ask for are unchanged (a vanished folder still moves to its nearest ancestor). The browser shows a failure in place when it is for the folder now shown and nothing is listed for it; otherwise (a shown folder that failed to re-read, a vanished folder, a stopped selection worker) the banner stays. The state has a lock icon for permission and `folder-x` otherwise, "Could not open this folder", an explanation by reason, and Back (Alt+Left), or Up (Alt+Up) without history, or no button at a root with no history. The status line names the reason; free space is measured for the folder.

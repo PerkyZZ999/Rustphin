@@ -2,10 +2,12 @@
 //! entries, as in Dolphin, and the lines of a list that has a heading above
 //! each section.
 
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 
 use jiff::{Timestamp, tz::TimeZone};
 use rustphin_core::{Metadata, SortKey, UNKNOWN_TIME};
+
+use crate::layout::{Motion, PAGE_LINES, Step, target_row};
 
 /// What the pane knows about one row, in the displayed order.
 #[derive(Debug, Clone, Copy)]
@@ -18,27 +20,34 @@ pub struct RowFacts<'a> {
     pub metadata: Option<Metadata>,
 }
 
-/// The sections of a list, by the first row of each, with their headings.
-/// Empty when the list shows no groups: then each line is one row.
+/// The sections of a list, by the first row of each, with their headings,
+/// laid out `lanes` entries to a line (one in Details, a row of icons in
+/// Icons). Empty when the list shows no groups.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Sections {
     starts: Vec<usize>,
     labels: Vec<String>,
+    /// The number of rows.
+    len: usize,
+    lanes: usize,
+    /// The line of each section's heading.
+    firsts: Vec<usize>,
 }
 
 /// One line of a list in groups.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Line {
     /// The heading of section `n`.
     Heading(usize),
-    /// The entry in this row.
-    Entry(usize),
+    /// The entries in these rows: one in Details, a row of icons in Icons.
+    Entries(Range<usize>),
 }
 
 impl Sections {
     /// The sections of `rows`, which are in the order that `key` and
-    /// `folders_first` made. Keys with no groups (permissions, owner, group)
-    /// make none. `now` and `zone` decide what today is.
+    /// `folders_first` made, one entry to a line. Keys with no groups
+    /// (permissions, owner, group) make none. `now` and `zone` decide what
+    /// today is.
     pub fn of<'a>(
         rows: impl IntoIterator<Item = RowFacts<'a>>,
         key: SortKey,
@@ -59,8 +68,28 @@ impl Sections {
                 sections.labels.push(category.label());
                 last = Some(category);
             }
+            sections.len = row + 1;
         }
-        sections
+        sections.in_lanes(1)
+    }
+
+    /// The same sections, `lanes` entries to a line.
+    pub fn in_lanes(mut self, lanes: usize) -> Self {
+        self.lanes = lanes.max(1);
+        let mut line = 0;
+        self.firsts = (0..self.starts.len())
+            .map(|n| {
+                let first = line;
+                line += 1 + self.size(n).div_ceil(self.lanes);
+                first
+            })
+            .collect();
+        self
+    }
+
+    /// Entries to a line.
+    pub fn lanes(&self) -> usize {
+        self.lanes.max(1)
     }
 
     /// Whether the list shows no headings.
@@ -73,51 +102,149 @@ impl Sections {
         self.labels.get(n).map_or("", String::as_str)
     }
 
-    /// The number of lines for `len` rows: the rows and the headings.
-    pub fn lines(&self, len: usize) -> usize {
-        len + self.starts.len()
+    fn size(&self, n: usize) -> usize {
+        self.starts.get(n + 1).unwrap_or(&self.len) - self.starts[n]
+    }
+
+    /// The number of lines: the headings and the lines of entries.
+    pub fn lines(&self) -> usize {
+        match self.firsts.last() {
+            Some(&last) => last + 1 + self.size(self.firsts.len() - 1).div_ceil(self.lanes()),
+            None => self.len.div_ceil(self.lanes()),
+        }
     }
 
     /// The line of the heading of each section.
     pub fn heading_lines(&self) -> impl Iterator<Item = usize> + '_ {
-        self.starts.iter().enumerate().map(|(n, start)| start + n)
+        self.firsts.iter().copied()
     }
 
     /// What line `line` shows.
     pub fn line(&self, line: usize) -> Line {
-        let (mut low, mut high) = (0, self.starts.len());
-        while low < high {
-            let middle = (low + high) / 2;
-            if self.starts[middle] + middle <= line {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
+        let Some(n) = self
+            .firsts
+            .partition_point(|&first| first <= line)
+            .checked_sub(1)
+        else {
+            let start = line * self.lanes();
+            return Line::Entries(start.min(self.len)..(start + self.lanes()).min(self.len));
+        };
+        if self.firsts[n] == line {
+            return Line::Heading(n);
         }
-        match low.checked_sub(1) {
-            Some(n) if self.starts[n] + n == line => Line::Heading(n),
-            _ => Line::Entry(line - low),
-        }
+        let end = self.starts[n] + self.size(n);
+        let start = (self.starts[n] + (line - self.firsts[n] - 1) * self.lanes()).min(end);
+        Line::Entries(start..(start + self.lanes()).min(end))
     }
 
     /// The line that shows row `row`.
     pub fn line_of(&self, row: usize) -> usize {
-        row + self.starts.partition_point(|&start| start <= row)
+        match self
+            .starts
+            .partition_point(|&start| start <= row)
+            .checked_sub(1)
+        {
+            Some(n) => self.firsts[n] + 1 + (row - self.starts[n]) / self.lanes(),
+            None => row / self.lanes(),
+        }
     }
 
-    /// The rows shown on `lines`, out of `len` rows.
-    pub fn rows(&self, lines: Range<usize>, len: usize) -> Range<usize> {
+    /// The rows shown on `lines`.
+    pub fn rows(&self, lines: Range<usize>) -> Range<usize> {
         let first_row = |line: usize| {
-            if line >= self.lines(len) {
-                return len;
+            if line >= self.lines() {
+                return self.len;
             }
             match self.line(line) {
-                Line::Entry(row) => row,
+                Line::Entries(rows) => rows.start,
                 Line::Heading(n) => self.starts[n],
             }
         };
         let start = first_row(lines.start);
         start..first_row(lines.end).max(start)
+    }
+
+    /// The top of line `line`, when a line of entries is `height` high and
+    /// a heading `heading` high.
+    pub fn top(&self, line: usize, height: f32, heading: f32) -> f32 {
+        let headings = self.firsts.partition_point(|&first| first < line);
+        line as f32 * height - headings as f32 * (height - heading)
+    }
+
+    /// The line at `y`, as [`Self::top`] lays the lines out.
+    pub fn line_at(&self, y: f32, height: f32, heading: f32) -> usize {
+        let lines = self.lines();
+        let (mut low, mut high) = (0, lines);
+        while low < high {
+            let middle = (low + high) / 2;
+            if self.top(middle + 1, height, heading) <= y {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        low.min(lines.saturating_sub(1))
+    }
+
+    /// The row a key moves the focus to from `from`, in a list in groups:
+    /// Up and Down go to the same place in the line above or below, over
+    /// the headings; the other keys move through the entries in order.
+    pub fn step(&self, from: Option<usize>, step: Step) -> Option<usize> {
+        let lines = |by: isize| -> Option<usize> {
+            let from = from?;
+            let line = self.line_of(from);
+            let column = match self.line(line) {
+                Line::Entries(rows) => from - rows.start,
+                Line::Heading(_) => 0,
+            };
+            let mut at = line;
+            let mut moved = 0;
+            while moved < by.unsigned_abs() {
+                let next = at.checked_add_signed(by.signum())?;
+                if next >= self.lines() {
+                    break;
+                }
+                at = next;
+                if matches!(self.line(at), Line::Entries(_)) {
+                    moved += 1;
+                }
+            }
+            match self.line(at) {
+                Line::Entries(rows) if !rows.is_empty() => {
+                    Some(rows.start + column.min(rows.len() - 1))
+                }
+                _ => Some(from),
+            }
+        };
+        let motion = match (step, from) {
+            (Step::Up, Some(_)) => return lines(-1),
+            (Step::Down, Some(_)) => return lines(1),
+            (Step::PageUp, Some(_)) => return lines(-PAGE_LINES),
+            (Step::PageDown, Some(_)) => return lines(PAGE_LINES),
+            (Step::First, _) => Motion::First,
+            (Step::Last, _) => Motion::Last,
+            (Step::Up | Step::Left | Step::PageUp, _) => Motion::By(-1),
+            (Step::Down | Step::Right | Step::PageDown, _) => Motion::By(1),
+        };
+        target_row(from, self.len, motion)
+    }
+
+    /// The rows a rubber band touches: on lines `lines`, in the icon
+    /// columns `columns`.
+    pub fn band(&self, lines: RangeInclusive<usize>, columns: RangeInclusive<usize>) -> Vec<usize> {
+        lines
+            .filter_map(|line| match self.line(line) {
+                Line::Entries(rows) => Some(rows),
+                Line::Heading(_) => None,
+            })
+            .flat_map(|rows| {
+                let start = rows.start;
+                columns
+                    .clone()
+                    .map(move |column| start + column)
+                    .filter(move |row| rows.contains(row))
+            })
+            .collect()
     }
 }
 
@@ -357,28 +484,77 @@ mod tests {
         let rows = [file("a1", 0), file("a2", 0), file("b", 0), file("c", 0)];
         let sections = Sections::of(rows, SortKey::Name, false, &TimeZone::UTC, now());
         // A, a1, a2, B, b, C, c
-        assert_eq!(sections.lines(4), 7);
+        assert_eq!(sections.lines(), 7);
         let lines: Vec<Line> = (0..7).map(|line| sections.line(line)).collect();
         assert_eq!(
             lines,
             [
                 Line::Heading(0),
-                Line::Entry(0),
-                Line::Entry(1),
+                Line::Entries(0..1),
+                Line::Entries(1..2),
                 Line::Heading(1),
-                Line::Entry(2),
+                Line::Entries(2..3),
                 Line::Heading(2),
-                Line::Entry(3),
+                Line::Entries(3..4),
             ]
         );
         for row in 0..4 {
-            assert_eq!(sections.line(sections.line_of(row)), Line::Entry(row));
+            assert_eq!(
+                sections.line(sections.line_of(row)),
+                Line::Entries(row..row + 1)
+            );
         }
         assert_eq!(sections.heading_lines().collect::<Vec<_>>(), [0, 3, 5]);
-        assert_eq!(sections.rows(2..5, 4), 1..3);
-        assert_eq!(sections.rows(0..99, 4), 0..4);
+        assert_eq!(sections.rows(2..5), 1..3);
+        assert_eq!(sections.rows(0..99), 0..4);
         let none = Sections::default();
-        assert_eq!((none.lines(4), none.line_of(2)), (4, 2));
-        assert_eq!(none.line(2), Line::Entry(2));
+        assert_eq!((none.lines(), none.line_of(2)), (0, 2));
+    }
+
+    fn icons() -> Sections {
+        // A: 5 entries, B: 1, three to a line.
+        let rows = ["a1", "a2", "a3", "a4", "a5", "b"].map(|name| file(name, 0));
+        Sections::of(rows, SortKey::Name, false, &TimeZone::UTC, now()).in_lanes(3)
+    }
+
+    #[test]
+    fn icon_lines_start_each_section_on_a_new_line_under_a_short_heading() {
+        let sections = icons();
+        // A, a1 a2 a3, a4 a5, B, b
+        assert_eq!(sections.lines(), 5);
+        assert_eq!(sections.line(2), Line::Entries(3..5));
+        assert_eq!(sections.line(4), Line::Entries(5..6));
+        assert_eq!(sections.line_of(4), 2);
+        assert_eq!(sections.rows(2..4), 3..5);
+        // Lines 100 high, headings 30: B's heading starts at 30 + 200.
+        assert_eq!(sections.top(3, 100.0, 30.0), 230.0);
+        assert_eq!(sections.line_at(229.0, 100.0, 30.0), 2);
+        assert_eq!(sections.line_at(250.0, 100.0, 30.0), 3);
+        assert_eq!(sections.line_at(9_999.0, 100.0, 30.0), 4);
+        assert_eq!(sections.band(1..=4, 1..=2), [1, 2, 4]);
+    }
+
+    #[test]
+    fn up_and_down_keep_the_column_and_pass_over_headings() {
+        let sections = icons();
+        assert_eq!(sections.step(Some(1), Step::Down), Some(4), "a2 to a5");
+        assert_eq!(
+            sections.step(Some(2), Step::Down),
+            Some(4),
+            "a3 to the last of the line"
+        );
+        assert_eq!(
+            sections.step(Some(4), Step::Down),
+            Some(5),
+            "over heading B"
+        );
+        assert_eq!(sections.step(Some(5), Step::Up), Some(3), "back to a4");
+        assert_eq!(
+            sections.step(Some(5), Step::Down),
+            Some(5),
+            "the last line stays"
+        );
+        assert_eq!(sections.step(Some(4), Step::Right), Some(5));
+        assert_eq!(sections.step(None, Step::Down), Some(0));
     }
 }

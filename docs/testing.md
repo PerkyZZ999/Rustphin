@@ -850,6 +850,7 @@ Use an isolated home with files modified today, yesterday, last month and in an 
 | ID | Steps | Expected |
 |---|---|---|
 | GR1 | In Details, sort by Modified. Run "View: Show in groups" from the palette. Press Down from the first entry through the list. Scroll. | A heading in capitals is above each date group. Down moves from entry to entry and never stops on a heading. The heading of the group in view stays at the top. |
+| GR3 | In a folder of apple, avocado, banana, bean, blueberry and cherry (`.txt`), press Ctrl+1 and run "View: Show in groups". Click avocado, press Down twice (W-244). | Headings A, B and C, each lower than a line of icons. Each group starts its own line. Down goes to bean, then to cherry. |
 | GR2 | Sort by Name, then run the command again. Close and reopen the window with Settings › Views › Each folder on. | Groups by first letter show, then the plain list returns. The folder keeps its choice. |
 
 ## Details columns (R-024, W-187, W-188)
