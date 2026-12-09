@@ -630,6 +630,12 @@ pub const COMMANDS: &[Command] = &[
         keys: &[window("Ctrl+3")],
     },
     Command {
+        id: "show-columns",
+        label: "View: Columns",
+        action: Action::Pane(PaneCommand::Show(ViewMode::Columns)),
+        keys: &[window("Ctrl+4")],
+    },
+    Command {
         id: "quick-preview",
         label: "View: Quick preview",
         action: Action::Pane(PaneCommand::Preview),
@@ -1752,6 +1758,7 @@ mod tests {
             "Icons / Compact / Details",
             &["show-icons", "show-compact", "show-details"],
         ),
+        ("Columns view", &["show-columns"]),
         (
             "Zoom in / out / reset",
             &["zoom-in", "zoom-out", "zoom-reset"],

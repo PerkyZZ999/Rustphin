@@ -62,7 +62,7 @@ the current folder. Settings uses its own page search.
 | Invert selection | Ctrl+Shift+A | Ctrl+Shift+A | S3 |
 | Clear selection | Escape | Escape (closes the filter first) | — |
 | Icons / Compact / Details | Ctrl+1 / Ctrl+2 / Ctrl+3 | same | V1 |
-| Columns view | Ctrl+4 | not offered (no columns view) | — |
+| Columns view | Ctrl+4 | Ctrl+4 (Miller columns: Left goes up, Right enters the focused folder) | MC1 |
 | Zoom in / out / reset | Ctrl++ / Ctrl+- / Ctrl+0 | same (Ctrl+= too) | V3 |
 | Zoom with the wheel | Ctrl+wheel | Ctrl+wheel, the line under the pointer staying put | — |
 | Preview panel | F11 | F11 | PP1 |
@@ -144,8 +144,7 @@ Change icon… is in the places menu. In its dialog, the arrow keys choose, Ente
 
 - Redo (Ctrl+Shift+Z): an undone operation cannot be redone. A candidate
   for later work; not part of R-001–R-016 as written.
-- The columns view (Ctrl+4) and a new window (Ctrl+N): Rustphin has no
-  columns view, and new windows open only for launches and other
+- A new window (Ctrl+N): new windows open only for launches and other
   applications (Settings, General).
 - Changing keys: Settings, Shortcuts lists them read-only.
 - These commands have no key. Use the menus, the toolbar or the palette:

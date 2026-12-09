@@ -52,6 +52,8 @@ pub struct Ui {
     /// The places drawer of a narrow window is open, over the folder it
     /// opened on; `places_shown` keeps the docked choice (W-243).
     pub places_drawer: Option<Option<PathBuf>>,
+    /// The side columns of the Columns view (W-245).
+    pub miller: crate::miller::Columns,
     /// The Folders panel, while it is shown (F7).
     pub folders: Option<crate::folders::Folders>,
     /// Administrator operations finished, as the board counts them, last
@@ -211,6 +213,7 @@ impl Ui {
             places_shown: true,
             places_drawer: None,
             folders: None,
+            miller: crate::miller::Columns::default(),
             clip_text: None,
             launched: Vec::new(),
             services_asked: 0,
@@ -615,6 +618,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     }
     changed |= crate::search::follow(s, tx);
     changed |= crate::folders::follow(s);
+    changed |= crate::miller::follow(s);
     // The drawer closes once a place opened or the window grew.
     if let Some(from) = &s.places_drawer
         && (!s.narrow() || s.pane().location() != *from)
@@ -6858,5 +6862,94 @@ mod tests {
         rt.update(|s, _| s.pane_mut().open(documents.clone()));
         until(&mut rt, |s| s.places_drawer.is_none());
         assert!(rt.state.places_shown, "the docked choice stays");
+    }
+
+    #[test]
+    fn the_columns_view_shows_the_folders_above_and_the_focused_folder_beside_the_pane() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("Documents/Work")).unwrap();
+        fs::write(dir.path().join("Documents/plan.txt"), "x").unwrap();
+        fs::create_dir(dir.path().join("Pictures")).unwrap();
+        let ui = Ui::with_store(dir.path().to_owned(), Store::new(Loaded::default()));
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = Runtime::new(ui, view, (1400.0, 600.0), env);
+        rt.update(|s, _| setup(s, std::sync::Arc::new(|| {})));
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(2));
+        key(
+            &mut rt,
+            Key::Text("4".into()),
+            Mods {
+                ctrl: true,
+                ..Mods::default()
+            },
+        );
+        assert_eq!(
+            rt.state.pane().mode(),
+            rustphin_view::layout::ViewMode::Columns
+        );
+        let items = |rt: &Runtime<Ui>| -> Vec<String> {
+            rt.elements()
+                .into_iter()
+                .filter(|e| e.role == "listitem" && !e.exiting)
+                .filter_map(|e| e.label)
+                .collect()
+        };
+        select_named(&mut rt, "Documents");
+        // The focused folder's entries show in the next column, folders first.
+        until(&mut rt, |s| {
+            crate::miller::next(s.pane()).is_some_and(|next| next.ends_with("Documents"))
+        });
+        let start = Instant::now();
+        while !items(&rt).contains(&"plan.txt".to_owned()) {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "{:?}",
+                items(&rt)
+            );
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let shown = items(&rt);
+        let work = shown.iter().position(|name| name == "Work").unwrap();
+        let plan = shown.iter().position(|name| name == "plan.txt").unwrap();
+        assert!(work < plan, "{shown:?}");
+        // The folder above shows as a column, with the pane's folder marked.
+        let parent = dir.path().parent().unwrap().to_path_buf();
+        assert_eq!(
+            crate::miller::above(rt.state.pane(), 2).last(),
+            Some(&parent)
+        );
+        let name = dir
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.role == "listitem" && e.label.as_deref() == Some(name.as_str())),
+            "the pane's folder in its parent's column"
+        );
+        // Right enters the focused folder, Left comes back with it selected.
+        key(&mut rt, Key::Right, Mods::default());
+        let documents = dir.path().join("Documents");
+        until(&mut rt, |s| {
+            s.pane().location().as_deref() == Some(documents.as_path())
+        });
+        key(&mut rt, Key::Left, Mods::default());
+        until(&mut rt, |s| {
+            s.pane().location().as_deref() == Some(dir.path())
+                && s.pane().selected_rows().len() == 1
+        });
+        let pane = rt.state.pane();
+        let row = pane.selected_rows()[0];
+        assert_eq!(pane.snapshot().unwrap().name(row), b"Documents");
     }
 }

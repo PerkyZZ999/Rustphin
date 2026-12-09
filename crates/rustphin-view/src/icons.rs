@@ -35,6 +35,7 @@ macro_rules! for_each_icon {
             ClipboardPaste,
             Clock,
             Columns3,
+            Columns4,
             Command,
             Compass,
             Copy,

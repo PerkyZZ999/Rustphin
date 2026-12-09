@@ -10,6 +10,9 @@ pub enum ViewMode {
     /// One entry per row with size, date and type columns.
     #[default]
     Details,
+    /// Miller columns: the folders above beside the folder shown, and the
+    /// focused folder's entries beyond it (W-245).
+    Columns,
 }
 
 /// Number of zoom levels; valid levels are `0..ZOOM_LEVELS`.
@@ -74,7 +77,7 @@ impl ViewMode {
             data_text: LIST_DATA_TEXT[zoom],
         };
         match self {
-            Self::Details => list(None),
+            Self::Details | Self::Columns => list(None),
             Self::Compact => list(Some(COMPACT_WIDTHS[zoom])),
             // The icons view's names keep the type scale: the icon grows.
             Self::Icons => Layout {
@@ -146,7 +149,7 @@ impl ViewMode {
     pub fn flow(self) -> Flow {
         match self {
             Self::Compact => Flow::Down,
-            Self::Icons | Self::Details => Flow::Across,
+            Self::Icons | Self::Details | Self::Columns => Flow::Across,
         }
     }
 }

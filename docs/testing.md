@@ -912,6 +912,14 @@ preview is the one that can stall.
 | QP4 | With the accessibility bus on: open, read the tree, press Tab | A focused dialog "Preview of <name>"; Open with and Close are named buttons and Tab reaches them; the footer's keys have a name |
 | QP5 | Open two windows on the same isolated picture folder. In one, use Space and move to the next photo while thumbnails are loading. Close the card, switch among Details, Icons and Compact, edit a visible photo and reload, then preview it in both windows | The selected photo opens and follows the arrow. The views show the new thumbnail and both Space cards show the new picture and dimensions. Dismissed or superseded reads do not change the card. |
 
+## Columns view (W-245)
+
+Use an isolated home with `Music/Rock`, `Music/Jazz`, `Docs/Work`, `.hiddenfolder` and a file in `Music`, at 1280 × 800.
+
+| ID | Action | Expectation |
+|---|---|---|
+| MC1 | Open `Music`. Press Ctrl+4, then Down. Press Right, then Left. Click Docs in the left column. | Left: the home folder's Docs and Music, Music marked, no hidden folder. Middle: Jazz, Rock, then the file. Right: "This folder is empty" for Jazz. Right opens Jazz; Left returns to Music with Jazz selected. The click opens Docs, marked in its parent's column. |
+
 ## Places drawer (W-243)
 
 Use an isolated home whose `~/.local/state/rustphin/window.toml` holds `width = 560` and `height = 600`.

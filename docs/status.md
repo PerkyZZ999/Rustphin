@@ -38,7 +38,7 @@ The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole 
 1. Done: nested archives (W-239).
 2. Done: groups in Details (W-240) and Icons (W-244), the Items column (W-241).
 3. Done: the Folders panel (W-242) and the places drawer (W-243).
-4. Miller columns as a fourth view.
+4. Done: Miller columns as a fourth view (W-245).
 5. Reports of completed operations, then checked redo. Study pause and resume for local copy and move.
 6. Disk Usage for a local folder, then a treemap.
 7. Select by Pattern, adjacent rename, Duplicate Tab, Move Tab to New Window. Then tab tear-out, link creation and an archive action on drop, when the platform allows them.

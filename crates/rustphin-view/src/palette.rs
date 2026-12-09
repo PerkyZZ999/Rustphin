@@ -186,6 +186,7 @@ pub const COMMAND_ICONS: &[(&str, crate::icons::Icon)] = {
         ("View: Icons", I::LayoutGrid),
         ("View: Compact", I::Columns3),
         ("View: Details", I::List),
+        ("View: Columns", I::Columns4),
         ("View: Show or hide hidden files", I::Eye),
         ("View: Filter by name", I::Funnel),
         ("View: Zoom in", I::ZoomIn),

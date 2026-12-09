@@ -884,12 +884,14 @@ impl Pane {
         self.mode.layout(self.zoom)
     }
 
-    /// The next view mode, round: icons, compact, details (the View button).
+    /// The next view mode, round: icons, compact, details, columns (the
+    /// View button).
     pub fn next_mode(&mut self) {
         let next = match self.mode {
             ViewMode::Icons => ViewMode::Compact,
             ViewMode::Compact => ViewMode::Details,
-            ViewMode::Details => ViewMode::Icons,
+            ViewMode::Details => ViewMode::Columns,
+            ViewMode::Columns => ViewMode::Icons,
         };
         self.set_mode(next);
     }
@@ -964,8 +966,7 @@ impl Pane {
         self.serial
     }
 
-    /// The view shown: details, icons or compact.
-    #[cfg(test)]
+    /// The view shown: details, icons, compact or columns.
     pub fn mode(&self) -> ViewMode {
         self.mode
     }
@@ -1316,6 +1317,32 @@ impl Pane {
             return;
         };
         let focus = self.state.selection().focus_row(&snapshot);
+        // Columns: Left goes up with the folder left selected, Right
+        // enters the focused folder (W-245).
+        if self.mode == ViewMode::Columns {
+            match step {
+                Step::Left => {
+                    let left = self.location().and_then(|location| {
+                        location
+                            .file_name()
+                            .map(|name| name.as_encoded_bytes().to_vec())
+                    });
+                    if self.up()
+                        && let Some(name) = left
+                    {
+                        self.state.select_on_arrival(vec![name]);
+                    }
+                    return;
+                }
+                Step::Right => {
+                    if let Some(folder) = crate::miller::next(self) {
+                        self.open(folder);
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
         let target = match self.sections() {
             Some(sections) if self.mode == ViewMode::Icons => sections.step(focus, step),
             _ => self.grid(snapshot.len()).step(focus, step),
@@ -1435,7 +1462,7 @@ impl Pane {
         let lanes = match self.mode {
             ViewMode::Details => 1,
             ViewMode::Icons => self.lanes.get().max(1),
-            ViewMode::Compact => return None,
+            ViewMode::Compact | ViewMode::Columns => return None,
         };
         if !self.options.groups
             || sections.is_empty()
@@ -2201,7 +2228,12 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     if let Some(rect) = cx.layout(pane.list_key()) {
         pane.list_rect.set(rect);
     }
-    let columns = pane.chosen.fitting(width);
+    // The Columns view's own column shows names only.
+    let columns = if pane.mode == ViewMode::Columns {
+        pane.chosen.fitting(0.0)
+    } else {
+        pane.chosen.fitting(width)
+    };
     pane.columns.replace(columns.clone());
     let layout = pane.layout();
     let lanes = match pane.mode {
@@ -2309,7 +2341,13 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
             true
         })
         .child(rows);
-    shown.child(with_band(s, at, list))
+    let shown = shown.child(with_band(s, at, list));
+    if pane.mode == ViewMode::Columns {
+        let key = crate::miller::key(pane);
+        let width = cx.layout_size(&key).map_or(bound_w, |[w, _]| w);
+        return crate::miller::view(s, at, shown, width).key(key);
+    }
+    shown
 }
 
 /// What a worker found out about the folder a pane shows (is it a trash,

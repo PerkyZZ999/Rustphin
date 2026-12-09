@@ -51,18 +51,25 @@ pub const SUBFOLDER_LIMIT: usize = 10_000;
 /// Folders panel (W-242): hidden ones too, in no order, at most
 /// [`SUBFOLDER_LIMIT`]. Call off the UI thread.
 pub fn subfolders(parent: &Path) -> std::io::Result<Vec<OsString>> {
+    entries(parent, true).map(|found| found.into_iter().map(|(name, _)| name).collect())
+}
+
+/// The entries directly in `parent`, each with whether it is a folder or
+/// a link to one, for the Columns view (W-245): hidden ones too, in no
+/// order, at most [`SUBFOLDER_LIMIT`] of them; only folders with
+/// `folders_only`. Call off the UI thread.
+pub fn entries(parent: &Path, folders_only: bool) -> std::io::Result<Vec<(OsString, bool)>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(parent)? {
         let Ok(entry) = entry else {
             continue;
         };
-        let name = entry.file_name();
         // An entry can disappear during the scan. A broken link is not a folder.
-        if entry
+        let folder = entry
             .file_type()
-            .is_ok_and(|kind| kind.is_dir() || (kind.is_symlink() && entry.path().is_dir()))
-        {
-            found.push(name);
+            .is_ok_and(|kind| kind.is_dir() || (kind.is_symlink() && entry.path().is_dir()));
+        if folder || !folders_only {
+            found.push((entry.file_name(), folder));
             if found.len() == SUBFOLDER_LIMIT {
                 break;
             }
@@ -87,6 +94,22 @@ mod tests {
         let mut names = subfolders(root.path())?;
         names.sort();
         assert_eq!(names, [".config", "music", "tunes"]);
+        let mut all = entries(root.path(), false)?;
+        all.sort();
+        let all: Vec<(&str, bool)> = all
+            .iter()
+            .map(|(name, folder)| (name.to_str().unwrap_or_default(), *folder))
+            .collect();
+        assert_eq!(
+            all,
+            [
+                (".config", true),
+                ("broken", false),
+                ("music", true),
+                ("notes.txt", false),
+                ("tunes", true)
+            ]
+        );
         Ok(())
     }
 

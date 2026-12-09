@@ -543,6 +543,7 @@ enum Mode {
     Compact,
     #[default]
     Details,
+    Columns,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -603,6 +604,7 @@ impl Settings {
                     ViewMode::Icons => Mode::Icons,
                     ViewMode::Compact => Mode::Compact,
                     ViewMode::Details => Mode::Details,
+                    ViewMode::Columns => Mode::Columns,
                 },
                 zoom,
                 sort: match options.sort {
@@ -1062,6 +1064,7 @@ impl Settings {
             Mode::Icons => ViewMode::Icons,
             Mode::Compact => ViewMode::Compact,
             Mode::Details => ViewMode::Details,
+            Mode::Columns => ViewMode::Columns,
         }
     }
 

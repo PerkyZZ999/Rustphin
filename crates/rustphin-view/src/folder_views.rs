@@ -150,6 +150,7 @@ impl Saved {
                 ViewMode::Icons => "icons",
                 ViewMode::Compact => "compact",
                 ViewMode::Details => "details",
+                ViewMode::Columns => "columns",
             }
             .to_owned(),
             zoom: view.zoom,
@@ -166,6 +167,7 @@ impl Saved {
             "icons" => ViewMode::Icons,
             "compact" => ViewMode::Compact,
             "details" => ViewMode::Details,
+            "columns" => ViewMode::Columns,
             _ => return None,
         };
         let sort = crate::columns::sort_from_id(&self.sort)?;

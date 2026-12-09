@@ -164,6 +164,10 @@ pub mod size {
     pub const PREVIEW_PANEL_STEP: f32 = 16.;
     /// Width to keep for one file view.
     pub const PREVIEW_FILE_VIEW: f32 = 360.;
+    /// A column of the Columns view beside the pane's folder (W-245).
+    pub const MILLER_COLUMN: f32 = 240.;
+    /// The column of the pane's own folder in the Columns view.
+    pub const MILLER_ACTIVE: f32 = 280.;
     /// A group's heading in the Icons view; in Details it has a row's height.
     pub const GROUP_HEADING: f32 = 32.;
     /// A narrower window opens the places panel as a drawer (W-243).

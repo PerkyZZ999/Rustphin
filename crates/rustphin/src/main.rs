@@ -22,6 +22,7 @@ mod keys;
 mod launch;
 mod measure;
 mod menu;
+mod miller;
 mod motion;
 mod op_dialogs;
 mod ops_view;

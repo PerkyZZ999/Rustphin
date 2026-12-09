@@ -39,6 +39,7 @@ Conventions:
   - [x] Three view modes are selectable per tab: icons, compact, details. (W-078: K14 icons and details tabs side by side; W-019.)
   - [x] Details view has name, size, modified and type columns; clicking a header sorts by it and toggles direction. (W-078: W-018, W-022 O1–O3.)
   - [x] Sorting is natural and case-insensitive by default ("file2" before "file10"), with folders first as an option, on by default. (W-078: K14 incl. the new View: Folders first toggle.)
+  - [x] A fourth mode, Columns (Ctrl+4), shows Miller columns: the folders above and the focused folder's entries beside the pane's folder. (W-245: headless test and MC1, 2026-12-09.)
   - [x] Zoom changes icon size in all three modes. (W-078: W-019, V3; K14 details zoom in/out/reset.)
   - [x] View mode, sort and zoom are remembered between sessions. (W-078: W-021, W-022 P1/P2.)
 - **Validation:** test (sort order), ui-test (modes)

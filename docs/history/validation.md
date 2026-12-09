@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-09 — W-245 Columns view
+
+- Headless test `the_columns_view_shows_the_folders_above_and_the_focused_folder_beside_the_pane` passed: Ctrl+4 sets Columns; the focused folder's column lists Work before plan.txt; the parent column holds the pane's hidden test folder; Right opens Documents and Left returns with Documents selected.
+- Mutations, each made the test fail: no row for a hidden folder on the way; no selection after Left; files sorted before folders.
+- Platform test `subfolders` now also checks `entries`: folders and files with their kind, a broken link as a file.
+- MC1 on isolated KWin, debug build, `RUSTPHIN_OPAQUE=1`, 1280 × 800: observed the parent column with Music marked and no hidden folder, "This folder is empty" for Jazz, Right then Left back to Music with Jazz selected, and a click on Docs opening it. With the places panel docked, one column above fit; two columns above were not observed.
+
 ### 2026-12-09 — W-244 Groups in the Icons view
 
 - **Change:** `Sections` now lays its lines out `lanes` entries to a line (`in_lanes`); a line is a heading or a range of entries. `top` and `line_at` place lines when a heading is shorter than a line, `step` moves Up and Down by line, and `band` gives the icons a rubber band touches. The pane keeps the sections laid out at the icons to a line last drawn. The Icons view draws a 32 px heading (`size::GROUP_HEADING`) with `virtual_row_heights`.

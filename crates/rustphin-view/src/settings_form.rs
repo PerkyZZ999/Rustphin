@@ -408,6 +408,7 @@ fn mode_id(mode: ViewMode) -> &'static str {
         ViewMode::Icons => "icons",
         ViewMode::Compact => "compact",
         ViewMode::Details => "details",
+        ViewMode::Columns => "columns",
     }
 }
 
@@ -797,6 +798,7 @@ fn views(settings: &Settings) -> Vec<Group> {
                             ("icons", "Icons", "layout-grid"),
                             ("compact", "Compact", "columns-3"),
                             ("details", "Details", "layout-list"),
+                            ("columns", "Columns", "columns-4"),
                         ],
                     ),
                 ),
@@ -1200,6 +1202,7 @@ pub fn apply(settings: &mut Settings, key: &str, value: &str, facts: &Facts) -> 
                     mode = match value {
                         "icons" => ViewMode::Icons,
                         "compact" => ViewMode::Compact,
+                        "columns" => ViewMode::Columns,
                         _ => ViewMode::Details,
                     }
                 }

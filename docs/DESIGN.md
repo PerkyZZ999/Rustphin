@@ -956,6 +956,18 @@ Everything sits on a 4-pixel grid; use only the `spacing` tokens.
   sideways; its column pitch is 232–296 px by level (240 px columns and an
   8 px gap at the default). Up and Down step through the entries, Left and
   Right change columns, as in Dolphin.
+- **Columns view (W-245):** Miller columns on Ctrl+4. The pane's folder is
+  a 280 px column of names only, at the details view's row sizes. On its
+  left, up to two 240 px columns show the folders above it, as many as fit,
+  each with the folder on the way marked in `selection`. On its right, the
+  rest of the pane shows the entries of the focused folder. Side columns
+  use 32 px rows with a 16 px `folder` or `file` icon, folders first, and
+  hide hidden entries as the pane does, except a hidden folder on the way.
+  A side column says "Reading…", "This folder is empty" or "This folder
+  cannot be read". A click on a folder there opens it in the pane; a click
+  on a file opens its folder with the file selected. Left opens the parent
+  with the folder left selected; Right opens the focused folder. Paste, New
+  Folder and the location bar act on the pane's folder only.
 - **View menu (W-107):** the View button opens a 240 px popup on the
   context menu's surface under the button: the three modes as 32 px rows
   (icon, name, key: Icons `layout-grid` Ctrl+1, Compact `columns-3` Ctrl+2,
