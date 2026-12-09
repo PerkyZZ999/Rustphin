@@ -1,5 +1,10 @@
 # Validation evidence
 
+### 2026-12-09 — Trial build of d162f0c installed
+
+- `rust-tc build` (locked release) of `d162f0c` (W-244, W-245), sha256 `d0bb3b2cd6d26e37af90…`. The same binary ran in an isolated KWin session: Ctrl+4 then Down showed the home folder's column with Music marked, Music's entries and "This folder is empty" for Jazz.
+- The maintainer's Rustphin was running and used 0.27 s of processor time in 10 s. It ended through `rustphin --quit`. The old binary (`a370cf5a65f7224c9d14…`) was backed up to `~/.local/bin/rustphin.pre-w245-backup` and the new one moved into place atomically at `~/.local/bin/rustphin`.
+
 ### 2026-12-09 — W-245 Columns view
 
 - Headless test `the_columns_view_shows_the_folders_above_and_the_focused_folder_beside_the_pane` passed: Ctrl+4 sets Columns; the focused folder's column lists Work before plan.txt; the parent column holds the pane's hidden test folder; Right opens Documents and Left returns with Documents selected.
