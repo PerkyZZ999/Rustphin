@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-14 — W-258 README and screenshots
+
+- The maintainer asked for a rewritten README with new screenshots.
+- Screenshots: the 0.2.0 release build in an isolated kwin-mcp session (1440 × 900, maximized, `RUSTPHIN_OPAQUE=1`) with a sample home built by `tests/ui/make-mockup-home.sh` plus generated pictures and documents, and the stand-in UDisks2 on a private system bus, so no real drive or file appears. A private mount namespace showed the sample home as `/home/alex` so that the path bar shows no test path. Each kept frame was checked for the session's red-blue swap (accent pixels measured with ImageMagick; swapped frames retaken). ImageMagick added 14 px rounded corners and a soft shadow.
+- Every local link and image in README.md exists. The keys were checked against `docs/keyboard.md`; the test count (about 1,500 `#[test]` and property tests) was counted in `crates/`.
+- Not verified: how GitHub renders the page (alerts, tables, collapsible sections).
+
 ### 2026-12-14 — W-257 release v0.2.0
 
 - The maintainer asked for the release on 2026-12-14.
