@@ -305,6 +305,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-086 — Compact view in columns, as Dolphin and the mockup: entries fill 240 px columns top to bottom and the view scrolls sideways; arrow keys follow the columns. Approved by the maintainer on 2026-11-09; done 2026-11-09 (see VALIDATION.md).
 
 ## Done (recent)
+- [x] W-247 — `cargo-deny` refused serde 1.0.229, which was yanked. Moved serde, serde_core and serde_derive to 1.0.230 in both lock files (2026-12-13).
 - [x] W-245 — Columns view on Ctrl+4 (Miller columns): up to two read-only columns of the folders above, the pane's folder with names only, and the focused folder's entries, each side column read off the UI thread. Left goes up with the folder selected; Right enters. MC1 passed on isolated KWin (2026-12-09).
 - [x] W-244 — Show in groups in the Icons view: each group starts a new line under a 32 px heading; Up and Down keep the column over the headings. GR3 passed on isolated KWin (2026-12-09).
 - [x] W-243 — Places drawer: a window under 640 px opens the places and Folders panels as a drawer from a toolbar button, F9 or Ctrl+P; the docked choice stays. PD1 passed on isolated KWin (2026-12-08).

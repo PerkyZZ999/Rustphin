@@ -1,5 +1,10 @@
 # Validation evidence
 
+### 2026-12-13 — W-247 serde 1.0.230
+
+- `cargo-deny` failed `advisories` on yanked serde, serde_core and serde_derive 1.0.229, in `Cargo.lock` and in `fuzz/Cargo.lock`. `cargo update -p serde -p serde_core -p serde_derive` moved each to 1.0.230 in both. No other package changed.
+- `rust-tc doctor` passed, `fuzz-check` included.
+
 ### 2026-12-09 — Trial build of d162f0c installed
 
 - `rust-tc build` (locked release) of `d162f0c` (W-244, W-245), sha256 `d0bb3b2cd6d26e37af90…`. The same binary ran in an isolated KWin session: Ctrl+4 then Down showed the home folder's column with Music marked, Music's entries and "This folder is empty" for Jazz.
