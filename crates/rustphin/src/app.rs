@@ -6970,6 +6970,96 @@ mod tests {
     }
 
     #[test]
+    fn a_toolbar_choice_that_is_on_keeps_its_fill() {
+        use rustphin_view::toolbar_items::Item;
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let fill = |rt: &Runtime<Ui>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+                .map(|e| e.fill)
+                .unwrap()
+        };
+        let selection = rt.state.theme.selection;
+        for (key, item) in [
+            ("toolbar/hidden", Item::Hidden),
+            ("toolbar/split", Item::Split),
+            ("toolbar/filter", Item::Filter),
+        ] {
+            assert_ne!(fill(&rt, key), selection, "{key} is off");
+            rt.update(|s, tx| match item {
+                Item::Hidden => s.pane_mut().toggle_hidden(),
+                Item::Split => s.tabs.toggle_split(),
+                _ => s.pane_mut().show_filter(tx),
+            });
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            assert_eq!(fill(&rt, key), selection, "{key} is on");
+        }
+    }
+
+    #[test]
+    fn every_toolbar_control_is_drawn_whole_inside_the_window() {
+        use rustphin_view::toolbar_items::Toolbar;
+        for words in [false, true] {
+            for width in [480.0, 560.0, 639.0, 640.0, 1000.0] {
+                let dir = tempfile::tempdir().unwrap();
+                let ui = Ui::with_store(dir.path().to_owned(), Store::new(Loaded::default()));
+                let env = Env {
+                    system_dark: true,
+                    scale: 1.0,
+                };
+                let mut rt = Runtime::new(ui, view, (width, 600.0), env);
+                rt.update(|s, _| setup(s, std::sync::Arc::new(|| {})));
+                rt.update(|_, _| {
+                    crate::prefs::with(|store| {
+                        store.update(|settings| {
+                            let mut toolbar = Toolbar::default();
+                            for index in 0..toolbar.items.len() {
+                                toolbar.set_words(index, words);
+                            }
+                            settings.set_toolbar(&toolbar);
+                        });
+                    });
+                });
+                until(&mut rt, |s| s.pane().loaded_rows() == Some(0));
+                rt.settle_all();
+                rt.frame(1.0 / 60.0);
+                let parts: Vec<_> = rt
+                    .elements()
+                    .into_iter()
+                    .filter(|e| {
+                        !e.exiting
+                            && e.key.as_deref().is_some_and(|key| {
+                                key.starts_with("toolbar/") && key.matches('/').count() == 1
+                            })
+                    })
+                    .collect();
+                for part in &parts {
+                    let [x, _, w, _] = part.rect;
+                    assert!(
+                        x >= 0.0 && x + w <= width + 0.5,
+                        "{:?} at {x}+{w} in {width} (words {words})",
+                        part.key
+                    );
+                }
+                assert!(
+                    parts
+                        .iter()
+                        .any(|e| e.key.as_deref() == Some("toolbar/palette")),
+                    "the palette stays at {width}"
+                );
+                let location = parts
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(crate::toolbar::LOCATION))
+                    .unwrap();
+                assert!(location.rect[2] >= size::TOOLBAR_LOCATION_MIN - 0.5);
+            }
+        }
+    }
+
+    #[test]
     fn the_columns_view_shows_the_folders_above_and_the_focused_folder_beside_the_pane() {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir_all(dir.path().join("Documents/Work")).unwrap();

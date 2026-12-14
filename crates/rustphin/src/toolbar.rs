@@ -131,10 +131,15 @@ fn submit(s: &mut Ui) {
     }
 }
 
-/// The toolbar across the window.
+/// The toolbar across the window: the saved items that fit `width`
+/// (`Toolbar::fit`), with their words where chosen and room allows.
 pub fn view(s: &Ui, width: f32) -> El {
     let t = &s.theme;
     let toolbar = crate::prefs::with(|store| store.settings().toolbar());
+    let drawer = width < size::PLACES_DOCK_MIN;
+    let font = t.body();
+    let measure = |label: &str| rune::text::measure(label, &[], font, None).0;
+    let fitted = toolbar.fit(width, drawer, &measure);
     let bar = row()
         .key("toolbar")
         .w_full()
@@ -147,7 +152,7 @@ pub fn view(s: &Ui, width: f32) -> El {
         .label("Toolbar");
     let mut parts: Vec<El> = Vec::new();
     // A narrow window keeps its places in a drawer, behind this button.
-    if width < size::PLACES_DOCK_MIN {
+    if drawer {
         parts.push(
             el().key("toolbar/places-drawer")
                 .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
@@ -167,39 +172,45 @@ pub fn view(s: &Ui, width: f32) -> El {
                 .child(icon(&icons::PANEL_LEFT, size::ICON).color(t.text_muted)),
         );
     }
-    // A separator only stands between two items shown.
-    let mut pending_separator = false;
-    for (item, _words) in &toolbar.items {
+    for (index, (item, _)) in toolbar.items.iter().enumerate() {
+        if !fitted.shown[index] {
+            continue;
+        }
         let part = match item {
-            Item::Separator => {
-                pending_separator = !parts.is_empty();
-                continue;
-            }
+            // A group ends with a wider gap, not a line.
+            Item::Separator => Some(el().w(space::XS).h(size::TOOL_BUTTON)),
             Item::Location => Some(location(s, width)),
             Item::Admin => Some(admin_button(s)),
-            other => button(t, other, s.pane().reload_turns),
+            other => button(s, other, fitted.words[index]),
         };
-        if let Some(part) = part {
-            if pending_separator {
-                parts.push(
-                    el().w(size::HAIRLINE)
-                        .h(size::TOOL_SEPARATOR)
-                        .fill(t.border),
-                );
-                pending_separator = false;
-            }
-            parts.push(part);
-        }
+        parts.extend(part);
     }
     bar.children(parts)
 }
 
+/// Whether `item` is a choice that is on now: split view, hidden files
+/// shown, or the filter bar open.
+fn toggled(s: &Ui, item: &Item) -> Option<bool> {
+    match item {
+        Item::Split => Some(s.tabs.workspace().active().is_split()),
+        Item::Hidden => Some(s.pane().shows_hidden()),
+        Item::Filter => Some(s.pane().filter_open()),
+        _ => None,
+    }
+}
+
 /// A tool button for `item`, when this build carries it out.
-fn button(t: &Theme, item: &Item, reload_turns: u32) -> Option<El> {
+fn button(s: &Ui, item: &Item, words: bool) -> Option<El> {
+    let t = &s.theme;
+    let look = Look {
+        words,
+        on: toggled(s, item),
+        turn: 0.0,
+    };
     // A button the user added for any command of the table.
     if let Item::Command(id) = item {
         let action = rustphin_view::commands::parse(id)?;
-        return Some(tool(t, item, 0.0, move |s: &mut Ui, tx: &mut Tx| {
+        return Some(tool(t, item, look, move |s: &mut Ui, tx: &mut Tx| {
             run(s, action, tx);
         }));
     }
@@ -245,11 +256,11 @@ fn button(t: &Theme, item: &Item, reload_turns: u32) -> Option<El> {
     };
     // Reload's icon turns once round for each reload (W-168).
     let turn = if *item == Item::Reload {
-        (reload_turns % 1024) as f32 * std::f32::consts::TAU
+        (s.pane().reload_turns % 1024) as f32 * std::f32::consts::TAU
     } else {
         0.0
     };
-    Some(tool(t, item, turn, act))
+    Some(tool(t, item, Look { turn, ..look }, act))
 }
 
 /// Act as administrator, or stop: red while the window acts as one;
@@ -342,29 +353,70 @@ pub fn admin_bar(s: &Ui) -> Option<El> {
     )
 }
 
-/// A tool button for `item` that runs `act`.
-fn tool(t: &Theme, item: &Item, turn: f32, act: impl Fn(&mut Ui, &mut Tx) + 'static) -> El {
+/// How a tool button is drawn.
+#[derive(Clone, Copy)]
+struct Look {
+    /// Its words beside its icon.
+    words: bool,
+    /// For a choice: whether it is on.
+    on: Option<bool>,
+    /// How far its icon has turned.
+    turn: f32,
+}
+
+/// A tool button for `item` that runs `act`: its icon, its words when
+/// chosen, New's chevron, and a choice's fill and marker while it is on.
+fn tool(t: &Theme, item: &Item, look: Look, act: impl Fn(&mut Ui, &mut Tx) + 'static) -> El {
     let glyph = icons::by_name(&item.icon().lucide_name()).unwrap_or(&icons::FOLDER);
     let label = item.name();
     let tip = match item.keys() {
         Some(keys) => format!("{label} ({keys})"),
         None => label.clone(),
     };
-    el().key(format!("toolbar/{}", item.id()))
-        .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
+    let menu = *item == Item::New;
+    let on = look.on == Some(true);
+    let ink = if on { t.text } else { t.text_muted };
+    let mut button = row()
+        .key(format!("toolbar/{}", item.id()))
+        .h(size::TOOL_BUTTON)
         .center()
+        .gap(space::XS)
         .squircle(size::RADIUS)
         .role("button")
-        .label(label)
+        .label(label.clone())
         .help(tip)
         .focusable(true)
-        .hover(t.hover)
+        .hover(if on { t.selection_hover } else { t.hover })
         .on_press(move |s: &mut Ui, tx: &mut Tx| act(s, tx))
         .child(
-            el().rotate(turn)
+            el().rotate(look.turn)
                 .motion(crate::motion::reflow())
-                .child(icon(glyph, size::ICON).color(t.text_muted)),
-        )
+                .child(icon(glyph, size::ICON).color(ink)),
+        );
+    button = match (look.words, menu) {
+        (true, _) => button.px(space::SM).child(
+            text(label)
+                .font(t.body())
+                .color(if on { t.text } else { t.text_muted })
+                .pl(space::XS),
+        ),
+        (false, true) => button.w(size::TOOL_MENU_BUTTON),
+        (false, false) => button.w(size::TOOL_BUTTON),
+    };
+    if menu {
+        button = button.child(icon(&icons::CHEVRON_DOWN, size::ICON_SMALL).color(t.text_disabled));
+    }
+    if let Some(state) = look.on {
+        button = button.checked(state);
+    }
+    if on {
+        button = button.fill(t.selection).child(
+            el().pin(Some(space::SM), None, Some(space::SM), Some(0.0))
+                .h(size::SELECTION_BAR)
+                .fill(t.accent),
+        );
+    }
+    button
 }
 
 /// The location bar: the crumbs, or the field.
@@ -375,7 +427,7 @@ fn location(s: &Ui, width: f32) -> El {
         .grow(1.0)
         .shrink()
         .min_w(size::TOOLBAR_LOCATION_MIN)
-        .h(size::PATH_BAR)
+        .h(size::TOOL_BUTTON)
         .px(space::SM)
         .center_y()
         .squircle(size::RADIUS)
@@ -450,7 +502,7 @@ fn location(s: &Ui, width: f32) -> El {
                 // in at the end (W-174c), dropped ones are gone at once.
                 .transition(crate::motion::replaced())
                 .px(space::XS)
-                .h(size::PATH_BAR - 2.0 * space::XS)
+                .h(size::TOOL_BUTTON - 2.0 * space::XS)
                 .center()
                 .squircle(size::RADIUS)
                 .role("link")

@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-12-14 — W-259 toolbar fit
+
+- `rust-tc doctor`: exit 0.
+- New tests in `toolbar_items`: every drawn control fits whole at 480, 560, 639, 640 and 1000 px, with words on, and with repeated separators; words show while they fit and the palette keeps its icon; the drawer takes its room below 640 px. Mutations (keep the words, skip the separator pass, ignore the drawer) each failed them.
+- New window tests in `app`: every toolbar control lies inside a 480 to 1000 px window, with and without words; Split, Show hidden files and Filter take `selection` while on. Drawing every item without `fit` put the location field at 232+280 px in a 480 px window and failed the first; leaving Show hidden out of `toggled` failed the second.
+- `rust-tc build`: passed.
+- Isolated KWin session, release build, `RUSTPHIN_OPAQUE=1`: at 1000 px every control shows, with 12 px gaps between groups and New's chevron; Split and Show hidden files showed the fill and the 2 px marker while on. At 560 px the drawer button, the shield, Back, Forward, Up, Reload, the 280 px field and the palette show whole; Settings left.
+- Not verified: the Settings preview's spacing against the toolbar's.
+
 ### 2026-12-14 — W-258 README and screenshots
 
 - The maintainer asked for a rewritten README with new screenshots.

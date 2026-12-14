@@ -210,23 +210,24 @@ impl Item {
         !matches!(self, Self::Location | Self::Separator)
     }
 
-    /// About how wide it is drawn, for deciding what fits.
-    fn width(&self, words: bool) -> f32 {
-        let gap = space::XS;
-        let base = match self {
-            Self::Separator => size::HAIRLINE + 2. * space::XS,
-            // The menus carry a chevron.
-            Self::New | Self::View => size::TOOL_BUTTON + space::LG,
-            Self::Location => size::TOOLBAR_LOCATION_MIN,
-            _ => size::TOOL_BUTTON,
-        };
-        let words = if words && self.can_show_words() {
-            // About 7 pixels a character at the body size, and a gap.
-            self.name().chars().count() as f32 * 7. + space::SM
-        } else {
-            0.
-        };
-        base + words + gap
+    /// How wide it is drawn: its icon target, or its icon and `label`
+    /// points of words (`docs/DESIGN.md`, Navigation).
+    fn width(&self, label: Option<f32>) -> f32 {
+        match (self, label) {
+            // Two gaps and this make the 12 px between groups.
+            (Self::Separator, _) => space::XS,
+            (Self::Location, _) => size::TOOLBAR_LOCATION_MIN,
+            (_, Some(label)) => {
+                let chevron = if *self == Self::New {
+                    size::ICON_SMALL + space::XS
+                } else {
+                    0.
+                };
+                space::SM + size::ICON + space::SM + label + chevron + space::SM
+            }
+            (Self::New, None) => size::TOOL_MENU_BUTTON,
+            (_, None) => size::TOOL_BUTTON,
+        }
     }
 }
 
@@ -369,34 +370,64 @@ impl Toolbar {
         }
     }
 
-    /// What is drawn in a window `width` wide.
-    pub fn fit(&self, width: f32) -> Fitted {
+    /// What is drawn in a window `width` wide. `drawer` reserves the
+    /// places drawer's button (below 640 px); `measure` gives the width of
+    /// a label at the current text size.
+    ///
+    /// The location field and the palette's icon always stay. Other items
+    /// leave from the right end inwards, then the palette's words; empty
+    /// groups take their gaps with them. What leaves comes back as the
+    /// window grows, as nothing saved changes.
+    pub fn fit(&self, width: f32, drawer: bool, measure: &dyn Fn(&str) -> f32) -> Fitted {
+        let labels: Vec<Option<f32>> = self
+            .items
+            .iter()
+            .map(|(item, words)| (*words && item.can_show_words()).then(|| measure(&item.name())))
+            .collect();
+        let mut shown = vec![true; self.items.len()];
+        let mut words: Vec<bool> = labels.iter().map(Option::is_some).collect();
         let available = width - 2. * space::SM;
-        let mut shown: Vec<bool> = vec![true; self.items.len()];
-        let total = |shown: &[bool]| -> f32 {
-            self.items
+        let total = |shown: &[bool], words: &[bool]| -> f32 {
+            let drawn: Vec<f32> = self
+                .items
                 .iter()
-                .zip(shown)
-                .filter(|(_, on)| **on)
-                .map(|((item, words), _)| item.width(*words))
-                .sum()
+                .enumerate()
+                .filter(|(index, _)| shown[*index])
+                .map(|(index, (item, _))| item.width(labels[index].filter(|_| words[index])))
+                .chain(drawer.then_some(size::TOOL_BUTTON))
+                .collect();
+            drawn.iter().sum::<f32>() + space::XS * drawn.len().saturating_sub(1) as f32
         };
-        while total(&shown) > available {
-            // The rightmost item that may leave, the palette aside.
-            let Some(index) = self
+        loop {
+            self.drop_lonely_separators(&mut shown);
+            if total(&shown, &words) <= available {
+                break;
+            }
+            let leaving = self
                 .items
                 .iter()
                 .enumerate()
                 .rev()
                 .find(|(index, (item, _))| shown[*index] && !item.is_fixed())
-                .map(|(index, _)| index)
-            else {
+                .map(|(index, _)| index);
+            if let Some(index) = leaving {
+                shown[index] = false;
+            } else if let Some(index) = words.iter().position(|on| *on) {
+                // Only fixed items are left: they lose their words.
+                words[index] = false;
+            } else {
                 break;
-            };
-            shown[index] = false;
+            }
         }
-        // A separator after nothing drawn, or after another, goes too, and
-        // so does one left at the end.
+        for (index, on) in shown.iter().enumerate() {
+            words[index] &= *on;
+        }
+        Fitted { shown, words }
+    }
+
+    /// Hides a separator before anything drawn, after another one, or at
+    /// the end.
+    fn drop_lonely_separators(&self, shown: &mut [bool]) {
         let mut last_drawn: Option<usize> = None;
         for (index, on) in shown.iter_mut().enumerate() {
             if !*on {
@@ -415,15 +446,35 @@ impl Toolbar {
         {
             shown[last] = false;
         }
-        Fitted { shown }
     }
 }
 
-/// What fits: which items are drawn.
+/// What fits: which items are drawn, and which with their words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fitted {
     /// Per item, whether it is drawn.
     pub shown: Vec<bool>,
+    /// Per item, whether its words are drawn beside its icon.
+    pub words: Vec<bool>,
+}
+
+/// The width of a toolbar made of `fitted`'s drawn items, for tests and
+/// for checking that the view draws what was fitted.
+pub fn drawn_width(
+    toolbar: &Toolbar,
+    fitted: &Fitted,
+    drawer: bool,
+    measure: &dyn Fn(&str) -> f32,
+) -> f32 {
+    let drawn: Vec<f32> = toolbar
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| fitted.shown[*index])
+        .map(|(index, (item, _))| item.width(fitted.words[index].then(|| measure(&item.name()))))
+        .chain(drawer.then_some(size::TOOL_BUTTON))
+        .collect();
+    2. * space::SM + drawn.iter().sum::<f32>() + space::XS * drawn.len().saturating_sub(1) as f32
 }
 
 /// What "Available actions" offers: the built-in buttons and every palette
@@ -452,8 +503,13 @@ mod tests {
         list.iter().map(|id| (*id).to_owned()).collect()
     }
 
+    /// About 7 points a character, as Inter draws the body size.
+    fn measure(label: &str) -> f32 {
+        label.chars().count() as f32 * 7.
+    }
+
     fn drawn(toolbar: &Toolbar, width: f32) -> Vec<String> {
-        let fitted = toolbar.fit(width);
+        let fitted = toolbar.fit(width, width < size::PLACES_DOCK_MIN, &measure);
         toolbar
             .items
             .iter()
@@ -569,7 +625,7 @@ mod tests {
     #[test]
     fn a_wide_window_shows_everything_and_a_narrow_one_drops_from_the_right() {
         let toolbar = Toolbar::default();
-        let wide = toolbar.fit(1400.);
+        let wide = toolbar.fit(1400., false, &measure);
         assert!(wide.shown.iter().all(|on| *on));
         let narrow = drawn(&toolbar, 560.);
         assert!(narrow.contains(&"location".to_owned()));
@@ -583,6 +639,72 @@ mod tests {
             "right items leave first"
         );
         assert_eq!(drawn(&toolbar, 320.), ["location", "palette"]);
+    }
+
+    #[test]
+    fn every_drawn_control_fits_whole_at_the_plans_widths() {
+        let mut worded = Toolbar::default();
+        worded.add(Item::Command("copy-location".to_owned()), None);
+        for index in 0..worded.items.len() {
+            worded.set_words(index, true);
+        }
+        let mut doubled = Toolbar::default();
+        doubled.items.insert(1, (Item::Separator, false));
+        doubled.items.insert(1, (Item::Separator, false));
+        for toolbar in [Toolbar::default(), worded, doubled] {
+            for width in [480., 560., 639., 640., 1000.] {
+                let drawer = width < size::PLACES_DOCK_MIN;
+                let fitted = toolbar.fit(width, drawer, &measure);
+                let used = drawn_width(&toolbar, &fitted, drawer, &measure);
+                assert!(used <= width, "{used} > {width}: {fitted:?}");
+                let shown: Vec<&Item> = toolbar
+                    .items
+                    .iter()
+                    .zip(&fitted.shown)
+                    .filter(|(_, on)| **on)
+                    .map(|((item, _), _)| item)
+                    .collect();
+                assert!(shown.contains(&&Item::Location) && shown.contains(&&Item::Palette));
+                assert!(
+                    shown
+                        .windows(2)
+                        .all(|pair| !(*pair[0] == Item::Separator && *pair[1] == Item::Separator)),
+                    "no two gaps in a row at {width}"
+                );
+                assert_ne!(shown.first(), Some(&&Item::Separator));
+                assert_ne!(shown.last(), Some(&&Item::Separator));
+            }
+        }
+    }
+
+    #[test]
+    fn words_show_while_they_fit_and_the_palette_keeps_its_icon() {
+        let mut toolbar = Toolbar::from_ids(&ids(&["back", "location", "palette"]), &[]);
+        toolbar.set_words(0, true);
+        toolbar.set_words(2, true);
+        let wide = toolbar.fit(1000., false, &measure);
+        assert_eq!(wide.words, [true, false, true]);
+        // Room for the field, both icons and nothing more.
+        let tight =
+            2. * space::SM + size::TOOLBAR_LOCATION_MIN + 2. * size::TOOL_BUTTON + 2. * space::XS;
+        let narrow = toolbar.fit(tight, false, &measure);
+        assert_eq!(narrow.shown, [false, true, true], "Back leaves first");
+        assert_eq!(
+            narrow.words,
+            [false, false, false],
+            "then the palette's words"
+        );
+        // The saved choice is untouched, so the words return with the room.
+        assert_eq!(toolbar.fit(1000., false, &measure), wide);
+    }
+
+    #[test]
+    fn the_drawer_button_takes_its_room_below_640() {
+        let toolbar = Toolbar::default();
+        let docked = toolbar.fit(639., false, &measure);
+        let drawer = toolbar.fit(639., true, &measure);
+        let count = |fitted: &Fitted| fitted.shown.iter().filter(|on| **on).count();
+        assert!(count(&drawer) < count(&docked));
     }
 
     #[test]

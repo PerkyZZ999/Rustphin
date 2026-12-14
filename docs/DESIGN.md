@@ -1650,8 +1650,8 @@ The table separates the release code at `d3f1420` from that target.
 | Area | Release | Pending work |
 | --- | --- | --- |
 | Corners | W-256 supplies `widgets::Squircle` and the 4, 8 and 12 px radii in D-053. RUNE owns its tooltips. | Reuse the helper for inset fills. Preserve KWin frame ownership. |
-| Toolbar | `toolbar::view` iterates the saved controls. It passes over the words flag and does not call `Toolbar::fit`. The location field uses the 28 px path bar height. | Apply the width rules, labels, group spacing and persistent toggle marks. Give Location its 32 px target. |
-| New and View | Both have 32 px targets. New opens a menu. View cycles through 4 modes. | Give only New the wider menu target and chevron. Keep View cycling. |
+| Toolbar | W-259: `toolbar::view` draws what `Toolbar::fit` keeps at the window width, measuring labels with RUNE. It reserves Location, the palette icon, the insets, the gaps and, below 640 px, the drawer button. A 12 px gap replaces each separator. Split view, Show hidden files and Filter by name keep `selection` and a 2 px marker while on. The location field is 32 px high. | Group spacing in the Settings preview only approximates the toolbar. |
+| New and View | W-259: New has a 48 px target with a 12 px `chevron-down`. View cycles through 4 modes on a 32 px button. | None. |
 | Tabs | `tabs_view::strip` uses `chrome`. The active tab fills its slot and a divider follows each tab. | Apply `chrome-raised` from D-038, inset the tab fill and shorten the top marker. |
 | Places and files | The current place fills the panel width. Details already has a 4 px inset. | Inset the place highlight and preserve both hit areas. Keep the icon, name and data still on selection. |
 | Segments | Settings and operation dialogs outline each option separately. | Use one continuous outer contour with internal separators. |

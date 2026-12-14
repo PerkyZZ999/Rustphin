@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-08.
+Last updated: 2026-12-14.
 
 Read this file before you start work. Update it when you finish a task.
 
@@ -47,6 +47,8 @@ The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole 
 10. Documentation of runtime dependencies by capability, and verification of local release artifacts.
 
 Other open work:
+
+- The interface plan ([UI_REDESIGN_PLAN.md](UI_REDESIGN_PLAN.md)), in 5 stages. Done: stage 1, the toolbar fits the window (W-259). Next: stage 2, tabs and places.
 
 - W-205: the first commit of a 500,000-entry folder takes 20 to 37 ms on the UI thread. R-101 sets 16 ms. The GUI benchmark that measures it is deferred (the maintainer's request).
 - W-210: move drag and drop to RUNE. It waits on anomalyco/rune#3458, which gives RUNE's drop target Move and Ask.

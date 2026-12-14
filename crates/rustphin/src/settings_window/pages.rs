@@ -84,13 +84,8 @@ pub fn toolbar(s: &SettingsUi) -> El {
     let preview = on_bar.items.iter().enumerate().map(|(at, (item, words))| {
         let chosen = s.toolbar_cursor == Some(at);
         let out = match item {
-            Item::Separator => {
-                return el().w(space::SM).h(size::SETTING_CONTROL).center().child(
-                    el().w(size::HAIRLINE)
-                        .h(size::ICON + space::XS)
-                        .fill(t.border_strong),
-                );
-            }
+            // As on the toolbar: a wider gap between groups, no line.
+            Item::Separator => return el().w(space::XS).h(size::SETTING_CONTROL),
             Item::Location => row()
                 .grow(1.0)
                 .min_w(size::SLIDER_VALUE + space::LG)
@@ -113,6 +108,10 @@ pub fn toolbar(s: &SettingsUi) -> El {
                     .child(icon(glyph, size::ICON).color(t.text));
                 if *words {
                     button = button.child(text(item.name()).font(t.body()).color(t.text));
+                }
+                if *item == Item::New {
+                    button = button
+                        .child(icon(&icons::CHEVRON_DOWN, size::ICON_SMALL).color(t.text_disabled));
                 }
                 if chosen {
                     button.fill(t.selection)

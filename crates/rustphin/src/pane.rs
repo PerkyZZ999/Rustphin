@@ -1064,6 +1064,11 @@ impl Pane {
         self.save_view();
     }
 
+    /// Whether hidden files are shown.
+    pub fn shows_hidden(&self) -> bool {
+        self.options.show_hidden
+    }
+
     /// Shows or hides hidden files.
     pub fn toggle_hidden(&mut self) {
         let show_hidden = !self.options.show_hidden;

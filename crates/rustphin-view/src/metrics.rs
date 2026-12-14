@@ -269,8 +269,6 @@ pub mod size {
     pub const PALETTE_ICON: f32 = 20.;
     /// Height of the blur status line (`blur-status`).
     pub const BLUR_STATUS: f32 = 32.;
-    /// Height of the hairlines between the toolbar's groups.
-    pub const TOOL_SEPARATOR: f32 = 20.;
     /// The bar under the toolbar while acting as administrator.
     pub const ADMIN_BAR: f32 = 36.;
     /// A split pane's path bar (`path-bar`).
