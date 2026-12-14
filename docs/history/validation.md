@@ -9,6 +9,7 @@
 - Reading the staged diff found the floating surface's inner card and the section panel still at 8 px (line numbers in `widgets.rs` had moved). Both were set to `RADIUS_LG`; `rust-tc doctor` passed again (exit 0), the release was rebuilt, and a second replay showed the "Delete for good?" card, its halo and its footer at matching 12 px corners.
 - Not verified: the look on the real desktop with blur; RUNE's tooltips keep their own corners.
 - No new test: the change sets token values and one helper; no behaviour changed.
+- Install: the running Rustphin was idle (903 → 903 CPU ticks over 10 s); backed up to `~/.local/bin/rustphin.pre-w256-backup`, `rustphin --quit`, replaced through a rename (`cmp` equal) and relaunched with `--background`.
 
 ### 2026-12-13 — Batch replay of W-249 to W-255 and install of `723d4ce`
 
