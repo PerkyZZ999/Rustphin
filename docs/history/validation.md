@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-13 — W-253 Clicks that wobble
+
+- Cause, found from the maintainer's report: `entry_handlers` handed the press to the desktop as a drag on the first `Phase::Move`. RUNE reports every move, however small, so a hand that moved 1 to 2 pt while clicking started a drag out. The open on release then never ran, and the desktop's drag could take the release.
+- Fix: the drag out starts once the pointer has travelled `rune::drag_out::DRAG_THRESHOLD` (8 pt on Linux) from the press.
+- Test `a_double_click_that_wobbles_a_little_still_opens`: a second press that moves 2 pt opens Documents. It failed before the fix (timed out, the folder stayed shown) and passes after.
+- New scenario SM7. Not replayed on the real desktop: kwin-mcp's input is exact, and the maintainer's hand is not.
+- `rust-tc doctor` passed.
+
 ### 2026-12-13 — W-252 Hotplug of a volume, replayed
 
 - Read: `UDisks2::list` keeps every block with a Filesystem interface that is not a loop device or HintIgnore; the panel drops none. `UDisks2::watch` was only tested on a peer-to-peer bus.

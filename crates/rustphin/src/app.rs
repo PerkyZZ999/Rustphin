@@ -4677,6 +4677,26 @@ mod tests {
         until(&mut rt, |s| s.title == "Documents");
     }
 
+    #[test]
+    fn a_double_click_that_wobbles_a_little_still_opens() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, w, h] = rect_of(&rt, "Documents");
+        let (x, y) = (x + w / 4.0, y + h / 2.0);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        // A hand moves a point or two while pressing again: no drag.
+        rt.pointer_down(x + 1.0, y);
+        rt.pointer_move(x + 2.0, y + 1.0);
+        rt.pointer_up(x + 2.0, y + 1.0);
+        rt.frame(1.0 / 60.0);
+        until(&mut rt, |s| s.title == "Documents");
+    }
+
     /// A stand-in for KDE's helper: lists as the user does (counting its
     /// listings in `HELPER_LISTED`), makes folders, and, as the helper,
     /// cannot watch a folder.

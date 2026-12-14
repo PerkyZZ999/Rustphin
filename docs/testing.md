@@ -898,6 +898,7 @@ service menus show too: choose only the fixture's actions.
 | SM4 | Actions › Context menu settings…; switch one action off; `rustphin --quit`; start again; right-click | Settings opens at Context menu, each action with icon, name, origin and switch; the action is gone from the menu after the restart |
 | SM5 | In a folder of 80 files press End; in a long context menu press Up; in the palette press Down twelve times | The keyboard's row is in view each time (W-183) |
 | SM6 | In a folder of 80 files press End, then F10 | The list scrolls to the new folder at the top, and its name field takes the typing (W-250) |
+| SM7 | Double-click a folder, moving the pointer 2 px between the press and the release of the second click (kwin-mcp: button down, move, up) | The folder opens; nothing is dragged. A drag of 8 px or more still drags the entry out (W-253) |
 
 ## Quick preview (S16, R-023, W-181)
 
