@@ -919,7 +919,8 @@ fn control_view(s: &SettingsUi, setting: &Row) -> Option<El> {
                 .child(icon(&icons::CHEVRON_DOWN, size::ICON_SMALL).color(t.text_muted))
         }
         Control::Segmented { value, options } => {
-            let buttons = options.iter().map(|option| {
+            let count = options.len();
+            let buttons = options.iter().enumerate().map(|(at, option)| {
                 let on = option.id == *value;
                 let id = option.id;
                 let mut content = row().grow(1.0).px(space::MD).gap(space::XS).center_y();
@@ -935,26 +936,17 @@ fn control_view(s: &SettingsUi, setting: &Row) -> Option<El> {
                 } else {
                     t.text
                 }));
-                let mut segment = col()
+                crate::widgets::segment(t, at, count, on, size::SETTING_CONTROL, content)
                     .key(format!("settings/segment/{key}/{id}"))
-                    .h(size::SETTING_CONTROL)
-                    .border(1.0, t.border_strong)
                     .role("radio")
                     .label(option.words.clone())
                     .checked(on)
                     .focusable(true)
                     .on_press(move |s: &mut SettingsUi| s.set(key, id))
-                    .child(content);
-                segment = if on {
-                    segment
-                        .fill(t.selection)
-                        .child(el().w_full().h(size::SELECTION_BAR).fill(t.accent))
-                } else {
-                    segment.hover(t.hover)
-                };
-                segment
             });
-            row().role("radiogroup").label(label).children(buttons)
+            crate::widgets::segments(t, buttons)
+                .role("radiogroup")
+                .label(label)
         }
         Control::Slider {
             value,

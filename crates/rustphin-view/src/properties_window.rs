@@ -345,10 +345,28 @@ pub fn details(
     sections
 }
 
+/// The heading over a group of facts: none when its only fact already
+/// carries the same label ("Size" over one "Size" row), so the label
+/// stays beside its value and nothing is said twice.
+pub fn section_title<'a>(title: &'a str, labels: &[&str]) -> &'a str {
+    match labels {
+        [only] if only.eq_ignore_ascii_case(title) => "",
+        _ => title,
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heading_that_repeats_its_only_fact_is_left_out() {
+        assert_eq!(section_title("Size", &["Size"]), "");
+        assert_eq!(section_title("Size", &["Size", "Contains"]), "Size");
+        assert_eq!(section_title("Dates", &["Modified"]), "Dates");
+        assert_eq!(section_title("Dates", &[]), "Dates");
+    }
 
     fn facts(kind: Kind) -> Facts {
         Facts {

@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-14 — W-263 segments and Properties
+
+- `rust-tc doctor`: exit 0 (a first run failed on `expect` in the new test; it uses `unwrap` as the file allows). DESIGN.md lint: 0 errors. `rust-tc build`: passed.
+- New tests: a Settings segmented control's options touch, carry no outline of their own, sit inside one contour with the 8 px radius, and have one seam fewer than options (an outline on each option, or no seams, failed it); `section_title` drops "Size" over a single "Size" row only (always keeping the title failed it). All 273 app tests and the 39 Properties tests pass.
+- Isolated KWin session at 520 × 420 px, release build, `RUSTPHIN_OPAQUE=1`: Settings, General shows "New tab | New window" as one contour with a seam and the marker under the choice; Appearance shows the 2- and 3-option segments the same way; with Larger text the rows still fit and the footer stays under the scrolling body.
+- The W-262 build was installed on 2026-12-14: idle check 45 → 45 CPU ticks, backup `rustphin.pre-w262-backup`, `cmp` equal, running again with `--background`.
+- Not verified: exactly 480 px wide (the session screen was 520 px); batch rename and Compress to… were not replayed, only covered by the shared helper and the existing dialog tests.
+
 ### 2026-12-14 — W-262 palette and preview
 
 - `rust-tc doctor`: exit 0. DESIGN.md lint: 0 errors. `rust-tc build`: passed.

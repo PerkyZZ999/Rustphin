@@ -754,6 +754,8 @@ fn fact_section(t: &Theme, title: &str, rows: &[Row]) -> El {
         .enumerate()
         .map(|(at, row)| fact(t, at == 0, row))
         .collect();
+    let labels: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
+    let title = rustphin_view::properties_window::section_title(title, &labels);
     widgets::section(t, title, "", true, lines)
 }
 

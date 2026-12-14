@@ -536,3 +536,60 @@ fn a_column_is_switched_and_moved_without_a_pointer() {
     );
     assert_eq!(shown(), ["type", "size", "modified"]);
 }
+
+#[test]
+fn a_segmented_control_is_one_contour_with_seams_between_its_options() {
+    let (mut rt, _) = window();
+    rt.update(|s, _| s.choose(Page::Appearance));
+    frame(&mut rt);
+    let (seg_key, control) = first_row(Page::Appearance, |control| {
+        matches!(control, Control::Segmented { .. })
+    });
+    let Control::Segmented { options, .. } = control else {
+        unreachable!()
+    };
+    let elements = rt.elements();
+    let rect = |key: String| {
+        elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(key.as_str()))
+            .unwrap()
+            .clone()
+    };
+    let parts: Vec<_> = options
+        .iter()
+        .map(|o| rect(format!("settings/segment/{seg_key}/{}", o.id)))
+        .collect();
+    // The options touch; none draws an outline of its own.
+    for pair in parts.windows(2) {
+        assert_eq!(pair[0].rect[0] + pair[0].rect[2], pair[1].rect[0]);
+    }
+    assert!(parts.iter().all(|p| p.border_color.is_none()));
+    // One outline spans them all, on the 8 px radius.
+    let (left, right) = (parts[0].rect[0], {
+        let last = &parts[parts.len() - 1].rect;
+        last[0] + last[2]
+    });
+    let outline = elements
+        .iter()
+        .find(|e| {
+            e.border_color.is_some()
+                && e.rect[0] == left
+                && e.rect[0] + e.rect[2] == right
+                && e.rect[1] == parts[0].rect[1]
+        })
+        // One contour around the options.
+        .unwrap();
+    assert_eq!(outline.radius, rustphin_view::metrics::size::RADIUS);
+    // A seam before every option but the first.
+    let seams = elements
+        .iter()
+        .filter(|e| {
+            e.rect[2] == rustphin_view::metrics::size::HAIRLINE
+                && parts
+                    .iter()
+                    .any(|p| e.path.starts_with(&p.path) && e.path != p.path)
+        })
+        .count();
+    assert_eq!(seams, parts.len() - 1);
+}

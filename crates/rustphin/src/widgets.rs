@@ -208,6 +208,57 @@ pub fn scroll_bar(t: &Theme) -> rune_kit::ScrollBarStyle {
         .inside()
 }
 
+/// One option `at` of `count` in a segmented control (DESIGN.md,
+/// "Segmented controls"), `height` high, around `content`: the chosen one
+/// on `selection` with a 2 px marker inset 8 px from each end. The first
+/// and last options round their outer corners; a hairline seam stands
+/// before every option but the first. The caller adds the role, label,
+/// state and press. [`segments`] draws the contour around them.
+pub fn segment(t: &Theme, at: usize, count: usize, on: bool, height: f32, content: El) -> El {
+    let (start, end) = (at == 0, at + 1 == count);
+    let round = |outer: bool| if outer { size::RADIUS } else { 0.0 };
+    let mut option = col()
+        .h(height)
+        .corners([round(start), round(end), round(end), round(start)])
+        .continuous_corners()
+        .child(content);
+    if !start {
+        option = option.child(
+            el().pin(Some(0.0), Some(0.0), None, Some(0.0))
+                .w(size::HAIRLINE)
+                .fill(t.border_strong)
+                .inert(),
+        );
+    }
+    if on {
+        option.fill(t.selection).child(
+            el().pin(Some(space::SM), None, Some(space::SM), Some(0.0))
+                .h(size::SELECTION_BAR)
+                .fill(t.accent)
+                .inert(),
+        )
+    } else {
+        option.hover(t.hover)
+    }
+}
+
+/// The options of a segmented control in one 8 px squircle contour on
+/// `content`, the outline drawn over their fills.
+pub fn segments(t: &Theme, options: impl IntoIterator<Item = El>) -> El {
+    row()
+        .squircle(size::RADIUS)
+        .fill(t.content)
+        .children(options)
+        .child(
+            el().absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .squircle(size::RADIUS)
+                .border(1.0, t.border_strong)
+                .inert(),
+        )
+}
+
 /// A hairline across its container.
 pub fn divider(t: &Theme) -> El {
     el().w_full().h(size::HAIRLINE).fill(t.border)

@@ -1654,9 +1654,9 @@ The table separates the release code at `d3f1420` from that target.
 | New and View | W-259: New has a 48 px target with a 12 px `chevron-down`. View cycles through 4 modes on a 32 px button. | None. |
 | Tabs | W-260: the strip uses `chrome-raised`. Each tab keeps its whole slot as the target and draws a 28 px `rounded.md` fill 4 px in. The active tab has `content`, `body-md-strong` and a 2 px top marker 8 px in from each end. No rules stand between tabs. The active tab scrolls into view. | None. |
 | Places and files | W-260: the current place and the Folders tree draw an 8 px-inset `rounded.md` fill inside the whole-row target. The place marker is 4 px inside the fill; icons start 16 px from the panel edge, and group chevrons line up with them. Details already has a 4 px inset. Selection keeps every name and figure still, and the shine plays once, never on a row scrolled back (W-195, W-197). Size and Items read from the right. W-261: the Columns path uses `current`, not `selection`. | None. |
-| Segments | Settings and operation dialogs outline each option separately. | Use one continuous outer contour with internal separators. |
+| Segments | W-263: `widgets::segment` and `widgets::segments` draw Settings, batch rename and Compress to… options inside one 8 px contour on `content`, with hairline seams; each option keeps its own keyboard target. | None. |
 | Command palette | W-262: the visible trail reads “View · active pane”; the accessible description keeps the category and the whole detail. Every result reserves its edge. The empty message names the scope and the query. | None. |
-| Other surfaces | Settings and entry Properties have their own windows. The Preview panel and quick preview share a body. W-262: the quick preview names the entry first, with its facts underneath; closing it leaves the keyboard on its entry. | Apply the shared alignment to Settings and Properties. |
+| Other surfaces | Settings and entry Properties have their own windows. The Preview panel and quick preview share a body. W-262: the quick preview names the entry first, with its facts underneath; closing it leaves the keyboard on its entry. W-263: a Properties group whose only fact has the group's name shows no heading over it. | Check larger text at the minimum window size. |
 
 ### Existing capabilities
 

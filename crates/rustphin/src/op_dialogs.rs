@@ -238,39 +238,29 @@ fn segments(
     choose: impl Fn(&mut Ui, usize) + Clone + 'static,
 ) -> El {
     let t = &s.theme;
+    let count = choices.len();
     let buttons = choices.iter().enumerate().map(|(at, words)| {
         let on = at == chosen;
         let choose = choose.clone();
-        let mut segment = col()
+        let content = el().grow(1.0).px(space::MD).center().child(
+            text((*words).to_owned()).font(t.body()).color(if on {
+                t.on_selection
+            } else {
+                t.text
+            }),
+        );
+        crate::widgets::segment(t, at, count, on, size::BUTTON, content)
             .key(format!("{key}/{at}"))
-            .h(size::BUTTON)
-            .border(1.0, t.border_strong)
             .role("radio")
             .label((*words).to_owned())
             .checked(on)
             .focusable(true)
             .on_press(move |s: &mut Ui| choose(s, at))
-            .child(el().grow(1.0).px(space::MD).center().child(
-                text((*words).to_owned()).font(t.body()).color(if on {
-                    t.on_selection
-                } else {
-                    t.text
-                }),
-            ));
-        segment = if on {
-            segment
-                .fill(t.selection)
-                .child(el().w_full().h(size::SELECTION_BAR).fill(t.accent))
-        } else {
-            segment.hover(t.hover)
-        };
-        segment
     });
-    row()
+    crate::widgets::segments(t, buttons)
         .key(key.to_owned())
         .role("radiogroup")
         .label(label.to_owned())
-        .children(buttons)
 }
 
 /// The dialog's frame: its title row with Cancel, its body, and the footer
