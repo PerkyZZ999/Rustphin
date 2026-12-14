@@ -10,7 +10,7 @@
 Dolphin's habits, a dark frosted-glass look, a command palette,<br>
 quick preview, place groups and safe batch rename.
 
-![Version 0.2.1](https://img.shields.io/badge/version-0.2.1-305cde)
+![Version 0.3.0](https://img.shields.io/badge/version-0.3.0-305cde)
 ![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-305cde)
 ![Rust 1.100+](https://img.shields.io/badge/rust-1.100%2B-305cde)
 ![KDE Plasma 6 · Wayland](https://img.shields.io/badge/KDE%20Plasma%206-Wayland-305cde)
@@ -24,7 +24,7 @@ quick preview, place groups and safe batch rename.
 ![Rustphin showing a Pictures folder in the Icons view with photo thumbnails and two photos selected; the places panel on the left lists the usual folders and the drives with their free space](docs/screenshots/rustphin.png)
 
 > [!NOTE]
-> **0.2.1 is released** ([release notes](docs/releases/v0.2.1.md)), refining 0.2.0, "Daily driver" ([notes](docs/releases/v0.2.0.md)).
+> **0.3.0 is released** ([release notes](docs/releases/v0.3.0.md)): a new logo, faster folders and archives, and fixes from a code review.
 > The maintainer uses Rustphin as their only file manager. Read the
 > [roadmap](#roadmap) for what is still open before you trust it with important work.
 
@@ -283,6 +283,7 @@ and how to clear it.
 |---|---|---|
 | **0.1.0** | Released 2026-11-15 | Browsing, tabs, split view, places and place groups, drives, file operations with undo, trash, drag and drop, thumbnails, the command palette, batch rename, compress and extract, Properties, Settings, administrator mode |
 | **0.2.0** "Daily driver" | Released 2026-12-14 | The RUNE interface, quick preview and the Preview panel, KDE service menus, filename search, Browse Archive, groups, the Columns view, the Folders panel, network folders, squircle corners, an Arch `PKGBUILD` |
+| **0.3.0** | Released 2026-12-14 | The origami crab logo, accent toolbar separators, faster listing, sorting and archives, fixes from a full code review |
 | **0.2.1** | Released 2026-12-14 | A toolbar that fits the window, one look for tabs and places, a quieter palette and preview, Obsidian greys with royal blue `#305CDE` |
 | **Next** | Planned | Reports of finished operations, Disk Usage, LUKS unlock, your own shortcuts |
 | **Later** | Ideas | Content search through Baloo, tags and ratings, translations, a light theme |

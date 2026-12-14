@@ -1039,7 +1039,7 @@ dependencies = [
 
 [[package]]
 name = "rustphin-core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "bzip2",
  "flate2",
@@ -1070,7 +1070,7 @@ dependencies = [
 
 [[package]]
 name = "rustphin-platform"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "flume",
  "image",

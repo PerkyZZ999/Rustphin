@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-14 — W-269 release v0.3.0
+
+- The maintainer asked to push, release v0.3.0 on GitHub and install it.
+- Contents since v0.2.1: W-266 (accent toolbar separators), W-267 (code-review hardening and performance pass), W-268 (origami crab logo).
+- Version bumped in `Cargo.toml`; `Cargo.lock` and `fuzz/Cargo.lock` changed only in six workspace version lines. PKGBUILD `pkgver` 0.3.0.
+- `rust-tc doctor`: exit 0. `rust-tc build`: passed. The release binary embeds `rustphin-0.3.0`.
+
 ### 2026-12-14 — W-268 brand logo
 
 - Merged into `main` after the code-review pass (W-267 there; this work renumbered from W-267 to W-268). Only the history files clashed, each by an added entry; both kept. `rust-tc doctor` on the merge: exit 0.
