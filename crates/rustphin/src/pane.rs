@@ -4,6 +4,7 @@
 //! live updates). Selection is the core's (`Selection`, by entry id); the
 //! wording and decisions are `rustphin_view::pane`'s, as in the Qt pane.
 
+use crate::widgets::Squircle;
 use std::{borrow::Cow, cell::Cell, path::PathBuf, rc::Rc, sync::Arc, time::Instant};
 
 use jiff::tz::TimeZone;
@@ -1918,7 +1919,7 @@ fn filter_bar(s: &Ui, at: At, field: &TextEdit) -> El {
                 .h(size::FILTER_FIELD)
                 .px(space::SM)
                 .center_y()
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .fill(t.content)
                 .border(
                     if field.focused { 2.0 } else { 1.0 },
@@ -1935,7 +1936,7 @@ fn filter_bar(s: &Ui, at: At, field: &TextEdit) -> El {
             el().key(pane.part("filter-close"))
                 .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
                 .center()
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .role("button")
                 .label("Close the filter")
                 .help("Close the filter (Esc)")
@@ -2083,7 +2084,7 @@ fn outlined(
         .px(space::MD)
         .gap(space::SM)
         .center_y()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .border(1.0, t.border_strong)
         .hover(t.hover)
         .role("button")
@@ -2153,7 +2154,7 @@ fn name_or_field(s: &Ui, at: At, i: usize, name: impl FnOnce() -> El) -> El {
         .h(size::BUTTON - space::XS)
         .px(space::XS)
         .center_y()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(t.content)
         .border(
             2.0,
@@ -2554,7 +2555,7 @@ fn compact_cell(s: &Ui, at: At, i: usize) -> El {
         .px(space::SM)
         .gap(space::SM)
         .center_y()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(fill)
         .motion(crate::motion::instant())
         .hover(t.hover)
@@ -2800,7 +2801,7 @@ fn icon_cell(s: &Ui, at: At, i: usize) -> El {
         .py(space::SM)
         .gap(space::XS)
         .items_center()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(fill)
         .motion(crate::motion::instant())
         .border(if selected { 1.0 } else { 0.0 }, t.accent)
@@ -2913,7 +2914,7 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
             .paint_order(-1)
             .w_full()
             .h_full()
-            .radius(size::RADIUS)
+            .squircle(size::RADIUS)
             .fill(t.current)
             .matched(pane.part("current"))
             .motion(crate::motion::snap())
@@ -2931,7 +2932,7 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
-            .radius(size::RADIUS)
+            .squircle(size::RADIUS)
             .border(1.0, t.border_accent)
             .transition(crate::motion::drop_outline())
             .inert()
@@ -2949,7 +2950,7 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
         .pr(space::SM)
         .gap(space::SM)
         .center_y()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(fill)
         .motion(crate::motion::instant())
         .hover(t.hover)
@@ -3024,6 +3025,7 @@ fn shine(t: &Theme) -> El {
         .h_full()
         .paint_order(-1)
         .clip_rounded(size::RADIUS)
+        .continuous_corners()
         .inert()
         .child(
             // Twice the row: the band rests in the half past its right edge.

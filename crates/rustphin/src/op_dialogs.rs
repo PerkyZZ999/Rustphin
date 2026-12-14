@@ -5,6 +5,7 @@
 //! requests they make are `rustphin_view::dialogs`'; the requests go to the
 //! operation engine (D-011).
 
+use crate::widgets::Squircle;
 use rune::{
     El, FileDialogOptions, Key, KeyEvent, TextEdit, Tx, col, el, icon, row, text, text_input,
 };
@@ -201,7 +202,7 @@ fn field(s: &Ui, field: Field, label: &str, editing: &TextEdit) -> El {
         .h(size::BUTTON)
         .px(space::SM)
         .center_y()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(t.content)
         .border(1.0, t.border_strong)
         .focus_within_ring(2.0, -2.0, t.accent)
@@ -336,7 +337,8 @@ fn frame(s: &Ui, frame: Frame<'_>, body: El) -> El {
                 .justify_end()
                 .center_y()
                 .fill(t.chrome)
-                .radius(size::RADIUS)
+                .corners([0.0, 0.0, size::RADIUS_LG, size::RADIUS_LG])
+                .continuous_corners()
                 .child(widgets::dialog_button(
                     t,
                     format!("{key}/cancel"),
@@ -414,7 +416,7 @@ fn batch(s: &Ui, state: &BatchRename, fields: &[TextEdit; 5], window: [f32; 2]) 
                             .child(
                                 el().size(size::ICON, size::ICON)
                                     .center()
-                                    .radius(size::RADIUS)
+                                    .squircle(size::RADIUS_SM)
                                     .border(1.0, t.border_strong)
                                     .fill(if regex {
                                         t.accent
@@ -544,7 +546,7 @@ fn batch(s: &Ui, state: &BatchRename, fields: &[TextEdit; 5], window: [f32; 2]) 
             .key("batch/preview")
             .w_full()
             .h((height - 240.0).max(size::ROW + 3.0 * size::SETTING_ROW))
-            .radius(size::RADIUS)
+            .squircle(size::RADIUS)
             .fill(t.content)
             .border(1.0, t.border)
             .role("list")

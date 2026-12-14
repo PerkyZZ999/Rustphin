@@ -5,6 +5,7 @@
 
 mod completion;
 
+use crate::widgets::Squircle;
 use rune::{AutoComplete, Color, El, TextEdit, Tx, el, icon, row, text, text_input};
 use rustphin_view::{
     commands::{Action, PaneCommand, WindowCommand},
@@ -151,7 +152,7 @@ pub fn view(s: &Ui, width: f32) -> El {
             el().key("toolbar/places-drawer")
                 .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
                 .center()
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .role("button")
                 .label("Places")
                 .help("Places (F9)")
@@ -283,7 +284,7 @@ fn admin_button(s: &Ui) -> El {
         .key("toolbar/admin")
         .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
         .center()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .role("button")
         .label(label)
         .help(label)
@@ -352,7 +353,7 @@ fn tool(t: &Theme, item: &Item, turn: f32, act: impl Fn(&mut Ui, &mut Tx) + 'sta
     el().key(format!("toolbar/{}", item.id()))
         .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
         .center()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .role("button")
         .label(label)
         .help(tip)
@@ -377,7 +378,7 @@ fn location(s: &Ui, width: f32) -> El {
         .h(size::PATH_BAR)
         .px(space::SM)
         .center_y()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(t.content);
     if let Some(edit) = &s.location.editing {
         let mut field = text_input(edit, t.body())
@@ -451,7 +452,7 @@ fn location(s: &Ui, width: f32) -> El {
                 .px(space::XS)
                 .h(size::PATH_BAR - 2.0 * space::XS)
                 .center()
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .role("link")
                 .label(label.clone())
                 .hover(t.hover)

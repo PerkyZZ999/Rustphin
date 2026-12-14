@@ -4,6 +4,7 @@
 //! Change… (only choose the default). The rows, words and choice are
 //! `rustphin_view::app_chooser`'s.
 
+use crate::widgets::Squircle;
 use std::path::{Path, PathBuf};
 
 use rune::{El, Key, KeyEvent, TextEdit, Tx, col, el, icon, row, text, text_input};
@@ -190,7 +191,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(t.content)
         .border(1.0, t.border)
         .role("list")
@@ -221,7 +222,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .px(space::SM)
                 .gap(space::SM)
                 .center_y()
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .fill(t.content)
                 .border(1.0, t.border_strong)
                 .focus_within_ring(2.0, -2.0, t.accent)
@@ -277,7 +278,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .child(
                     el().size(size::ICON, size::ICON)
                         .center()
-                        .radius(size::RADIUS)
+                        .squircle(size::RADIUS_SM)
                         .border(1.0, t.border_strong)
                         .fill(if on {
                             t.accent
@@ -337,7 +338,8 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .justify_end()
                 .center_y()
                 .fill(t.chrome)
-                .radius(size::RADIUS)
+                .corners([0.0, 0.0, size::RADIUS_LG, size::RADIUS_LG])
+                .continuous_corners()
                 .child(widgets::dialog_button(
                     t,
                     "chooser/cancel",

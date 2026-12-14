@@ -2,6 +2,7 @@
 //! window, by kind. The icons offered and the choice are
 //! `rustphin_view::place_icons`'; what is applied, the places panel keeps.
 
+use crate::widgets::Squircle;
 use rune::{El, Key, KeyEvent, Tx, col, el, icon, row, text};
 use rustphin_view::{
     metrics::{size, space},
@@ -94,7 +95,7 @@ fn tile(t: &crate::theme::Theme, name: &'static str, chosen: bool) -> El {
         .key(tile_key(name))
         .size(size::ICON_CHOICE, size::ICON_CHOICE)
         .center()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .role("listitem")
         .label(label(name))
         .checked(chosen)
@@ -211,7 +212,8 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .gap(space::SM)
                 .center_y()
                 .fill(t.chrome)
-                .radius(size::RADIUS)
+                .corners([0.0, 0.0, size::RADIUS_LG, size::RADIUS_LG])
+                .continuous_corners()
                 .child(widgets::dialog_button(
                     t,
                     "place-icon/default",

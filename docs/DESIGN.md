@@ -94,7 +94,9 @@ typography:
     fontSize: 10px
     fontWeight: 400
 rounded:
-  sm: 2px
+  sm: 4px
+  md: 8px
+  lg: 12px
 motion:
   instant: "100ms"
   snap: "200ms"
@@ -148,7 +150,7 @@ components:
     textColor: "{colors.text}"
   tab-close:
     textColor: "{colors.text}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     size: 24px
   tab-add:
     textColor: "{colors.text}"
@@ -159,11 +161,11 @@ components:
     padding: "{spacing.sm}"
   toolbar-button:
     textColor: "{colors.text}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     size: 32px
   toolbar-menu-button:
     textColor: "{colors.text}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     width: 48px
     height: 32px
   toolbar-toggle-on:
@@ -179,7 +181,7 @@ components:
     backgroundColor: "{colors.content-solid}"
     textColor: "{colors.text}"
     typography: "{typography.data-md}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 32px
     padding: "{spacing.sm}"
   path-bar:
@@ -219,7 +221,7 @@ components:
   place-row:
     textColor: "{colors.text}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 28px
     padding: "{spacing.md}"
   place-row-current:
@@ -235,7 +237,7 @@ components:
   device-card:
     textColor: "{colors.text}"
     typography: "{typography.body-md-strong}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     padding: "{spacing.sm}"
     height: 56px
   device-row:
@@ -252,7 +254,7 @@ components:
     backgroundColor: "{colors.track}"
     size: 32px
   drive-button:
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     size: 24px
   device-figures:
     textColor: "{colors.text-muted}"
@@ -298,7 +300,7 @@ components:
   entry-row:
     textColor: "{colors.text}"
     typography: "{typography.body-lg}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 32px
     padding: "{spacing.sm}"
   entry-icon:
@@ -309,7 +311,7 @@ components:
   icon-cell:
     textColor: "{colors.text}"
     typography: "{typography.body-lg}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     width: 128px
     height: 152px
     padding: "{spacing.sm}"
@@ -321,7 +323,7 @@ components:
   rename-field:
     backgroundColor: "{colors.content-solid}"
     textColor: "{colors.text}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 28px
     padding: "{spacing.xs}"
   entry-row-hover:
@@ -348,7 +350,7 @@ components:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 32px
     padding: "{spacing.md}"
   button-primary-hover:
@@ -357,14 +359,14 @@ components:
   button-outlined:
     textColor: "{colors.text}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 32px
     padding: "{spacing.md}"
   button-destructive:
     backgroundColor: "{colors.destructive}"
     textColor: "{colors.on-primary}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 32px
     padding: "{spacing.md}"
   button-destructive-hover:
@@ -374,13 +376,13 @@ components:
     backgroundColor: "{colors.content-solid}"
     textColor: "{colors.text}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 32px
     padding: "{spacing.sm}"
   note-neutral:
     textColor: "{colors.text-muted}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     padding: "{spacing.sm}"
   checkbox-row:
     textColor: "{colors.text}"
@@ -389,7 +391,7 @@ components:
   floating-surface:
     backgroundColor: "{colors.surface-raised}"
     textColor: "{colors.text}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.lg}"
   context-menu:
     backgroundColor: "{colors.surface-raised}"
     textColor: "{colors.text}"
@@ -409,14 +411,14 @@ components:
   command-palette:
     backgroundColor: "{colors.surface-raised}"
     textColor: "{colors.text}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.lg}"
     width: 640px
     padding: "{spacing.sm}"
   palette-field:
     backgroundColor: "{colors.content-solid}"
     textColor: "{colors.text}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 40px
   palette-result:
     typography: "{typography.body-md}"
@@ -431,7 +433,7 @@ components:
   dialog:
     backgroundColor: "{colors.surface-raised}"
     textColor: "{colors.text}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.lg}"
     width: 480px
     padding: "{spacing.lg}"
   dialog-title:
@@ -470,18 +472,18 @@ components:
   rename-dialog:
     backgroundColor: "{colors.surface-raised}"
     textColor: "{colors.text}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.lg}"
     width: 640px
     padding: "{spacing.lg}"
   compress-dialog:
     backgroundColor: "{colors.surface-raised}"
     textColor: "{colors.text}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.lg}"
     width: 560px
   settings-dialog:
     backgroundColor: "{colors.surface-raised}"
     textColor: "{colors.text}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.lg}"
     width: 800px
     height: 576px
   settings-window-min:
@@ -493,7 +495,7 @@ components:
     backgroundColor: "{colors.content-solid}"
     textColor: "{colors.text}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     width: 240px
     height: 28px
   settings-page-current:
@@ -504,7 +506,7 @@ components:
     typography: "{typography.body-md-strong}"
   settings-panel:
     backgroundColor: "{colors.surface-panel}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.lg}"
   setting-row:
     textColor: "{colors.text}"
     typography: "{typography.body-md}"
@@ -518,12 +520,12 @@ components:
   setting-select:
     backgroundColor: "{colors.content-solid}"
     textColor: "{colors.text}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     width: 216px
     height: 28px
   setting-switch:
     backgroundColor: "{colors.track}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     width: 36px
     height: 20px
   setting-switch-on:
@@ -534,27 +536,27 @@ components:
     textColor: "{colors.on-selection}"
   setting-slider:
     backgroundColor: "{colors.track}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     width: 160px
   setting-slider-value:
     backgroundColor: "{colors.content-solid}"
     textColor: "{colors.text}"
     typography: "{typography.data-md}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     width: 64px
   setting-chip:
     textColor: "{colors.text-muted}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 28px
   setting-chip-on:
     backgroundColor: "{colors.selection}"
     textColor: "{colors.on-selection}"
   look-tile:
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 64px
   settings-list:
     backgroundColor: "{colors.surface-panel}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 224px
   key-cap:
     textColor: "{colors.text}"
@@ -569,11 +571,11 @@ components:
     padding: "{spacing.md}"
   progress-bar:
     backgroundColor: "{colors.progress}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 6px
   progress-track:
     backgroundColor: "{colors.track}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 6px
   activity-figures:
     textColor: "{colors.text-muted}"
@@ -581,13 +583,13 @@ components:
   transfer-dialog:
     backgroundColor: "{colors.surface-raised}"
     textColor: "{colors.text}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.lg}"
     width: 480px
     padding: "{spacing.lg}"
   transfer-card:
     textColor: "{colors.text}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.lg}"
     padding: "{spacing.md}"
   speed-graph:
     backgroundColor: "{colors.progress}"
@@ -616,7 +618,7 @@ components:
     backgroundColor: "{colors.content-solid}"
     textColor: "{colors.text}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 32px
     padding: "{spacing.sm}"
   status-line:
@@ -632,17 +634,17 @@ components:
     backgroundColor: "{colors.surface-raised}"
     textColor: "{colors.text}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     padding: "{spacing.sm}"
   scrollbar-thumb:
     backgroundColor: "{colors.text-muted}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     width: 4px
   drag-chip:
     backgroundColor: "{colors.selection}"
     textColor: "{colors.on-selection}"
     typography: "{typography.body-sm}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     height: 28px
     padding: "{spacing.md}"
 ---
@@ -677,8 +679,8 @@ Token names in code differ from the names here; the mapping is:
 
 `Colors::charcoal(translucent)` picks the glass or the solid value of each
 surface; every other colour is the same in both.
-In `metrics.rs`, `space::XS…LG` are the spacing tokens, `size::RADIUS` is
-`rounded.sm`, `text::BODY`, `NAME`, `SMALL`, `DATA`, `LABEL`, `TITLE` and
+In `metrics.rs`, `space::XS…LG` are the spacing tokens, `size::RADIUS_SM`,
+`RADIUS` and `RADIUS_LG` are `rounded.sm`, `md` and `lg`, `text::BODY`, `NAME`, `SMALL`, `DATA`, `LABEL`, `TITLE` and
 `HEADING` are the type sizes (`text::LINE`, `HEADING_LINE`, `TITLE_LINE` the
 line heights) and the `size` constants are the component sizes below.
 
@@ -1002,7 +1004,7 @@ Everything sits on a 4-pixel grid; use only the `spacing` tokens.
   problems list), 560 px (Compress to…), 640 px (batch rename), 760 × 560 px
   at most (Settings). A question with many buttons grows to fit them.
 - **Settings (W-106, D-029, W-155; the maintainer's refined mockup of
-  2026-11-15, kept to this document's 2 px corners, type scale and flat
+  2026-11-15, kept to this document's corners, type scale and flat
   depth):** a window of its own (`settings_window`, W-157), opened by
   Ctrl+Shift+, and the palette's "Workspace: Settings…"; opening it again
   brings it forward. It belongs to the window that opened it (kept above
@@ -1042,7 +1044,7 @@ Everything sits on a 4-pixel grid; use only the `spacing` tokens.
   48 px tall with 16 px sides: what it is in `body-md` and what it means under
   it in `body-sm` `text-muted` (`error` for a warning) on the left, the control
   on the right; a wide control goes under the words. The controls:
-  a **switch** for on or off (36 × 20 px, 2 px corners: `primary` with the
+  a **switch** for on or off (36 × 20 px, ends in half-circles: `primary` with the
   knob on the right in `on-primary` when on, `track` outlined in
   `border-strong` with the knob on the left in `text-muted` when off, so the
   position tells the state as well as the colour; half opacity when it cannot
@@ -1189,10 +1191,22 @@ its position: none ever turns into another.
 
 ## Shapes
 
-One radius: `rounded.sm`, 2 pixels (`size::RADIUS`), on rows, cells, buttons,
-fields, menus, dialogs, progress and usage bars and the drag chip. The
-reference's corners read as 3–4 px at its scale; the 2 px decision (the
-maintainer, 2026-10-12) stands. There are no pills and no circles.
+Every corner is a squircle: Apple's continuous curve, which eases into the
+straight edges instead of meeting them at a circular arc (RUNE's
+`continuous_corners`, `widgets::Squircle`). Three radii (D-053, replacing the
+2 px corners of D-017):
+
+- `rounded.md`, 8 px (`size::RADIUS`): rows, cells, buttons, fields, chips,
+  menu rows, the drag chip and the tooltip.
+- `rounded.lg`, 12 px (`size::RADIUS_LG`): floating surfaces (menus, the
+  palette, suggestions), dialogs, cards and panels. A footer filled `chrome`
+  at the bottom of a card rounds its two lower corners only.
+- `rounded.sm`, 4 px (`size::RADIUS_SM`): marks of 16 px or less, such as check
+  boxes, swatches and key caps, so they stay square and never read as a radio
+  button.
+
+Bars thinner than twice the radius (progress, usage, the switch) end in
+half-circles. The window's own corners stay as KWin draws them.
 
 ## Components
 
@@ -1704,7 +1718,8 @@ maintainer, 2026-10-12) stands. There are no pills and no circles.
   under reduced motion (D-043); gradients appear only inside those effects.
 - Don't put text on bare `window-glass`, and don't go below 10 px (capital
   labels only; other text at least 11 px).
-- Don't add a radius other than 2 px.
+- Don't add a radius other than `rounded.sm`, `md` and `lg`, or a circular
+  corner.
 - Don't use royal blue for anything but the default button, focus rings,
   floating surfaces' outline and glow, selection edges and progress (D-038);
   never for text, icons or large fills.
@@ -1741,6 +1756,11 @@ rules, the keyboard model and solid floating surfaces did not change.
 
 ## Implementation status
 
+Every corner is a squircle at the three radii of "Shapes" (D-053, W-256):
+`widgets::Squircle` sets the radius and RUNE's continuous curve together, and
+no element in `crates/rustphin/src/` sets a radius any other way. Tooltips are
+RUNE's own and keep its default corners.
+
 The editable location field offers up to seven local folder suggestions
 in a solid surface directly beneath the location bar (W-225). It uses the
 menu row height, padding and radius, with the file selection fill and its
@@ -1772,7 +1792,8 @@ pages, with drives drawn in three styles (W-159), and Settings restyled after th
 without its node modules) with its search, page headings, section panels, switches,
 segments, sliders, chips and look tiles; the mockup's 6–8 px corners, larger
 type and drop shadow were not taken, by the maintainer's choice, so the
-dialog keeps this document's 2 px corners, type scale and flat depth.
+dialog keeps this document's corners (`rounded.md` and `lg` since D-053),
+type scale and flat depth.
 
 Motion (W-174, docs/history/plans.md) is built as "Motion" above says, the rest of
 the plan following on 2026-11-22: the refused name's shake with the reason

@@ -1,5 +1,6 @@
 //! The active pane's recursive filename search and its streamed results.
 
+use crate::widgets::Squircle;
 use std::{
     borrow::Cow,
     path::PathBuf,
@@ -297,7 +298,7 @@ pub fn view(s: &Ui, at: At) -> Option<El> {
                 .px(space::SM)
                 .center_y()
                 .fill(t.content)
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .border(border_width, border)
                 .child(field),
         )
@@ -399,7 +400,7 @@ fn result_row(s: &Ui, index: usize) -> El {
         .gap(space::SM)
         .pr(space::SM)
         .center_y()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(if selected {
             t.selection
         } else {

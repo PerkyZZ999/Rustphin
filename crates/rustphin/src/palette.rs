@@ -6,6 +6,7 @@
 //! (`rustphin_view::palette::candidates`) and ranked on another thread by
 //! the core's fuzzy matching.
 
+use crate::widgets::Squircle;
 use std::{borrow::Cow, sync::Arc};
 
 use rune::{El, Key, KeyEvent, TextEdit, Tx, col, el, icon, row, text, text_input};
@@ -216,7 +217,7 @@ pub fn view(s: &Ui, window_width: f32) -> Option<El> {
         .px(space::MD)
         .gap(space::SM)
         .center_y()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(t.content)
         .border(2.0, t.accent)
         .child(icon(&icons::SEARCH, size::ICON).color(t.text_muted))
@@ -272,7 +273,7 @@ pub fn view(s: &Ui, window_width: f32) -> Option<El> {
         .px(space::SM)
         .py(space::SM)
         .gap(space::SM)
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS_LG)
         .fill(t.raised)
         .border(1.0, t.border_accent)
         .role("dialog")
@@ -289,7 +290,7 @@ pub fn view(s: &Ui, window_width: f32) -> Option<El> {
         .w(width + 4.0)
         .px(2.0)
         .py(2.0)
-        .radius(size::RADIUS + 2.0)
+        .squircle(size::RADIUS_LG + 2.0)
         .border(2.0, t.glow)
         .child(card);
     Some(
@@ -349,7 +350,7 @@ fn result_row(s: &Ui, row_at: usize) -> El {
     let mut line = row()
         .w_full()
         .h(size::PALETTE_ROW)
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(if chosen {
             t.selection
         } else {

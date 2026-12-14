@@ -7,6 +7,7 @@
 //! click closes it, a drag sideways moves it. The page shows the active
 //! tab's pane, or its two panes side by side.
 
+use crate::widgets::Squircle;
 use rune::{Cx, El, Phase, Tx, col, el, icon, row, text};
 use rustphin_view::{
     metrics::{size, space},
@@ -102,7 +103,7 @@ fn tab_el(s: &Ui, tab: &WorkspaceTab, current: bool, width: f32) -> El {
             .key(format!("tabs/{key}/close"))
             .size(size::TAB_CLOSE, size::TAB_CLOSE)
             .center()
-            .radius(size::RADIUS)
+            .squircle(size::RADIUS)
             .role("button")
             .label("Close tab")
             .help("Close tab (Ctrl+W)")

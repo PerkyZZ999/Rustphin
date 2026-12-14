@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-12-14 — W-256 squircle corners
+
+- Decision: the maintainer chose 8 / 12 px squircle corners from four proposals; recorded as D-053, superseding D-017's 2-pixel corners.
+- `rust-tc doctor`: exit 0, "Rust-Toolchain: PASS". `npx @google/design.md lint docs/DESIGN.md`: 0 errors, the same 5 warnings and 1 info as before the change.
+- `rust-tc build`: release built in 1m 27s.
+- Replay in an isolated kwin-mcp session (isolated home, `RUSTPHIN_OPAQUE=1`, release build): the Details rows, the location field, a folder's context menu with its halo, the "Delete for good?" question with its footer rounding only its lower corners, and the Settings dialog's panels, fields and buttons all drew squircle corners at the new radii. No mismatched footer corner was seen. The dialog was cancelled.
+- Reading the staged diff found the floating surface's inner card and the section panel still at 8 px (line numbers in `widgets.rs` had moved). Both were set to `RADIUS_LG`; `rust-tc doctor` passed again (exit 0), the release was rebuilt, and a second replay showed the "Delete for good?" card, its halo and its footer at matching 12 px corners.
+- Not verified: the look on the real desktop with blur; RUNE's tooltips keep their own corners.
+- No new test: the change sets token values and one helper; no behaviour changed.
+
 ### 2026-12-13 — Batch replay of W-249 to W-255 and install of `723d4ce`
 
 Release build of `723d4ce` (`rust-tc build`), in an isolated kwin-mcp session with an isolated home and generated folders, `RUSTPHIN_OPAQUE=1`.

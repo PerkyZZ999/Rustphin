@@ -4,6 +4,7 @@
 //! writes the files and asks UDisks2 on worker threads, posting the answers
 //! back to the window (`post`), as the Qt app's `places.rs` does.
 
+use crate::widgets::Squircle;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -809,12 +810,12 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
         name = name.child(
             el().w_full()
                 .h(size::USAGE)
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .fill(t.track)
                 .child(
                     el().h_full()
                         .w_frac(view.usage as f32)
-                        .radius(size::RADIUS)
+                        .squircle(size::RADIUS)
                         .fill(bar_ink)
                         .transition(crate::motion::fill_in()),
                 ),
@@ -1027,7 +1028,7 @@ fn drive_row(s: &Ui, at: usize, view: &RowView) -> El {
     let bar = |width: Option<f32>| {
         let track = el()
             .h(size::USAGE)
-            .radius(size::RADIUS)
+            .squircle(size::RADIUS)
             .fill(if view.usage >= 0.0 {
                 t.track
             } else {
@@ -1044,7 +1045,7 @@ fn drive_row(s: &Ui, at: usize, view: &RowView) -> El {
             el().h_full()
                 .w_frac(view.usage.clamp(0.0, 1.0) as f32)
                 .transition(crate::motion::fill_in())
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .fill(if view.nearly_full {
                     t.danger
                 } else {
@@ -1162,7 +1163,7 @@ fn drive_row(s: &Ui, at: usize, view: &RowView) -> El {
         .w_full()
         .h(drive_height(view, style))
         .px(space::SM)
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(if view.current {
             t.selection
         } else if view.focused && s.keyboard_in_places {
@@ -1208,7 +1209,7 @@ fn drive_buttons(s: &Ui, at: usize, view: &RowView) -> Option<El> {
                 .h(size::DRIVE_BUTTON)
                 .px(space::SM)
                 .center_y()
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .border(1.0, t.border_strong)
                 .hover(t.hover)
                 .role("button")
@@ -1222,7 +1223,7 @@ fn drive_buttons(s: &Ui, at: usize, view: &RowView) -> Option<El> {
         el().key("eject")
             .size(size::DRIVE_BUTTON, size::DRIVE_BUTTON)
             .center()
-            .radius(size::RADIUS)
+            .squircle(size::RADIUS)
             .role("button")
             .label(format!("Eject {}", view.title))
             .help(format!("Eject {}", view.title))

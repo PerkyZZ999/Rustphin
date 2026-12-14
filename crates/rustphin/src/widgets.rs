@@ -4,6 +4,18 @@
 //! floating surface of menus, the palette and dialogs.
 
 use rune::{Color, El, Tx, col, el, icon, row, text};
+
+/// Rounds an element's corners as a squircle (D-053).
+pub trait Squircle {
+    /// Corners of `radius` points on Apple's continuous curve.
+    fn squircle(self, radius: f32) -> Self;
+}
+
+impl Squircle for El {
+    fn squircle(self, radius: f32) -> Self {
+        self.radius(radius).continuous_corners()
+    }
+}
 use rustphin_view::{
     metrics::{size, space},
     questions::Style,
@@ -42,7 +54,7 @@ pub fn button<S: 'static>(
         .px(space::MD)
         .gap(space::SM)
         .center_y()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(fill)
         .border(border, t.border_strong)
         .role("button")
@@ -82,7 +94,7 @@ pub fn icon_button<S: 'static>(
     el().key(key.into())
         .size(size::TOOL_BUTTON, size::TOOL_BUTTON)
         .center()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .role("button")
         .label(label.to_owned())
         .help(tip.to_owned())
@@ -221,7 +233,7 @@ pub fn section(t: &Theme, title: &str, note: &str, panelled: bool, lines: Vec<El
                 .wrap(),
         );
     }
-    let mut panel = col().w_full().radius(size::RADIUS);
+    let mut panel = col().w_full().squircle(size::RADIUS_LG);
     if panelled {
         panel = panel.fill(t.panel).border(1.0, t.border);
     }
@@ -277,12 +289,12 @@ pub fn surface(t: &Theme, key: impl Into<String>, content: El) -> El {
     el().key(key.into())
         .px(HALO)
         .py(HALO)
-        .radius(size::RADIUS + HALO)
+        .squircle(size::RADIUS_LG + HALO)
         .border(HALO, t.glow)
         .child(
             col()
                 .w_full()
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS_LG)
                 .fill(t.raised)
                 .border(1.0, t.border_accent)
                 .child(content),

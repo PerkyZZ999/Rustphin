@@ -7,6 +7,7 @@
 //! means are `rustphin_view::settings_form`'s; changes go through
 //! `settings::set`.
 
+use crate::widgets::Squircle;
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 use rune::{
@@ -485,7 +486,7 @@ fn title_row(s: &SettingsUi, narrow: bool) -> El {
         .px(space::SM)
         .gap(space::SM)
         .center_y()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(t.content)
         .border(1.0, t.border_strong)
         .focus_within_ring(2.0, -2.0, t.accent)
@@ -528,7 +529,7 @@ fn title_row(s: &SettingsUi, narrow: bool) -> El {
 /// A key as a cap: "Ctrl+F".
 fn key_cap(t: &Theme, keys: &str) -> El {
     el().px(space::XS)
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS_SM)
         .border(1.0, t.border)
         .child(
             text(keys.to_owned())
@@ -671,7 +672,7 @@ fn page_row(s: &SettingsUi, number: usize, narrow: bool) -> El {
     out = out
         .key(format!("settings/page/{}", page.title()))
         .h(size::SETTING_ROW)
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .role("listitem")
         .label(page.title())
         .checked(chosen)
@@ -794,7 +795,7 @@ fn group_view(s: &SettingsUi, group: &Group) -> El {
     col().w_full().gap(space::SM).child(head).child(
         col()
             .w_full()
-            .radius(size::RADIUS)
+            .squircle(size::RADIUS_LG)
             .fill(t.panel)
             .border(1.0, t.border)
             .children(rows),
@@ -894,7 +895,7 @@ fn control_view(s: &SettingsUi, setting: &Row) -> Option<El> {
                 .px(space::SM)
                 .gap(space::SM)
                 .center_y()
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .fill(t.content)
                 .border(1.0, t.border_strong)
                 .role("combobox")
@@ -984,7 +985,7 @@ fn control_view(s: &SettingsUi, setting: &Row) -> Option<El> {
                     .px(space::MD)
                     .gap(space::XS)
                     .center_y()
-                    .radius(size::RADIUS)
+                    .squircle(size::RADIUS)
                     .border(1.0, if on { t.selection } else { t.border_strong })
                     .role("checkbox")
                     .label(chip.words)
@@ -1027,7 +1028,7 @@ fn control_view(s: &SettingsUi, setting: &Row) -> Option<El> {
                 .h(size::BUTTON)
                 .px(space::SM)
                 .center_y()
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .fill(t.content)
                 .border(1.0, t.border_strong)
                 .focus_within_ring(2.0, -2.0, t.accent)
@@ -1172,14 +1173,14 @@ fn switch_with(
             size::SWITCH_HEIGHT - size::HAIRLINE * 4.0,
             size::SWITCH_HEIGHT - size::HAIRLINE * 4.0,
         )
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(if on { t.on_button } else { t.text_muted });
     let mut track = row()
         .key(key.to_owned())
         .size(size::SWITCH_WIDTH, size::SWITCH_HEIGHT)
         .px(size::HAIRLINE * 2.0)
         .center_y()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(if on { t.button_primary } else { t.track })
         .border(if on { 0.0 } else { 1.0 }, t.border_strong)
         .role("switch")
@@ -1268,19 +1269,19 @@ fn slider(
             el().absolute(0.0, (knob - space::XS) / 2.0)
                 .w(size::SLIDER)
                 .h(space::XS)
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .fill(t.track)
                 .child(
                     el().h_full()
                         .w_frac(at)
-                        .radius(size::RADIUS)
+                        .squircle(size::RADIUS)
                         .fill(t.button_primary),
                 ),
         )
         .child(
             el().absolute(at * (size::SLIDER - knob), 0.0)
                 .size(knob, knob)
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .fill(if s.sliding.is_some() {
                     t.on_selection
                 } else {
@@ -1291,7 +1292,7 @@ fn slider(
         el().w(size::SLIDER_VALUE)
             .h(size::SETTING_CONTROL - space::XS)
             .center()
-            .radius(size::RADIUS)
+            .squircle(size::RADIUS)
             .fill(t.content)
             .border(1.0, t.border)
             .child(text(words).font(t.data()).color(t.text)),
@@ -1306,7 +1307,7 @@ fn look_tile(t: &Theme, key: &'static str, look: &'static str, chosen: bool) -> 
         .absolute(space::SM, space::SM)
         .w_frac(0.8)
         .h(size::LOOK_TILE)
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(t.raised)
         .border(1.0, t.border_strong)
         .opacity(if glass { 0.72 } else { 1.0 })
@@ -1318,7 +1319,7 @@ fn look_tile(t: &Theme, key: &'static str, look: &'static str, chosen: bool) -> 
                     [0.6f32, 0.4, 0.5].map(|part| {
                         el().w(size::LOOK_TILE * 2.0 * part)
                             .h(space::XS)
-                            .radius(size::RADIUS)
+                            .squircle(size::RADIUS)
                             .fill(t.border_strong)
                     }),
                 )),
@@ -1326,7 +1327,7 @@ fn look_tile(t: &Theme, key: &'static str, look: &'static str, chosen: bool) -> 
     let drawing = el()
         .w_full()
         .h(size::LOOK_TILE)
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(t.track)
         .clip_rounded(size::RADIUS)
         // The desktop's wallpaper behind the window.
@@ -1339,7 +1340,7 @@ fn look_tile(t: &Theme, key: &'static str, look: &'static str, chosen: bool) -> 
                 .child(
                     el().w_frac(0.5)
                         .h_full()
-                        .radius(size::RADIUS)
+                        .squircle(size::RADIUS)
                         .fill(t.button_primary),
                 ),
         )
@@ -1350,7 +1351,7 @@ fn look_tile(t: &Theme, key: &'static str, look: &'static str, chosen: bool) -> 
         .px(space::SM)
         .py(space::SM)
         .gap(space::SM)
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .border(1.0, t.border_strong)
         // The chosen look's outline: one element that glides between the
         // tiles (W-174g).
@@ -1359,7 +1360,7 @@ fn look_tile(t: &Theme, key: &'static str, look: &'static str, chosen: bool) -> 
                 .absolute(0.0, 0.0)
                 .w_full()
                 .h_full()
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .border(2.0, t.accent)
                 .matched("settings/look/chosen")
                 .motion(crate::motion::snap())

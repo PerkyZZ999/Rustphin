@@ -7,6 +7,7 @@
 //! reads the entry, measures a folder and calculates checksums on threads of
 //! their own, and draws.
 
+use crate::widgets::Squircle;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -913,7 +914,7 @@ fn choice_button(
         .px(space::SM)
         .gap(space::SM)
         .center_y()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(t.content)
         .border(
             if changed { 2.0 } else { 1.0 },
@@ -1039,7 +1040,7 @@ fn check(
         .child(
             el().size(size::ICON, size::ICON)
                 .center()
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS_SM)
                 .border(1.0, t.border_strong)
                 .fill(if on { t.accent } else { Color::TRANSPARENT })
                 .children(on.then(|| icon(&icons::CHECK, size::ICON_SMALL).color(t.on_button))),
@@ -1246,7 +1247,7 @@ fn checksums_page(s: &Props, view: &View, page: El) -> El {
                 .h(size::BUTTON)
                 .px(space::SM)
                 .center_y()
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .fill(t.content)
                 .border(1.0, t.border_strong)
                 .focus_within_ring(2.0, -2.0, t.accent)
@@ -1329,14 +1330,14 @@ fn checksums_page(s: &Props, view: &View, page: El) -> El {
                         .child(
                             el().w_full()
                                 .h(size::USAGE)
-                                .radius(size::RADIUS)
+                                .squircle(size::RADIUS)
                                 .fill(t.track)
                                 .role("progressbar")
                                 .label(sum.value.clone())
                                 .child(
                                     el().h_full()
                                         .w_frac(sum.fraction.clamp(0.0, 1.0) as f32)
-                                        .radius(size::RADIUS)
+                                        .squircle(size::RADIUS)
                                         .fill(t.activity),
                                 ),
                         )

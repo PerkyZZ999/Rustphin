@@ -79,7 +79,7 @@ How the skills apply here:
 - A bug fix starts with a regression test that fails.
 - The two design skills are written for web CSS. Apply their rules, tables and quality gates to the RUNE interface:
   - All visual values come from `docs/DESIGN.md` through the tokens in `colors.rs` and `metrics.rs`.
-  - Spacing is on a 4-pixel grid. Colours have semantic names. All corners use one radius of 2 pixels.
+  - Spacing is on a 4-pixel grid. Colours have semantic names. All corners are squircles: 8 px on controls, 12 px on floating surfaces and cards, 4 px on small marks (D-053).
   - Text meets WCAG AA. The contrast tests in `colors.rs` cover it.
   - Colour alone never shows a state.
   - Each empty, loading and error state says what happened and what to do.

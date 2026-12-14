@@ -527,3 +527,15 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Consequences:** the preview displays only the selected media facts and starts no player. FFprobe is part of the optional FFmpeg package.
 - **Confirmed by / date:** maintainer approval of the Luciole recommendations, 2026-12-08
 - **Supersedes / superseded by:** extends D-051 with the fixed metadata probe
+
+## D-053 — Squircle corners at three radii
+
+- **Status:** locked
+- **Date:** 2026-12-14
+- **Context:** the maintainer found the 2-pixel corners of D-017 old-fashioned and asked for rounded squircle corners everywhere (D-017's reopen criterion: "the user wants a different … radius"). RUNE at 87001aa9 draws Apple's continuous corner curve on any element (`El::continuous_corners`).
+- **Decision:** every corner is a squircle. `rounded.md`, 8 px: controls, rows, cells, fields, chips. `rounded.lg`, 12 px: floating surfaces, dialogs, cards and panels. `rounded.sm`, 4 px: marks of 16 px or less (check boxes, swatches, key caps), so they stay square. The maintainer chose 8 / 12 px from four proposals (6 / 10, 8 everywhere, 12 / 16); the 4 px mark size follows from it.
+- **Rationale:** a softer, current look; the inner radius stays below the outer one, so nested shapes read as nested.
+- **Consequences:** `docs/DESIGN.md` "Shapes" and its tokens, `size::RADIUS`, `RADIUS_LG` and `RADIUS_SM`, and `widgets::Squircle`. The window's own corners stay as KWin draws them.
+- **Confirmed by / date:** the maintainer, 2026-12-14
+- **Supersedes / superseded by:** supersedes D-017's 2-pixel corners; the rest of D-017 stays locked
+

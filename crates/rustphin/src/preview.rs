@@ -4,6 +4,7 @@
 //! and the words are `rustphin_view::preview`'s; the reads are
 //! `rustphin_platform::preview`'s, off the UI thread and bounded.
 
+use crate::widgets::Squircle;
 use std::{path::PathBuf, sync::Arc, time::Instant};
 
 use rune::{El, Key, KeyEvent, Tx, col, el, icon, row, text};
@@ -557,7 +558,7 @@ pub fn body_view(s: &Ui, preview: &Preview, room: (f32, f32)) -> El {
             .items_center()
             .child(
                 el().size(room.0 * 0.6, room.1 * 0.6)
-                    .radius(size::RADIUS)
+                    .squircle(size::RADIUS)
                     .fill(t.hover)
                     .border(1.0, t.border)
                     .looping(crate::motion::loading_pulse()),

@@ -1,5 +1,6 @@
 //! The location bar's bounded worker and its keyboard-operated list.
 
+use crate::widgets::Squircle;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering::Relaxed},
@@ -191,7 +192,7 @@ pub fn suggestions(s: &Ui, anchor: Option<[f32; 4]>) -> Option<El> {
                 .center_y()
                 .gap(space::SM)
                 .pr(space::SM)
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .fill(if selected {
                     t.selection
                 } else {
@@ -226,7 +227,7 @@ pub fn suggestions(s: &Ui, anchor: Option<[f32; 4]>) -> Option<El> {
             .w(width)
             .px(space::XS)
             .py(space::XS)
-            .radius(size::RADIUS)
+            .squircle(size::RADIUS_LG)
             .fill(t.raised)
             .border(size::HAIRLINE, t.border_accent)
             .preserve_focus_on_press(true)

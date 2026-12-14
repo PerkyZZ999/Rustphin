@@ -8,6 +8,7 @@
 //! minute; what the last operation left out. The words and choices are
 //! `rustphin_view::operation_board`'s.
 
+use crate::widgets::Squircle;
 use std::time::Instant;
 
 use jiff::tz::TimeZone;
@@ -75,12 +76,12 @@ pub fn follow_dialog(s: &mut Ui) -> bool {
 
 /// A bar of `fraction` (0 to 1) of its width; an empty track while unknown.
 fn progress_track(t: &crate::theme::Theme, fraction: Option<f32>) -> El {
-    let mut track = el().h(size::USAGE).radius(size::RADIUS).fill(t.track);
+    let mut track = el().h(size::USAGE).squircle(size::RADIUS).fill(t.track);
     if let Some(fraction) = fraction {
         track = track.child(
             el().h_full()
                 .w_frac(fraction.clamp(0.0, 1.0))
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS)
                 .fill(t.activity),
         );
     }
@@ -323,7 +324,7 @@ pub fn question(s: &Ui) -> Option<El> {
                     .key("question/names")
                     .w_full()
                     .max_h(size::MENU_VISIBLE / 2.0)
-                    .radius(size::RADIUS)
+                    .squircle(size::RADIUS)
                     .border(1.0, t.border)
                     .scroll(rune::ScrollSpec {
                         stick_bottom: false,
@@ -350,7 +351,7 @@ pub fn question(s: &Ui) -> Option<El> {
                     .h(size::BUTTON)
                     .px(space::SM)
                     .center_y()
-                    .radius(size::RADIUS)
+                    .squircle(size::RADIUS)
                     .fill(t.content)
                     .border(2.0, t.accent)
                     .child(
@@ -392,7 +393,7 @@ pub fn question(s: &Ui) -> Option<El> {
                 .child(
                     el().size(size::ICON, size::ICON)
                         .center()
-                        .radius(size::RADIUS)
+                        .squircle(size::RADIUS_SM)
                         .border(1.0, t.border_strong)
                         .fill(if on {
                             t.accent
@@ -430,7 +431,8 @@ pub fn question(s: &Ui) -> Option<El> {
             .gap(space::SM)
             .justify_end()
             .fill(t.chrome)
-            .radius(size::RADIUS)
+            .corners([0.0, 0.0, size::RADIUS_LG, size::RADIUS_LG])
+            .continuous_corners()
             .children(buttons),
     );
     let width = size::DIALOG;
@@ -556,7 +558,7 @@ fn transfers(s: &Ui, width: f32, height: f32) -> El {
             .px(space::MD)
             .py(space::MD)
             .gap(space::SM)
-            .radius(size::RADIUS)
+            .squircle(size::RADIUS_LG)
             .border(1.0, t.border_strong)
             .role("group")
             .label(card.label.clone())

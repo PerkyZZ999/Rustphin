@@ -251,8 +251,14 @@ pub mod size {
     pub const SETTINGS_LIST: f32 = 224.;
     /// The logo on the About page.
     pub const ABOUT_LOGO: f32 = 64.;
-    /// Corner radius shared by controls, rows and panels.
-    pub const RADIUS: f32 = 2.;
+    /// Corner radius of controls and rows (`rounded.md`), drawn as a
+    /// squircle (D-053).
+    pub const RADIUS: f32 = 8.;
+    /// Corner radius of floating surfaces, cards and panels (`rounded.lg`).
+    pub const RADIUS_LG: f32 = 12.;
+    /// Corner radius of marks of 16 px or less, such as check boxes and
+    /// swatches (`rounded.sm`), so they stay square rather than round.
+    pub const RADIUS_SM: f32 = 4.;
     /// Height of the window's own title bar (`title-bar`).
     pub const TITLE_BAR: f32 = 36.;
     /// Width of a Minimise, Maximise or Close button (`window-button`).

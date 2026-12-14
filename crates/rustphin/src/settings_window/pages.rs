@@ -1,6 +1,7 @@
 //! The Settings pages with parts of their own, as the Qt window's: the
 //! toolbar editor, the places panel's groups, every shortcut, and About.
 
+use crate::widgets::Squircle;
 use rune::{El, Key, KeyEvent, TextEdit, Tx, col, el, icon, row, text, text_input};
 use rustphin_view::{
     metrics::{size, space},
@@ -55,7 +56,7 @@ fn search(
         .px(space::SM)
         .gap(space::SM)
         .center_y()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(t.content)
         .border(1.0, t.border_strong)
         .child(icon(&icons::SEARCH, size::ICON_SMALL).color(t.text_muted))
@@ -122,7 +123,7 @@ pub fn toolbar(s: &SettingsUi) -> El {
         };
         out.key(format!("settings/toolbar/preview/{at}"))
             .h(size::SETTING_CONTROL)
-            .radius(size::RADIUS)
+            .squircle(size::RADIUS)
             .role("button")
             .label(item.name())
             .checked(chosen)
@@ -147,7 +148,7 @@ pub fn toolbar(s: &SettingsUi) -> El {
                     .px(space::SM)
                     .gap(space::SM)
                     .center_y()
-                    .radius(size::RADIUS)
+                    .squircle(size::RADIUS)
                     .role("listitem")
                     .label(name.clone())
                     .checked(current)
@@ -214,7 +215,7 @@ pub fn toolbar(s: &SettingsUi) -> El {
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(t.panel)
         .border(1.0, t.border)
         .child(el().w_full().px(space::XS).py(space::XS).child(search(
@@ -252,7 +253,7 @@ pub fn toolbar(s: &SettingsUi) -> El {
             .key(format!("settings/toolbar/{key}"))
             .size(size::BUTTON, size::BUTTON)
             .center()
-            .radius(size::RADIUS)
+            .squircle(size::RADIUS)
             .border(1.0, if enabled { t.border_strong } else { t.border })
             .role("button")
             .label(words.to_owned())
@@ -337,7 +338,7 @@ pub fn toolbar(s: &SettingsUi) -> El {
                         .grow(1.0)
                         .shrink()
                         .min_w(0.0)
-                        .radius(size::RADIUS)
+                        .squircle(size::RADIUS)
                         .fill(t.panel)
                         .border(1.0, t.border)
                         .child(list(
@@ -518,7 +519,7 @@ pub fn groups(s: &SettingsUi) -> El {
                             .h(size::SETTING_CONTROL)
                             .px(space::SM)
                             .center_y()
-                            .radius(size::RADIUS)
+                            .squircle(size::RADIUS)
                             .border(1.0, t.border)
                             .child(
                                 text_input(&editing, t.body())
@@ -776,7 +777,7 @@ pub fn about(s: &SettingsUi) -> El {
                 .px(space::LG)
                 .py(space::MD)
                 .gap(space::MD)
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS_LG)
                 .fill(t.panel)
                 .border(1.0, t.border)
                 .child(icon(&icons::SHIELD, size::ICON).color(t.success))

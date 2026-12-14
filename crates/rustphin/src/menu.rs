@@ -6,6 +6,7 @@
 //! `rustphin_view::menu`'s (`context_menu`, `MenuState`, `on_key`), as in
 //! the Qt pane.
 
+use crate::widgets::Squircle;
 use rune::{El, Key, KeyEvent, Tx, col, el, icon, row, text};
 use rustphin_view::{
     commands::Action,
@@ -646,7 +647,7 @@ fn surface(
         .max_h(room - 2.0 * HALO)
         .px(space::XS)
         .py(space::XS)
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS_LG)
         .fill(t.raised)
         .border(1.0, t.border_accent)
         .scroll(rune::ScrollSpec {
@@ -664,7 +665,7 @@ fn surface(
         .w_full()
         .px(HALO)
         .py(HALO)
-        .radius(size::RADIUS + HALO)
+        .squircle(size::RADIUS_LG + HALO)
         .border(HALO, t.glow)
         .child(card)
 }
@@ -718,7 +719,7 @@ fn entry_row(s: &Ui, drawn: &DrawnRow, cursor: bool, place: Place) -> El {
         .px(space::SM)
         .gap(space::SM)
         .center_y()
-        .radius(size::RADIUS)
+        .squircle(size::RADIUS)
         .fill(if cursor && enabled {
             t.hover
         } else {

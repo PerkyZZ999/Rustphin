@@ -4,6 +4,7 @@
 //! colour alone), then the facts the device service told. Everything shown
 //! is `rustphin_view::drive_properties::DriveSheet`'s.
 
+use crate::widgets::Squircle;
 use rune::{Color, El, Key, KeyEvent, Tx, col, el, icon, row, text};
 use rustphin_platform::devices::{self, Device};
 use rustphin_view::{
@@ -100,7 +101,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .child(
                     el().mt(2.0)
                         .size(size::SWATCH, size::SWATCH)
-                        .radius(size::RADIUS)
+                        .squircle(size::RADIUS_SM)
                         .fill(swatch),
                 )
                 .child(
@@ -199,7 +200,8 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .justify_end()
                 .center_y()
                 .fill(t.chrome)
-                .radius(size::RADIUS)
+                .corners([0.0, 0.0, size::RADIUS_LG, size::RADIUS_LG])
+                .continuous_corners()
                 .child(widgets::dialog_button(
                     t,
                     "drive/close",

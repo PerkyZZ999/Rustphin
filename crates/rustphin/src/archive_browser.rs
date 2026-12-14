@@ -1,6 +1,7 @@
 //! Browses the selected archive's catalogue, and the archives inside it, and
 //! hands selected paths of the outer archive to the operation engine.
 
+use crate::widgets::Squircle;
 use std::{
     borrow::Cow,
     collections::BTreeMap,
@@ -750,7 +751,7 @@ fn mark_box(s: &Ui, browser: &Browser, member: &Member, index: usize, name: &str
         .child(
             el().size(size::ICON, size::ICON)
                 .center()
-                .radius(size::RADIUS)
+                .squircle(size::RADIUS_SM)
                 .border(1.0, t.border_strong)
                 .fill(if on { t.accent } else { Color::TRANSPARENT })
                 .children(on.then(|| icon(&icons::CHECK, size::ICON_SMALL).color(t.on_button))),
