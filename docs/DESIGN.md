@@ -1,41 +1,41 @@
 ---
 version: alpha
-name: Rustphin Charcoal
-description: A compact charcoal workspace for Rustphin on KDE Plasma. Continuous corners, inset navigation, a quiet toolbar and solid floating surfaces keep file names in focus. See Implementation status for differences from the release.
+name: Rustphin Obsidian
+description: A compact obsidian workspace for Rustphin on KDE Plasma. Continuous corners, inset navigation, a quiet toolbar and solid floating surfaces keep file names in focus. See Implementation status for differences from the release.
 colors:
   # Surfaces over the compositor-blurred desktop (glass mode). Stacked: window, then chrome or content.
-  window-glass: "rgba(20, 21, 22, 0.80)"
-  chrome-glass: "rgba(24, 25, 27, 0.50)"
-  chrome-raised-glass: "rgba(32, 33, 36, 0.55)"
-  content-glass: "rgba(17, 18, 19, 0.62)"
+  window-glass: "rgba(18, 18, 18, 0.80)"
+  chrome-glass: "rgba(26, 26, 26, 0.50)"
+  chrome-raised-glass: "rgba(34, 34, 34, 0.55)"
+  content-glass: "rgba(13, 13, 13, 0.62)"
   # Solid replacements when blur is unavailable or switched off (opaque mode).
-  window-solid: "#141516"
-  chrome-solid: "#18191B"
-  chrome-raised-solid: "#202124"
-  content-solid: "#111213"
+  window-solid: "#121212"
+  chrome-solid: "#1A1A1A"
+  chrome-raised-solid: "#222222"
+  content-solid: "#0D0D0D"
   # Menus, palette, dialogs: always solid.
-  surface-raised: "#1D1E21"
-  surface-panel: "#232427"
+  surface-raised: "#1D1D1D"
+  surface-panel: "#262626"
   scrim: "rgba(0, 0, 0, 0.60)"
   # Text.
-  text: "#ECECED"
-  text-muted: "#AEB1B8"
-  text-disabled: "#7D8087"
-  # Royal blue, the one accent: default buttons, outlines and glows.
-  primary: "#4169E1"
-  primary-hover: "#3A5DC8"
+  text: "#E0E0E0"
+  text-muted: "#B3B3B3"
+  text-disabled: "#808080"
+  # Royal blue (#305CDE, D-054), the one accent: default buttons, outlines and glows.
+  primary: "#305CDE"
+  primary-hover: "#214DCF"
   on-primary: "#FFFFFF"
-  primary-bright: "#7B98F2"
-  progress: "#7B98F2"
-  border-accent: "rgba(65, 105, 225, 0.55)"
-  glow: "rgba(65, 105, 225, 0.20)"
+  primary-bright: "#829DEB"
+  progress: "#829DEB"
+  border-accent: "rgba(48, 92, 222, 0.55)"
+  glow: "rgba(48, 92, 222, 0.20)"
   # Neutral states: selection, the current entry, pressed controls.
-  selection: "#3B3D42"
-  selection-hover: "#45474D"
+  selection: "#333333"
+  selection-hover: "#3D3D3D"
   # The selection shine at its brightest (W-197, D-048).
-  selection-shine: "#62646A"
-  on-selection: "#F5F5F6"
-  current: "#2A2C30"
+  selection-shine: "#4D4D4D"
+  on-selection: "#F5F5F5"
+  current: "#2A2A2A"
   hover: "rgba(255, 255, 255, 0.06)"
   # Status signals.
   tertiary: "#10B981"
@@ -47,7 +47,7 @@ colors:
   # Lines and tracks.
   border: "rgba(255, 255, 255, 0.07)"
   border-strong: "rgba(255, 255, 255, 0.14)"
-  track: "#34363B"
+  track: "#333333"
 typography:
   headline-md:
     fontFamily: Space Grotesk
@@ -678,7 +678,7 @@ Change this reference before you change a token.
 | `border-strong` | `border_strong` | `text-disabled` | `text_disabled` |
 | `border-accent` | `border_accent` | `glow` | `glow` |
 
-`Colors::charcoal(translucent)` picks the glass or the solid value of each
+`Colors::obsidian(translucent)` picks the glass or the solid value of each
 surface; every other colour is the same in both.
 In `metrics.rs`, `space::XS…LG` set spacing. The `size` constants set component dimensions and radii.
 Use `text::BODY`, `NAME`, `SMALL`, `DATA`, `LABEL`, `TITLE` and `HEADING` for type sizes.
@@ -705,9 +705,9 @@ Rustphin keeps KDE window controls, shortcuts, file icons and drag behaviour.
 
 ### Composition for the next interface
 
-Treat the title bar and toolbar as one charcoal surface.
+Treat the title bar and toolbar as one obsidian surface.
 Recess only the location field in the toolbar.
-A narrow strip of raised charcoal carries the tabs.
+A narrow strip of raised obsidian carries the tabs.
 The active tab shares its tone with the file pane.
 Repeat the inset selection shape in places, Settings and the command palette.
 Keep the file pane continuous across the width of each row.
@@ -739,10 +739,10 @@ Use the same composition in Glass and Opaque.
 ## Colors
 
 - **Glass surfaces** (`window-glass`, `chrome-glass`, `chrome-raised-glass`,
-  `content-glass`) are neutral charcoal at partial opacity, stacked: window
+  `content-glass`) are neutral obsidian greys at partial opacity, stacked: window
   first, then chrome or content on top of it. Never put text directly on bare
   `window-glass`; it is the backdrop for the others. The tints carry no hue
-  (D-038): `#111213` list, `#18191B` chrome and places, `#202124` tab strip.
+  (D-054): `#0D0D0D` list, `#1A1A1A` chrome and places, `#222222` tab strip.
 - **Solid surfaces**. Use the solid window, chrome, raised chrome and content tokens when the user selects Opaque.
   Use them also when `RUSTPHIN_OPAQUE` has a value other than `0` or KWin lacks blur.
   Recheck `settings::Look::theme` after a settings change and on window activation.
@@ -763,9 +763,9 @@ Use the same composition in Glass and Opaque.
   surface, including glass over a white window; `text-disabled` meets 3:1.
   The tests in `colors.rs` check every pair, glass over white and opaque.
 - **Royal blue** has exactly these uses and no others:
-  - `primary` (`#4169E1`) fills a dialog's default button, with `on-primary`
-    (white) words, 4.9:1; `primary-hover` under the pointer or pressed.
-  - `primary-bright` (`#7B98F2`) must reach 3:1 against the adjacent surface.
+  - `primary` (`#305CDE`) fills a dialog's default button, with `on-primary`
+    (white) words, 5.7:1; `primary-hover` under the pointer or pressed.
+  - `primary-bright` (`#829DEB`) must reach 3:1 against the adjacent surface.
     Use 2 px focus rings on controls and 1 px outlines on focused entries and places.
     Use 2 px edges for selection, the active tab and the active path bar.
     Outline the drop target and rubber band with the same token.
@@ -775,10 +775,10 @@ Use the same composition in Glass and Opaque.
   - `progress` (the same lightened blue) is the filled part of the activity
     line's progress bar and of a drive card's usage bar (W-148).
   Keep text, interface icons, check marks and large fills neutral. Use the status colours for warnings and results.
-- **Selection**. Use `selection` (`#3B3D42`) and `on-selection` for selected entries, places, palette results and Settings pages.
+- **Selection**. Use `selection` (`#333333`) and `on-selection` for selected entries, places, palette results and Settings pages.
   Use the same fill for list cursors, chosen segments, checked or pressed buttons and the place drag chip.
   Pair the fill with a leading marker for rows or a bottom marker for segments.
-  Use `selection-hover` under the pointer and `current` (`#2A2C30`) for focus without selection.
+  Use `selection-hover` under the pointer and `current` (`#2A2A2A`) for focus without selection.
 - **Hover** is white at 6 %, under the pointer on rows, buttons and tabs.
 - **Usage bars and rings** of drives are `progress` on `track`; a volume
   90 % full or more draws them in `error`, and its line says "Almost full",
@@ -1633,6 +1633,7 @@ Use `circle-check` for completion, `triangle-alert` for problems and `shield-ale
 
 | Change | Effect |
 | --- | --- |
+| W-264, 2026-12-14 | D-054 returned the base to the neutral Obsidian greys (`#0D0D0D` to `#E0E0E0`, no tint) and the accent to Figma's royal blue `#305CDE`, with `#214DCF` under the pointer and `#829DEB` for rings, edges and progress. |
 | W-256, 2026-12-14 | D-053 replaced the original 2 px corners with continuous 4, 8 and 12 px corners. |
 | W-148, 2026-11-14 | Drive cards gained a semibold name, usage figures, filesystem, traits and a drive menu. D-039 changed usage bars to `progress`. |
 | W-147, 2026-11-14 | D-038 replaced navy with charcoal. Neutral selections gained a 2 px marker. Default buttons changed from `#2D4CC8` to `#4169E1`. Destructive buttons gained a separate fill. Focus and progress took the lighter blue. Usage bars and activity icons went neutral. Menus and dialogs gained an accent outline and halo. The cyan and subtle primary tokens retired. |

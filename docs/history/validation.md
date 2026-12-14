@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-12-14 — W-264 obsidian colours
+
+- The maintainer asked for the colours of before: Obsidian base colours and minimal royal-blue accents, with two references. Checked first: neither the redesign plan (`80122ad`) nor W-259 to W-263 changed a colour; the release used D-038's slightly cool charcoal and `#4169E1`.
+- Regression tests written first and seen failing on the old values: every base colour is a pure grey (`window` failed, 2/255 apart); the default button is `#305CDE` (failed on `#4169E1`). Both pass now, with every existing contrast test (white on `#305CDE` 5.7:1; `#829DEB` 4.1:1 or more on every surface).
+- `rust-tc doctor`: exit 0. DESIGN.md lint: 0 errors, 4 warnings. `rust-tc build`: passed.
+- Isolated KWin session, release build, `RUSTPHIN_OPAQUE=1`: pixels read 13,13,13 in the list, 26,26,26 in the title bar and places, 34,34,34 in the tab strip and 51,51,51 on the selected row, the current place and the chosen palette result.
+- The W-263 build was installed on 2026-12-14: idle check 49 → 49 CPU ticks, backup `rustphin.pre-w263-backup`, `cmp` equal, running again with `--background`.
+- Not verified: the glass look on the real desktop (blur shows only there).
+
 ### 2026-12-14 — W-263 segments and Properties
 
 - `rust-tc doctor`: exit 0 (a first run failed on `expect` in the new test; it uses `unwrap` as the file allows). DESIGN.md lint: 0 errors. `rust-tc build`: passed.

@@ -110,7 +110,7 @@ pub struct Theme {
 impl Theme {
     /// The theme for `look` with text at `size`.
     pub fn new(look: Look, size: TextSize) -> Self {
-        let c = Colors::charcoal(look.glass);
+        let c = Colors::obsidian(look.glass);
         Self {
             activity: color(c.activity),
             success: color(c.success),
@@ -201,8 +201,8 @@ mod tests {
 
     #[test]
     fn a_token_decodes_to_the_linear_colour_that_draws_as_its_hex() {
-        let accent = color(colors::Color::rgb(0x4169e1));
-        assert_eq!(accent.hex().to_lowercase(), "#4169e1ff");
+        let accent = color(colors::Color::rgb(0x305cde));
+        assert_eq!(accent.hex().to_lowercase(), "#305cdeff");
         assert!(
             accent.r < 0.06,
             "decoded to linear light, not left in sRGB: {accent:?}"

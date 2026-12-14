@@ -9,10 +9,10 @@
 Dolphin's habits, a dark frosted-glass look, a command palette,<br>
 quick preview, place groups and safe batch rename.
 
-![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-4169e1)
-![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-4169e1)
-![Rust 1.100+](https://img.shields.io/badge/rust-1.100%2B-4169e1)
-![KDE Plasma 6 · Wayland](https://img.shields.io/badge/KDE%20Plasma%206-Wayland-4169e1)
+![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-305cde)
+![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-305cde)
+![Rust 1.100+](https://img.shields.io/badge/rust-1.100%2B-305cde)
+![KDE Plasma 6 · Wayland](https://img.shields.io/badge/KDE%20Plasma%206-Wayland-305cde)
 
 [Highlights](#highlights) · [Screenshots](#screenshots) · [Features](#features) · [Install](#install) · [Keys](#keys) · [Roadmap](#roadmap)
 

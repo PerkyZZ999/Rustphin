@@ -1,4 +1,4 @@
-//! The colour tokens of docs/DESIGN.md (the charcoal theme, D-038), as
+//! The colour tokens of docs/DESIGN.md (the obsidian theme, D-054), as
 //! plain numbers the interface draws with (W-114c, D-017). Each toolkit converts
 //! [`Color`] to its own type. The contrast tests here keep every pairing
 //! the design uses at WCAG AA.
@@ -170,9 +170,9 @@ impl Colors {
         ]
     }
 
-    /// The charcoal theme (D-038): glass (`translucent`) over a blurred
+    /// The obsidian theme (D-054, after D-038): glass (`translucent`) over a blurred
     /// desktop, or solid when blur is unavailable.
-    pub fn charcoal(translucent: bool) -> Self {
+    pub fn obsidian(translucent: bool) -> Self {
         let pick = |glass: u32, solid: u32| {
             if translucent {
                 Color::rgba(glass)
@@ -181,32 +181,32 @@ impl Colors {
             }
         };
         Self {
-            window: pick(0x141516cc, 0x141516),
-            chrome: pick(0x18191b80, 0x18191b),
-            chrome_raised: pick(0x2021248c, 0x202124),
-            content: pick(0x1112139e, 0x111213),
-            raised: Color::rgb(0x1d1e21),
-            panel: Color::rgb(0x232427),
+            window: pick(0x121212cc, 0x121212),
+            chrome: pick(0x1a1a1a80, 0x1a1a1a),
+            chrome_raised: pick(0x2222228c, 0x222222),
+            content: pick(0x0d0d0d9e, 0x0d0d0d),
+            raised: Color::rgb(0x1d1d1d),
+            panel: Color::rgb(0x262626),
             scrim: Color::rgba(0x00000099),
             border: Color::rgba(0xffffff12),
             border_strong: Color::rgba(0xffffff24),
-            border_accent: Color::rgba(0x4169e18c),
-            glow: Color::rgba(0x4169e133),
-            activity: Color::rgb(0x7b98f2),
-            track: Color::rgb(0x34363b),
+            border_accent: Color::rgba(0x305cde8c),
+            glow: Color::rgba(0x305cde33),
+            activity: Color::rgb(0x829deb),
+            track: Color::rgb(0x333333),
             success: Color::rgb(0x10b981),
-            text: Color::rgb(0xececed),
-            text_muted: Color::rgb(0xaeb1b8),
-            text_disabled: Color::rgb(0x7d8087),
-            accent: Color::rgb(0x7b98f2),
-            selection: Color::rgb(0x3b3d42),
-            selection_hover: Color::rgb(0x45474d),
-            selection_shine: Color::rgb(0x62646a),
-            on_selection: Color::rgb(0xf5f5f6),
-            current: Color::rgb(0x2a2c30),
+            text: Color::rgb(0xe0e0e0),
+            text_muted: Color::rgb(0xb3b3b3),
+            text_disabled: Color::rgb(0x808080),
+            accent: Color::rgb(0x829deb),
+            selection: Color::rgb(0x333333),
+            selection_hover: Color::rgb(0x3d3d3d),
+            selection_shine: Color::rgb(0x4d4d4d),
+            on_selection: Color::rgb(0xf5f5f5),
+            current: Color::rgb(0x2a2a2a),
             hover: Color::rgba(0xffffff0f),
-            button_primary: Color::rgb(0x4169e1),
-            button_primary_hover: Color::rgb(0x3a5dc8),
+            button_primary: Color::rgb(0x305cde),
+            button_primary_hover: Color::rgb(0x214dcf),
             button_destructive: Color::rgb(0xc42f2f),
             button_destructive_hover: Color::rgb(0xab2929),
             on_button: Color::rgb(0xffffff),
@@ -479,22 +479,30 @@ mod tests {
     fn floating_surfaces_stay_solid_in_the_translucent_theme() {
         // Blur is behind the window only (D-017), so menus, the palette
         // and dialogs must not let the content behind them show through.
-        let glass = Colors::charcoal(true);
+        let glass = Colors::obsidian(true);
         assert!(
             glass.window.a < 1.,
             "the glass window should be translucent"
         );
         assert_eq!(glass.raised.a, 1., "floating surfaces must be opaque");
-        assert_eq!(Colors::charcoal(false).raised, glass.raised);
+        assert_eq!(Colors::obsidian(false).raised, glass.raised);
         assert_eq!(glass.panel.a, 1., "settings panels must be opaque");
     }
 
     #[test]
+    fn the_brand_blue_is_figmas_royal_blue() {
+        // D-054: royal blue as Figma gives it, on the default button.
+        for theme in [Colors::obsidian(false), Colors::obsidian(true)] {
+            assert_eq!(theme.button_primary, Color::rgb(0x305cde));
+        }
+    }
+
+    #[test]
     fn only_the_accent_and_status_colours_carry_a_hue() {
-        // D-038: surfaces, text and selection are charcoal and grey; royal
+        // D-038, D-054: surfaces, text and selection are grey; royal
         // blue is kept to buttons, rings, edges, glows and progress.
         let hue = |c: Color| c.r.max(c.g).max(c.b) - c.r.min(c.g).min(c.b);
-        for theme in [Colors::charcoal(false), Colors::charcoal(true)] {
+        for theme in [Colors::obsidian(false), Colors::obsidian(true)] {
             for (name, color) in theme.named() {
                 let accent = matches!(
                     name,
@@ -511,32 +519,33 @@ mod tests {
                         | "danger_surface"
                         | "danger_border"
                 );
-                assert_eq!(
-                    hue(color) > 12. / 255.,
-                    accent,
-                    "{name} should {}carry a hue",
-                    if accent { "" } else { "not " }
-                );
+                // D-054: the base is the neutral Obsidian greys, with no
+                // tint at all; the accents carry a clear hue.
+                if accent {
+                    assert!(hue(color) > 12. / 255., "{name} should carry a hue");
+                } else {
+                    assert_eq!(hue(color), 0., "{name} should be a pure grey");
+                }
             }
         }
     }
 
     #[test]
     fn opaque_theme_meets_contrast_minimums() {
-        assert_readable(Colors::charcoal(false));
+        assert_readable(Colors::obsidian(false));
     }
 
     #[test]
     fn translucent_theme_meets_contrast_minimums_over_a_white_window() {
-        assert_readable(Colors::charcoal(true));
+        assert_readable(Colors::obsidian(true));
     }
 
     #[test]
     fn every_fading_settings_offers_keeps_hidden_names_readable() {
         for percent in (HIDDEN_OPACITY_MIN_PERCENT..=100).step_by(5) {
             let hidden = percent as f32 / 100.;
-            assert_readable_with_hidden(Colors::charcoal(false), hidden);
-            assert_readable_with_hidden(Colors::charcoal(true), hidden);
+            assert_readable_with_hidden(Colors::obsidian(false), hidden);
+            assert_readable_with_hidden(Colors::obsidian(true), hidden);
         }
     }
 }

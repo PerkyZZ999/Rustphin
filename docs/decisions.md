@@ -352,7 +352,7 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Alternatives:** Option A, a dark royal-blue selection fill (not chosen); cyan or emerald progress (the maintainer chose royal blue).
 - **Reopen criteria:** The maintainer wants a different base or accent; a light theme is added.
 - **Confirmed by / date:** The maintainer, 2026-11-14 ("dark charcoal and black/gray tints as base color. With small accents/brands color of royal blue — only buttons and glows"; selection option B; progress in royal blue)
-- **Supersedes / superseded by:** supersedes D-017's navy colour values (W-079); D-017 stays locked for the accent, corners, fonts, one dark theme and glass; its "device usage bars … are neutral" is superseded by D-039 (W-148)
+- **Supersedes / superseded by:** supersedes D-017's navy colour values (W-079); its colour values are superseded by D-054 (2026-12-14), its rules of use stand; D-017 stays locked for the accent, corners, fonts, one dark theme and glass; its "device usage bars … are neutral" is superseded by D-039 (W-148)
 
 ## D-039 — Drive usage bars in royal blue
 - **Status:** locked
@@ -539,3 +539,15 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Confirmed by / date:** the maintainer, 2026-12-14
 - **Supersedes / superseded by:** supersedes D-017's 2-pixel corners; the rest of D-017 stays locked
 
+## D-054 — Obsidian greys and Figma's royal blue
+- **Status:** locked
+- **Date:** 2026-12-14
+- **Context:** D-038 made the base charcoal, with a slight cool tint (`#141516`, `#AEB1B8`), and the accent `#4169E1`. After the interface refresh (W-259 to W-263) the maintainer asked for the colours "like before": Obsidian base colours and minimal royal-blue accents, naming two references, the "Shades of Obsidian" palette (colordrop.io 77605: `#E0E0E0`, `#B3B3B3`, `#808080`, `#4D4D4D`, `#333333`, `#1A1A1A`, `#0D0D0D`, `#000000`) and Figma's royal blue (`#305CDE`, shades from `#214DCF`, tints to `#C0CDF5`).
+- **Decision:** Every surface, text and selection colour is a pure grey, on or between the palette's steps: content `#0D0D0D`, window `#121212`, chrome `#1A1A1A`, tab strip `#222222`, menus and dialogs `#1D1D1D`, panels `#262626`, current `#2A2A2A`, selection and track `#333333`, selection under the pointer `#3D3D3D`, the shine `#4D4D4D`; text `#E0E0E0`, muted `#B3B3B3`, disabled `#808080`, words on a selection `#F5F5F5`. Glass keeps D-038's alphas. Royal blue is `#305CDE` on the default button, `#214DCF` under the pointer, and the tint `#829DEB` for rings, edges, the drop outline and the progress and usage bars; outlines and glows are `#305CDE` at 55 % and 20 %. Where the blue goes is unchanged from D-038 and D-039.
+- **Rationale:** The maintainer's references, applied to the existing tokens. Pure greys leave file icons and thumbnails as the only colour; the blue stays to buttons, rings, edges and glows.
+- **Evidence:** The contrast tests in `crates/rustphin-view/src/colors.rs` (white on `#305CDE` 5.7:1; `#829DEB` 4.1:1 or more on every surface); the tests that every base colour is a pure grey and the default button is `#305CDE`; W-264 in docs/history/validation.md.
+- **Consequences:** `Colors::charcoal` is now `Colors::obsidian`. The mockups in `docs/mockup/` keep their older colours; DESIGN.md holds.
+- **Alternatives:** Keep D-038's tinted charcoal; use the palette's steps only (no in-between greys), which would give the window, the menus and the panels the same grey.
+- **Reopen criteria:** The maintainer wants another base or accent; a light theme is added.
+- **Confirmed by / date:** The maintainer, 2026-12-14 ("Obsidian Base Colors and Minimal Royal Blue accents/brand colors", with the two references)
+- **Supersedes / superseded by:** supersedes D-038's colour values (not its rules of use)
