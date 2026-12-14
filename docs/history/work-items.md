@@ -306,6 +306,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 
 ## Done (recent)
 - [x] W-247 — `cargo-deny` refused serde 1.0.229, which was yanked. Moved serde, serde_core and serde_derive to 1.0.230 in both lock files (2026-12-13).
+- [x] W-265 — Release v0.2.1: version 0.2.1 in Cargo.toml, both lock files and the PKGBUILD; release notes `docs/releases/v0.2.1.md`; README and status updated; pushed with tag `v0.2.1` and installed (2026-12-14).
 - [x] W-264 — Obsidian greys and Figma's royal blue (D-054): every surface, text and selection colour a pure grey from the Shades of Obsidian palette, the accent `#305CDE` (`#214DCF` hover, `#829DEB` rings and bars); DESIGN.md tokens, `colors.rs` (`Colors::obsidian`), README badges and requirement text updated. W-263 build installed (2026-12-14).
 - [x] W-263 — Forms (UI_REDESIGN_PLAN stage 5): `widgets::segment` and `widgets::segments` give Settings, batch rename and Compress to… one 8 px contour with hairline seams and an inset marker; `properties_window::section_title` leaves out a heading that repeats its only fact. W-262 build installed (2026-12-14).
 - [x] W-262 — Palette and quick preview (UI_REDESIGN_PLAN stage 4): `palette::trail` drops the repeated "Action" from the visible trail ("Navigation · active pane") while the accessible description keeps it; every result reserves its 2 px edge; `palette::no_results` names the scope and the query and points to Ctrl+F; the quick preview stacks the name over its facts. W-261 build installed (2026-12-14).

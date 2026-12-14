@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-14 — W-265 release v0.2.1
+
+- The maintainer asked to push and to make this version 0.2.1.
+- Version bumped in `Cargo.toml`; `Cargo.lock` and `fuzz/Cargo.lock` changed only in the workspace crates' version lines. PKGBUILD `pkgver` 0.2.1.
+- `rust-tc doctor`: exit 0. `rust-tc build`: passed. The release binary embeds `rustphin-0.2.1` (the version string About shows comes from `CARGO_PKG_VERSION`).
+- Not verified: the About page on screen; the Settings window did not open in the isolated session's screenshot.
+
 ### 2026-12-14 — W-264 obsidian colours
 
 - The maintainer asked for the colours of before: Obsidian base colours and minimal royal-blue accents, with two references. Checked first: neither the redesign plan (`80122ad`) nor W-259 to W-263 changed a colour; the release used D-038's slightly cool charcoal and `#4169E1`.
