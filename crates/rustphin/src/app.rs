@@ -3337,7 +3337,12 @@ mod tests {
                 .map(str::to_owned)
         };
         assert_eq!(highlighted(&rt).as_deref(), Some("Open"));
-        for (pressed, then) in [(Key::Down, "Cut"), (Key::Down, "Copy"), (Key::Up, "Cut")] {
+        for (pressed, then) in [
+            (Key::Down, "Add to Places"),
+            (Key::Down, "Cut"),
+            (Key::Down, "Copy"),
+            (Key::Up, "Cut"),
+        ] {
             rt.key(KeyEvent {
                 key: pressed,
                 mods: Mods::default(),
@@ -5104,6 +5109,26 @@ mod tests {
     }
 
     #[test]
+    fn add_to_places_on_a_folder_s_menu_adds_that_folder() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.state.places = crate::places::PlacesSide::over(
+            dir.path().join("user-places.xbel"),
+            dir.path().join("place-groups.toml"),
+        );
+        let at = entry_at(&mut rt, "Pictures");
+        right_click(&mut rt, at);
+        click_menu_row(&mut rt, "Add to Places");
+        until(&mut rt, |s| {
+            let panel = &s.places.panel;
+            panel.rows().iter().any(|row| {
+                matches!(row, rustphin_view::places_panel::Row::Place(_))
+                    && panel.view(row).is_some_and(|view| view.title == "Pictures")
+            })
+        });
+    }
+
+    #[test]
     fn paste_on_one_folder_moves_the_cut_folders_into_it() {
         let (dir, mut rt) = window();
         fs::create_dir(dir.path().join("Archive")).unwrap();
@@ -5387,7 +5412,10 @@ mod tests {
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));
         let at = entry_at(&mut rt, "Documents");
         right_click(&mut rt, at);
-        assert_eq!(menu_labels(&rt)[..4], ["Open", "Here", "Actions", ""]);
+        assert_eq!(
+            menu_labels(&rt)[..5],
+            ["Open", "Add to Places", "Here", "Actions", ""]
+        );
         rt.update(|s, _| s.menu.as_mut().unwrap().open_submenu("Actions"));
         rt.settle_all();
         rt.frame(1.0 / 60.0);

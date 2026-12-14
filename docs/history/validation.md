@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-13 — W-251 Add to Places in a folder's menu
+
+- New `MenuCommand::AddToPlaces` (Lucide bookmark-plus) on one selected folder outside a trash; `menu::run` adds the selected path through `PlacesPanel::add_folder`, as Ctrl+Shift+D does for the folder shown.
+- Test `add_to_places_on_a_folder_s_menu_adds_that_folder`, over a places file in a temporary folder: right-click Pictures, Add to Places, and a place titled Pictures appears. Mutation: adding the folder shown instead made it time out. Restored. Two menu tests now expect the new row after Open.
+- New scenario I2b in `docs/testing.md`.
+- `rust-tc doctor` passed (1515 tests).
+
 ### 2026-12-13 — W-250 New entry scrolls into view
 
 - Cause: `Pane::arrive` opened the name field of the made entry but never scrolled. The list draws only the rows in view, so the field did not exist until the user scrolled to it.

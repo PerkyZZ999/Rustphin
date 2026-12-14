@@ -99,6 +99,9 @@ pub enum MenuCommand {
     /// Paste the clipboard into the one selected folder (Dolphin's "Paste
     /// Into Folder").
     PasteInto,
+    /// Add the one selected folder to the places (Dolphin's "Add to
+    /// Places").
+    AddToPlaces,
     /// Put the path (or remote address) of the first selected entry on the
     /// clipboard as text, as Dolphin's copy-location action.
     CopyLocation,
@@ -254,6 +257,7 @@ impl MenuCommand {
             | Self::OpenTrash(_)
             | Self::NewFromTemplate { .. }
             | Self::PasteInto
+            | Self::AddToPlaces
             | Self::FolderProperties => return None,
         })
     }
@@ -290,6 +294,7 @@ impl MenuCommand {
             Self::Cut => I::Scissors,
             Self::Copy => I::Copy,
             Self::Paste | Self::PasteInto => I::ClipboardPaste,
+            Self::AddToPlaces => I::BookmarkPlus,
             Self::CopyLocation => I::Link,
             Self::Duplicate => I::CopyPlus,
             Self::Rename => I::Pencil,
@@ -616,6 +621,10 @@ fn selection_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
     let mut entries = vec![item("Open", MenuCommand::Open, one)];
     if one && !facts.single_container {
         entries.push(open_with(facts));
+    }
+    // A trash's folders are no places to go back to.
+    if one && facts.single_container && !facts.in_trash {
+        entries.push(item("Add to Places", MenuCommand::AddToPlaces, true));
     }
     // Neither runs on trashed files, nor as the user on what may be root's.
     if !facts.in_trash && !facts.as_administrator {

@@ -254,6 +254,7 @@ and handler changes below are confined to this isolated home.
 |---|---|---|
 | I1 | Launch with `<fixture>/Alpha file://<fixture>/Beta%20Space` | Two tabs, Alpha and Beta Space, in that order; Alpha lists the fixture |
 | I2 | Right-click `note space.txt` | The note is selected; the menu lists Open, Open with ›, then Cut, Copy, Paste, Copy location, Duplicate here, then Rename, Move to trash, Delete…, then Compress ›, then Properties (`menu::context_menu`), every row in view without scrolling (W-193; also near the window's bottom, and in a 480 × 360 window the menu scrolls with its edge faded); Paste is disabled without a clipboard payload. On one selected folder the row is "Paste into folder" and pastes into that folder (W-249) |
+| I2b | Right-click a generated folder; click Add to Places | The menu has Add to Places after Open, only for one folder; the folder appears in the places panel under its name (W-251) |
 | I3 | From I2, Down, Down, Right; Down, Enter (the Qt menu opens with nothing highlighted) | Open with lists Fixture Editor first and Fixture Viewer second; Viewer receives the exact note path including the space; the menu closes |
 | I4 | With the note selected, Enter | The default Fixture Editor receives that same path without a run confirmation |
 | I5 | Alt+Enter on the note | Properties shows its name, Plain text document, 29 B, timestamps, symbolic mode and 0644; Apply is disabled |

@@ -306,6 +306,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 
 ## Done (recent)
 - [x] W-247 — `cargo-deny` refused serde 1.0.229, which was yanked. Moved serde, serde_core and serde_derive to 1.0.230 in both lock files (2026-12-13).
+- [x] W-251 — The menu of a folder had no Add to Places. One selected folder now offers it after Open, as Dolphin does, and it adds that folder, not the folder shown (2026-12-13).
 - [x] W-250 — A new folder or file sorted far from the rows shown: its name field opened off screen and took no typing. The list now scrolls to it when its name field opens (2026-12-13).
 - [x] W-249 — The menu of one folder offered Paste, which pasted into the folder shown. Folders cut from that folder came back with "is already in that folder". On one selected folder the row is now "Paste into folder" and pastes into it, as in Dolphin; other selections keep Paste into the folder shown (2026-12-13).
 - [x] W-248 — The Columns view test looked once for the parent folder's column, which a worker reads; under a full test run it could be empty. The test now waits for the column with `until` (2026-12-13).
