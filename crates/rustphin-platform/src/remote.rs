@@ -30,7 +30,7 @@ pub const MOUNT_TIMEOUT: Duration = Duration::from_secs(120);
 /// Network bookmark schemes the places panel shows and opens through
 /// kio-fuse. Other non-file bookmarks (`remote:/`, `recentlyused:/`, search
 /// folders) are KDE views Rustphin does not offer.
-const NETWORK_SCHEMES: &[&str] = &[
+pub const NETWORK_SCHEMES: &[&str] = &[
     "sftp", "fish", "smb", "ftp", "ftps", "webdav", "webdavs", "nfs",
 ];
 
@@ -121,6 +121,11 @@ impl RemoteAddress {
     /// Whether a bookmark with this address belongs in the places panel.
     pub fn is_network_folder(&self) -> bool {
         NETWORK_SCHEMES.contains(&self.scheme())
+    }
+
+    /// Whether the address carries a password (`sftp://me:secret@host/`).
+    pub fn has_password(&self) -> bool {
+        self.shown() != self.text
     }
 
     /// The address with any password removed.
@@ -484,6 +489,9 @@ mod tests {
         assert!(!format!("{typed:?}").contains("hunter2"));
         assert_eq!(address("smb://:secret@nas/").to_string(), "smb://@nas/");
         assert_eq!(address("tar:/a:b@c").to_string(), "tar:/a:b@c");
+        assert!(typed.has_password());
+        assert!(!address("sftp://me@host:22/srv").has_password());
+        assert!(!address("tar:/a:b@c").has_password());
     }
 
     #[test]

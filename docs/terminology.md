@@ -15,6 +15,7 @@ python3 ~/.agents/skills/documentation/agent-ste/scripts/agent_ste_lint.py --glo
 | view mode | layout | Details, Icons or Compact. |
 | tab | - | A pane, or a split view of 2 panes, in the tab strip. |
 | place | bookmark (except for KDE's `user-places.xbel` format) | A location in the places panel: a folder, a remote address or a device. |
+| network folder | remote location | A place with the address of a folder on another computer (`sftp://`, `smb://` and others). It is listed under Remote and opens through kio-fuse. |
 | place group | category | A named, foldable set of places. Rustphin saves it in its own file (D-008). |
 | places panel | sidebar | The panel on the left side of the window. |
 | quick preview | popup, overlay | The card that Space opens over the window. |

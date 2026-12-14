@@ -50,6 +50,8 @@ pub enum PlaceCommand {
     NewGroup,
     /// Add the folder the active pane shows.
     AddShownFolder,
+    /// Open Add network folder… (W-254).
+    AddNetworkFolder,
     /// Show or hide the hidden places.
     ToggleHiddenPlaces,
     /// Mount the drive, without opening it.
@@ -104,6 +106,7 @@ impl PlaceCommand {
             | Self::DriveProperties
             | Self::Properties
             | Self::EmptyTrash
+            | Self::AddNetworkFolder
             | Self::ChangeIcon => {
                 return None;
             }
@@ -133,6 +136,7 @@ impl Command for PlaceCommand {
             Self::Expand => IconName::ChevronsUpDown,
             Self::DeleteGroup => IconName::CircleX,
             Self::AddShownFolder => IconName::BookmarkPlus,
+            Self::AddNetworkFolder => IconName::Server,
             Self::Mount => IconName::HardDrive,
             // Lucide has no eject glyph; DESIGN.md names this one for it.
             Self::Unmount => IconName::ArrowUpFromLine,
@@ -191,6 +195,8 @@ pub enum Target<'a> {
         /// It has a UUID to keep a chosen icon under.
         can_change_icon: bool,
     },
+    /// The Remote heading (W-254).
+    Remote,
     /// The panel's empty space or its title.
     Panel {
         /// The active pane shows a local folder that could be added.
@@ -207,6 +213,9 @@ fn item(label: &str, command: PlaceCommand, enabled: bool) -> MenuEntry<PlaceCom
         enabled,
     }
 }
+
+/// The words of the row and menu entry that open Add network folder….
+pub const ADD_NETWORK_FOLDER: &str = "Add network folder\u{2026}";
 
 /// The label of the row that opens the icon picker.
 pub const CHANGE_ICON: &str = "Change icon\u{2026}";
@@ -338,6 +347,11 @@ pub fn place_menu(target: Target<'_>) -> Vec<MenuEntry<PlaceCommand>> {
             entries.push(item("Properties", PlaceCommand::DriveProperties, true));
             entries
         }
+        Target::Remote => vec![item(
+            ADD_NETWORK_FOLDER,
+            PlaceCommand::AddNetworkFolder,
+            true,
+        )],
         Target::Panel {
             can_add_shown,
             showing_hidden,
@@ -345,6 +359,7 @@ pub fn place_menu(target: Target<'_>) -> Vec<MenuEntry<PlaceCommand>> {
             item("New group", PlaceCommand::NewGroup, true),
             item("Add separator", PlaceCommand::AddSeparator, true),
             item("Add to places", PlaceCommand::AddShownFolder, can_add_shown),
+            item(ADD_NETWORK_FOLDER, PlaceCommand::AddNetworkFolder, true),
             MenuEntry::Separator,
             item(
                 if showing_hidden {
@@ -483,11 +498,16 @@ mod tests {
                 "New group",
                 "Add separator",
                 "Add to places",
+                "Add network folder\u{2026}",
                 "",
                 "Hide hidden places"
             ]
         );
         assert!(entries.contains(&item("Add to places", PlaceCommand::AddShownFolder, false)));
+        assert_eq!(
+            labels(&place_menu(Target::Remote)),
+            ["Add network folder\u{2026}"]
+        );
     }
 
     #[test]

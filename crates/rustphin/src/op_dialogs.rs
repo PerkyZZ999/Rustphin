@@ -10,7 +10,7 @@ use rune::{
 };
 use rustphin_core::CaseChange;
 use rustphin_view::{
-    dialogs::{BatchRename, Compress, FORMATS, LEVELS, Mode},
+    dialogs::{BatchRename, Compress, FORMATS, LEVELS, Mode, NetworkFolder},
     metrics::{size, space},
     questions::Style,
     selection_actions::{Dialog, ExtractTo},
@@ -33,6 +33,10 @@ pub enum Field {
     Step,
     /// Compress to…'s archive name.
     Name,
+    /// Add network folder…'s address.
+    Address,
+    /// Its name.
+    PlaceName,
 }
 
 impl Field {
@@ -45,6 +49,8 @@ impl Field {
             Field::Start => "batch/start",
             Field::Step => "batch/step",
             Field::Name => "compress/name",
+            Field::Address => "network/address",
+            Field::PlaceName => "network/name",
         }
     }
 }
@@ -55,6 +61,8 @@ pub enum Open {
     Batch(Box<BatchRename>, Box<[TextEdit; 5]>),
     /// Compress to…, with the name's editor.
     Compress(Box<Compress>, Box<TextEdit>),
+    /// Add network folder…, with the address's and the name's editors.
+    Network(Box<NetworkFolder>, Box<[TextEdit; 2]>),
 }
 
 /// The dialog open, and an editor lent while none is.
@@ -88,6 +96,11 @@ pub fn open(s: &mut Ui, dialog: Dialog, tx: &mut Tx) {
             tx.focus_when_shown(Field::Name.key(), false);
         }
         Dialog::ExtractTo(extract) => extract_to(extract, tx),
+        Dialog::NetworkFolder(state) => {
+            let fields = [TextEdit::new(&state.address), TextEdit::new(&state.name)];
+            s.dialogs.open = Some(Open::Network(Box::new(state), Box::new(fields)));
+            tx.focus_when_shown(Field::Address.key(), false);
+        }
     }
 }
 
@@ -118,7 +131,11 @@ fn editor(s: &mut Ui, field: Field) -> &mut TextEdit {
     let dialogs = &mut s.dialogs;
     match (&mut dialogs.open, field) {
         (Some(Open::Compress(_, name)), Field::Name) => name,
-        (Some(Open::Batch(_, fields)), field) if field != Field::Name => {
+        (Some(Open::Network(_, fields)), Field::Address) => &mut fields[0],
+        (Some(Open::Network(_, fields)), Field::PlaceName) => &mut fields[1],
+        (Some(Open::Batch(_, fields)), field)
+            if !matches!(field, Field::Name | Field::Address | Field::PlaceName) =>
+        {
             &mut fields[field as usize]
         }
         _ => &mut dialogs.spare,
@@ -130,13 +147,15 @@ fn changed(s: &mut Ui, field: Field) {
     let typed = editor(s, field).text.clone();
     match (&mut s.dialogs.open, field) {
         (Some(Open::Compress(state, _)), Field::Name) => state.name = typed,
+        (Some(Open::Network(state, _)), Field::Address) => state.address = typed,
+        (Some(Open::Network(state, _)), Field::PlaceName) => state.name = typed,
         (Some(Open::Batch(state, _)), field) => match field {
             Field::Find => state.find = typed,
             Field::Replace => state.replace = typed,
             Field::Pattern => state.pattern = typed,
             Field::Start => state.start = typed,
             Field::Step => state.step = typed,
-            Field::Name => {}
+            Field::Name | Field::Address | Field::PlaceName => {}
         },
         _ => {}
     }
@@ -145,10 +164,20 @@ fn changed(s: &mut Ui, field: Field) {
 /// Rename or Compress: the request goes to the engine and the dialog
 /// closes; nothing happens while the dialog says what is wrong.
 pub fn accept(s: &mut Ui) {
+    if let Some(Open::Network(state, _)) = &s.dialogs.open {
+        if let Some(edit) = state.edit() {
+            s.dialogs.open = None;
+            crate::places::apply(
+                s,
+                vec![rustphin_view::places_panel::Effect::EditPlaces(edit)],
+            );
+        }
+        return;
+    }
     let request = match &s.dialogs.open {
         Some(Open::Batch(state, _)) => state.request(),
         Some(Open::Compress(state, _)) => state.request(),
-        None => None,
+        Some(Open::Network(..)) | None => None,
     };
     if let Some(request) = request {
         hub::start(request, false);
@@ -345,6 +374,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
     match s.dialogs.open.as_ref()? {
         Open::Batch(state, fields) => Some(batch(s, state, fields, window)),
         Open::Compress(state, name) => Some(compress(s, state, name, window)),
+        Open::Network(state, fields) => Some(network(s, state, fields, window)),
     }
 }
 
@@ -657,6 +687,61 @@ fn compress(s: &Ui, state: &Compress, name: &TextEdit, window: [f32; 2]) -> El {
             title: &state.title(),
             description: "",
             action: ("Compress (Enter)", &icons::FILE_ARCHIVE, ready),
+            width,
+        },
+        body,
+    )
+}
+
+/// Add network folder… (W-254): the address and a name, kept under Remote.
+fn network(s: &Ui, state: &NetworkFolder, fields: &[TextEdit; 2], window: [f32; 2]) -> El {
+    let t = &s.theme;
+    let (note, ready) = state.note();
+    let label = |words: &str| {
+        el().w(size::PROPERTIES_ROW_LABEL / 1.5)
+            .child(text(words.to_owned()).font(t.body()).color(t.text_muted))
+    };
+    let line = |words: &str, field_key: Field, hint: &str, editing: &TextEdit| {
+        row()
+            .w_full()
+            .gap(space::MD)
+            .center_y()
+            .child(label(words))
+            .child(field(s, field_key, hint, editing))
+    };
+    let body = col()
+        .w_full()
+        .px(space::LG)
+        .gap(space::SM)
+        .child(line(
+            "Address",
+            Field::Address,
+            "sftp://user@server/folder",
+            &fields[0],
+        ))
+        .child(line(
+            "Name",
+            Field::PlaceName,
+            "Name in the places",
+            &fields[1],
+        ))
+        .child(
+            text(note.clone())
+                .font(t.body())
+                .color(if ready { t.text_muted } else { t.danger })
+                .wrap()
+                .role(if ready { "text" } else { "alert" })
+                .label(note),
+        );
+    let width = size::DIALOG.min(window[0] - 2.0 * space::LG);
+    frame(
+        s,
+        Frame {
+            key: "network",
+            glyph: &icons::SERVER,
+            title: "Add network folder",
+            description: "",
+            action: ("Add (Enter)", &icons::SERVER, ready),
             width,
         },
         body,

@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-13 — W-254 Add network folder…
+
+- Observed: `rust-tc doctor` passed (exit 0, "Rust-Toolchain: PASS").
+- New tests: `a_network_folder_is_kept_under_its_address` (platform: the bookmark's href is escaped and read back), `a_network_folder_needs_an_address_rustphin_opens` and `a_password_typed_in_the_address_is_said_to_be_left_out` (view), the extended `passwords_are_never_shown_or_logged` and `empty_space_makes_groups_adds_the_folder_shown_and_toggles_hidden_places`, and the headless window test `a_network_folder_added_from_the_empty_space_shows_under_remote` (menu, dialog, Enter, the place under Remote, the file without the password).
+- Mutations: `accept` that drops the places edit makes the window test time out; writing the typed address with its password makes it fail on `hunter2`. Both restored.
+- Probe: kio-fuse on the maintainer's session refuses `network:/` ("Input/output error") and `mtp:`, and mounts `smb://` as an empty folder. So Rustphin offers no Network browsing view; Dolphin's "Add Network Folder" equivalent is this dialog.
+- Not verified: the dialog in a kwin-mcp session (scenario W12 in `docs/testing.md`); opening a real server.
+
 ### 2026-12-13 — W-253 Clicks that wobble
 
 - Cause, found from the maintainer's report: `entry_handlers` handed the press to the desktop as a drag on the first `Phase::Move`. RUNE reports every move, however small, so a hand that moved 1 to 2 pt while clicking started a drag out. The open on release then never ran, and the desktop's drag could take the release.

@@ -306,6 +306,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 
 ## Done (recent)
 - [x] W-247 — `cargo-deny` refused serde 1.0.229, which was yanked. Moved serde, serde_core and serde_derive to 1.0.230 in both lock files (2026-12-13).
+- [x] W-254 — Add network folder… from the places panel's empty space and the Remote heading: an address (sftp, smb, ftp, webdav, nfs, fish) and a name, kept in KDE's places file under Remote without any password (2026-12-13).
 - [x] W-253 — A double-click did not open when the pointer moved a point or two during the second press: every move started a drag out, which swallowed the open. The drag now starts at the desktop's threshold (8 pt on Linux) (2026-12-13).
 - [x] W-252 — Checked the maintainer's report that a plugged-in removable device does not show: a UDisks2 volume added while Rustphin runs does show. The stand-in UDisks2 gained --plug-after to replay it (DV11). The device of the report was not identified (2026-12-13).
 - [x] W-251 — The menu of a folder had no Add to Places. One selected folder now offers it after Open, as Dolphin does, and it adds that folder, not the folder shown (2026-12-13).

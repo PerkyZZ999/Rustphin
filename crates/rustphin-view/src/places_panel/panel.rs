@@ -45,6 +45,14 @@ pub enum PlacesEdit {
         /// The group the new place goes into.
         group: Option<usize>,
     },
+    /// Add a bookmark for a network folder at `address`, called `title`
+    /// (W-254). The address is written without any password.
+    AddNetwork {
+        /// Where the folder is.
+        address: RemoteAddress,
+        /// The name shown.
+        title: String,
+    },
     /// Rename the place `id`.
     Rename {
         /// The place.
@@ -85,6 +93,12 @@ impl PlacesEdit {
         Ok(match self {
             Self::Add { folder, title, .. } => {
                 let (text, id) = places.with_added(title, folder, "folder", now)?;
+                (text, Some(id))
+            }
+            Self::AddNetwork { address, title } => {
+                // `Display` leaves a password out: it is asked for at mount.
+                let href = address.to_string();
+                let (text, id) = places.with_added_link(title, &href, "folder-network", now)?;
                 (text, Some(id))
             }
             Self::Rename { id, title } => (places.with_title(id, title)?, None),
@@ -174,6 +188,8 @@ pub enum Effect {
     ChangeIcon(IconPicker),
     /// Keep in Settings whether hidden places are shown.
     ShowHidden(bool),
+    /// Open Add network folder… (W-254).
+    AddNetworkFolder,
     /// Tell the user something (not an error).
     Say(String),
 }
@@ -722,7 +738,8 @@ impl PlacesPanel {
                     can_change_icon: drive_icon_key(device).is_some(),
                 })
             }
-            Some(Row::Devices | Row::Remote) => return None,
+            Some(Row::Remote) => place_menu::place_menu(Target::Remote),
+            Some(Row::Devices) => return None,
             None => place_menu::place_menu(Target::Panel {
                 can_add_shown: self.current.is_some(),
                 showing_hidden: self.choice.show_hidden,
@@ -808,6 +825,7 @@ impl PlacesPanel {
                 _ => Vec::new(),
             },
             PlaceCommand::NewGroup => self.new_group(None),
+            PlaceCommand::AddNetworkFolder => vec![Effect::AddNetworkFolder],
             PlaceCommand::AddShownFolder => match self.current.clone() {
                 Some(folder) => self.add_folder(folder, None),
                 None => Vec::new(),

@@ -461,6 +461,11 @@ pub fn apply(ui: &mut Ui, effects: Vec<Effect>) {
                 apply(ui, effects);
             }
             Effect::ChangeIcon(picker) => crate::place_icon_view::open(ui, picker),
+            Effect::AddNetworkFolder => {
+                ui.dialogs.asked = Some(rustphin_view::selection_actions::Dialog::NetworkFolder(
+                    rustphin_view::dialogs::NetworkFolder::default(),
+                ));
+            }
             Effect::DriveProperties(device) => crate::drive_view::open(ui, device),
             Effect::Properties(path) => crate::properties::open(ui, path),
             Effect::EmptyTrash => {
@@ -1857,6 +1862,45 @@ places = ["2/0"]
         press_key(&mut rt, rune::Key::Enter);
         let chosen = glyph_of(&rt, "Music");
         until(&mut other, |other| glyph_of(other, "Music") == chosen);
+    }
+
+    #[test]
+    fn a_network_folder_added_from_the_empty_space_shows_under_remote() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Projects").is_some());
+        // Below the last place: the panel's empty space.
+        let at = centre(&mut rt, "Projects");
+        let at = (at.0, at.1 + 120.0);
+        rt.pointer_move(at.0, at.1);
+        rt.secondary_down(at.0, at.1);
+        rt.secondary_up(at.0, at.1);
+        rt.frame(1.0 / 60.0);
+        choose(&mut rt, "Add network folder");
+        rt.update(|s, tx| {
+            app::poll(s, 0.0, tx);
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.dialogs.open.is_some(), "the dialog opens");
+        rt.paste("sftp://me:hunter2@host/srv");
+        // The name field, by a click.
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(crate::op_dialogs::Field::PlaceName.key()))
+            .unwrap()
+            .rect;
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        rt.frame(1.0 / 60.0);
+        rt.paste("Lab");
+        rt.frame(1.0 / 60.0);
+        press_key(&mut rt, rune::Key::Enter);
+        until(&mut rt, |rt| place(rt, "Lab").is_some());
+        assert!(rt.state.dialogs.open.is_none());
+        let file = std::fs::read_to_string(dir.path().join("user-places.xbel")).unwrap();
+        assert!(file.contains(r#"href="sftp://me@host/srv""#), "{file}");
+        assert!(!file.contains("hunter2"));
     }
 
     #[test]

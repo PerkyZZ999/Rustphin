@@ -1,6 +1,6 @@
-//! The state of the Compress to… and batch rename dialogs (W-111d, S9,
-//! W-114f), free of any toolkit: what is typed and chosen, what the
-//! dialog says about it, and the request it makes.
+//! The state of the Compress to…, batch rename and Add network folder…
+//! dialogs (W-111d, S9, W-114f, W-254), free of any toolkit: what is typed
+//! and chosen, what the dialog says about it, and the request it makes.
 
 use std::{collections::HashSet, ffi::OsString, path::PathBuf};
 
@@ -11,7 +11,9 @@ use rustphin_core::{
     ops::Request,
 };
 
-use crate::operations::folder_name;
+use rustphin_platform::remote::{NETWORK_SCHEMES, RemoteAddress};
+
+use crate::{operations::folder_name, places_panel::PlacesEdit};
 
 /// The formats offered, in the menu's order: ZIP first (D-032).
 pub const FORMATS: [(Format, &str); 5] = [
@@ -340,9 +342,114 @@ impl BatchRename {
     }
 }
 
+/// Add network folder… (W-254): a name and an address, kept as a bookmark
+/// in KDE's places file, under Remote, as Dolphin's network folders are.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NetworkFolder {
+    /// The name typed; the address stands in when it is empty.
+    pub name: String,
+    /// The address typed: `sftp://user@server/folder`.
+    pub address: String,
+}
+
+impl NetworkFolder {
+    /// The address typed, when it is one Rustphin opens.
+    fn parsed(&self) -> Result<RemoteAddress, String> {
+        if self.address.trim().is_empty() {
+            return Err("Type the address, such as sftp://user@server/folder.".to_owned());
+        }
+        RemoteAddress::parse(&self.address)
+            .filter(RemoteAddress::is_network_folder)
+            .ok_or_else(|| {
+                format!(
+                    "Type an address that starts with {}:// and the server's name.",
+                    NETWORK_SCHEMES.join("://, ")
+                )
+            })
+    }
+
+    /// The name shown in the places: the one typed, else the address.
+    fn title(&self, address: &RemoteAddress) -> String {
+        match self.name.trim() {
+            "" => address.to_string(),
+            name => name.to_owned(),
+        }
+    }
+
+    /// What adding would do, or what is wrong; and whether it can.
+    pub fn note(&self) -> (String, bool) {
+        match self.parsed() {
+            Ok(address) => {
+                let mut note = format!(
+                    "Adds \u{201c}{}\u{201d} under Remote. It opens {address}.",
+                    self.title(&address)
+                );
+                if address.has_password() {
+                    note.push_str(
+                        " The password is not kept: it is asked for when the folder opens.",
+                    );
+                }
+                (note, true)
+            }
+            Err(problem) => (problem, false),
+        }
+    }
+
+    /// The change to the places file, when the address can be added.
+    pub fn edit(&self) -> Option<PlacesEdit> {
+        let address = self.parsed().ok()?;
+        Some(PlacesEdit::AddNetwork {
+            title: self.title(&address),
+            address,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_network_folder_needs_an_address_rustphin_opens() {
+        let typed = |name: &str, address: &str| NetworkFolder {
+            name: name.into(),
+            address: address.into(),
+        };
+        assert!(!typed("Server", "").note().1);
+        assert_eq!(typed("Server", "").edit(), None);
+        assert!(!typed("Server", "/home/me").note().1);
+        assert!(!typed("Server", "http://host/").note().1);
+        let (note, ready) = typed("Server", " sftp://me@host/srv ").note();
+        assert!(ready, "{note}");
+        assert_eq!(
+            typed("Server", "sftp://me@host/srv").edit(),
+            RemoteAddress::parse("sftp://me@host/srv").map(|address| PlacesEdit::AddNetwork {
+                address,
+                title: "Server".into(),
+            })
+        );
+        // No name: the address names it.
+        assert!(matches!(
+            typed("  ", "smb://nas/share").edit(),
+            Some(PlacesEdit::AddNetwork { title, .. }) if title == "smb://nas/share"
+        ));
+    }
+
+    #[test]
+    fn a_password_typed_in_the_address_is_said_to_be_left_out() {
+        let folder = NetworkFolder {
+            name: String::new(),
+            address: "sftp://me:hunter2@host/".into(),
+        };
+        let (note, ready) = folder.note();
+        assert!(ready);
+        assert!(note.contains("password is not kept"), "{note}");
+        assert!(!note.contains("hunter2"), "{note}");
+        let Some(PlacesEdit::AddNetwork { title, .. }) = folder.edit() else {
+            panic!("an edit")
+        };
+        assert!(!title.contains("hunter2"));
+    }
 
     #[test]
     fn the_name_gets_the_formats_ending_and_a_taken_one_is_refused() {

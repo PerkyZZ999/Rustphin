@@ -127,6 +127,8 @@ pub enum Dialog {
     BatchRename(BatchRename),
     /// Extract to…: the desktop's folder dialog.
     ExtractTo(ExtractTo),
+    /// Add network folder… (W-254), from the places panel.
+    NetworkFolder(crate::dialogs::NetworkFolder),
 }
 
 /// Extract to…, waiting for the folder to be chosen.

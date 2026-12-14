@@ -257,6 +257,18 @@ impl Places {
         icon: &str,
         now: u64,
     ) -> Result<(String, String), PlacesError> {
+        self.with_added_link(title, &file_uri(path), icon, now)
+    }
+
+    /// The file with a bookmark to the address `href` (a network folder's
+    /// `sftp://…`), as [`Self::with_added`] adds a folder's.
+    pub fn with_added_link(
+        &self,
+        title: &str,
+        href: &str,
+        icon: &str,
+        now: u64,
+    ) -> Result<(String, String), PlacesError> {
         let id = (0..)
             .map(|n| format!("{now}/{n}"))
             .find(|id| self.places().all(|place| place.id != *id))
@@ -275,7 +287,7 @@ impl Places {
                 "  </info>\n",
                 " </bookmark>\n",
             ),
-            href = escape(&file_uri(path)),
+            href = escape(href),
             title = escape(title),
             icon = escape(icon),
             id = escape(&id),
@@ -555,6 +567,21 @@ mod tests {
         assert_eq!(new.icon.as_deref(), Some("folder"));
         // The devices still come after the bookmarks.
         assert!(text.find("500/0").unwrap() < text.find("<separator>").unwrap());
+    }
+
+    #[test]
+    fn a_network_folder_is_kept_under_its_address() {
+        let (text, id) = parsed(FIXTURE)
+            .with_added_link("Server", "sftp://me@host/srv?a&b", "folder-network", 7)
+            .unwrap();
+        let (removed, added) = changed_lines(FIXTURE, &text);
+        assert!(removed.is_empty(), "{removed:?}");
+        assert_eq!(added[0], r#"<bookmark href="sftp://me@host/srv?a&amp;b">"#);
+        let reread = parsed(&text);
+        let new = reread.places().find(|place| place.id == id).unwrap();
+        assert_eq!(new.href, "sftp://me@host/srv?a&b");
+        assert_eq!(new.path, None);
+        assert_eq!(new.icon.as_deref(), Some("folder-network"));
     }
 
     #[test]
