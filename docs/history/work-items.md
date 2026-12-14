@@ -306,6 +306,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 
 ## Done (recent)
 - [x] W-247 — `cargo-deny` refused serde 1.0.229, which was yanked. Moved serde, serde_core and serde_derive to 1.0.230 in both lock files (2026-12-13).
+- [x] W-249 — The menu of one folder offered Paste, which pasted into the folder shown. Folders cut from that folder came back with "is already in that folder". On one selected folder the row is now "Paste into folder" and pastes into it, as in Dolphin; other selections keep Paste into the folder shown (2026-12-13).
 - [x] W-248 — The Columns view test looked once for the parent folder's column, which a worker reads; under a full test run it could be empty. The test now waits for the column with `until` (2026-12-13).
 - [x] W-246 — Formal verification with Anneal 0.2.0-alpha.17 (alpha, optional): `verify/` holds one unit that compiles `rustphin-core/src/mode.rs` in place and proves `combine_mode` (permission bits from the edit, special bits from the disk, nothing else). `rust-tc verify` runs the units and refuses other Anneal versions; `rust-tc doctor` does not run it. No hosted CI job: it needs the maintainer's approval (2026-12-10).
 - [x] W-245 — Columns view on Ctrl+4 (Miller columns): up to two read-only columns of the folders above, the pane's folder with names only, and the focused folder's entries, each side column read off the UI thread. Left goes up with the folder selected; Right enters. MC1 passed on isolated KWin (2026-12-09).

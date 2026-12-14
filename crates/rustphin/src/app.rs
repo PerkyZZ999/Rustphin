@@ -5104,6 +5104,38 @@ mod tests {
     }
 
     #[test]
+    fn paste_on_one_folder_moves_the_cut_folders_into_it() {
+        let (dir, mut rt) = window();
+        fs::create_dir(dir.path().join("Archive")).unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("4 items"));
+        select_named(&mut rt, "Documents");
+        rt.update(|s, _| {
+            let id = s.pane().id_of("Pictures").unwrap();
+            let ctrl = Mods {
+                ctrl: true,
+                ..Mods::default()
+            };
+            s.pane_mut().press(id, ctrl);
+        });
+        key(&mut rt, Key::Command('x'), ctrl());
+        until(&mut rt, |s| s.notice().is_some());
+        // The menu of another folder in the same view pastes into it, not
+        // into the folder shown, where the cut folders already are.
+        let at = entry_at(&mut rt, "Archive");
+        right_click(&mut rt, at);
+        assert_eq!(
+            rt.state.menu.as_ref().unwrap().enabled("Paste into folder"),
+            Some(true)
+        );
+        click_menu_row(&mut rt, "Paste into folder");
+        let archive = dir.path().join("Archive");
+        until(&mut rt, |_| {
+            archive.join("Documents").is_dir() && archive.join("Pictures").is_dir()
+        });
+        assert!(!dir.path().join("Documents").exists());
+    }
+
+    #[test]
     fn the_chooser_opens_the_file_with_the_application_chosen_and_keeps_it() {
         use rustphin_view::{app_chooser::AppChooser, menu::AppChoice};
         let (dir, mut rt) = window();

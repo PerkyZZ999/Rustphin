@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-13 — W-249 Paste into folder
+
+- Cause, from the maintainer's report and the code: `selection_menu` offered `MenuCommand::Paste`, which runs `pane_ops::paste` into the pane's location. The cut folders were already there, so `plan_transfer` refused the move with `AlreadyThere`.
+- New `MenuCommand::PasteInto` on one selected folder; `menu::run` pastes into the selected path.
+- Tests: `paste_on_one_folder_moves_the_cut_folders_into_it` (headless window: cut Documents and Pictures, right-click Archive, Paste into folder; both arrive inside Archive) and `one_folder_pastes_into_itself_and_other_selections_into_the_folder_shown`. Mutation: the row pasting into the shown folder made the window test time out after 20 s. Restored.
+- `rust-tc doctor` passed (1513 tests).
+- Not replayed in kwin-mcp yet; see the batch replay entry of this date.
+
 ### 2026-12-13 — W-247 serde 1.0.230
 
 - `cargo-deny` failed `advisories` on yanked serde, serde_core and serde_derive 1.0.229, in `Cargo.lock` and in `fuzz/Cargo.lock`. `cargo update -p serde -p serde_core -p serde_derive` moved each to 1.0.230 in both. No other package changed.

@@ -96,6 +96,9 @@ pub enum MenuCommand {
     Cut,
     /// Paste the clipboard into the folder being shown.
     Paste,
+    /// Paste the clipboard into the one selected folder (Dolphin's "Paste
+    /// Into Folder").
+    PasteInto,
     /// Put the path (or remote address) of the first selected entry on the
     /// clipboard as text, as Dolphin's copy-location action.
     CopyLocation,
@@ -250,6 +253,7 @@ impl MenuCommand {
             | Self::ChooseApplication
             | Self::OpenTrash(_)
             | Self::NewFromTemplate { .. }
+            | Self::PasteInto
             | Self::FolderProperties => return None,
         })
     }
@@ -285,7 +289,7 @@ impl MenuCommand {
             Self::ContextMenuSettings => I::Settings,
             Self::Cut => I::Scissors,
             Self::Copy => I::Copy,
-            Self::Paste => I::ClipboardPaste,
+            Self::Paste | Self::PasteInto => I::ClipboardPaste,
             Self::CopyLocation => I::Link,
             Self::Duplicate => I::CopyPlus,
             Self::Rename => I::Pencil,
@@ -634,11 +638,14 @@ fn selection_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
     entries.push(MenuEntry::Separator);
     entries.push(item("Cut", MenuCommand::Cut, !facts.in_trash));
     entries.push(item("Copy", MenuCommand::Copy, true));
-    entries.push(item(
-        "Paste",
-        MenuCommand::Paste,
-        facts.can_paste && !facts.in_trash,
-    ));
+    // On one folder, Paste goes into it, as in Dolphin: the cut entries
+    // often come from the folder shown, where a move would do nothing.
+    let (label, paste) = if one && facts.single_container {
+        ("Paste into folder", MenuCommand::PasteInto)
+    } else {
+        ("Paste", MenuCommand::Paste)
+    };
+    entries.push(item(label, paste, facts.can_paste && !facts.in_trash));
     entries.push(item("Copy location", MenuCommand::CopyLocation, true));
     entries.push(item(
         "Duplicate here",
@@ -1516,6 +1523,35 @@ pub(crate) mod tests {
         assert!(entries.iter().all(
             |entry| !matches!(entry, MenuEntry::Submenu { label, .. } if label == "Open with")
         ));
+    }
+
+    #[test]
+    fn one_folder_pastes_into_itself_and_other_selections_into_the_folder_shown() {
+        let command = |facts: &MenuFacts| {
+            context_menu(facts)
+                .into_iter()
+                .find_map(|entry| match entry {
+                    MenuEntry::Item { label, command, .. } if label.starts_with("Paste") => {
+                        Some((label, command))
+                    }
+                    _ => None,
+                })
+        };
+        assert_eq!(
+            command(&facts(|facts| facts.single_container = true)),
+            Some(("Paste into folder".to_owned(), MenuCommand::PasteInto))
+        );
+        assert_eq!(
+            command(&facts(|_| {})),
+            Some(("Paste".to_owned(), MenuCommand::Paste))
+        );
+        assert_eq!(
+            command(&facts(|facts| {
+                facts.single_container = true;
+                facts.count = 2;
+            })),
+            Some(("Paste".to_owned(), MenuCommand::Paste))
+        );
     }
 
     #[test]

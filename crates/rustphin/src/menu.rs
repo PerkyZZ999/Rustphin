@@ -427,6 +427,12 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                         }
                         true
                     }
+                    MenuCommand::PasteInto => {
+                        if let [folder] = crate::pane_ops::selected_paths(s).as_slice() {
+                            crate::hub::paste(folder.clone(), s.admin());
+                        }
+                        true
+                    }
                     MenuCommand::NewFromTemplate { index, .. } => {
                         crate::pane_ops::create_from_template(s, index);
                         true
