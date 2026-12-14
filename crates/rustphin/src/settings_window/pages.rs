@@ -737,7 +737,13 @@ pub fn about(s: &SettingsUi) -> El {
                 .w_full()
                 .gap(space::LG)
                 .center_y()
-                .child(icon(&icons::FOLDER_OPEN, size::ABOUT_LOGO).color(t.accent))
+                .child(match &s.icons {
+                    Some(icons) => el()
+                        .key("settings/about/logo")
+                        .size(size::ABOUT_LOGO, size::ABOUT_LOGO)
+                        .pixels(icons.mark(size::ABOUT_LOGO, s.scale.get()).pixels()),
+                    None => icon(&icons::FOLDER_OPEN, size::ABOUT_LOGO).color(t.accent),
+                })
                 .child(
                     col()
                         .grow(1.0)

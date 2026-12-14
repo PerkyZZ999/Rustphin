@@ -1255,7 +1255,7 @@ mod tests {
     }
 
     /// W-217: the title bar starts with Rustphin's own icon, drawn from
-    /// `assets/rustphin-small.svg`, not an interface glyph.
+    /// `assets/rustphin.svg`, not an interface glyph.
     #[test]
     fn the_title_bar_shows_rustphin_s_own_icon() {
         let (_dir, mut rt) = window();

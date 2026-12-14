@@ -1,8 +1,9 @@
 <div align="center">
 
-<img src="assets/rustphin.svg" alt="Rustphin logo: a charcoal folder held by two red crab claws" width="120">
-
-# Rustphin
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-dark.svg">
+  <img src="assets/brand/lockup-light.svg" alt="Rustphin: a royal-blue origami crab beside the name" width="420">
+</picture>
 
 **A fast, keyboard-friendly file manager for KDE Plasma on Wayland, written in Rust.**
 
