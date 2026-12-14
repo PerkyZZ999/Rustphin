@@ -51,6 +51,7 @@ Other open work:
 - W-205: the first commit of a 500,000-entry folder takes 20 to 37 ms on the UI thread. R-101 sets 16 ms. The GUI benchmark that measures it is deferred (the maintainer's request).
 - W-210: move drag and drop to RUNE. It waits on anomalyco/rune#3458, which gives RUNE's drop target Move and Ask.
 - Agent-STE: requirements.md, architecture.md, testing.md and DESIGN.md still have linter errors (W-238). Rewrite each one when a work item changes it.
+- W-246: optional Anneal proofs in `verify/` (`rust-tc verify`). One unit is proved: `combine_mode`. A hosted CI job for it waits on the maintainer's approval, because the project has no hosted CI. `verify/README.md` lists the next candidates.
 - W-179: the Arch package. Installation and the AUR are the maintainer's steps.
 - W-076, W-078: the remaining acceptance checks. [requirements.md](requirements.md) lists each open criterion and who can close it.
 

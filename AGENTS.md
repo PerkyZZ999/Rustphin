@@ -133,6 +133,7 @@ Install these tools:
 - libarchive. `rustphin-platform` links it.
 - The Rust-Toolchain tools: `rust-tc`, `just`, `cargo-deny`, `cargo-shear`, `cargo-nextest`, `cargo-hack`.
 - Optional: `cargo-llvm-cov` for coverage, `cargo-mutants` for mutation tests, nightly Rust with `cargo-fuzz` and Miri for fuzzing and `rust-tc miri`.
+- Optional: `cargo-anneal` 0.2.0-alpha.17, then `cargo anneal setup`, for the formal proofs in `verify/`.
 
 The installation instructions are in `../Rust-Toolchain/RUST-TOOLCHAIN.md`.
 
@@ -187,6 +188,7 @@ Debug builds optimise the dependencies, so a debug window opens about as fast as
 | `rust-tc bench-listing` | The 500,000-entry listing benchmark. Fails if the thresholds of R-101 are missed. | After a change to listing, sorting or the model. |
 | `rust-tc bench-palette` | Fuzzy ranking of 10,000 recent locations. Fails above 50 ms (R-015). | After a change to `search` or the palette candidates. |
 | `rust-tc deep`, `mutants`, `miri`, `coverage` | Feature powerset; cargo-mutants; Miri on nightly; LCOV report. | On demand. |
+| `rust-tc verify` | The Anneal proofs in `verify/batch.json` (alpha, optional). Refuses any other `cargo-anneal` version. | After a change to a file that a unit in `verify/` names. |
 
 Hard rules:
 
@@ -221,6 +223,7 @@ Follow the testing-suite skill.
 - View: test each decision in `rustphin-view` headlessly. The tests check the command table for clashing keys and against `docs/keyboard.md`.
 - Interface: test the RUNE windows headlessly through `rune::Runtime` (clicks, keys, what is drawn and announced), beside the code in `crates/rustphin/src`. The UI scenarios cover the rest.
 - Each parser of untrusted input has a fuzz target (`fuzz/`, `rust-tc fuzz`). Turn a finding into a regression test beside the parser.
+- Formal proofs: `verify/` holds Anneal proofs of production functions (`verify/README.md`). Follow the Anneal skills (`cargo-anneal`, `spec-authoring`, `proof-scaling`). Write the specification from the docs, tests and callers first. Never weaken a specification, skip an obligation or add an assumption for a passing proof. A proof that breaks after a change to its function needs a new proof, or the maintainer's decision on the specification.
 - Mutation tests: `rust-tc mutants`. Kill a surviving mutant with a new test, or record it as equivalent with the reason in `docs/history/validation.md` (W-134, W-139, W-142).
 - UI: verify it yourself.
   - After a change to the interface (`crates/rustphin`), replay the relevant scenarios in `docs/testing.md` through the kwin-mcp tools. Load the `anthropic-skills:kwin-mcp` skill. Record what you saw.

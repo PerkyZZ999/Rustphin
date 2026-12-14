@@ -150,6 +150,13 @@ fuzz target seconds="30":
     cp fuzz/seeds/{{target}}/* "fuzz/corpus/{{target}}/"
     cargo +nightly fuzz run "{{target}}" -- -max_total_time={{seconds}} -max_len=4096 -timeout=5 -rss_limit_mb=2048 -seed=7501
 
+# Optional formal proofs with Anneal (alpha, W-246). Not part of `rust-tc doctor`.
+# Each unit in verify/batch.json proves a production function in place.
+anneal_version := "0.2.0-alpha.17"
+verify:
+    @if [ "$(cargo anneal --version 2>/dev/null)" != "cargo-anneal {{anneal_version}}" ]; then echo "Needs cargo-anneal {{anneal_version}}: cargo install --locked cargo-anneal@{{anneal_version}} && cargo anneal setup" >&2; exit 2; fi
+    cargo anneal verify --batch verify/batch.json --color never
+
 # The harness has its own workspace so libFuzzer never ships in the app.
 fuzz-check:
     cargo fmt --manifest-path fuzz/Cargo.toml --all -- --check
@@ -233,6 +240,7 @@ toolchain-help:
     @echo "  rust-tc features-deep Deeper Cargo feature combinations"
     @echo "  rust-tc semver PKG    Public API compatibility"
     @echo "  rust-tc mutants       Mutation testing"
+    @echo "  rust-tc verify        Optional Anneal proofs (alpha; see verify/README.md)"
     @echo "  rust-tc miri          Undefined-behavior checking"
     @echo "  rust-tc fuzz TARGET [SECONDS]  Bounded parser fuzzing (default 30s)"
     @echo "  rust-tc coverage      Optional local LCOV report"

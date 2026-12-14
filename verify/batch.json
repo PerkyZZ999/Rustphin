@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "units": [
+    { "id": "mode", "request": "mode/request.json" }
+  ]
+}

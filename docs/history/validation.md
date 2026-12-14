@@ -11,6 +11,16 @@
 - The test now waits with the shared `until` helper until the parent's column has entries (`miller::shown`), then checks that the pane's folder is drawn there. Mutation: without the side columns in `miller.rs`, the test fails with the same message. `miller.rs` restored.
 - `rust-tc doctor` passed after the change (1511 tests).
 
+### 2026-12-10 — W-246 Anneal proof of combine_mode
+
+- Installed `cargo-anneal` 0.2.0-alpha.17 from crates.io and its toolchain (`cargo anneal setup`). Installed its four bundled agent skills (`cargo anneal skill <name>`) as user skills, outside the repository.
+- `rust-tc verify` passed: `[PASS] mode (selected_unit_verified, exit 0)`, 1/1 units in 15.6 s. The receipt reports `UnitTheorem` over `mode::combine_mode`, linux_bwrap containment, axioms `Quot.sound` and `propext`, 0 `sorry`, 3393 kernel declarations replayed, and the four baseline assumptions (pinned compiler capture, experimental MIR semantics, Lean kernel and foundation, intact environment). Configuration: `opt_level` 0, `overflow_checks` false, `panic` unwind, declared sources `verify/mode/lib.rs` and `crates/rustphin-core/src/mode.rs`.
+- A proof with `sorry` was refused: `policy:unapproved axiom sorryAx`.
+- Mutations of `mode.rs`, each restored afterwards: `ORDINARY = 0o7777` (the edit writes the special bits) and `SPECIAL = 0o6000` (the sticky bit is lost). Each made verification fail (`proof_failed`). Both mutants break the specification itself: with `edited = 0o4000` and `original = 0`, the first returns bit 11 set where the specification wants it clear.
+- `just anneal_version=0.0.0 verify` stopped with exit 2 and the install command, before running Anneal.
+- Capture probes, with a placeholder proof: `permission_bits`, `has_bit`, `with_bit`, `read_bit` and `has_special` are accepted (Profile v1); `symbolic_mode` is refused in capture (`unsupported`).
+- Not verified: the other functions of `mode.rs`, a build with overflow checks, and any code outside `mode.rs`.
+
 ### 2026-12-09 — Trial build of d162f0c installed
 
 - `rust-tc build` (locked release) of `d162f0c` (W-244, W-245), sha256 `d0bb3b2cd6d26e37af90…`. The same binary ran in an isolated KWin session: Ctrl+4 then Down showed the home folder's column with Music marked, Music's entries and "This folder is empty" for Jazz.
