@@ -8,9 +8,9 @@ This folder keeps the kit's SVGs only. The app icon is installed from `assets/ru
 - `generated-originals/`: the six unmodified AI-generated PNG explorations from the conversation. They may contain transparency artifacts; they are not the production masters.
 
 ## Palette
-- Primary Royal Blue `#4169E1`
-- Highlight `#7693F5`
-- Shadow `#3052BA`
+- Primary Royal Blue `#305CDE` (recoloured from the kit's `#4169E1` to match the interface, D-054)
+- Highlight `#6485F3`
+- Shadow `#2C4BAA`
 - Obsidian `#101216`
 - White `#FFFFFF`
 

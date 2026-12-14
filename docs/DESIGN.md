@@ -851,7 +851,7 @@ Put the optional 40 px filter bar below the list. Finish each pane with its own 
 
 ### Navigation
 
-- **Title bar**. Put the 16 px logo on the left (`assets/rustphin.svg`, the brand kit's app icon, W-217, W-267). The brand kit is in `assets/brand/`; its royal blue `#4169E1` is the logo's own and stays apart from the interface tokens.
+- **Title bar**. Put the 16 px logo on the left (`assets/rustphin.svg`, the brand kit's app icon, W-217, W-267). The brand kit is in `assets/brand/`, recoloured to the interface's royal blue: `#305CDE`, with `#6485F3` highlights and `#2C4BAA` shadows (W-267).
   Centre `<folder> — Rustphin` in `body-md` and `text-muted`.
   Put Minimise, Maximise or Restore, and Close on the right in 44 × 36 px targets.
   Use `minus`, `square` or `copy`, and `x`. Close takes `error-surface` on hover.

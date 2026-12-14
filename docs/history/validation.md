@@ -7,6 +7,7 @@
 - New test `about_shows_rustphin_s_logo`: fails with About's old folder glyph, passes now. `the_title_bar_shows_rustphin_s_own_icon` passes on the new file.
 - `rust-tc doctor`: exit 0. DESIGN.md lint: 0 errors. `rust-tc build`: passed.
 - Isolated KWin session, branch release build: the title bar shows the crab at 16 px and Settings › About shows it at 64 px.
+- Recoloured at the maintainer's request to the interface's royal blue: `#4169E1` → `#305CDE`, and with the same lightness and saturation steps highlights `#7693F5` → `#6485F3` and shadows `#3052BA` → `#2C4BAA`, in every SVG; the PNG icons re-rendered from `assets/rustphin.svg` with resvg (centre pixel 48,92,222). The lockups' blue words: 5.5:1 on `#101216`, 5.2:1 on `#F3F4F8`. `rust-tc doctor` again: exit 0.
 - Not verified: the icon in Plasma's task manager and launcher (needs an install); the README on GitHub (the branch is not pushed). Not used: the symbolic icon, the wordmarks and the stacked lockups.
 
 ### 2026-12-14 — W-266 accent toolbar separators
