@@ -598,7 +598,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             changed = true;
         }
         changed |= pane.take_snapshots()
-            | pane.take_scroll()
+            | pane.take_scroll(tx)
             | pane.take_thumbnails(shown && searching != Some(pane.serial()));
         changed |= pane.follow_folder_sizes(admin, shown);
         if operation_ended {
@@ -5703,6 +5703,31 @@ mod tests {
         assert!(
             shown.is_some_and(|row| row.rect[1] + row.rect[3] <= 600.0),
             "the last file is in view"
+        );
+    }
+
+    #[test]
+    fn a_new_folder_far_from_the_rows_shown_comes_into_view_with_its_name_field_focused() {
+        let (_dir, mut rt) = big_window(300, (900.0, 600.0));
+        until(&mut rt, |s| s.pane().status().starts_with("300 items"));
+        key(&mut rt, Key::End, Mods::default());
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.update(|s, tx| {
+            let action = rustphin_view::commands::parse("new-folder").unwrap();
+            crate::commands::run(s, action, tx);
+        });
+        // Folders sort first: the new one is far above the last file.
+        until(&mut rt, |s| s.pane().rename.is_some());
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let field = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref().is_some_and(|k| k.ends_with("/rename")));
+        assert!(
+            field.is_some_and(|e| e.focused && e.rect[1] >= 0.0 && e.rect[1] < 600.0),
+            "the name field is in view and focused"
         );
     }
 

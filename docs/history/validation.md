@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-13 — W-250 New entry scrolls into view
+
+- Cause: `Pane::arrive` opened the name field of the made entry but never scrolled. The list draws only the rows in view, so the field did not exist until the user scrolled to it.
+- `Pane::take_scroll` (an empty stub before) now scrolls to the entry whose name field opened on its arrival, through the same `reveal` as the keyboard's row.
+- Test `a_new_folder_far_from_the_rows_shown_comes_into_view_with_its_name_field_focused`: 300 files, End, New folder; the name field is drawn in view and focused. Mutation: without the scroll, it fails. A request to focus the field as well changed nothing in the test, so it was left out.
+- New scenario SM6 in `docs/testing.md`.
+- `rust-tc doctor` passed (1514 tests).
+
 ### 2026-12-13 — W-249 Paste into folder
 
 - Cause, from the maintainer's report and the code: `selection_menu` offered `MenuCommand::Paste`, which runs `pane_ops::paste` into the pane's location. The cut folders were already there, so `plan_transfer` refused the move with `AlreadyThere`.

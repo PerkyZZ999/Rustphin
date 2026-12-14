@@ -196,6 +196,9 @@ pub struct Pane {
     pub rename: Option<TextEdit>,
     /// What the name field edits in the frame it closes in.
     rename_spare: TextEdit,
+    /// A name field opened on an entry that just appeared (a new folder or
+    /// file): its row is to be scrolled into view.
+    reveal_rename: bool,
     /// The folder shown cannot be written to (checked off the UI thread).
     read_only: Arc<Learnt<bool>>,
     /// The trash directory whose contents the folder shown is, if it is
@@ -325,6 +328,7 @@ impl Pane {
             filter_spare: TextEdit::new(String::new()),
             rename: None,
             rename_spare: TextEdit::new(String::new()),
+            reveal_rename: false,
             read_only: Arc::default(),
             trash_dir: Arc::default(),
             keys: Keys::default(),
@@ -573,10 +577,22 @@ impl Pane {
         snapshot.folder_count(row, newest.map(|totals| &**totals))
     }
 
-    /// Takes the compact column the scroll reached; compact now uses RUNE's
-    /// `virtual_cols` directly so horizontal scroll needs no view rebuild.
-    pub fn take_scroll(&mut self) -> bool {
-        false
+    /// Scrolls to the entry whose name field just opened on its arrival: a
+    /// new entry can sort far from the rows shown, where its field would not
+    /// be drawn to take the keyboard.
+    pub fn take_scroll(&mut self, tx: &mut Tx) -> bool {
+        if !std::mem::take(&mut self.reveal_rename) {
+            return false;
+        }
+        let row = self.state.snapshot().and_then(|snapshot| {
+            let name = self.state.renaming()?;
+            snapshot.row_of(name)
+        });
+        let Some(row) = row else {
+            return false;
+        };
+        self.reveal(row, tx);
+        true
     }
 
     /// Takes what the model said since the last frame; true when the view
@@ -711,6 +727,7 @@ impl Pane {
         };
         if let Some(name) = arrival.rename {
             self.begin_renaming(name);
+            self.reveal_rename = true;
         } else if self.state.renaming().is_none() {
             self.rename = None;
         }
@@ -1401,6 +1418,11 @@ impl Pane {
         } else {
             self.state.selection_mut().select_only(&snapshot, row);
         }
+        self.reveal(row, tx);
+    }
+
+    /// Scrolls the list until `row` is in view.
+    fn reveal(&self, row: usize, tx: &mut Tx) {
         if self.mode == ViewMode::Compact {
             self.reveal_column(row, tx);
         } else if let Some(key) = self.line_key(row) {
