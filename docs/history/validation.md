@@ -1,5 +1,19 @@
 # Validation evidence
 
+### 2026-12-13 — Batch replay of W-249 to W-255 and install of `723d4ce`
+
+Release build of `723d4ce` (`rust-tc build`), in an isolated kwin-mcp session with an isolated home and generated folders, `RUSTPHIN_OPAQUE=1`.
+
+- Smoke test: the window opened on RUNE `87001aa9` and listed the folder.
+- I2 (W-249): Alpha and Beta selected (Ctrl+click), Ctrl+X, right-click Dest. The menu showed "Paste into folder" and "Add to Places". After Paste into folder: notice "Moved 2 items to "Dest"." with Undo; `ls` showed both folders inside Dest.
+- I2b (W-251): Add to Places on Dest put Dest at the top of the places panel.
+- W12 (W-254): the empty-space menu listed "Add network folder…". The dialog opened with the address field focused and Add unavailable. `http://example/` gave the list of schemes. `sftp://me:hunter2@fixture-host/projects`, Tab, `Lab` gave the note that the password is not kept. Return closed the dialog; Lab appeared under a new Remote heading. The places file held `sftp://me@fixture-host/projects` and 0 lines with `hunter2`. Lab was not clicked (kio-fuse would connect).
+- SM6 (W-250): in a folder of 1,500 files, End, then Ctrl+Shift+N. The list scrolled to the top, where New Folder sorts, with its name field focused and selected. Typing "Made here" and Return made the folder (`ls`).
+- SM7 (W-253): a double-click opened Made here. A press, a 3-pixel move and a release on a file selected it and started no drag. Not reproduced: a double-click with a move between its presses (the tool calls are slower than the double-click interval); the headless test covers it.
+- Scroll benchmark (W-255) on 100,000 generated files: first entries 103.6 ms; two results "1200 intervals, median 16.65 ms, max 27.97 ms, 1 dropped (0.08%) => PASS" and "median 16.62 ms, max 26.83 ms, 1 dropped (0.08%) => PASS".
+- Install: the maintainer's Rustphin used no CPU for 10 s (2767 ticks before and after). Backup `~/.local/bin/rustphin.pre-w249-backup`, `rustphin --quit`, the binary replaced through a rename (`cmp` equal), `rustphin --background` started again.
+- Not verified: the glass theme and blur on the real desktop; a real SFTP server.
+
 ### 2026-12-13 — W-255 RUNE 87001aa9 and dependency update
 
 - Observed: `rust-tc doctor` passed after the upgrade (exit 0, "Rust-Toolchain: PASS"; tests, clippy, deny, shear, msrv, layers, fuzz-check).
