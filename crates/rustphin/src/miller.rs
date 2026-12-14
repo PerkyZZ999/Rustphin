@@ -306,8 +306,9 @@ fn side_row(
         return el();
     };
     let t = &s.theme;
+    // A folder on the path to the pane: the quieter fill, so the path
+    // never reads as the selection the keyboard acts on.
     let current = marked == Some(&item.name);
-    let ink = if current { t.on_selection } else { t.text };
     let path = folder.join(&item.name);
     let (folder, name, is_folder) = (folder.to_path_buf(), item.name.clone(), item.folder);
     row()
@@ -321,7 +322,7 @@ fn side_row(
         .label(item.key.clone())
         .focus_selected(current)
         .fill(if current {
-            t.selection
+            t.current
         } else {
             Color::TRANSPARENT
         })
@@ -344,16 +345,12 @@ fn side_row(
                 },
                 size::ICON,
             )
-            .color(if current {
-                t.on_selection
-            } else {
-                t.text_muted
-            }),
+            .color(t.text_muted),
         )
         .child(
             text(item.key.clone())
                 .font(t.body())
-                .color(ink)
+                .color(t.text)
                 .truncate()
                 .grow(1.0),
         )

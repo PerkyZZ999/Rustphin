@@ -967,7 +967,7 @@ Up and Down step through entries. Left and Right change columns.
 
 **Columns** (W-245). Ctrl+4 opens Miller columns. Give the active folder 280 px for names at Details row heights.
 Show up to 2 parent columns of 240 px each on the left.
-Mark the path in `selection`. Use the remaining width for the focused folder on the right.
+Mark the path with the `current` fill and `text`, quieter than the selection the keyboard acts on (W-261). Use the remaining width for the focused folder on the right.
 
 In side columns, use 32 px rows and 16 px folder or file icons.
 Show folders first. Keep hidden ancestors visible even when the pane hides other hidden entries.
@@ -1653,7 +1653,7 @@ The table separates the release code at `d3f1420` from that target.
 | Toolbar | W-259: `toolbar::view` draws what `Toolbar::fit` keeps at the window width, measuring labels with RUNE. It reserves Location, the palette icon, the insets, the gaps and, below 640 px, the drawer button. A 12 px gap replaces each separator. Split view, Show hidden files and Filter by name keep `selection` and a 2 px marker while on. The location field is 32 px high. | Group spacing in the Settings preview only approximates the toolbar. |
 | New and View | W-259: New has a 48 px target with a 12 px `chevron-down`. View cycles through 4 modes on a 32 px button. | None. |
 | Tabs | W-260: the strip uses `chrome-raised`. Each tab keeps its whole slot as the target and draws a 28 px `rounded.md` fill 4 px in. The active tab has `content`, `body-md-strong` and a 2 px top marker 8 px in from each end. No rules stand between tabs. The active tab scrolls into view. | None. |
-| Places and files | W-260: the current place and the Folders tree draw an 8 px-inset `rounded.md` fill inside the whole-row target. The place marker is 4 px inside the fill; icons start 16 px from the panel edge, and group chevrons line up with them. Details already has a 4 px inset. | Keep the icon, name and data still on selection. |
+| Places and files | W-260: the current place and the Folders tree draw an 8 px-inset `rounded.md` fill inside the whole-row target. The place marker is 4 px inside the fill; icons start 16 px from the panel edge, and group chevrons line up with them. Details already has a 4 px inset. Selection keeps every name and figure still, and the shine plays once, never on a row scrolled back (W-195, W-197). Size and Items read from the right. W-261: the Columns path uses `current`, not `selection`. | None. |
 | Segments | Settings and operation dialogs outline each option separately. | Use one continuous outer contour with internal separators. |
 | Command palette | A command trail repeats “Action” before the scope. | Shorten the visible trail. Retain the accessible description and the scope. |
 | Other surfaces | Settings and entry Properties have their own windows. The Preview panel and quick preview share a body. | Apply the shared alignment, reading order, state feedback and focus rules. |

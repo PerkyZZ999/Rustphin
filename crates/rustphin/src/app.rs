@@ -7227,6 +7227,16 @@ mod tests {
                 .any(|e| e.role == "listitem" && e.label.as_deref() == Some(name.as_str())),
             "the pane's folder in its parent's column"
         );
+        // The path is quieter than the selection the keyboard acts on.
+        let fill_of = |label: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.role == "listitem" && e.label.as_deref() == Some(label) && !e.exiting)
+                .unwrap()
+                .fill
+        };
+        assert_eq!(fill_of(&name), rt.state.theme.current);
+        assert_eq!(fill_of("Documents"), rt.state.theme.selection);
         // Right enters the focused folder, Left comes back with it selected.
         key(&mut rt, Key::Right, Mods::default());
         let documents = dir.path().join("Documents");

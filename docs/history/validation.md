@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-12-14 — W-261 steady files
+
+- `rust-tc doctor`: exit 0. DESIGN.md lint: 0 errors. `rust-tc build`: passed.
+- Checked in the code and its existing tests: every Details row reserves the 2 px edge and selection moves no text (`selecting_moves_nothing_in_any_view`, W-195); the shine plays once on a newly selected focused row and not on a row scrolled back or under reduced motion (W-197 tests); Size and Items cells and headings read from the right.
+- Changed: the Columns path used `selection`, the same as the focused selection. The Columns test now checks that the pane's folder in its parent column has `current` and the selected folder `selection`; putting `selection` back failed it.
+- Isolated KWin session, release build, `RUSTPHIN_OPAQUE=1`: in Columns the path (Documents) shows the quiet fill and the focused entry (Notes) the selection fill and edge.
+- The W-260 build was installed on 2026-12-14: idle check 47 → 47 CPU ticks, backup `rustphin.pre-w260-backup`, `cmp` equal, running again with `--background`.
+- Not verified here: first and last visible rows against a baseline capture at the same zoom; inline rename and thumbnail arrival were not replayed.
+
 ### 2026-12-14 — W-260 tabs and places
 
 - `rust-tc doctor`: exit 0. DESIGN.md lint: 0 errors.
