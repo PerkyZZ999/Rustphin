@@ -177,8 +177,7 @@ pub fn view(s: &Ui, width: f32) -> El {
             continue;
         }
         let part = match item {
-            // A group ends with a wider gap, not a line.
-            Item::Separator => Some(el().w(space::XS).h(size::TOOL_BUTTON)),
+            Item::Separator => Some(crate::widgets::tool_separator(t, size::TOOL_BUTTON)),
             Item::Location => Some(location(s, width)),
             Item::Admin => Some(admin_button(s)),
             other => button(s, other, fitted.words[index]),

@@ -7146,6 +7146,25 @@ mod tests {
     }
 
     #[test]
+    fn a_toolbar_separator_is_a_short_accent_line_between_groups() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let accent = rt.state.theme.accent;
+        let lines: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.key.as_deref() == Some("toolbar/separator") && !e.exiting)
+            .collect();
+        assert!(!lines.is_empty(), "the default toolbar has separators");
+        for line in lines {
+            let [_, _, w, h] = line.rect;
+            assert_eq!(line.fill, accent);
+            assert_eq!(w, rustphin_view::metrics::size::HAIRLINE);
+            assert_eq!(h, rustphin_view::metrics::size::ICON);
+        }
+    }
+
+    #[test]
     fn every_toolbar_control_is_drawn_whole_inside_the_window() {
         use rustphin_view::toolbar_items::Toolbar;
         for words in [false, true] {

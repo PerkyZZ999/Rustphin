@@ -717,7 +717,7 @@ The insets below change the paint inside a target. Keep its hit area, drag area 
 
 | Element | Geometry at normal text size | Detail |
 | --- | --- | --- |
-| Toolbar | 44 px high, 8 px at each end, 4 px between related controls | Replace a separator with a total gap of 12 px. Centre the 32 px field and buttons on the same axis. |
+| Toolbar | 44 px high, 8 px at each end, 4 px between related controls | Draw a separator as a 1 × 16 px `primary-bright` line centred in a 12 px gap. Centre the 32 px field and buttons on the same axis. |
 | Tab | 36 px strip, 4 px inset on each side of the active or hovered fill | The 28 px fill uses `rounded.md`. Inset the 2 px top marker by 8 px at both ends of the fill. Leave room for Close before hover. |
 | Current place | 28 px row, 8 px horizontal inset on the fill, 8 px radius | Centre a 2 × 16 px marker 4 px inside the fill. Start the icon 16 px from the panel edge and the label at 40 px. |
 | File in Details | 32 px row, 24 px icon, 8 px gap before the name | Inset the highlight 4 px at each side. Reserve the marker space on every row. Keep all data on the same baseline. |
@@ -769,6 +769,7 @@ Use the same composition in Glass and Opaque.
     Use 2 px focus rings on controls and 1 px outlines on focused entries and places.
     Use 2 px edges for selection, the active tab and the active path bar.
     Outline the drop target and rubber band with the same token.
+    Draw each toolbar separator as a 1 × 16 px line in it (W-266).
   - `border-accent` (royal blue at 55 %) is the 1 px outline of menus, the
     palette and dialogs, and `glow` (royal blue at 20 %) the
     2 px halo just outside it.
@@ -1651,7 +1652,7 @@ The table separates the release code at `d3f1420` from that target.
 | Area | Release | Pending work |
 | --- | --- | --- |
 | Corners | W-256 supplies `widgets::Squircle` and the 4, 8 and 12 px radii in D-053. RUNE owns its tooltips. | Reuse the helper for inset fills. Preserve KWin frame ownership. |
-| Toolbar | W-259: `toolbar::view` draws what `Toolbar::fit` keeps at the window width, measuring labels with RUNE. It reserves Location, the palette icon, the insets, the gaps and, below 640 px, the drawer button. A 12 px gap replaces each separator. Split view, Show hidden files and Filter by name keep `selection` and a 2 px marker while on. The location field is 32 px high. | Group spacing in the Settings preview only approximates the toolbar. |
+| Toolbar | W-259: `toolbar::view` draws what `Toolbar::fit` keeps at the window width, measuring labels with RUNE. It reserves Location, the palette icon, the insets, the gaps and, below 640 px, the drawer button. A separator is a 1 × 16 px `primary-bright` line centred in a 12 px gap, in the toolbar and in its Settings preview (W-266). Split view, Show hidden files and Filter by name keep `selection` and a 2 px marker while on. The location field is 32 px high. | Group spacing in the Settings preview only approximates the toolbar. |
 | New and View | W-259: New has a 48 px target with a 12 px `chevron-down`. View cycles through 4 modes on a 32 px button. | None. |
 | Tabs | W-260: the strip uses `chrome-raised`. Each tab keeps its whole slot as the target and draws a 28 px `rounded.md` fill 4 px in. The active tab has `content`, `body-md-strong` and a 2 px top marker 8 px in from each end. No rules stand between tabs. The active tab scrolls into view. | None. |
 | Places and files | W-260: the current place and the Folders tree draw an 8 px-inset `rounded.md` fill inside the whole-row target. The place marker is 4 px inside the fill; icons start 16 px from the panel edge, and group chevrons line up with them. Details already has a 4 px inset. Selection keeps every name and figure still, and the shine plays once, never on a row scrolled back (W-195, W-197). Size and Items read from the right. W-261: the Columns path uses `current`, not `selection`. | None. |

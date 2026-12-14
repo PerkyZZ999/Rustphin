@@ -259,6 +259,18 @@ pub fn segments(t: &Theme, options: impl IntoIterator<Item = El>) -> El {
         )
 }
 
+/// A toolbar separator: a 1 px accent line, an icon tall, centred in the
+/// 4 px between two groups (`docs/DESIGN.md`, Toolbar).
+pub fn tool_separator(t: &Theme, height: f32) -> El {
+    row().w(space::XS).h(height).center().child(
+        el().key("toolbar/separator")
+            .w(size::HAIRLINE)
+            .h(size::ICON)
+            .fill(t.accent)
+            .inert(),
+    )
+}
+
 /// A hairline across its container.
 pub fn divider(t: &Theme) -> El {
     el().w_full().h(size::HAIRLINE).fill(t.border)

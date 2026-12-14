@@ -84,8 +84,7 @@ pub fn toolbar(s: &SettingsUi) -> El {
     let preview = on_bar.items.iter().enumerate().map(|(at, (item, words))| {
         let chosen = s.toolbar_cursor == Some(at);
         let out = match item {
-            // As on the toolbar: a wider gap between groups, no line.
-            Item::Separator => return el().w(space::XS).h(size::SETTING_CONTROL),
+            Item::Separator => return crate::widgets::tool_separator(t, size::SETTING_CONTROL),
             Item::Location => row()
                 .grow(1.0)
                 .min_w(size::SLIDER_VALUE + space::LG)

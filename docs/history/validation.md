@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-14 — W-266 accent toolbar separators
+
+- The maintainer asked for a separator to be a small vertical line in the accent colour instead of an empty gap.
+- New test `a_toolbar_separator_is_a_short_accent_line_between_groups`: fails on the old gap (no line) and with the line in `border_strong`; passes now.
+- `rust-tc doctor`: exit 0. DESIGN.md lint: 0 errors. `rust-tc build`: passed.
+- Isolated KWin session, release build, opaque: the default toolbar shows three short accent lines, after Administrator, after New and after the terminal button; the groups keep their spacing.
+- Not verified: the Settings Toolbar preview on screen (it uses the same helper).
+
 ### 2026-12-14 — W-265 release v0.2.1
 
 - The maintainer asked to push and to make this version 0.2.1.
