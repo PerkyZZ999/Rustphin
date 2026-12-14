@@ -9,7 +9,7 @@
 A re-architecture of KDE's Dolphin with a dark frosted-glass look, place groups,
 a command palette and safe batch rename.
 
-![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-2d4cc8)
+![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-2d4cc8)
 ![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-2d4cc8)
 ![Rust 1.100+](https://img.shields.io/badge/rust-1.100%2B-2d4cc8)
 ![KDE Plasma 6 · Wayland](https://img.shields.io/badge/KDE%20Plasma%206-Wayland-2d4cc8)
@@ -18,7 +18,7 @@ a command palette and safe batch rename.
 
 ![Rustphin showing a Pictures folder in the icons view, with photo thumbnails and two photos selected; on the left the places panel lists the usual folders and the drives with their free space](docs/screenshots/rustphin.png)
 
-> **Status: 0.1.0 is released; 0.2.0 is in progress on `main`.** The features
+> **Status: 0.2.0, "Daily driver", is released.** The features
 > in this file are implemented and tested. The maintainer uses Rustphin as
 > their everyday file manager. Read [what is still open](#status-and-roadmap)
 > before you use it for important work.
@@ -210,19 +210,21 @@ it writes and how to clear them.
 
 ## Status and roadmap
 
-Version 0.1.0 has browsing, tabs, split view, places, place groups and devices.
-It also has file operations with undo, trash, drag and drop, thumbnails and
-the command palette. Batch rename, compress and extract, properties, settings,
-administrator mode and desktop integration complete it.
+Version 0.1.0 had browsing, tabs, split view, places, place groups and
+devices. It also had file operations with undo, trash, drag and drop,
+thumbnails and the command palette. Batch rename, compress and extract,
+properties, settings, administrator mode and desktop integration completed it.
 
-**In progress on `main`: 0.2.0, "Daily driver"**
-- Done: KDE's service menus, quick preview and the Preview panel, filename
-  search, folder completion, Browse Archive, an Arch Linux `PKGBUILD`.
-- Next: group by date or type, a folder tree in the places panel, Miller
-  columns, reports of finished operations, Disk Usage, LUKS unlock, shortcut
+Version 0.2.0, "Daily driver", moved the interface to RUNE and added KDE's
+service menus, quick preview and the Preview panel, filename search, folder
+completion, Browse Archive, groups, the Columns view, the Folders panel,
+network folders, squircle corners and an Arch Linux `PKGBUILD`
+([release notes](docs/releases/v0.2.0.md)).
+
+- Next: reports of finished operations, Disk Usage, LUKS unlock, shortcut
   overrides.
 - Open: the checks that need real hardware (USB drives, the frosted glass on a
-  real desktop) and a two-week trial as the maintainer's only file manager.
+  real desktop, a real sftp or smb server).
 
 **Later:** content search through Baloo, tags and ratings, translations, a
 light theme.

@@ -8,12 +8,12 @@ Read this file before you start work. Update it when you finish a task.
 
 | Item | Value |
 | --- | --- |
-| Version | 0.1.0, released 2026-11-15 (tag `v0.1.0`). |
-| Next release | 0.2.0, "Daily driver" (D-040). |
+| Version | 0.2.0, "Daily driver", released 2026-12-14 (tag `v0.2.0`, notes in `docs/releases/v0.2.0.md`). 0.1.0 was released 2026-11-15. |
+| Next release | Not planned yet; the maintainer chooses its scope. |
 | Phase | Implement. Slices S1 to S12, S15 and S16 are done. S13 (fixes and hardening) and S14 (the Arch package) are open. |
 | Interface | RUNE (D-042), pinned to `dev` at `87001aa9` (W-255). |
 | Trial build | `f128d34` (W-256, squircle corners, D-053), installed 2026-12-14. The maintainer uses it as the default file manager. |
-| Pushed | Nothing since `v0.1.0`. The maintainer asks for each push (D-037). |
+| Pushed | `main` and the tag `v0.2.0`, 2026-12-14. The maintainer asks for each push (D-037). |
 | Success signal | The maintainer uses Rustphin in place of Dolphin for 2 weeks. A 500,000-entry folder opens, sorts and scrolls without a visible stall. |
 
 ## Authority
