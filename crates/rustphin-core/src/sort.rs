@@ -1,6 +1,6 @@
 //! Ordering of entries.
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, sync::Arc};
 
 use rayon::prelude::*;
 
@@ -117,6 +117,558 @@ fn extension_prefix(name: &[u8]) -> u64 {
     u64::from_be_bytes(bytes)
 }
 
+/// Order-preserving 16-byte natural-sort prefix key alongside its entry id.
+///
+/// Two 64-bit halves avoid `u128`'s 16-byte alignment padding (24 bytes total
+/// instead of 32 bytes) so 500,000 keys fit densely in L3 cache.
+#[derive(Clone, Copy)]
+pub(crate) struct NameKey {
+    hi: u64,
+    lo: u64,
+    id: u32,
+}
+
+/// Packs an order-preserving 16-byte big-endian natural-sort prefix of `name`:
+/// - `0x00`: end of string
+/// - `0x01..=0x30`: non-digit bytes `0x00..=0x2F` shifted by `+1`
+/// - `0x31`: digit-run sentinel, followed by length (`1..=254`, or `0xFF` for
+///   runs `>= 255`) and stripped ASCII digits (leading zeros dropped)
+/// - `0x3A..=0xFF`: non-digit bytes `0x3A..=0xFF` with ASCII uppercase lowered
+///
+/// For any `a, b`, `natural_prefix_key(a) < natural_prefix_key(b)` strictly
+/// implies `natural_cmp(a, b) == Ordering::Less`. Equal keys fall back to
+/// `natural_cmp(a, b)`.
+#[inline]
+fn natural_prefix_key(name: &[u8]) -> (u64, u64) {
+    let mut buf = [0u8; 16];
+    let mut out = 0usize;
+    let mut i = 0usize;
+    while i < name.len() && out < 16 {
+        let b = name[i];
+        if b.is_ascii_digit() {
+            let (run, next_i) = digit_run(name, i);
+            buf[out] = 0x31;
+            out += 1;
+            if out >= 16 {
+                break;
+            }
+            if run.len() >= 255 {
+                buf[out] = 0xFF;
+                break;
+            }
+            buf[out] = run.len() as u8;
+            out += 1;
+            let take = run.len().min(16 - out);
+            buf[out..out + take].copy_from_slice(&run[..take]);
+            out += take;
+            if take < run.len() {
+                break;
+            }
+            i = next_i;
+        } else if b < b'0' {
+            buf[out] = b + 1;
+            out += 1;
+            i += 1;
+        } else {
+            buf[out] = b.to_ascii_lowercase();
+            out += 1;
+            i += 1;
+        }
+    }
+    let hi = u64::from_be_bytes([
+        buf[0], buf[1], buf[2], buf[3], buf[4], buf[5], buf[6], buf[7],
+    ]);
+    let lo = u64::from_be_bytes([
+        buf[8], buf[9], buf[10], buf[11], buf[12], buf[13], buf[14], buf[15],
+    ]);
+    (hi, lo)
+}
+
+#[inline]
+fn make_name_key(store: &EntryStore, id: u32) -> NameKey {
+    let (hi, lo) = natural_prefix_key(store.name(id));
+    NameKey { hi, lo, id }
+}
+
+#[inline]
+fn cmp_name_key(a: &NameKey, b: &NameKey, store: &EntryStore) -> Ordering {
+    a.hi.cmp(&b.hi)
+        .then_with(|| a.lo.cmp(&b.lo))
+        .then_with(|| natural_cmp(store.name(a.id), store.name(b.id)))
+}
+
+/// Safe parallel merge of two sorted `NameKey` slices into `out`.
+fn par_merge_name_keys_into(a: &[NameKey], b: &[NameKey], out: &mut [NameKey], store: &EntryStore) {
+    if a.len() + b.len() <= 8192 || a.is_empty() || b.is_empty() {
+        let (mut i, mut j, mut k) = (0, 0, 0);
+        while i < a.len() && j < b.len() {
+            if cmp_name_key(&a[i], &b[j], store) != Ordering::Greater {
+                out[k] = a[i];
+                i += 1;
+            } else {
+                out[k] = b[j];
+                j += 1;
+            }
+            k += 1;
+        }
+        if i < a.len() {
+            out[k..k + (a.len() - i)].copy_from_slice(&a[i..]);
+        } else if j < b.len() {
+            out[k..k + (b.len() - j)].copy_from_slice(&b[j..]);
+        }
+        return;
+    }
+    if a.len() < b.len() {
+        par_merge_name_keys_into(b, a, out, store);
+        return;
+    }
+    let mid_a = a.len() / 2;
+    let pivot = a[mid_a];
+    let mid_b = b.partition_point(|x| cmp_name_key(x, &pivot, store) == Ordering::Less);
+    let mid_out = mid_a + mid_b;
+    out[mid_out] = pivot;
+    let (left_out, rest_out) = out.split_at_mut(mid_out);
+    let right_out = &mut rest_out[1..];
+    rayon::join(
+        || par_merge_name_keys_into(&a[..mid_a], &b[..mid_b], left_out, store),
+        || par_merge_name_keys_into(&a[mid_a + 1..], &b[mid_b..], right_out, store),
+    );
+}
+
+fn par_merge_name_keys(a: &[NameKey], b: &[NameKey], store: &EntryStore) -> Vec<NameKey> {
+    if a.is_empty() {
+        return b.to_vec();
+    }
+    if b.is_empty() {
+        return a.to_vec();
+    }
+    let mut out = vec![
+        NameKey {
+            hi: 0,
+            lo: 0,
+            id: 0
+        };
+        a.len() + b.len()
+    ];
+    par_merge_name_keys_into(a, b, &mut out, store);
+    out
+}
+
+/// Incrementally maintains sorted container and non-container `NameKey` lists
+/// across streaming directory chunks so doubling partial snapshots and the
+/// final listing share work instead of re-sorting from scratch.
+#[derive(Default)]
+pub(crate) struct IncrementalNameSorter {
+    containers: Vec<NameKey>,
+    others: Vec<NameKey>,
+    has_hidden: bool,
+    ingested: usize,
+}
+
+impl IncrementalNameSorter {
+    /// Extracts, sorts, and merges entries `self.ingested..store.len()` into
+    /// the running sorted prefix. Must be invoked inside the CPU thread pool.
+    pub(crate) fn ingest(&mut self, store: &EntryStore) {
+        let total = store.len();
+        if total <= self.ingested {
+            return;
+        }
+        let start = self.ingested as u32;
+        let end = total as u32;
+        let mut new_containers: Vec<NameKey> = Vec::new();
+        let mut new_others: Vec<NameKey> = Vec::new();
+        // Extract keys in parallel across the new slice, recording whether any
+        // newly ingested entry is hidden.
+        let extracted: Vec<(NameKey, bool, bool)> = (start..end)
+            .into_par_iter()
+            .map(|id| {
+                (
+                    make_name_key(store, id),
+                    store.is_container(id),
+                    store.is_hidden(id),
+                )
+            })
+            .collect();
+        for (key, is_container, is_hidden) in extracted {
+            if is_hidden {
+                self.has_hidden = true;
+            }
+            if is_container {
+                new_containers.push(key);
+            } else {
+                new_others.push(key);
+            }
+        }
+        if new_containers.len() > 1 {
+            new_containers.par_sort_unstable_by(|a, b| cmp_name_key(a, b, store));
+        }
+        if new_others.len() > 1 {
+            new_others.par_sort_unstable_by(|a, b| cmp_name_key(a, b, store));
+        }
+        self.containers = par_merge_name_keys(&self.containers, &new_containers, store);
+        self.others = par_merge_name_keys(&self.others, &new_others, store);
+        self.ingested = total;
+    }
+
+    /// Produces the current display order for a name-sorted partial snapshot.
+    pub(crate) fn name_order(&self, store: &EntryStore, options: ViewOptions) -> Arc<[u32]> {
+        let filter_slice = |src: &[NameKey], desc: bool| -> Vec<u32> {
+            let need_filter = !options.show_hidden && self.has_hidden;
+            if desc {
+                if need_filter {
+                    src.iter()
+                        .rev()
+                        .filter(|k| !store.is_hidden(k.id))
+                        .map(|k| k.id)
+                        .collect()
+                } else {
+                    src.iter().rev().map(|k| k.id).collect()
+                }
+            } else if need_filter {
+                src.iter()
+                    .filter(|k| !store.is_hidden(k.id))
+                    .map(|k| k.id)
+                    .collect()
+            } else {
+                src.iter().map(|k| k.id).collect()
+            }
+        };
+        if options.folders_first {
+            let mut out = filter_slice(&self.containers, options.descending);
+            let mut others = filter_slice(&self.others, options.descending);
+            if out.is_empty() {
+                return others.into();
+            }
+            out.append(&mut others);
+            return out.into();
+        }
+        let merged = par_merge_name_keys(&self.containers, &self.others, store);
+        filter_slice(&merged, options.descending).into()
+    }
+
+    /// Freezes the accumulated natural-name sort into a reusable [`NameIndex`].
+    pub(crate) fn into_index(self) -> NameIndex {
+        let containers_asc: Vec<u32> = self.containers.into_par_iter().map(|k| k.id).collect();
+        let others_asc: Vec<u32> = self.others.into_par_iter().map(|k| k.id).collect();
+        NameIndex {
+            containers_asc: containers_asc.into(),
+            others_asc: others_asc.into(),
+            has_hidden: self.has_hidden,
+        }
+    }
+}
+
+/// Cached canonical natural-name sort order of a complete listing.
+///
+/// Storing all container and non-container entry ids in ascending `natural_cmp`
+/// order lets `load_details` skip a redundant 500k re-sort, lets descending
+/// name sorts finish by reversing in O(N), and lets every other sort key break
+/// ties by integer rank without ever calling `natural_cmp` or touching entry
+/// name strings.
+#[derive(Debug, Clone)]
+pub(crate) struct NameIndex {
+    containers_asc: Arc<[u32]>,
+    others_asc: Arc<[u32]>,
+    has_hidden: bool,
+}
+
+impl NameIndex {
+    /// Builds a [`NameIndex`] for `store`. Call inside the CPU thread pool.
+    pub(crate) fn build(store: &EntryStore) -> Self {
+        let mut sorter = IncrementalNameSorter::default();
+        sorter.ingest(store);
+        sorter.into_index()
+    }
+
+    /// Produces a visible slice in ascending natural name order from `base`.
+    fn filter_hidden(
+        base: &Arc<[u32]>,
+        store: &EntryStore,
+        show_hidden: bool,
+        has_hidden: bool,
+    ) -> Arc<[u32]> {
+        if show_hidden || !has_hidden || base.is_empty() {
+            return Arc::clone(base);
+        }
+        base.par_iter()
+            .copied()
+            .filter(|&id| !store.is_hidden(id))
+            .collect::<Vec<u32>>()
+            .into()
+    }
+
+    /// Merges two ascending natural-name id slices into one ascending slice.
+    fn merge_ids_asc(a: &[u32], b: &[u32], store: &EntryStore) -> Vec<u32> {
+        if a.is_empty() {
+            return b.to_vec();
+        }
+        if b.is_empty() {
+            return a.to_vec();
+        }
+        let mut out = Vec::with_capacity(a.len() + b.len());
+        let (mut i, mut j) = (0, 0);
+        while i < a.len() && j < b.len() {
+            if natural_cmp(store.name(a[i]), store.name(b[j])) != Ordering::Greater {
+                out.push(a[i]);
+                i += 1;
+            } else {
+                out.push(b[j]);
+                j += 1;
+            }
+        }
+        out.extend_from_slice(&a[i..]);
+        out.extend_from_slice(&b[j..]);
+        out
+    }
+
+    /// Returns display order for `options`, reusing the cached natural-name rank.
+    pub(crate) fn build_order(
+        &self,
+        store: &EntryStore,
+        details: Option<&Details>,
+        totals: Option<&FolderTotals>,
+        options: ViewOptions,
+    ) -> Arc<[u32]> {
+        if options.folders_first {
+            let containers = Self::filter_hidden(
+                &self.containers_asc,
+                store,
+                options.show_hidden,
+                self.has_hidden,
+            );
+            let others = Self::filter_hidden(
+                &self.others_asc,
+                store,
+                options.show_hidden,
+                self.has_hidden,
+            );
+            let sorted_containers =
+                sort_indexed_slice(&containers, store, details, totals, options, true);
+            let sorted_others = sort_indexed_slice(&others, store, details, totals, options, false);
+            if sorted_containers.is_empty() {
+                return sorted_others;
+            }
+            if sorted_others.is_empty() {
+                return sorted_containers;
+            }
+            let mut combined = Vec::with_capacity(sorted_containers.len() + sorted_others.len());
+            combined.extend_from_slice(&sorted_containers);
+            combined.extend_from_slice(&sorted_others);
+            return combined.into();
+        }
+
+        let merged: Arc<[u32]> = if self.containers_asc.is_empty() {
+            Self::filter_hidden(
+                &self.others_asc,
+                store,
+                options.show_hidden,
+                self.has_hidden,
+            )
+        } else if self.others_asc.is_empty() {
+            Self::filter_hidden(
+                &self.containers_asc,
+                store,
+                options.show_hidden,
+                self.has_hidden,
+            )
+        } else {
+            let c = Self::filter_hidden(
+                &self.containers_asc,
+                store,
+                options.show_hidden,
+                self.has_hidden,
+            );
+            let o = Self::filter_hidden(
+                &self.others_asc,
+                store,
+                options.show_hidden,
+                self.has_hidden,
+            );
+            Self::merge_ids_asc(&c, &o, store).into()
+        };
+        sort_indexed_slice(&merged, store, details, totals, options, false)
+    }
+}
+
+/// Reverses `asc` when `descending` is true, otherwise clones its `Arc` in O(1).
+fn oriented(asc: &Arc<[u32]>, descending: bool) -> Arc<[u32]> {
+    if !descending || asc.len() <= 1 {
+        return Arc::clone(asc);
+    }
+    let mut out = vec![0u32; asc.len()];
+    let last = asc.len() - 1;
+    out.par_iter_mut().enumerate().for_each(|(i, dst)| {
+        *dst = asc[last - i];
+    });
+    out.into()
+}
+
+/// Sorts an `asc` slice (already in ascending natural-name order) by `options`.
+///
+/// Because `asc[pos]` is monotonically ordered by `natural_cmp`, sorting pairs
+/// `(key, pos)` breaks ties identically to `natural_cmp` with zero string
+/// comparisons.
+fn sort_indexed_slice(
+    asc: &Arc<[u32]>,
+    store: &EntryStore,
+    details: Option<&Details>,
+    totals: Option<&FolderTotals>,
+    options: ViewOptions,
+    all_containers: bool,
+) -> Arc<[u32]> {
+    if asc.len() <= 1 {
+        return Arc::clone(asc);
+    }
+    let desc = options.descending;
+    match options.sort {
+        SortKey::Name => oriented(asc, desc),
+        SortKey::Type => {
+            let keyed: Vec<(u64, u32)> = asc
+                .par_iter()
+                .enumerate()
+                .map(|(pos, &id)| (extension_prefix(store.name(id)), pos as u32))
+                .collect();
+            let all_same_short = keyed.first().is_some_and(|&(first, _)| {
+                (first & 0xFF) == 0 && keyed.par_iter().all(|&(k, _)| k == first)
+            });
+            if all_same_short {
+                return oriented(asc, desc);
+            }
+            let mut keyed = keyed;
+            let cmp = |&(ka, pa): &(u64, u32), &(kb, pb): &(u64, u32)| {
+                ka.cmp(&kb)
+                    .then_with(|| {
+                        if (ka & 0xFF) == 0 {
+                            Ordering::Equal
+                        } else {
+                            extension_cmp(
+                                store.name(asc[pa as usize]),
+                                store.name(asc[pb as usize]),
+                            )
+                        }
+                    })
+                    .then_with(|| pa.cmp(&pb))
+            };
+            if desc {
+                keyed.par_sort_unstable_by(|a, b| cmp(b, a));
+            } else {
+                keyed.par_sort_unstable_by(cmp);
+            }
+            let out: Vec<u32> = keyed
+                .into_par_iter()
+                .map(|(_, pos)| asc[pos as usize])
+                .collect();
+            out.into()
+        }
+        SortKey::Size => {
+            if details.is_none() && totals.is_none() {
+                return oriented(asc, desc);
+            }
+            if all_containers && totals.is_none() {
+                // Every container's size key is `None`, so all compare equal.
+                return oriented(asc, desc);
+            }
+            if !all_containers
+                && options.folders_first
+                && let Some(d) = details
+                && d.is_complete_all_present()
+            {
+                return sort_by_primitive_key(asc, desc, |id| d.get_complete(id).size);
+            }
+            sort_by_primitive_key(asc, desc, |id| {
+                if !store.is_container(id) {
+                    return details.and_then(|d| d.get(id)).map(|m| m.size);
+                }
+                match totals.and_then(|t| t.get(id)) {
+                    Some(FolderCount::Counted(total)) => Some(total.bytes),
+                    _ => None,
+                }
+            })
+        }
+        SortKey::Modified
+        | SortKey::Created
+        | SortKey::Accessed
+        | SortKey::Permissions
+        | SortKey::Owner
+        | SortKey::Group => {
+            let Some(d) = details else {
+                return oriented(asc, desc);
+            };
+            if d.is_complete_all_present() {
+                match options.sort {
+                    SortKey::Modified => {
+                        sort_by_primitive_key(asc, desc, |id| d.get_complete(id).modified)
+                    }
+                    SortKey::Created => {
+                        sort_by_primitive_key(asc, desc, |id| d.get_complete(id).created)
+                    }
+                    SortKey::Accessed => {
+                        sort_by_primitive_key(asc, desc, |id| d.get_complete(id).accessed)
+                    }
+                    SortKey::Permissions => {
+                        sort_by_primitive_key(asc, desc, |id| d.get_complete(id).mode)
+                    }
+                    SortKey::Owner => sort_by_primitive_key(asc, desc, |id| d.get_complete(id).uid),
+                    SortKey::Group => sort_by_primitive_key(asc, desc, |id| d.get_complete(id).gid),
+                    _ => unreachable!(),
+                }
+            } else {
+                match options.sort {
+                    SortKey::Modified => {
+                        sort_by_primitive_key(asc, desc, |id| d.get(id).map(|m| m.modified))
+                    }
+                    SortKey::Created => {
+                        sort_by_primitive_key(asc, desc, |id| d.get(id).map(|m| m.created))
+                    }
+                    SortKey::Accessed => {
+                        sort_by_primitive_key(asc, desc, |id| d.get(id).map(|m| m.accessed))
+                    }
+                    SortKey::Permissions => {
+                        sort_by_primitive_key(asc, desc, |id| d.get(id).map(|m| m.mode))
+                    }
+                    SortKey::Owner => {
+                        sort_by_primitive_key(asc, desc, |id| d.get(id).map(|m| m.uid))
+                    }
+                    SortKey::Group => {
+                        sort_by_primitive_key(asc, desc, |id| d.get(id).map(|m| m.gid))
+                    }
+                    _ => unreachable!(),
+                }
+            }
+        }
+    }
+}
+
+/// Extracts `(key, pos)` in parallel from `asc` (already in ascending natural
+/// name order). Short-circuits in O(N) when all keys are identical, otherwise
+/// sorts compact `(K, u32)` tuples without any string comparisons.
+fn sort_by_primitive_key<K: Ord + Copy + Send + Sync>(
+    asc: &Arc<[u32]>,
+    descending: bool,
+    extract: impl Fn(u32) -> K + Sync,
+) -> Arc<[u32]> {
+    let first_key = extract(asc[0]);
+    let all_equal = asc.par_iter().all(|&id| extract(id) == first_key);
+    if all_equal {
+        return oriented(asc, descending);
+    }
+    let mut keyed: Vec<(K, u32)> = asc
+        .par_iter()
+        .enumerate()
+        .map(|(pos, &id)| (extract(id), pos as u32))
+        .collect();
+    if descending {
+        keyed.par_sort_unstable_by(|a, b| b.cmp(a));
+    } else {
+        keyed.par_sort_unstable();
+    }
+    let out: Vec<u32> = keyed
+        .into_par_iter()
+        .map(|(_, pos)| asc[pos as usize])
+        .collect();
+    out.into()
+}
+
 /// Builds the display order of `store` under `options`: the indices of visible
 /// entries, sorted by the chosen key.
 ///
@@ -131,8 +683,6 @@ pub(crate) fn build_order(
     options: ViewOptions,
 ) -> Vec<u32> {
     if options.folders_first {
-        // Partition containers vs non-containers once in O(N) instead of
-        // calling `store.is_container` inside every O(N log N) comparison.
         let mut containers = Vec::new();
         let mut others = Vec::new();
         for i in 0..store.len() as u32 {
@@ -250,10 +800,17 @@ fn sort_slice(
 }
 
 fn sort_by_name(indices: &mut [u32], store: &EntryStore, descending: bool) {
+    let mut keyed: Vec<NameKey> = indices
+        .par_iter()
+        .map(|&id| make_name_key(store, id))
+        .collect();
     if descending {
-        indices.par_sort_unstable_by(|&a, &b| natural_cmp(store.name(b), store.name(a)));
+        keyed.par_sort_unstable_by(|a, b| cmp_name_key(b, a, store));
     } else {
-        indices.par_sort_unstable_by(|&a, &b| natural_cmp(store.name(a), store.name(b)));
+        keyed.par_sort_unstable_by(|a, b| cmp_name_key(a, b, store));
+    }
+    for (dst, key) in indices.iter_mut().zip(keyed) {
+        *dst = key.id;
     }
 }
 
@@ -669,6 +1226,7 @@ mod tests {
             let details = Details::new(meta_vec);
             let details_ref = has_details.then_some(&details);
             let totals_ref = has_totals.then_some(&totals);
+            let index = NameIndex::build(&store);
             for sort in [
                 SortKey::Name,
                 SortKey::Size,
@@ -687,12 +1245,35 @@ mod tests {
                     show_hidden,
                     ..ViewOptions::default()
                 };
+                let expected = reference_order(&store, details_ref, totals_ref, options);
                 proptest::prop_assert_eq!(
                     build_order(&store, details_ref, totals_ref, options),
-                    reference_order(&store, details_ref, totals_ref, options),
-                    "mismatch for {:?}",
+                    expected.clone(),
+                    "build_order mismatch for {:?}",
                     options
                 );
+                let indexed = index.build_order(&store, details_ref, totals_ref, options);
+                proptest::prop_assert_eq!(
+                    indexed.as_ref(),
+                    expected.as_slice(),
+                    "NameIndex::build_order mismatch for {:?}",
+                    options
+                );
+            }
+        }
+
+        #[test]
+        fn natural_prefix_key_is_strictly_order_preserving(
+            a in proptest::collection::vec(proptest::num::u8::ANY, 0..32),
+            b in proptest::collection::vec(proptest::num::u8::ANY, 0..32),
+        ) {
+            let ka = natural_prefix_key(&a);
+            let kb = natural_prefix_key(&b);
+            let cmp = natural_cmp(&a, &b);
+            match ka.cmp(&kb) {
+                Ordering::Less => proptest::prop_assert_eq!(cmp, Ordering::Less),
+                Ordering::Greater => proptest::prop_assert_eq!(cmp, Ordering::Greater),
+                Ordering::Equal => {}
             }
         }
     }

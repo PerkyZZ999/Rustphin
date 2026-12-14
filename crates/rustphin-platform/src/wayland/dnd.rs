@@ -199,7 +199,7 @@ struct Listener {
 /// A drag out: the window it left and what it offers.
 struct Outgoing {
     window: u64,
-    list: Vec<u8>,
+    list: Arc<[u8]>,
 }
 
 impl Hub {
@@ -340,7 +340,7 @@ impl Dnd {
         let serial = shared.press.ok_or(DndError::NoPress)?;
         let outgoing = Outgoing {
             window: self.window,
-            list: uri_list(paths).into_bytes(),
+            list: uri_list(paths).into_bytes().into(),
         };
         let source = shared.manager.create_data_source(&shared.queue, outgoing);
         source.offer(URI_LIST.into());
@@ -698,7 +698,14 @@ impl Dispatch<WlDataSource, Outgoing> for State {
         match event {
             wl_data_source::Event::Send { fd, .. } => {
                 let mut file = std::fs::File::from(fd);
-                let _ = file.write_all(&drag.list);
+                let list = Arc::clone(&drag.list);
+                // Offload pipe writes so a slow or stalled peer cannot block
+                // the Wayland event queue when dragging large file lists.
+                let _ = thread::Builder::new()
+                    .name("rustphin-dnd-send".into())
+                    .spawn(move || {
+                        let _ = file.write_all(&list);
+                    });
             }
             wl_data_source::Event::Action {
                 dnd_action: WEnum::Value(action),

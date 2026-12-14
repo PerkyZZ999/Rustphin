@@ -1,5 +1,17 @@
 # Validation evidence
 
+### 2026-12-14 — W-267 code review hardening and performance pass
+
+- Full workspace review and performance pass across `rustphin-core`, `rustphin-platform`, `rustphin-view` and `rustphin`, measured before (`82b4493`) and after on the same machine and datasets.
+- New tests: Latin-1 and Unicode SWAR parity (`search.rs`), exhaustive ASCII-folding guard and SWAR adjacent-borrow edge case (`filter.rs`), `NameIndex` and `natural_prefix_key` monotonicity proptests (`sort.rs`), `Selection::selected_summary` / `selected_size` (`selection.rs`), parallel `TarGz`/`Zip`/`SevenZ` round-trip above parallel thresholds (`archive/tests.rs`), pipelined extraction path-conflict detection (`ops/archive.rs`), multi-directory `RealFs` parallel copy preserving contents, links and permissions (`ops/tests.rs`), FIFO refusal without blocking (`checksum.rs`), oversized `.trashinfo` rejection (`trash.rs`), precomputed date thresholds and mixed-case extension sections (`sections.rs`), and grouped Icons `Pane::line_key` (`pane.rs`).
+- `rust-tc validate` (full `rust-tc doctor` gate plus `bench-listing` and `bench-palette`): PASS. `rust-tc build`: passed.
+- Headless benchmarks (before `82b4493` → after W-267; 39 independent workloads, 3.80× geometric mean speedup, 73.7% latency reduction; total wall-clock sum 3,061.4 ms → 849.0 ms, 72.3% reduction):
+  - `bench-palette` (10,000 locations, worst of 20): `"projects"` 1.033 → 0.236 ms (-77.2%), `"psp"` 0.879 → 0.306 ms (-65.2%), `"ÉTÉ"` 1.016 → 0.204 ms (-79.9%), `"9999"` 1.454 → 0.116 ms (-92.0%), `"not-present"` 1.687 → 0.335 ms (-80.1%).
+  - `bench-listing` (500,000 entries, worst of 5): first entries 39.2 → 1.9 ms (-95.2%), sorted listing 168.9 → 65.7 ms (-61.1%), sizes and dates at the top 47.4 → 2.5 ms (-94.7%), load sizes and dates 135.2 → 64.8 ms (-52.1%), slowest re-sort 50.9 → 8.6 ms (-83.1%; size 50.9 → 1.8 ms, modified 34.9 → 5.9 ms, type 43.3 → 8.6 ms, accessed 33.4 → 4.7 ms, owner 45.6 → 1.0 ms, name descending 41.9 → 1.4 ms).
+  - `bench_archive`: `zip-2000-small` compress 153.0 → 47.4 ms (-69.0%) / extract 20.2 → 21.3 ms; `zip-16x2m` compress 339.2 → 41.8 ms (-87.7%) / extract 4.5 → 5.2 ms; `targz-2000-small` compress 51.5 → 20.7 ms (-59.8%) / extract 29.4 → 13.7 ms (-53.4%); `targz-1x32m` compress 348.4 → 40.4 ms (-88.4%) / extract 17.2 → 16.7 ms; `tarzst-16x2m` compress 26.7 → 26.4 ms / extract 14.1 → 13.6 ms; `tarxz-8x2m` compress 104.2 → 65.0 ms (-37.6%) / extract 21.1 → 13.6 ms (-35.5%); `7z-500-small` compress 82.9 → 27.0 ms (-67.4%, 0.36 → 0.25 MiB) / extract 29.0 → 15.3 ms (-47.2%); `copy-1000-small` 913.7 → 231.0 ms (-74.7%); `filter-500k-plain` 14.4 → 15.5 ms; `filter-500k-glob` 25.2 → 10.9 ms (-56.7%).
+  - `bench_platform`: `icon-theme-load` 36.9 → 5.8 ms (-84.3%), `icon-40-lookups` 1.7 → 0.5 ms (-70.6%), `mime-100k-lookups` 3.9 → 1.6 ms (-59.0%), `thumbs-24-gen` 58.9 → 20.7 ms (-64.9%), `thumbs-24-hit` 0.2 → 0.2 ms, `tree-size-5000` 11.2 → 1.1 ms (-90.2%), `foreign-5000-ext` 107.1 → 34.1 ms (-68.2%).
+- Not verified: live KWin isolated-session replay (`kwin-mcp`) and GPU scroll/motion benchmarks (`RUSTPHIN_SCROLL_BENCH`, `RUSTPHIN_MOTION_BENCH`) were not run; UI changes are verified by the headless RUNE window tests in `rustphin`. No `unsafe` blocks were modified.
+
 ### 2026-12-14 — W-266 accent toolbar separators
 
 - The maintainer asked for a separator to be a small vertical line in the accent colour instead of an empty gap.

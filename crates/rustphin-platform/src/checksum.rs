@@ -3,7 +3,6 @@
 //! and stop it. Call from a background thread.
 
 use std::{
-    fs::File,
     io::{self, Read},
     path::Path,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
@@ -31,13 +30,14 @@ pub enum Algorithm {
 
 /// Calculates `algorithm` over the file at `path` as lowercase hexadecimal.
 /// `done` counts the bytes read so far. `Ok(None)` when `stop` was set.
+/// Non-regular files (such as FIFOs or devices) are refused without blocking.
 pub fn calculate(
     path: &Path,
     algorithm: Algorithm,
     stop: &AtomicBool,
     done: &AtomicU64,
 ) -> io::Result<Option<String>> {
-    let file = File::open(path)?;
+    let file = crate::file_read::open_regular(path)?;
     match algorithm {
         Algorithm::Md5 => digest::<Md5>(file, stop, done),
         Algorithm::Sha1 => digest::<Sha1>(file, stop, done),
@@ -138,5 +138,23 @@ mod tests {
             &AtomicU64::new(0),
         );
         assert!(missing.is_err());
+    }
+
+    #[test]
+    fn a_fifo_is_refused_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("pipe");
+        rustix::fs::mknodat(
+            rustix::fs::CWD,
+            &fifo,
+            rustix::fs::FileType::Fifo,
+            rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+            0,
+        )
+        .unwrap();
+        let done = AtomicU64::new(0);
+        let result = calculate(&fifo, Algorithm::Sha256, &AtomicBool::new(false), &done);
+        assert!(result.is_err());
+        assert_eq!(done.load(Ordering::Relaxed), 0);
     }
 }

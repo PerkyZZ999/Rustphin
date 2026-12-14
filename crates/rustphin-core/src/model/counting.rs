@@ -776,6 +776,7 @@ mod tests {
             id: 1,
             store,
             details: None,
+            name_index: None,
         };
         visit.follow(&listing, false, true, false);
         let nothing_in_view = (0, Vec::new());
@@ -797,6 +798,7 @@ mod tests {
                 id,
                 store: EntryStore::default(),
                 details: None,
+                name_index: None,
             };
             visit.follow(&listing(1), false, true, false);
             visit.took = Duration::from_secs(took);

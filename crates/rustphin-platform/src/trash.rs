@@ -7,12 +7,17 @@
 //! a rename; nothing is copied between filesystems and nothing is deleted.
 
 use std::{
+    collections::HashSet,
     ffi::{OsStr, OsString},
     io,
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     sync::Arc,
 };
+
+/// Upper bound on a `.trashinfo` record read during trash listing.
+/// Real records contain only a header, a percent-encoded path and a date.
+const MAX_TRASHINFO_BYTES: u64 = 64 * 1024;
 
 use rustphin_core::{
     EntryKind, Fs,
@@ -158,6 +163,12 @@ impl FreedesktopTrash {
             };
             let record = dir.join("info").join(OsStr::from_bytes(&raw.name));
             let content = dir.join("files").join(OsStr::from_bytes(stem));
+            let Ok(record_info) = self.fs.info(&record) else {
+                continue;
+            };
+            if record_info.kind != EntryKind::File || record_info.size > MAX_TRASHINFO_BYTES {
+                continue;
+            }
             let Ok(text) = self.fs.read(&record) else {
                 continue;
             };
@@ -255,11 +266,12 @@ impl FreedesktopTrash {
         dir: &Path,
         contents: &[PathBuf],
     ) -> io::Result<(Vec<TrashedItem>, usize)> {
+        let wanted: HashSet<&Path> = contents.iter().map(PathBuf::as_path).collect();
         let items: Vec<TrashedItem> = self
             .list_dir(dir)?
             .into_iter()
             .map(|entry| entry.item)
-            .filter(|item| contents.contains(&item.content))
+            .filter(|item| wanted.contains(item.content.as_path()))
             .collect();
         let without_record = contents.len() - items.len().min(contents.len());
         Ok((items, without_record))
@@ -953,5 +965,29 @@ mod tests {
             listed[0].item.original,
             h.root.join("volume/docs/report.pdf")
         );
+    }
+
+    #[test]
+    fn oversized_trashinfo_records_are_skipped_without_reading() {
+        let h = home();
+        let trash = trash_on(&h, RealFs);
+        fs::create_dir_all(h.trash_dir.join("files")).unwrap();
+        fs::create_dir_all(h.trash_dir.join("info")).unwrap();
+        file(&h.trash_dir.join("files/huge"), "content");
+        let giant = format!(
+            "[Trash Info]\nPath=Documents/huge\nDeletionDate=2026-01-02T03:04:05\n# {}\n",
+            "x".repeat(MAX_TRASHINFO_BYTES as usize + 128)
+        );
+        file(&h.trash_dir.join("info/huge.trashinfo"), &giant);
+        file(&h.trash_dir.join("files/ok"), "content");
+        file(
+            &h.trash_dir.join("info/ok.trashinfo"),
+            "[Trash Info]\nPath=Documents/ok\nDeletionDate=2026-01-02T03:04:05\n",
+        );
+
+        let listed = trash.list_home().unwrap();
+
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].item.original, h.root.join("data/Documents/ok"));
     }
 }

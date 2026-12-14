@@ -59,10 +59,26 @@ impl Sections {
         if matches!(key, SortKey::Permissions | SortKey::Owner | SortKey::Group) {
             return sections;
         }
-        let today = Today::new(zone, now);
+        let mut today = Today::new(zone, now);
         let mut last = None;
         for (row, facts) in rows.into_iter().enumerate() {
-            let category = category(&facts, key, folders_first, &today);
+            // Fast path for Type sorting: avoid allocating a new uppercased
+            // String when consecutive entries share the same ASCII extension.
+            if key == SortKey::Type
+                && !(facts.container && folders_first)
+                && let Some(Category::Extension(prev)) = &last
+                && prev.is_ascii()
+                && let Some(dot) = facts.name.iter().rposition(|&byte| byte == b'.')
+                && dot > 0
+                && dot + 1 < facts.name.len()
+            {
+                let ext = &facts.name[dot + 1..];
+                if ext.is_ascii() && prev.as_bytes().eq_ignore_ascii_case(ext) {
+                    sections.len = row + 1;
+                    continue;
+                }
+            }
+            let category = category(&facts, key, folders_first, &mut today);
             if last.as_ref() != Some(&category) {
                 sections.starts.push(row);
                 sections.labels.push(category.label());
@@ -252,6 +268,7 @@ impl Sections {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Category {
     Folders,
+    AsciiLetter(u8),
     Letter(String),
     Digits,
     Other,
@@ -285,6 +302,7 @@ impl Category {
     fn label(&self) -> String {
         match self {
             Self::Folders => "Folders".to_owned(),
+            Self::AsciiLetter(letter) => String::from(*letter as char),
             Self::Letter(letter) => letter.clone(),
             Self::Digits => "0 to 9".to_owned(),
             Self::Other => "Other".to_owned(),
@@ -312,39 +330,139 @@ impl Category {
     }
 }
 
-/// The dates that the day groups start at.
+/// The dates that the day groups start at, precomputed as Unix-second
+/// thresholds so classifying 500,000 rows avoids per-row timezone conversions.
 struct Today {
     zone: TimeZone,
     today: jiff::civil::Date,
+    week_start: jiff::civil::Date,
+    yesterday: Option<jiff::civil::Date>,
+    /// Precomputed inclusive Unix-second boundaries in `zone`, present whenever
+    /// all six civil dates convert cleanly.
+    bounds: Option<DateBounds>,
+    /// Cached `[start, end)` Unix-second range for the most recent older year.
+    cached_year: Option<(i64, i64, i16)>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct DateBounds {
+    tomorrow_start: i64,
+    today_start: i64,
+    yesterday_start: i64,
+    week_start: i64,
+    month_start: i64,
+    year_start: i64,
+}
+
+fn day_start_second(date: jiff::civil::Date, zone: &TimeZone) -> Option<i64> {
+    zone.to_ambiguous_timestamp(date.at(0, 0, 0, 0))
+        .compatible()
+        .ok()
+        .map(Timestamp::as_second)
 }
 
 impl Today {
     fn new(zone: &TimeZone, now: Timestamp) -> Self {
+        let today = now.to_zoned_datetime(zone.clone()).date();
+        let week_start = today
+            .checked_sub(jiff::Span::new().days(i64::from(today.weekday().to_monday_zero_offset())))
+            .unwrap_or(today);
+        let yesterday = today.yesterday().ok();
+        let bounds = (|| -> Option<DateBounds> {
+            let tomorrow = today.tomorrow().ok()?;
+            let yesterday = yesterday?;
+            let month = jiff::civil::Date::new(today.year(), today.month(), 1).ok()?;
+            let year = jiff::civil::Date::new(today.year(), 1, 1).ok()?;
+            Some(DateBounds {
+                tomorrow_start: day_start_second(tomorrow, zone)?,
+                today_start: day_start_second(today, zone)?,
+                yesterday_start: day_start_second(yesterday, zone)?,
+                week_start: day_start_second(week_start, zone)?,
+                month_start: day_start_second(month, zone)?,
+                year_start: day_start_second(year, zone)?,
+            })
+        })();
         Self {
             zone: zone.clone(),
-            today: now.to_zoned_datetime(zone.clone()).date(),
+            today,
+            week_start,
+            yesterday,
+            bounds,
+            cached_year: None,
         }
     }
 
-    fn category(&self, seconds: i64) -> Category {
+    fn category(&mut self, seconds: i64) -> Category {
+        if seconds == UNKNOWN_TIME {
+            return Category::UnknownDate;
+        }
+        if let Some(bounds) = self.bounds {
+            if seconds >= bounds.tomorrow_start {
+                return if Timestamp::from_second(seconds).is_ok() {
+                    Category::Day(Day::Future)
+                } else {
+                    Category::UnknownDate
+                };
+            }
+            if seconds >= bounds.today_start {
+                return Category::Day(Day::Today);
+            }
+            if seconds >= bounds.yesterday_start {
+                return Category::Day(Day::Yesterday);
+            }
+            if seconds >= bounds.week_start {
+                return Category::Day(Day::ThisWeek);
+            }
+            if seconds >= bounds.month_start {
+                return Category::Day(Day::ThisMonth);
+            }
+            if seconds >= bounds.year_start {
+                return Category::Day(Day::ThisYear);
+            }
+            if let Some((start, end, year)) = self.cached_year
+                && seconds >= start
+                && seconds < end
+            {
+                return Category::Year(year);
+            }
+            let Some(day) = Timestamp::from_second(seconds)
+                .ok()
+                .map(|instant| self.zone.to_datetime(instant).date())
+            else {
+                return Category::UnknownDate;
+            };
+            let year = day.year();
+            if let (Ok(jan1), Ok(next_jan1)) = (
+                jiff::civil::Date::new(year, 1, 1),
+                year.checked_add(1)
+                    .map_or(Err(()), |y| jiff::civil::Date::new(y, 1, 1).map_err(|_| ())),
+            ) && let (Some(start), Some(end)) = (
+                day_start_second(jan1, &self.zone),
+                day_start_second(next_jan1, &self.zone),
+            ) {
+                self.cached_year = Some((start, end, year));
+            }
+            return Category::Year(year);
+        }
+        self.category_slow(seconds)
+    }
+
+    fn category_slow(&self, seconds: i64) -> Category {
         let Some(day) = (seconds != UNKNOWN_TIME)
             .then(|| Timestamp::from_second(seconds).ok())
             .flatten()
-            .map(|instant| instant.to_zoned_datetime(self.zone.clone()).date())
+            .map(|instant| self.zone.to_datetime(instant).date())
         else {
             return Category::UnknownDate;
         };
         let today = self.today;
-        let week_start = today
-            .checked_sub(jiff::Span::new().days(i64::from(today.weekday().to_monday_zero_offset())))
-            .unwrap_or(today);
         let day = if day > today {
             Day::Future
         } else if day == today {
             Day::Today
-        } else if today.yesterday().ok() == Some(day) {
+        } else if self.yesterday == Some(day) {
             Day::Yesterday
-        } else if day >= week_start {
+        } else if day >= self.week_start {
             Day::ThisWeek
         } else if (day.year(), day.month()) == (today.year(), today.month()) {
             Day::ThisMonth
@@ -357,17 +475,25 @@ impl Today {
     }
 }
 
-fn category(facts: &RowFacts<'_>, key: SortKey, folders_first: bool, today: &Today) -> Category {
+fn category(
+    facts: &RowFacts<'_>,
+    key: SortKey,
+    folders_first: bool,
+    today: &mut Today,
+) -> Category {
     if facts.container && (folders_first || key == SortKey::Size) {
         return Category::Folders;
     }
-    let time = |pick: fn(&Metadata) -> i64| {
-        today.category(facts.metadata.as_ref().map_or(UNKNOWN_TIME, pick))
-    };
     match key {
-        SortKey::Modified => time(|metadata| metadata.modified),
-        SortKey::Created => time(|metadata| metadata.created),
-        SortKey::Accessed => time(|metadata| metadata.accessed),
+        SortKey::Modified => {
+            today.category(facts.metadata.as_ref().map_or(UNKNOWN_TIME, |m| m.modified))
+        }
+        SortKey::Created => {
+            today.category(facts.metadata.as_ref().map_or(UNKNOWN_TIME, |m| m.created))
+        }
+        SortKey::Accessed => {
+            today.category(facts.metadata.as_ref().map_or(UNKNOWN_TIME, |m| m.accessed))
+        }
         SortKey::Size => {
             const MIB: u64 = 1024 * 1024;
             Category::Size(match facts.metadata.map_or(0, |metadata| metadata.size) {
@@ -387,13 +513,32 @@ fn category(facts: &RowFacts<'_>, key: SortKey, folders_first: bool, today: &Tod
             }
         }
         _ => {
-            let name = String::from_utf8_lossy(facts.name);
-            match name.trim_start_matches('.').chars().next() {
-                Some(first) if first.is_alphabetic() => {
-                    Category::Letter(first.to_uppercase().collect())
+            let rest = facts
+                .name
+                .iter()
+                .position(|&byte| byte != b'.')
+                .map_or(&[][..], |idx| &facts.name[idx..]);
+            match rest.first().copied() {
+                Some(byte) if byte.is_ascii() => {
+                    if byte.is_ascii_alphabetic() {
+                        Category::AsciiLetter(byte.to_ascii_uppercase())
+                    } else if byte.is_ascii_digit() {
+                        Category::Digits
+                    } else {
+                        Category::Other
+                    }
                 }
-                Some(first) if first.is_ascii_digit() => Category::Digits,
-                _ => Category::Other,
+                Some(_) => {
+                    let name = String::from_utf8_lossy(rest);
+                    match name.chars().next() {
+                        Some(first) if first.is_alphabetic() => {
+                            Category::Letter(first.to_uppercase().collect())
+                        }
+                        Some(first) if first.is_ascii_digit() => Category::Digits,
+                        _ => Category::Other,
+                    }
+                }
+                None => Category::Other,
             }
         }
     }
@@ -556,5 +701,58 @@ mod tests {
         );
         assert_eq!(sections.step(Some(4), Step::Right), Some(5));
         assert_eq!(sections.step(None, Step::Down), Some(0));
+    }
+
+    #[test]
+    fn precomputed_date_thresholds_match_exact_zoned_classification() {
+        let zones = [
+            TimeZone::UTC,
+            TimeZone::fixed(jiff::tz::offset(-5)),
+            TimeZone::fixed(jiff::tz::offset(9)),
+        ];
+        // Exercise year start (Jan 1), week crossing month boundary (Dec 1,
+        // Dec 2), Monday (Dec 7), mid-week (Dec 9), and leap-year boundary.
+        let anchors = [
+            "2026-01-01T00:30:00Z",
+            "2026-01-02T12:00:00Z",
+            "2026-12-01T08:00:00Z",
+            "2026-12-02T08:00:00Z",
+            "2026-12-07T12:00:00Z",
+            "2026-12-09T12:00:00Z",
+        ];
+        for zone in &zones {
+            for anchor in anchors {
+                let ts: Timestamp = anchor.parse().unwrap();
+                let mut today = Today::new(zone, ts);
+                let base = ts.as_second();
+                // Sample hourly around the anchor, daily across 2 years, plus extremes.
+                for hours in -48..=48 {
+                    let s = base + hours * 3600;
+                    assert_eq!(today.category(s), today.category_slow(s));
+                }
+                for days in -800..=30 {
+                    let s = base + days * 86_400;
+                    assert_eq!(today.category(s), today.category_slow(s));
+                }
+                for edge in [UNKNOWN_TIME, i64::MIN, i64::MAX] {
+                    assert_eq!(today.category(edge), today.category_slow(edge));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn type_sections_group_mixed_case_ascii_and_unicode_extensions() {
+        let rows = [
+            file("a.txt", 0),
+            file("b.TXT", 0),
+            file("c.Txt", 0),
+            file("d.rs", 0),
+            file("e", 0),
+            file("f.é", 0),
+            file("g.É", 0),
+        ];
+        let sections = Sections::of(rows, SortKey::Type, false, &TimeZone::UTC, now());
+        assert_eq!(labels(&sections), ["TXT", "RS", "No extension", "É"]);
     }
 }

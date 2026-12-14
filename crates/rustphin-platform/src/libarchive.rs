@@ -587,11 +587,19 @@ fn stream_entries(
     visit: Visit<'_>,
 ) -> Result<(), ReadError> {
     let failed = Cell::new(None);
+    let mut cached_raw: Option<bool> = None;
     while let Some(entry) = match pending.take() {
         Some(first) => Some(first),
-        None => reader.next(password)?,
+        None => {
+            if cached_raw.is_some() {
+                reader.next_header(password)?
+            } else {
+                reader.next(password)?
+            }
+        }
     } {
-        let header = header_of(entry, name, reader.is_raw())?;
+        let is_raw = *cached_raw.get_or_insert_with(|| reader.is_raw());
+        let header = header_of(entry, name, is_raw)?;
         // A disc image lists its own root as ".": nothing to make.
         if header.kind == Kind::Directory && matches!(header.name.as_slice(), b"." | b"./") {
             continue;

@@ -3,7 +3,7 @@
 use std::{
     collections::{HashMap, HashSet},
     ffi::OsStr,
-    io, mem,
+    io,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::{
@@ -17,8 +17,10 @@ use std::{
 use rayon::prelude::*;
 
 use crate::{
-    CHUNK_LEN, Chunk, EntryKind, EntryStore, FolderCount, FolderSizer, FolderTotals, Fs, Metadata,
-    NameFilter, Selection, SortKey, WatchGuard, details::Details, sort,
+    CHUNK_LEN, EntryKind, EntryStore, FileInfo, FolderCount, FolderSizer, FolderTotals, Fs,
+    Metadata, NameFilter, Selection, SortKey, WatchGuard,
+    details::{Batch as DetailsBatch, Details},
+    sort,
 };
 
 mod counting;
@@ -35,7 +37,7 @@ const REFRESH_DELAY: Duration = Duration::from_millis(100);
 /// one, so a huge directory under constant change is not read back to back.
 const REFRESH_REST_FACTOR: u32 = 3;
 /// How often, in entries, a running listing checks whether it was superseded.
-const CANCEL_CHECK_INTERVAL: usize = 512;
+const DETAILS_CANCEL_WORD_STRIDE: usize = 8;
 
 /// Options that decide which entries are shown and in what order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,7 +118,7 @@ pub struct Snapshot {
     details: Option<Arc<Details>>,
     /// The folders' totals as they were when this was published.
     totals: Option<Arc<FolderTotals>>,
-    order: Vec<u32>,
+    order: Arc<[u32]>,
     /// The name filter applied, and how many rows there were before it.
     filter: Option<Arc<NameFilter>>,
     unfiltered: usize,
@@ -175,6 +177,16 @@ impl Snapshot {
         self.details.as_ref()?.get(self.order[row])
     }
 
+    /// The entry's metadata looked up directly by its listing entry id in O(1).
+    pub fn metadata_by_id(&self, id: u32) -> Option<Metadata> {
+        self.details.as_ref()?.get(id)
+    }
+
+    /// Whether the entry with listing entry id `id` is a container, in O(1).
+    pub fn is_container_by_id(&self, id: u32) -> bool {
+        (id as usize) < self.store.len() && self.store.is_container(id)
+    }
+
     /// The total of the folder shown in `row` as it was when this was
     /// published. `newer` ([`ModelEvent::FolderSizes`]) is believed instead
     /// when it is of the same listing.
@@ -206,11 +218,13 @@ impl Snapshot {
     }
 
     /// Number of visible rows.
+    #[inline]
     pub fn len(&self) -> usize {
         self.order.len()
     }
 
     /// Whether there are no visible rows.
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.order.is_empty()
     }
@@ -227,11 +241,13 @@ impl Snapshot {
     }
 
     /// The raw file name shown in `row`.
+    #[inline]
     pub fn name(&self, row: usize) -> &[u8] {
         self.store.name(self.order[row])
     }
 
     /// The kind of the entry shown in `row`.
+    #[inline]
     pub fn kind(&self, row: usize) -> EntryKind {
         self.store.kind(self.order[row])
     }
@@ -243,12 +259,14 @@ impl Snapshot {
     }
 
     /// Whether the entry shown in `row` can be entered.
+    #[inline]
     pub fn is_container(&self, row: usize) -> bool {
         self.store.is_container(self.order[row])
     }
 
     /// Whether the entry shown in `row` is hidden (its name starts with a
     /// dot); shown only while hidden entries are.
+    #[inline]
     pub fn is_hidden(&self, row: usize) -> bool {
         self.store.is_hidden(self.order[row])
     }
@@ -351,6 +369,7 @@ struct Complete {
     listing: u64,
     store: EntryStore,
     details: Option<Arc<Details>>,
+    name_index: Option<Arc<sort::NameIndex>>,
 }
 
 /// A listing on its way to being published.
@@ -358,6 +377,7 @@ struct Listing {
     id: u64,
     store: EntryStore,
     details: Option<Arc<Details>>,
+    name_index: Option<Arc<sort::NameIndex>>,
 }
 
 struct Shared {
@@ -393,15 +413,29 @@ impl Shared {
     }
 
     fn publish(&self, request: &Request, listing: &Listing, counted: &Counted, loading: bool) {
-        let order = self.pool.install(|| {
-            sort::build_order(
+        let order: Arc<[u32]> = self.pool.install(|| match &listing.name_index {
+            Some(index) => index.build_order(
+                &listing.store,
+                listing.details.as_deref(),
+                counted.settled.as_deref(),
+                request.options,
+            ),
+            None => sort::build_order(
                 &listing.store,
                 listing.details.as_deref(),
                 counted.settled.as_deref(),
                 request.options,
             )
+            .into(),
         });
-        self.publish_rows(request, listing, counted.totals.clone(), loading, order);
+        self.publish_rows(
+            request,
+            listing,
+            counted.totals.clone(),
+            loading,
+            order,
+            None,
+        );
     }
 
     /// Publishes a snapshot showing `order`, which may differ from what the
@@ -412,38 +446,48 @@ impl Shared {
         listing: &Listing,
         totals: Option<Arc<FolderTotals>>,
         loading: bool,
-        mut order: Vec<u32>,
+        mut order: Arc<[u32]>,
+        precomputed_shown_size: Option<Option<u64>>,
     ) {
         if !self.is_current(request.generation) {
             return;
         }
         let unfiltered = order.len();
+        let mut used_filter = false;
         if let Some(filter) = &request.filter {
-            order = self.pool.install(|| {
-                order
-                    .into_par_iter()
-                    .filter(|&index| filter.matches(listing.store.name(index)))
-                    .collect()
-            });
+            used_filter = true;
+            order = self
+                .pool
+                .install(|| {
+                    order
+                        .par_iter()
+                        .copied()
+                        .filter(|&index| filter.matches(listing.store.name(index)))
+                        .collect::<Vec<u32>>()
+                })
+                .into();
         }
-        let shown_size = listing.details.as_deref().and_then(|details| {
-            let store = &listing.store;
-            self.pool.install(|| {
-                order
-                    .par_iter()
-                    .filter(|&&index| !store.is_container(index))
-                    .filter_map(|&index| details.get(index).map(|meta| meta.size))
-                    .map(Some)
-                    .reduce(
-                        || None,
-                        |a, b| match (a, b) {
-                            (Some(x), Some(y)) => Some(x.saturating_add(y)),
-                            (Some(x), None) | (None, Some(x)) => Some(x),
-                            (None, None) => None,
-                        },
-                    )
-            })
-        });
+        let shown_size = match precomputed_shown_size {
+            Some(size) if !used_filter => size,
+            _ => listing.details.as_deref().and_then(|details| {
+                let store = &listing.store;
+                self.pool.install(|| {
+                    order
+                        .par_iter()
+                        .filter(|&&index| !store.is_container(index))
+                        .filter_map(|&index| details.get(index).map(|meta| meta.size))
+                        .map(Some)
+                        .reduce(
+                            || None,
+                            |a, b| match (a, b) {
+                                (Some(x), Some(y)) => Some(x.saturating_add(y)),
+                                (Some(x), None) | (None, Some(x)) => Some(x),
+                                (None, None) => None,
+                            },
+                        )
+                })
+            }),
+        };
         let snapshot = Snapshot {
             path: request.path.clone(),
             generation: request.generation,
@@ -466,9 +510,9 @@ impl Shared {
     /// entries at the top of the list and publishing partial results as it
     /// goes, so the rows a user is looking at fill in first. Returns `None`
     /// when the request was superseded meanwhile; otherwise returns
-    /// `Some(Some(order))` when the interim order is already in final sort
-    /// order (avoiding a duplicate full sort in `finish`), or `Some(None)`.
-    fn load_details(&self, request: &Request, listing: &mut Listing) -> Option<Option<Vec<u32>>> {
+    /// [`LoadedDetails`] where `order` is `Some` when the interim order is
+    /// already in final sort order.
+    fn load_details(&self, request: &Request, listing: &mut Listing) -> Option<LoadedDetails> {
         let store = listing.store.clone();
         // While a sort that needs details is incomplete, rows keep name order:
         // sorting by half-known sizes would shuffle them as results arrive.
@@ -481,60 +525,147 @@ impl Shared {
         } else {
             request.options
         };
+        let name_index = listing.name_index.clone().unwrap_or_else(|| {
+            let built = Arc::new(self.pool.install(|| sort::NameIndex::build(&store)));
+            listing.name_index = Some(Arc::clone(&built));
+            built
+        });
         let reading_order = self.pool.install(|| {
             let everything = ViewOptions {
                 show_hidden: true,
                 ..interim
             };
-            sort::build_order(&store, None, None, everything)
+            name_index.build_order(&store, None, None, everything)
         });
 
         // The rows shown while loading never change order: they are the reading
         // order without the entries the options hide.
-        let interim_rows: Vec<u32> = reading_order
-            .iter()
-            .copied()
-            .filter(|&index| interim.show_hidden || !store.is_hidden(index))
-            .collect();
+        let interim_rows: Arc<[u32]> = if interim.show_hidden {
+            Arc::clone(&reading_order)
+        } else {
+            self.pool
+                .install(|| name_index.build_order(&store, None, None, interim))
+        };
         // Show the entries at once, before any of their details are known.
         if !request.quiet {
-            self.publish_rows(request, listing, None, true, interim_rows.clone());
+            self.publish_rows(
+                request,
+                listing,
+                None,
+                true,
+                Arc::clone(&interim_rows),
+                Some(None),
+            );
         }
 
         let dir_meta = self.fs.open_dir_metadata(&request.path);
         let mut details = Details::reading(&reading_order);
+        let total = reading_order.len();
+        let show_hidden = interim.show_hidden;
+        let track_shown_size = request.filter.is_none();
+        let mut running_shown_size: Option<u64> = None;
+
+        // Sweep in doubling publish windows so the first 4,096 entries publish
+        // immediately while every window (including the first 4,096!) fans out
+        // across all CPU threads at 64-entry word granularity.
+        let mut start = 0usize;
         let mut publish_at = DETAILS_BATCH;
-        for (batch_number, batch) in reading_order.chunks(DETAILS_BATCH).enumerate() {
-            let read = self.pool.install(|| {
-                batch
-                    .par_iter()
-                    .map(|&index| {
-                        if !self.is_current(request.generation) {
+        while start < total {
+            let end = publish_at.min(total);
+            let window = &reading_order[start..end];
+            // Process 64-entry words in parallel across the entire window:
+            // each word maps directly to one bitset u64 + 64 Metadata slots.
+            let word_results: Option<Vec<MetadataWord>> = self.pool.install(|| {
+                window
+                    .par_chunks(64)
+                    .enumerate()
+                    .map(|(word_idx, word_slice)| {
+                        if word_idx.is_multiple_of(DETAILS_CANCEL_WORD_STRIDE)
+                            && !self.is_current(request.generation)
+                        {
                             return None;
                         }
-                        let meta = match dir_meta.as_deref() {
-                            Some(dm) => dm.metadata_of(store.name(index), store.kind(index)).ok(),
-                            None => {
-                                let path = request.path.join(OsStr::from_bytes(store.name(index)));
-                                self.fs.metadata(&path).ok()
+                        let mut mask = 0u64;
+                        let mut all_present = true;
+                        let mut word_entries = Vec::with_capacity(word_slice.len());
+                        let mut word_size: Option<u64> = None;
+                        for (bit, &index) in word_slice.iter().enumerate() {
+                            let meta = match dir_meta.as_deref() {
+                                Some(dm) => {
+                                    dm.metadata_of(store.name(index), store.kind(index)).ok()
+                                }
+                                None => {
+                                    let path =
+                                        request.path.join(OsStr::from_bytes(store.name(index)));
+                                    self.fs.metadata(&path).ok()
+                                }
+                            };
+                            if let Some(meta) = meta {
+                                mask |= 1u64 << bit;
+                                word_entries.push(meta);
+                                if track_shown_size
+                                    && !store.is_container(index)
+                                    && (show_hidden || !store.is_hidden(index))
+                                {
+                                    word_size =
+                                        Some(word_size.unwrap_or(0).saturating_add(meta.size));
+                                }
+                            } else {
+                                all_present = false;
+                                word_entries.push(Metadata::default());
                             }
-                        };
-                        Some(meta)
+                        }
+                        Some(MetadataWord {
+                            mask,
+                            entries: word_entries,
+                            all_present,
+                            shown_size: word_size,
+                        })
                     })
-                    .collect::<Option<Vec<Option<Metadata>>>>()
+                    .collect()
             });
-            let read = read?;
-            details.push(read);
-            let done = (batch_number + 1) * DETAILS_BATCH;
-            if done >= publish_at && done < reading_order.len() && !request.quiet {
+            let word_results = word_results?;
+            const WORDS_PER_BATCH: usize = DETAILS_BATCH / 64;
+            for batch_words in word_results.chunks(WORDS_PER_BATCH) {
+                let mut present = Vec::with_capacity(batch_words.len());
+                let entry_count: usize = batch_words.iter().map(|w| w.entries.len()).sum();
+                let mut entries = Vec::with_capacity(entry_count);
+                let mut all_present = true;
+                for word in batch_words {
+                    present.push(word.mask);
+                    entries.extend_from_slice(&word.entries);
+                    all_present &= word.all_present;
+                    if let Some(bytes) = word.shown_size {
+                        running_shown_size =
+                            Some(running_shown_size.unwrap_or(0).saturating_add(bytes));
+                    }
+                }
+                details.push_batch(DetailsBatch::from_parts(
+                    present.into_boxed_slice(),
+                    entries.into_boxed_slice(),
+                    all_present,
+                ));
+            }
+            start = end;
+            if start < total && !request.quiet {
                 listing.details = Some(Arc::new(details.clone()));
-                self.publish_rows(request, listing, None, true, interim_rows.clone());
+                self.publish_rows(
+                    request,
+                    listing,
+                    None,
+                    true,
+                    Arc::clone(&interim_rows),
+                    track_shown_size.then_some(running_shown_size),
+                );
                 publish_at *= 2;
             }
         }
         listing.details = Some(Arc::new(details));
         let reusable = (!request.options.sort.needs_details()).then_some(interim_rows);
-        Some(reusable)
+        Some(LoadedDetails {
+            order: reusable,
+            shown_size: running_shown_size,
+        })
     }
 
     fn fail(self: &Arc<Self>, request: Request, error: LoadError) {
@@ -557,24 +688,45 @@ impl Shared {
         });
     }
 
-    /// Starts watching `path` for changes, replacing any earlier watch.
-    fn watch_path(&self, path: &Path) {
-        let mut watch = lock(&self.watch);
-        if watch.as_ref().is_some_and(|(watched, _)| watched == path) {
+    /// Starts watching `path` for changes, replacing any earlier watch if
+    /// `generation` is still current. If `before` was recorded before listing
+    /// started and the directory's inode/mtime changed while the watch was
+    /// being installed, marks the listing dirty so a refresh follows.
+    fn watch_path_for(&self, generation: u64, path: &Path, before: Option<FileInfo>) {
+        if !self.is_current(generation) {
             return;
+        }
+        {
+            let watch = lock(&self.watch);
+            if watch.as_ref().is_some_and(|(watched, _)| watched == path) {
+                return;
+            }
         }
         let changed = self.changed.clone();
         let notify = Box::new(move || {
             // A full queue or a finished model both mean there is nothing to do.
             let _ = changed.try_send(());
         });
-        *watch = match self.fs.watch(path, notify) {
+        let installed = match self.fs.watch(path, notify) {
             Ok(guard) => Some((path.to_path_buf(), guard)),
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, "live updates unavailable");
                 None
             }
         };
+        let mut watch = lock(&self.watch);
+        if self.is_current(generation) {
+            *watch = installed;
+            if let Some(before) = before
+                && self.fs.info(path).ok().is_some_and(|after| {
+                    after.modified_ns != before.modified_ns
+                        || after.inode != before.inode
+                        || after.device != before.device
+                })
+            {
+                self.dirty.store(true, Ordering::Release);
+            }
+        }
     }
 
     /// Re-reads the current directory after a change, if its listing is
@@ -624,6 +776,7 @@ impl Shared {
                     id: complete.listing,
                     store: complete.store.clone(),
                     details: complete.details.clone(),
+                    name_index: complete.name_index.clone(),
                 };
                 (complete.path.clone(), listing)
             });
@@ -685,66 +838,91 @@ impl Shared {
     }
 
     fn list(self: &Arc<Self>, request: Request) {
-        if !request.quiet {
-            // Watch before reading, so a change during the read is not missed.
-            self.watch_path(&request.path);
-        }
-        let entries = match self.fs.read_dir(&request.path) {
-            Ok(entries) => entries,
-            Err(error) => return self.fail(request, error.into()),
+        // Start installing the directory watch concurrently with `read_dir_chunks`.
+        // On Linux, `inotify_add_watch` on a 500k-entry directory walks all cached
+        // child dentries (~35 ms); overlapping it avoids delaying first entries
+        // while joining before the final snapshot preserves watch readiness and
+        // comparing pre/post directory metadata prevents missed changes.
+        let watch_done = if !request.quiet
+            && !lock(&self.watch)
+                .as_ref()
+                .is_some_and(|(watched, _)| watched == &request.path)
+        {
+            let before = self.fs.info(&request.path).ok();
+            let (done_tx, done_rx) = flume::bounded(1);
+            let shared = Arc::clone(self);
+            let path = request.path.clone();
+            let generation = request.generation;
+            self.pool.spawn(move || {
+                shared.watch_path_for(generation, &path, before);
+                let _ = done_tx.send(());
+            });
+            Some(done_rx)
+        } else {
+            None
         };
+
         let mut store = EntryStore::default();
-        let mut chunk = Chunk::default();
         let mut publish_at = CHUNK_LEN;
-        let mut skipped = 0usize;
-        for (count, entry) in entries.enumerate() {
-            if count % CANCEL_CHECK_INTERVAL == 0 && !self.is_current(request.generation) {
-                return;
-            }
-            let Ok(entry) = entry else {
-                skipped += 1;
-                continue;
-            };
-            let entry_path = || request.path.join(OsStr::from_bytes(&entry.name));
-            let container = match entry.kind {
-                EntryKind::Directory => true,
-                EntryKind::Symlink => self.fs.is_dir(&entry_path()),
-                EntryKind::File | EntryKind::Other => false,
-            };
-            chunk.push(&entry.name, entry.kind, container);
-            if entry.kind == EntryKind::Symlink
-                && let Ok(target) = self.fs.read_link(&entry_path())
-                && let Some(target_name) = target.file_name()
-            {
-                chunk.set_link_target(target_name.as_bytes());
-            }
-            if chunk.len() == CHUNK_LEN {
-                // Pre-size subsequent chunks once the directory exceeds one chunk
-                // so large listings avoid repeated vector reallocations.
-                let next = Chunk::with_capacity(CHUNK_LEN);
-                store.push_chunk(mem::replace(&mut chunk, next));
+        let use_incremental_name = request.options.sort != SortKey::Type;
+        let mut sorter = sort::IncrementalNameSorter::default();
+        let read_result = self.fs.read_dir_chunks(
+            &request.path,
+            &|| !self.is_current(request.generation),
+            &mut |chunk| {
+                store.push_chunk(chunk);
                 // Publish at doubling sizes so the total sorting work stays linear.
                 if store.len() >= publish_at && !request.quiet {
                     let partial = Listing {
                         id: request.generation,
                         store: store.clone(),
                         details: None,
+                        name_index: None,
                     };
-                    self.publish(&request, &partial, &Counted::default(), true);
+                    if use_incremental_name {
+                        let order = self.pool.install(|| {
+                            sorter.ingest(&partial.store);
+                            sorter.name_order(&partial.store, request.options)
+                        });
+                        self.publish_rows(&request, &partial, None, true, order, None);
+                    } else {
+                        self.publish(&request, &partial, &Counted::default(), true);
+                    }
                     publish_at *= 2;
                 }
+            },
+        );
+        let skipped = match read_result {
+            Ok(skipped) => skipped,
+            Err(error) => {
+                if let Some(done) = watch_done {
+                    let _ = done.recv();
+                }
+                return self.fail(request, error.into());
             }
-        }
-        if !chunk.is_empty() {
-            store.push_chunk(chunk);
+        };
+        if !self.is_current(request.generation) {
+            return;
         }
         if skipped > 0 {
             tracing::warn!(path = %request.path.display(), skipped, "unreadable directory entries");
+        }
+        let name_index = if use_incremental_name {
+            Some(Arc::new(self.pool.install(|| {
+                sorter.ingest(&store);
+                sorter.into_index()
+            })))
+        } else {
+            None
+        };
+        if let Some(done) = watch_done {
+            let _ = done.recv();
         }
         let listing = Listing {
             id: request.generation,
             store,
             details: None,
+            name_index,
         };
         self.finish(request, listing);
     }
@@ -756,13 +934,13 @@ impl Shared {
     /// reacting to the snapshot must already find the listing reusable.
     fn finish(self: &Arc<Self>, request: Request, mut listing: Listing) {
         let missing_details = request.options.needs_details() && listing.details.is_none();
-        let reused_order = if missing_details {
+        let (reused_order, precomputed_size) = if missing_details {
             match self.load_details(&request, &mut listing) {
-                Some(order) => order,
+                Some(loaded) => (loaded.order, Some(loaded.shown_size)),
                 None => return,
             }
         } else {
-            None
+            (None, None)
         };
         if !self.is_current(request.generation) {
             return;
@@ -775,10 +953,18 @@ impl Shared {
             listing: listing.id,
             store: listing.store.clone(),
             details: listing.details.clone(),
+            name_index: listing.name_index.clone(),
         });
         match reused_order {
             Some(order) => {
-                self.publish_rows(&request, &listing, counted.totals.clone(), false, order);
+                self.publish_rows(
+                    &request,
+                    &listing,
+                    counted.totals.clone(),
+                    false,
+                    order,
+                    precomputed_size,
+                );
             }
             None => self.publish(&request, &listing, &counted, false),
         }
@@ -807,6 +993,18 @@ fn refresh_loop(shared: Weak<Shared>, changes: flume::Receiver<()>) {
         drop(shared);
         thread::sleep(rest);
     }
+}
+
+struct LoadedDetails {
+    order: Option<Arc<[u32]>>,
+    shown_size: Option<u64>,
+}
+
+struct MetadataWord {
+    mask: u64,
+    entries: Vec<Metadata>,
+    all_present: bool,
+    shown_size: Option<u64>,
 }
 
 struct Request {
@@ -1053,6 +1251,7 @@ impl DirectoryModel {
                     id: complete.listing,
                     store: complete.store.clone(),
                     details: complete.details.clone(),
+                    name_index: complete.name_index.clone(),
                 };
                 (complete.path.clone(), listing)
             });
@@ -1452,6 +1651,7 @@ mod tests {
             id: stale,
             store: EntryStore::default(),
             details: None,
+            name_index: None,
         };
         model
             .shared

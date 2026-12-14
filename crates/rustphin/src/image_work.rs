@@ -445,8 +445,9 @@ impl Pool {
                     .disk
                     .as_ref()
                     .zip(revision)
-                    .and_then(|(cache, revision)| cache.get_revision(path, size, *limit, revision))
-                    .and_then(|png| reads::picture(&png, u64::MAX, (edge, edge)).ok())
+                    .and_then(|(cache, revision)| {
+                        cache.get_picture_revision(path, size, edge, *limit, revision)
+                    })
                     .and_then(|picture| self.picture(picture, PictureSource::Thumbnail))
                     .unwrap_or(Answer::NoThumbnail);
             }

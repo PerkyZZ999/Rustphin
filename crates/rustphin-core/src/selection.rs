@@ -19,6 +19,10 @@ static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
 #[derive(Debug, Clone, Default)]
 pub struct Selection {
     listing: u64,
+    /// Snapshot generation this selection was last synced or modified against.
+    /// When equal to `snapshot.generation()`, every bit set in `bits` is
+    /// guaranteed to be currently visible in `snapshot`.
+    synced_generation: u64,
     bits: Vec<u64>,
     count: usize,
     /// Where a range selection starts.
@@ -58,15 +62,18 @@ impl Selection {
         if self.listing != snapshot.listing() {
             *self = Self {
                 listing: snapshot.listing(),
+                synced_generation: snapshot.generation(),
                 ..Self::default()
             };
             self.changed();
             return;
         }
         if self.count == 0 {
+            self.synced_generation = snapshot.generation();
             return;
         }
         self.changed();
+        self.synced_generation = snapshot.generation();
         let mut shown = vec![0u64; self.bits.len()];
         for row in 0..snapshot.len() {
             let id = snapshot.entry_id(row) as usize;
@@ -109,6 +116,7 @@ impl Selection {
 
         let mut carried = Self {
             listing: new.listing(),
+            synced_generation: new.generation(),
             ..Self::default()
         };
         if !selected.is_empty() {
@@ -128,6 +136,63 @@ impl Selection {
     /// Whether the entry shown in `row` is selected.
     pub fn contains(&self, snapshot: &Snapshot, row: usize) -> bool {
         self.listing == snapshot.listing() && self.has(snapshot.entry_id(row))
+    }
+
+    /// Count of selected entries shown in `snapshot` and total byte size of
+    /// selected non-container entries with known metadata (or `None` when none
+    /// has known metadata). Runs in O(1) for a synced single-item selection
+    /// and O(bitset words) for synced multi-selections, avoiding a full scan
+    /// of 500,000 rows on every UI click or arrow key.
+    pub fn selected_summary(&self, snapshot: &Snapshot) -> (usize, Option<u64>) {
+        if self.listing != snapshot.listing() || self.count == 0 {
+            return (0, None);
+        }
+        if self.synced_generation == snapshot.generation() {
+            if self.count == 1
+                && let Some(id) = self.focus
+                && self.has(id)
+            {
+                let size = (!snapshot.is_container_by_id(id))
+                    .then(|| snapshot.metadata_by_id(id).map(|m| m.size))
+                    .flatten();
+                return (1, size);
+            }
+            let mut total: Option<u64> = None;
+            for (word_idx, &word) in self.bits.iter().enumerate() {
+                let mut w = word;
+                let base = (word_idx * 64) as u32;
+                while w != 0 {
+                    let bit = w.trailing_zeros();
+                    w &= w - 1;
+                    let id = base + bit;
+                    if !snapshot.is_container_by_id(id)
+                        && let Some(meta) = snapshot.metadata_by_id(id)
+                    {
+                        total = Some(total.unwrap_or(0).saturating_add(meta.size));
+                    }
+                }
+            }
+            return (self.count, total);
+        }
+        let mut count = 0usize;
+        let mut total: Option<u64> = None;
+        for row in 0..snapshot.len() {
+            if self.contains(snapshot, row) {
+                count += 1;
+                if !snapshot.is_container(row)
+                    && let Some(meta) = snapshot.metadata(row)
+                {
+                    total = Some(total.unwrap_or(0).saturating_add(meta.size));
+                }
+            }
+        }
+        (count, total)
+    }
+
+    /// Total byte size of selected non-container entries with known metadata,
+    /// or `None` when none has known metadata.
+    pub fn selected_size(&self, snapshot: &Snapshot) -> Option<u64> {
+        self.selected_summary(snapshot).1
     }
 
     /// The row keyboard movement continues from, if its entry is shown.
@@ -162,9 +227,12 @@ impl Selection {
 
     /// Selects only the entry in `row` (a plain click or arrow key).
     pub fn select_only(&mut self, snapshot: &Snapshot, row: usize) {
-        let Some(id) = self.adopt(snapshot, row) else {
+        if row >= snapshot.len() {
             return;
-        };
+        }
+        let id = snapshot.entry_id(row);
+        self.listing = snapshot.listing();
+        self.synced_generation = snapshot.generation();
         self.bits.clear();
         self.count = 0;
         self.set(id, true);
@@ -222,6 +290,9 @@ impl Selection {
         if self.listing != snapshot.listing() || !add {
             self.clear();
             self.listing = snapshot.listing();
+            self.synced_generation = snapshot.generation();
+        } else if self.synced_generation != snapshot.generation() {
+            self.sync(snapshot);
         }
         for row in rows.into_iter().filter(|&row| row < snapshot.len()) {
             let id = snapshot.entry_id(row);
@@ -247,6 +318,7 @@ impl Selection {
         let (anchor, focus) = (self.anchor, self.focus);
         self.clear();
         self.listing = snapshot.listing();
+        self.synced_generation = snapshot.generation();
         for row in 0..snapshot.len() {
             let id = snapshot.entry_id(row);
             if selected(id) {
@@ -267,6 +339,9 @@ impl Selection {
         if self.listing != snapshot.listing() {
             self.clear();
             self.listing = snapshot.listing();
+            self.synced_generation = snapshot.generation();
+        } else if self.synced_generation != snapshot.generation() {
+            self.sync(snapshot);
         }
         Some(snapshot.entry_id(row))
     }
@@ -341,5 +416,55 @@ mod tests {
         }
         assert!(selection.is_focused(&snapshot, 2));
         assert!(!selection.is_focused(&snapshot, 0));
+    }
+
+    #[test]
+    fn selected_size_matches_single_multi_and_filtered_selections() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), vec![0u8; 10]).unwrap();
+        std::fs::write(dir.path().join("b.txt"), vec![0u8; 25]).unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        let (mut model, events) = DirectoryModel::new(Arc::new(RealFs)).unwrap();
+        model.set_options(crate::ViewOptions {
+            details: true,
+            ..crate::ViewOptions::default()
+        });
+        let gen_id = model.open(dir.path());
+        let snapshot = loop {
+            if let ModelEvent::Snapshot(s) = events.recv().unwrap()
+                && s.generation() == gen_id
+                && !s.is_loading()
+            {
+                break s;
+            }
+        };
+        let mut selection = Selection::default();
+        assert_eq!(selection.selected_size(&snapshot), None);
+        // Folder only -> None
+        let sub_row = snapshot.row_of(b"sub").unwrap();
+        selection.select_only(&snapshot, sub_row);
+        assert_eq!(selection.selected_size(&snapshot), None);
+        // Single file -> exact size
+        let a_row = snapshot.row_of(b"a.txt").unwrap();
+        selection.select_only(&snapshot, a_row);
+        assert_eq!(selection.selected_size(&snapshot), Some(10));
+        // Multiple files + folder -> sum of files only
+        let b_row = snapshot.row_of(b"b.txt").unwrap();
+        selection.toggle(&snapshot, b_row);
+        selection.toggle(&snapshot, sub_row);
+        assert_eq!(selection.selected_size(&snapshot), Some(35));
+        // Filtered snapshot without prior sync still computes exact visible selected size
+        let gen2 = model.set_filter(crate::NameFilter::new("a.txt")).unwrap();
+        let filtered = loop {
+            if let ModelEvent::Snapshot(s) = events.recv().unwrap()
+                && s.generation() == gen2
+                && !s.is_loading()
+            {
+                break s;
+            }
+        };
+        assert_eq!(selection.selected_size(&filtered), Some(10));
+        selection.sync(&filtered);
+        assert_eq!(selection.selected_size(&filtered), Some(10));
     }
 }

@@ -65,12 +65,12 @@ pub fn kept(changes: &[Change]) -> Vec<PathBuf> {
 
 /// Whether an undo of `changes` would revert anything.
 pub fn undoable(changes: &[Change]) -> bool {
-    let kept = kept(changes);
+    let kept: std::collections::HashSet<PathBuf> = kept(changes).into_iter().collect();
     changes.iter().any(|change| !is_kept(change, &kept))
 }
 
 /// Whether undo leaves `change` in effect, `kept` being [`kept`]'s paths.
-fn is_kept(change: &Change, kept: &[PathBuf]) -> bool {
+fn is_kept(change: &Change, kept: &std::collections::HashSet<PathBuf>) -> bool {
     match change {
         Change::Moved { to, .. } => kept.contains(to),
         _ => !change.is_reversible(),
@@ -94,7 +94,7 @@ pub fn undo(
         error,
         remaining: changes.to_vec(),
     };
-    let kept = kept(changes);
+    let kept: std::collections::HashSet<PathBuf> = kept(changes).into_iter().collect();
     let reverted = |change: &&Change| !is_kept(change, &kept);
     // Nothing to revert: the first irreversible change says why.
     if let Some(error) = changes
@@ -211,8 +211,10 @@ fn check(fs: &dyn Fs, change: &Change) -> Result<(), UndoError> {
             for item in items {
                 expect_unchanged(fs, &item.to, &item.info)?;
             }
+            let targets: std::collections::HashSet<&Path> =
+                items.iter().map(|item| item.to.as_path()).collect();
             for item in items {
-                super::batch::source_is_available(fs, &item.from, items)?;
+                super::batch::source_is_available(fs, &item.from, &targets)?;
             }
             Ok(())
         }

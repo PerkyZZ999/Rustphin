@@ -34,10 +34,11 @@ use rustphin_core::{FolderCount, FolderTotal, FolderWalker, Found};
 const BATCH: usize = 1024;
 /// Folders counted at once. Each holds one descriptor.
 const AT_ONCE: usize = 32;
-/// Threads at most: more than the processor has gained nothing (W-189).
-const THREADS: usize = 16;
+/// Threads at most: 8 saturates NVMe and dcache walks while halving thread
+/// spawn and buffer overhead on small folder trees.
+const THREADS: usize = 8;
 /// The buffer a listing is read into.
-const LISTING: usize = 128 * 1024;
+const LISTING: usize = 64 * 1024;
 /// A path no longer than this is opened in one step (`PATH_MAX` is 4,096).
 const STEP: usize = 3072;
 /// How often the caller is asked whether to stop.
@@ -161,7 +162,6 @@ struct Walk<'a> {
     queue: Mutex<Queue>,
     work: Condvar,
     stop: AtomicBool,
-    finished: flume::Sender<(u32, FolderCount)>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -183,32 +183,39 @@ impl FolderWalker for TreeWalker {
             queue: Mutex::default(),
             work: Condvar::new(),
             stop: AtomicBool::new(false),
-            finished,
         };
         let threads = thread::available_parallelism()
             .map_or(1, usize::from)
             .min(THREADS);
+        let walk_ref = &walk;
         thread::scope(|scope| {
             let workers: Vec<_> = (0..threads)
                 .filter_map(|index| {
+                    let tx = finished.clone();
                     thread::Builder::new()
                         .name(format!("rustphin-size-{index}"))
-                        .spawn_scoped(scope, || walk.work())
+                        .spawn_scoped(scope, move || walk_ref.work(tx))
                         // The others do its share.
                         .ok()
                 })
                 .collect();
+            // Drop the template sender so `results.recv_timeout(TICK)` wakes
+            // immediately with `Disconnected` once all workers exit instead of
+            // sleeping out the full 10 ms tick.
+            drop(finished);
             let mut told = Vec::new();
             loop {
                 if cancelled() {
                     break;
                 }
-                // Asked before taking results, so none can arrive after the last look.
-                let over = workers.iter().all(|worker| worker.is_finished());
-                if !over && let Ok(result) = results.recv_timeout(TICK) {
-                    told.push(result);
+                let mut disconnected = false;
+                match results.recv_timeout(TICK) {
+                    Ok(result) => told.push(result),
+                    Err(flume::RecvTimeoutError::Timeout) => {}
+                    Err(flume::RecvTimeoutError::Disconnected) => disconnected = true,
                 }
                 told.extend(results.try_iter());
+                let over = disconnected || workers.iter().all(|worker| worker.is_finished());
                 if !over {
                     walk.running_totals(&mut told);
                 }
@@ -235,7 +242,7 @@ impl Walk<'_> {
 
     /// One thread: starts folders while few are being counted, else works
     /// on the one served least.
-    fn work(&self) {
+    fn work(&self, finished: flume::Sender<(u32, FolderCount)>) {
         if self.how.idle {
             run_when_idle();
         }
@@ -258,7 +265,7 @@ impl Walk<'_> {
                         told: None,
                     }),
                     (Some((id, _)), _) => {
-                        let _ = self.finished.send((id, FolderCount::NotCounted));
+                        let _ = finished.send((id, FolderCount::NotCounted));
                     }
                     (None, _) => queue.exhausted = true,
                 }
@@ -309,7 +316,7 @@ impl Walk<'_> {
                     } else {
                         FolderCount::Counted(root.total())
                     };
-                    let _ = self.finished.send((root.id, count));
+                    let _ = finished.send((root.id, count));
                 }
                 self.work.notify_all();
             }

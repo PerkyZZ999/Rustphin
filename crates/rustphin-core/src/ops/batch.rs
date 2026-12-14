@@ -337,13 +337,13 @@ fn undo_io(path: &Path) -> impl FnOnce(io::Error) -> super::UndoError + '_ {
     }
 }
 
-/// Whether `path` is free, or is the current place of another file in `items`.
+/// Whether `path` is free, or is the current place of another file in `targets`.
 pub(super) fn source_is_available(
     fs: &dyn crate::Fs,
     path: &Path,
-    items: &[BatchRename],
+    targets: &std::collections::HashSet<&Path>,
 ) -> Result<(), super::UndoError> {
-    if items.iter().any(|item| item.to == path) {
+    if targets.contains(path) {
         return Ok(());
     }
     match fs.info(path) {

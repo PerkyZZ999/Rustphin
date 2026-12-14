@@ -1,9 +1,30 @@
 //! Directory names offered while the user edits a local location.
 
-use std::{collections::BTreeSet, ffi::OsString, fs, path::Path};
+use std::{
+    collections::BTreeSet,
+    ffi::{OsStr, OsString},
+    io,
+    mem::MaybeUninit,
+    os::unix::ffi::OsStrExt,
+    path::Path,
+};
+
+use rustix::fs::{AtFlags, FileType, Mode, OFlags, RawDir};
 
 /// The largest number of names a location suggestion list shows.
 const LIMIT: usize = 7;
+
+/// Buffer size for `getdents64` directory reads.
+const RAW_DIR_BUF: usize = 32 * 1024;
+
+fn is_dir_entry(dir: &rustix::fd::OwnedFd, name: &std::ffi::CStr, kind: FileType) -> bool {
+    match kind {
+        FileType::Directory => true,
+        FileType::Symlink | FileType::Unknown => rustix::fs::statat(dir, name, AtFlags::empty())
+            .is_ok_and(|st| FileType::from_raw_mode(st.st_mode) == FileType::Directory),
+        _ => false,
+    }
+}
 
 /// Reads at most [`LIMIT`] matching folder names into the result, in byte order.
 /// A leading dot is required to match a hidden folder. Call off the UI thread.
@@ -12,30 +33,42 @@ pub fn folders(
     parent: &Path,
     prefix: &[u8],
     cancelled: impl Fn() -> bool,
-) -> std::io::Result<Vec<OsString>> {
+) -> io::Result<Vec<OsString>> {
     if cancelled() {
         return Ok(Vec::new());
     }
-    let mut matching = BTreeSet::new();
-    for entry in fs::read_dir(parent)? {
+    let dir = rustix::fs::open(
+        parent,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(io::Error::from)?;
+    let mut buf = vec![MaybeUninit::<u8>::uninit(); RAW_DIR_BUF];
+    let mut raw = RawDir::new(&dir, buf.as_mut_slice());
+    let mut matching: BTreeSet<OsString> = BTreeSet::new();
+    while let Some(entry) = raw.next() {
         if cancelled() {
             return Ok(Vec::new());
         }
-        let entry = entry?;
-        let name = entry.file_name();
-        let bytes = name.as_encoded_bytes();
+        let entry = entry.map_err(io::Error::from)?;
+        let cname = entry.file_name();
+        let bytes = cname.to_bytes();
+        if bytes == b"." || bytes == b".." {
+            continue;
+        }
         if !bytes.starts_with(prefix) || (bytes.starts_with(b".") && !prefix.starts_with(b".")) {
             continue;
         }
-        if matching.len() == LIMIT && matching.last().is_some_and(|last| &name > last) {
+        if matching.len() == LIMIT
+            && matching
+                .last()
+                .is_some_and(|last| bytes > last.as_encoded_bytes())
+        {
             continue;
         }
         // An entry can disappear during the scan. A broken link is not a folder.
-        if entry
-            .file_type()
-            .is_ok_and(|kind| kind.is_dir() || (kind.is_symlink() && entry.path().is_dir()))
-        {
-            matching.insert(name);
+        if is_dir_entry(&dir, cname, entry.file_type()) {
+            matching.insert(OsStr::from_bytes(bytes).to_os_string());
             if matching.len() > LIMIT {
                 matching.pop_last();
             }
@@ -50,7 +83,7 @@ pub const SUBFOLDER_LIMIT: usize = 10_000;
 /// The folders directly in `parent`, links to folders included, for the
 /// Folders panel (W-242): hidden ones too, in no order, at most
 /// [`SUBFOLDER_LIMIT`]. Call off the UI thread.
-pub fn subfolders(parent: &Path) -> std::io::Result<Vec<OsString>> {
+pub fn subfolders(parent: &Path) -> io::Result<Vec<OsString>> {
     entries(parent, true).map(|found| found.into_iter().map(|(name, _)| name).collect())
 }
 
@@ -58,18 +91,29 @@ pub fn subfolders(parent: &Path) -> std::io::Result<Vec<OsString>> {
 /// a link to one, for the Columns view (W-245): hidden ones too, in no
 /// order, at most [`SUBFOLDER_LIMIT`] of them; only folders with
 /// `folders_only`. Call off the UI thread.
-pub fn entries(parent: &Path, folders_only: bool) -> std::io::Result<Vec<(OsString, bool)>> {
+pub fn entries(parent: &Path, folders_only: bool) -> io::Result<Vec<(OsString, bool)>> {
+    let dir = rustix::fs::open(
+        parent,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(io::Error::from)?;
+    let mut buf = vec![MaybeUninit::<u8>::uninit(); RAW_DIR_BUF];
+    let mut raw = RawDir::new(&dir, buf.as_mut_slice());
     let mut found = Vec::new();
-    for entry in fs::read_dir(parent)? {
+    while let Some(entry) = raw.next() {
         let Ok(entry) = entry else {
             continue;
         };
+        let cname = entry.file_name();
+        let bytes = cname.to_bytes();
+        if bytes == b"." || bytes == b".." {
+            continue;
+        }
         // An entry can disappear during the scan. A broken link is not a folder.
-        let folder = entry
-            .file_type()
-            .is_ok_and(|kind| kind.is_dir() || (kind.is_symlink() && entry.path().is_dir()));
+        let folder = is_dir_entry(&dir, cname, entry.file_type());
         if folder || !folders_only {
-            found.push((entry.file_name(), folder));
+            found.push((OsStr::from_bytes(bytes).to_os_string(), folder));
             if found.len() == SUBFOLDER_LIMIT {
                 break;
             }
@@ -80,6 +124,8 @@ pub fn entries(parent: &Path, folders_only: bool) -> std::io::Result<Vec<(OsStri
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]

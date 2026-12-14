@@ -118,11 +118,13 @@ const IO_BUFFER: usize = 256 * 1024;
 /// worker threads.
 const PARALLEL_ZIP_MIN_ENTRIES: u64 = 16;
 const PARALLEL_ZIP_MIN_BYTES: u64 = 2 * 1024 * 1024;
-/// Streaming TAR/Foreign writer pipeline bounds (max ~16 MiB queued in RAM).
+/// Streaming TAR/Foreign writer pipeline bounds (max ~32 MiB queued in RAM).
 const PIPELINE_MIN_FILES: usize = 16;
 const PIPELINE_FILE_MAX: usize = 256 * 1024;
-const PIPELINE_QUEUE: usize = 64;
-const PIPELINE_WRITERS: usize = 4;
+const PIPELINE_BATCH_FILES: usize = 32;
+const PIPELINE_BATCH_BYTES: usize = 512 * 1024;
+const PIPELINE_QUEUE: usize = 32;
+const PIPELINE_WRITERS: usize = 12;
 /// Errors that stop an extraction rather than leave one entry out: the
 /// disk or the quota is full.
 const FULL: [i32; 2] = [28, 122];
@@ -432,8 +434,10 @@ impl Engine<'_> {
         struct ZipJob {
             index: usize,
             shown: PathBuf,
+            relative: PathBuf,
             path: PathBuf,
             mode: u32,
+            size: u64,
         }
         let mut jobs: Vec<ZipJob> = Vec::with_capacity(count);
 
@@ -532,8 +536,10 @@ impl Engine<'_> {
                         jobs.push(ZipJob {
                             index,
                             shown,
+                            relative,
                             path,
                             mode,
+                            size: meta.size,
                         });
                     }
                     Err(error)
@@ -562,19 +568,18 @@ impl Engine<'_> {
             let skipped: Mutex<Vec<Skipped>> = Mutex::new(Vec::new());
             let (prog_tx, prog_rx) = flume::bounded::<(u64, u64, Option<PathBuf>)>(128);
             let fs = self.fs;
+            let dir_writer = self.fs.open_dir_writer(temp);
+            let dir_writer_ref = dir_writer.as_deref();
             let stop_ref = &stop;
             let fatal_ref = &fatal;
             let skipped_ref = &skipped;
-            let mut initial_slot = Some(initial);
+            let mut preopened_workers: Vec<Option<archive::ZipWorker>> =
+                (1..worker_count).map(|_| initial.try_clone()).collect();
+            preopened_workers.insert(0, Some(initial));
 
             std::thread::scope(|scope| {
-                for (worker_id, slice) in jobs.chunks(chunk_len).enumerate() {
+                for (slice, preopened) in jobs.chunks(chunk_len).zip(preopened_workers) {
                     let tx = prog_tx.clone();
-                    let preopened = if worker_id == 0 {
-                        initial_slot.take()
-                    } else {
-                        None
-                    };
                     scope.spawn(move || {
                         let mut worker = match preopened {
                             Some(w) => w,
@@ -596,6 +601,7 @@ impl Engine<'_> {
                             },
                         };
                         let mut buffer = vec![0u8; CHUNK];
+                        let mut small_buf = Vec::new();
                         let mut pending_bytes = 0u64;
                         let mut pending_items = 0u64;
                         let mut last_shown: Option<PathBuf> = None;
@@ -605,6 +611,70 @@ impl Engine<'_> {
                             }
                             let mut entry_bytes = 0u64;
                             let res = worker.read_file_entry(job.index, |modified, content| {
+                                if let Some(dw) = dir_writer_ref
+                                    && job.size <= PIPELINE_FILE_MAX as u64
+                                    && let Some(file_name) = job.relative.file_name()
+                                {
+                                    small_buf.clear();
+                                    small_buf.reserve(job.size as usize);
+                                    let mut overflowed = false;
+                                    loop {
+                                        if stop_ref.load(Ordering::Relaxed) {
+                                            return Err(io::Error::other(archive::Stopped));
+                                        }
+                                        let read = match content.read(&mut buffer) {
+                                            Ok(0) => break,
+                                            Ok(read) => read,
+                                            Err(error)
+                                                if error.kind() == io::ErrorKind::Interrupted =>
+                                            {
+                                                continue;
+                                            }
+                                            Err(error) => return Err(error),
+                                        };
+                                        entry_bytes += read as u64;
+                                        if small_buf.len() + read <= PIPELINE_FILE_MAX {
+                                            small_buf.extend_from_slice(&buffer[..read]);
+                                        } else {
+                                            overflowed = true;
+                                            let mut chained = io::Cursor::new(&small_buf[..])
+                                                .chain(
+                                                    io::Cursor::new(&buffer[..read])
+                                                        .chain(&mut *content),
+                                                );
+                                            let mut extra_buf = vec![0u8; CHUNK];
+                                            write_stream_to_file(
+                                                fs,
+                                                &job.path,
+                                                job.mode,
+                                                modified,
+                                                &mut chained,
+                                                &mut extra_buf,
+                                                stop_ref,
+                                                &mut |n| {
+                                                    entry_bytes += n;
+                                                    if entry_bytes >= CHUNK as u64 {
+                                                        let _ = tx.try_send((entry_bytes, 0, None));
+                                                        entry_bytes = 0;
+                                                    }
+                                                },
+                                            )?;
+                                            break;
+                                        }
+                                    }
+                                    if !overflowed {
+                                        let rel_parent =
+                                            job.relative.parent().unwrap_or_else(|| Path::new(""));
+                                        dw.write_new_file_unsynced(
+                                            rel_parent,
+                                            file_name.as_bytes(),
+                                            job.mode,
+                                            modified,
+                                            &small_buf,
+                                        )?;
+                                    }
+                                    return Ok(());
+                                }
                                 write_stream_to_file(
                                     fs,
                                     &job.path,
@@ -626,8 +696,8 @@ impl Engine<'_> {
                                 Ok(()) => {
                                     pending_bytes += entry_bytes;
                                     pending_items += 1;
-                                    last_shown = Some(job.shown.clone());
                                     if pending_items >= 16 || pending_bytes >= CHUNK as u64 {
+                                        last_shown = Some(job.shown.clone());
                                         let _ = tx.try_send((
                                             pending_bytes,
                                             pending_items,
@@ -675,11 +745,9 @@ impl Engine<'_> {
                     match prog_rx.recv_timeout(Duration::from_millis(20)) {
                         Ok((bytes, items, shown)) => {
                             self.progress.bytes_done =
-                                self.progress.bytes_done.saturating_add(bytes).min(
-                                    self.progress
-                                        .bytes_total
-                                        .max(self.progress.bytes_done + bytes),
-                                );
+                                self.progress.bytes_done.saturating_add(bytes);
+                            self.progress.bytes_total =
+                                self.progress.bytes_total.max(self.progress.bytes_done);
                             self.progress.items_done =
                                 self.progress.items_done.saturating_add(items);
                             if let Some(path) = shown {
@@ -752,80 +820,123 @@ impl Engine<'_> {
         let mut selected_files = HashSet::new();
 
         // For streaming formats (TAR.*, Foreign), overlap CPU decompression
-        // with parallel kernel file creation/writes via a bounded writer pool
-        // once an archive has more than `PIPELINE_MIN_FILES` regular files.
+        // with parallel kernel file creation/writes via a bounded batched
+        // writer pool started lazily once an archive reaches `PIPELINE_MIN_FILES`.
         let use_pipeline = format != Format::Zip && archive::archive_threads() > 1;
-        struct WriteJob {
-            path: PathBuf,
-            shown: PathBuf,
+        struct WriteItem {
+            relative: PathBuf,
             mode: u32,
             modified: Option<i64>,
-            data: Vec<u8>,
+            data_start: usize,
+            data_end: usize,
+        }
+        struct WriteBatch {
+            items: Vec<WriteItem>,
+            arena: Vec<u8>,
         }
         let writer_count = (archive::archive_threads() as usize).clamp(1, PIPELINE_WRITERS);
         let stop = AtomicBool::new(false);
         let in_flight = (Mutex::new(0usize), Condvar::new());
         let worker_fatal: Mutex<Option<io::Error>> = Mutex::new(None);
         let worker_skipped: Mutex<Vec<Skipped>> = Mutex::new(Vec::new());
-        let (job_tx, job_rx) = flume::bounded::<WriteJob>(PIPELINE_QUEUE);
-        let (buf_tx, buf_rx) = flume::bounded::<Vec<u8>>(PIPELINE_QUEUE + writer_count);
-        let mut seen_paths: HashSet<PathBuf> = HashSet::new();
+        let (job_tx, job_rx) = flume::bounded::<WriteBatch>(PIPELINE_QUEUE);
+        let (buf_tx, buf_rx) = flume::bounded::<WriteBatch>(PIPELINE_QUEUE + writer_count);
+        let mut file_paths: HashSet<PathBuf> = HashSet::new();
+        let mut dir_paths: HashSet<PathBuf> = HashSet::new();
         let mut regular_files_seen = 0usize;
-
-        let wait_idle = |in_flight: &(Mutex<usize>, Condvar)| {
-            let mut guard = in_flight.0.lock().unwrap_or_else(|e| e.into_inner());
-            while *guard > 0 {
-                guard = in_flight.1.wait(guard).unwrap_or_else(|e| e.into_inner());
-            }
+        let mut workers_started = false;
+        let mut pending_batch = WriteBatch {
+            items: Vec::with_capacity(PIPELINE_BATCH_FILES),
+            arena: Vec::with_capacity(PIPELINE_BATCH_BYTES),
         };
+        let mut pending_progress_items = 0u64;
 
+        let dir_writer = self.fs.open_dir_writer(temp);
+        let dir_writer_ref = dir_writer.as_deref();
         let fs = self.fs;
         let stop_ref = &stop;
         let in_flight_ref = &in_flight;
         let fatal_ref = &worker_fatal;
         let skipped_ref = &worker_skipped;
         let read = std::thread::scope(|scope| {
-            if use_pipeline {
+            let mut job_rx_opt = Some(job_rx);
+            let mut buf_tx_opt = Some(buf_tx);
+            let mut ensure_workers = |workers_started: &mut bool| {
+                if *workers_started || !use_pipeline {
+                    return;
+                }
+                *workers_started = true;
+                let Some(rx_template) = job_rx_opt.take() else {
+                    return;
+                };
+                let Some(recycle_template) = buf_tx_opt.take() else {
+                    return;
+                };
                 for _ in 0..writer_count {
-                    let rx = job_rx.clone();
-                    let recycle = buf_tx.clone();
+                    let rx = rx_template.clone();
+                    let recycle = recycle_template.clone();
                     scope.spawn(move || {
-                        while let Ok(job) = rx.recv() {
+                        while let Ok(mut batch) = rx.recv() {
                             if !stop_ref.load(Ordering::Relaxed) {
-                                let res = write_bytes_to_file(
-                                    fs,
-                                    &job.path,
-                                    job.mode,
-                                    job.modified,
-                                    &job.data,
-                                );
-                                match res {
-                                    Ok(()) => {}
-                                    Err(error)
-                                        if error
-                                            .raw_os_error()
-                                            .is_some_and(|code| FULL.contains(&code)) =>
-                                    {
-                                        stop_ref.store(true, Ordering::Relaxed);
-                                        let mut guard =
-                                            fatal_ref.lock().unwrap_or_else(|e| e.into_inner());
-                                        if guard.is_none() {
-                                            *guard = Some(error);
-                                        }
+                                for item in &batch.items {
+                                    if stop_ref.load(Ordering::Relaxed) {
+                                        break;
                                     }
-                                    Err(error) => {
-                                        skipped_ref.lock().unwrap_or_else(|e| e.into_inner()).push(
-                                            Skipped {
-                                                path: job.shown,
-                                                reason: format!("it could not be written: {error}"),
-                                            },
-                                        );
+                                    let data = &batch.arena[item.data_start..item.data_end];
+                                    let res = if let Some(dw) = dir_writer_ref
+                                        && let Some(file_name) = item.relative.file_name()
+                                    {
+                                        let rel_parent =
+                                            item.relative.parent().unwrap_or_else(|| Path::new(""));
+                                        dw.write_new_file_unsynced(
+                                            rel_parent,
+                                            file_name.as_bytes(),
+                                            item.mode,
+                                            item.modified,
+                                            data,
+                                        )
+                                    } else {
+                                        let full = temp.join(&item.relative);
+                                        write_bytes_to_file(
+                                            fs,
+                                            &full,
+                                            item.mode,
+                                            item.modified,
+                                            data,
+                                        )
+                                    };
+                                    match res {
+                                        Ok(()) => {}
+                                        Err(error)
+                                            if error
+                                                .raw_os_error()
+                                                .is_some_and(|code| FULL.contains(&code)) =>
+                                        {
+                                            stop_ref.store(true, Ordering::Relaxed);
+                                            let mut guard =
+                                                fatal_ref.lock().unwrap_or_else(|e| e.into_inner());
+                                            if guard.is_none() {
+                                                *guard = Some(error);
+                                            }
+                                            break;
+                                        }
+                                        Err(error) => {
+                                            skipped_ref
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner())
+                                                .push(Skipped {
+                                                    path: archive.join(&item.relative),
+                                                    reason: format!(
+                                                        "it could not be written: {error}"
+                                                    ),
+                                                });
+                                        }
                                     }
                                 }
                             }
-                            let mut buf = job.data;
-                            buf.clear();
-                            let _ = recycle.try_send(buf);
+                            batch.items.clear();
+                            batch.arena.clear();
+                            let _ = recycle.try_send(batch);
                             let mut guard =
                                 in_flight_ref.0.lock().unwrap_or_else(|e| e.into_inner());
                             *guard = guard.saturating_sub(1);
@@ -835,9 +946,41 @@ impl Engine<'_> {
                         }
                     });
                 }
-            }
-            drop(job_rx);
-            drop(buf_tx);
+            };
+
+            let flush_batch = |pending_batch: &mut WriteBatch,
+                               job_tx: &flume::Sender<WriteBatch>,
+                               buf_rx: &flume::Receiver<WriteBatch>| {
+                if pending_batch.items.is_empty() {
+                    return;
+                }
+                let next = buf_rx.try_recv().unwrap_or_else(|_| WriteBatch {
+                    items: Vec::with_capacity(PIPELINE_BATCH_FILES),
+                    arena: Vec::with_capacity(PIPELINE_BATCH_BYTES),
+                });
+                let ready = std::mem::replace(pending_batch, next);
+                {
+                    let mut guard = in_flight_ref.0.lock().unwrap_or_else(|e| e.into_inner());
+                    *guard += 1;
+                }
+                if job_tx.send(ready).is_err() {
+                    let mut guard = in_flight_ref.0.lock().unwrap_or_else(|e| e.into_inner());
+                    *guard = guard.saturating_sub(1);
+                }
+            };
+
+            let wait_idle = |pending_batch: &mut WriteBatch,
+                             job_tx: &flume::Sender<WriteBatch>,
+                             buf_rx: &flume::Receiver<WriteBatch>| {
+                flush_batch(pending_batch, job_tx, buf_rx);
+                let mut guard = in_flight_ref.0.lock().unwrap_or_else(|e| e.into_inner());
+                while *guard > 0 {
+                    guard = in_flight_ref
+                        .1
+                        .wait(guard)
+                        .unwrap_or_else(|e| e.into_inner());
+                }
+            };
 
             let res = archive::read_entries_staged(
                 format,
@@ -907,8 +1050,7 @@ impl Engine<'_> {
                         }
                     };
                     if let Some(relative) = relative {
-                        let path = temp.join(&relative);
-                        // Fast pipeline path for disjoint small streamed files.
+                        // Fast batched pipeline path for disjoint small streamed files.
                         if use_pipeline
                             && header.kind == Kind::File
                             && let EntryData::Stream(content) = data
@@ -916,10 +1058,9 @@ impl Engine<'_> {
                             regular_files_seen += 1;
                             if regular_files_seen >= PIPELINE_MIN_FILES
                                 && header.size <= PIPELINE_FILE_MAX as u64
-                                && !seen_paths.contains(&path)
+                                && !has_path_conflict(&relative, &file_paths, &dir_paths)
                             {
-                                let shown = archive.join(OsStr::from_bytes(&header.name));
-                                self.progress.current = shown.clone();
+                                ensure_workers(&mut workers_started);
                                 match self.make_parents(
                                     temp,
                                     &relative,
@@ -927,12 +1068,20 @@ impl Engine<'_> {
                                     &mut last_parent,
                                 ) {
                                     Ok(()) => {
-                                        let mut buf = buf_rx.try_recv().unwrap_or_else(|_| {
-                                            Vec::with_capacity(
-                                                (header.size as usize).min(PIPELINE_FILE_MAX),
-                                            )
-                                        });
-                                        buf.clear();
+                                        if let Some(parent) = relative.parent()
+                                            && !parent.as_os_str().is_empty()
+                                            && !dir_paths.contains(parent)
+                                        {
+                                            for anc in parent.ancestors() {
+                                                if anc.as_os_str().is_empty()
+                                                    || !dir_paths.insert(anc.to_path_buf())
+                                                {
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        let data_start = pending_batch.arena.len();
+                                        let mut file_bytes = 0usize;
                                         let mut overflowed = false;
                                         let mut read_err = None;
                                         loop {
@@ -950,38 +1099,51 @@ impl Engine<'_> {
                                                     break;
                                                 }
                                             };
-                                            self.progress.bytes_done =
-                                                self.progress
-                                                    .bytes_done
-                                                    .saturating_add(read as u64)
-                                                    .min(self.progress.bytes_total.max(
-                                                        self.progress.bytes_done + read as u64,
-                                                    ));
-                                            if buf.len() + read <= PIPELINE_FILE_MAX {
-                                                buf.extend_from_slice(&buffer[..read]);
+                                            self.progress.bytes_done = self
+                                                .progress
+                                                .bytes_done
+                                                .saturating_add(read as u64);
+                                            self.progress.bytes_total = self
+                                                .progress
+                                                .bytes_total
+                                                .max(self.progress.bytes_done);
+                                            if file_bytes + read <= PIPELINE_FILE_MAX {
+                                                pending_batch
+                                                    .arena
+                                                    .extend_from_slice(&buffer[..read]);
+                                                file_bytes += read;
                                             } else {
-                                                // Header understated size: finish this file inline.
+                                                // Header understated size: drain pending writes
+                                                // and stream the full entry inline.
                                                 overflowed = true;
+                                                let prefix =
+                                                    pending_batch.arena.split_off(data_start);
                                                 let mode =
                                                     (header.mode.unwrap_or(0o644) & 0o777) | 0o600;
-                                                wait_idle(in_flight_ref);
-                                                let mut chained = io::Cursor::new(&buf[..]).chain(
-                                                    io::Cursor::new(&buffer[..read])
-                                                        .chain(&mut *content),
-                                                );
+                                                wait_idle(&mut pending_batch, &job_tx, &buf_rx);
+                                                let path = temp.join(&relative);
+                                                let mut chained = io::Cursor::new(&prefix[..])
+                                                    .chain(
+                                                        io::Cursor::new(&buffer[..read])
+                                                            .chain(&mut *content),
+                                                    );
+                                                let mut overflow_buf = vec![0u8; CHUNK];
                                                 if let Err(error) = self.unpack_file_stream(
                                                     &path,
                                                     mode,
                                                     header.modified,
                                                     &mut chained,
-                                                    &mut [0u8; 0],
+                                                    &mut overflow_buf,
                                                 ) {
                                                     read_err = Some(error);
+                                                } else {
+                                                    file_paths.insert(relative.clone());
                                                 }
                                                 break;
                                             }
                                         }
                                         if let Some(error) = read_err {
+                                            pending_batch.arena.truncate(data_start);
                                             if archive::is_stopped(&error) {
                                                 stopped.set(true);
                                                 stop_ref.store(true, Ordering::Relaxed);
@@ -995,38 +1157,35 @@ impl Engine<'_> {
                                                 return Err(error);
                                             }
                                             self.skipped.push(Skipped {
-                                                path: shown,
+                                                path: archive.join(OsStr::from_bytes(&header.name)),
                                                 reason: format!("it could not be written: {error}"),
                                             });
                                         } else if !overflowed {
-                                            seen_paths.insert(path.clone());
+                                            let data_end = pending_batch.arena.len();
+                                            file_paths.insert(relative.clone());
                                             let mode =
                                                 (header.mode.unwrap_or(0o644) & 0o777) | 0o600;
+                                            pending_batch.items.push(WriteItem {
+                                                relative,
+                                                mode,
+                                                modified: header.modified,
+                                                data_start,
+                                                data_end,
+                                            });
+                                            pending_progress_items += 1;
+                                            if pending_batch.items.len() >= PIPELINE_BATCH_FILES
+                                                || pending_batch.arena.len() >= PIPELINE_BATCH_BYTES
                                             {
-                                                let mut guard = in_flight_ref
-                                                    .0
-                                                    .lock()
-                                                    .unwrap_or_else(|e| e.into_inner());
-                                                *guard += 1;
+                                                flush_batch(&mut pending_batch, &job_tx, &buf_rx);
+                                                self.progress.current =
+                                                    archive.join(OsStr::from_bytes(&header.name));
+                                                self.finished(pending_progress_items);
+                                                pending_progress_items = 0;
                                             }
-                                            if job_tx
-                                                .send(WriteJob {
-                                                    path,
-                                                    shown,
-                                                    mode,
-                                                    modified: header.modified,
-                                                    data: buf,
-                                                })
-                                                .is_err()
-                                            {
-                                                let mut guard = in_flight_ref
-                                                    .0
-                                                    .lock()
-                                                    .unwrap_or_else(|e| e.into_inner());
-                                                *guard = guard.saturating_sub(1);
-                                            }
+                                            return Ok(ControlFlow::Continue(()));
                                         }
-                                        self.finished(1);
+                                        self.finished(1 + pending_progress_items);
+                                        pending_progress_items = 0;
                                         return Ok(ControlFlow::Continue(()));
                                     }
                                     Err(error)
@@ -1039,19 +1198,23 @@ impl Engine<'_> {
                                     }
                                     Err(error) => {
                                         self.skipped.push(Skipped {
-                                            path: shown,
+                                            path: archive.join(OsStr::from_bytes(&header.name)),
                                             reason: format!("it could not be written: {error}"),
                                         });
-                                        self.finished(1);
+                                        self.finished(1 + pending_progress_items);
+                                        pending_progress_items = 0;
                                         return Ok(ControlFlow::Continue(()));
                                     }
                                 }
                             }
-                            // Large file or duplicate path: drain any in-flight writes first.
-                            if use_pipeline && seen_paths.contains(&path) {
-                                wait_idle(in_flight_ref);
+                            // Large file, pre-threshold file, or conflicting path:
+                            // drain in-flight writes before touching disk synchronously.
+                            if workers_started
+                                && has_path_conflict(&relative, &file_paths, &dir_paths)
+                            {
+                                wait_idle(&mut pending_batch, &job_tx, &buf_rx);
                             }
-                            seen_paths.insert(path.clone());
+                            file_paths.insert(relative.clone());
                             match self.unpack_entry(
                                 archive,
                                 temp,
@@ -1075,10 +1238,23 @@ impl Engine<'_> {
                                 }
                             }
                         } else {
-                            if use_pipeline && seen_paths.contains(&path) {
-                                wait_idle(in_flight_ref);
+                            if workers_started
+                                && (has_path_conflict(&relative, &file_paths, &dir_paths)
+                                    || header.kind == Kind::Directory)
+                            {
+                                // A directory entry could be an ancestor of an
+                                // in-flight file or collide with a file of the same name.
+                                if file_paths.contains(&relative)
+                                    || has_path_conflict(&relative, &file_paths, &dir_paths)
+                                {
+                                    wait_idle(&mut pending_batch, &job_tx, &buf_rx);
+                                }
                             }
-                            seen_paths.insert(path);
+                            if header.kind == Kind::Directory {
+                                dir_paths.insert(relative.clone());
+                            } else {
+                                file_paths.insert(relative.clone());
+                            }
                             match self.unpack_entry(
                                 archive,
                                 temp,
@@ -1103,11 +1279,18 @@ impl Engine<'_> {
                             }
                         }
                     }
-                    self.finished(1);
+                    self.finished(1 + pending_progress_items);
+                    pending_progress_items = 0;
                     Ok(ControlFlow::Continue(()))
                 },
             );
+            flush_batch(&mut pending_batch, &job_tx, &buf_rx);
+            if pending_progress_items > 0 {
+                self.finished(pending_progress_items);
+            }
             drop(job_tx);
+            drop(job_rx_opt);
+            drop(buf_tx_opt);
             res
         });
 
@@ -1329,12 +1512,9 @@ impl Engine<'_> {
                     if header.mode != Some(mode) {
                         let _ = self.fs.set_mode(path, mode);
                     }
-                    self.progress.bytes_done =
-                        self.progress.bytes_done.saturating_add(header.size).min(
-                            self.progress
-                                .bytes_total
-                                .max(self.progress.bytes_done + header.size),
-                        );
+                    self.progress.bytes_done = self.progress.bytes_done.saturating_add(header.size);
+                    self.progress.bytes_total =
+                        self.progress.bytes_total.max(self.progress.bytes_done);
                     self.controller.progress(&self.progress);
                     if self.controller.cancelled() {
                         return Err(io::Error::other(archive::Stopped));
@@ -1389,11 +1569,8 @@ impl Engine<'_> {
                 Err(error) => return Err(error),
             };
             out.write_all(&buf[..read])?;
-            self.progress.bytes_done = self.progress.bytes_done.saturating_add(read as u64).min(
-                self.progress
-                    .bytes_total
-                    .max(self.progress.bytes_done + read as u64),
-            );
+            self.progress.bytes_done = self.progress.bytes_done.saturating_add(read as u64);
+            self.progress.bytes_total = self.progress.bytes_total.max(self.progress.bytes_done);
             self.controller.progress(&self.progress);
             if self.controller.cancelled() {
                 return Err(io::Error::other(archive::Stopped));
@@ -1544,14 +1721,13 @@ impl Engine<'_> {
         if self.fs.info(archive).is_ok() {
             return Err(OpError::AlreadyExists(archive.to_owned()));
         }
-        let mut names: Vec<&OsStr> = Vec::new();
+        let mut names: HashSet<&OsStr> = HashSet::with_capacity(sources.len());
         let mut entries = Vec::new();
         for source in sources {
             let base = file_name(source)?;
-            if names.contains(&base) {
+            if !names.insert(base) {
                 return Err(OpError::DuplicateName(base.to_owned()));
             }
-            names.push(base);
             let node = self.scan(source.clone()).map_err(io_error(source))?;
             self.collect(&node, base.as_bytes().to_vec(), &mut entries);
         }
@@ -1747,4 +1923,44 @@ fn write_stream_to_file(
         on_bytes(read as u64);
     }
     finish_staged_file(fs, path, out, modified)
+}
+
+/// True when `relative` collides with any previously queued file or directory
+/// path in the pipelined writer pool (exact duplicate, file-over-dir, or
+/// child-under-file).
+fn has_path_conflict(
+    relative: &Path,
+    file_paths: &HashSet<PathBuf>,
+    dir_paths: &HashSet<PathBuf>,
+) -> bool {
+    file_paths.contains(relative)
+        || dir_paths.contains(relative)
+        || relative
+            .ancestors()
+            .skip(1)
+            .any(|anc| !anc.as_os_str().is_empty() && file_paths.contains(anc))
+}
+
+#[cfg(test)]
+mod path_conflict_tests {
+    use super::has_path_conflict;
+    use std::collections::HashSet;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn detects_exact_ancestor_and_descendant_collisions_for_pipelined_writers() {
+        let mut files = HashSet::new();
+        let mut dirs = HashSet::new();
+        files.insert(PathBuf::from("dir/file"));
+        dirs.insert(PathBuf::from("dir"));
+        assert!(has_path_conflict(Path::new("dir/file"), &files, &dirs));
+        assert!(has_path_conflict(
+            Path::new("dir/file/child"),
+            &files,
+            &dirs
+        ));
+        assert!(has_path_conflict(Path::new("dir"), &files, &dirs));
+        assert!(!has_path_conflict(Path::new("dir/other"), &files, &dirs));
+        assert!(!has_path_conflict(Path::new("dir2/file"), &files, &dirs));
+    }
 }

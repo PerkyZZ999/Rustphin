@@ -558,3 +558,91 @@ fn seek_buf_reader_serves_in_window_start_seeks_without_rereading() {
     reader.read_exact(&mut big).unwrap();
     assert_eq!(&big, &data[100..5100]);
 }
+
+#[test]
+fn parallel_targz_zip_and_sevenz_round_trip_above_parallel_thresholds() {
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("sub");
+    std::fs::create_dir(&sub).unwrap();
+
+    // Exceed both PARALLEL_ARCHIVE_MIN_BYTES (256 KiB) and MT_ENCODE_THRESHOLD (1 MiB)
+    // so ParallelGzWriter, parallel ZipWriter::merge_archive, and parallel solid-block
+    // SevenZ all exercise their multi-threaded code paths.
+    let mut expected: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    let mut sources: Vec<Source> = Vec::new();
+    sources.push(Source {
+        path: sub.clone(),
+        name: b"sub".to_vec(),
+        kind: Kind::Directory,
+        mode: 0o755,
+        modified: 1_700_000_000,
+        size: 0,
+    });
+    for i in 0..20usize {
+        let payload: Vec<u8> = if i == 0 {
+            // Include an empty file to verify has_stream=false handling in 7Z.
+            Vec::new()
+        } else {
+            (0..64 * 1024usize)
+                .map(|j| ((i.wrapping_mul(31) ^ j.wrapping_mul(17)) & 0xff) as u8)
+                .collect()
+        };
+        let rel = format!("sub/file_{i:02}.bin");
+        let full = dir.path().join(&rel);
+        std::fs::write(&full, &payload).unwrap();
+        sources.push(Source {
+            path: full,
+            name: rel.as_bytes().to_vec(),
+            kind: Kind::File,
+            mode: 0o644,
+            modified: 1_700_000_000 + i as i64,
+            size: payload.len() as u64,
+        });
+        expected.push((rel.into_bytes(), payload));
+    }
+
+    for format in [Format::TarGz, Format::Zip, Format::SevenZ] {
+        let mut out = Cursor::new(Vec::new());
+        let mut left_out_count = 0usize;
+        write_archive(
+            format,
+            Level::Normal,
+            &mut out,
+            &sources,
+            &|path| Ok(Box::new(std::fs::File::open(path)?)),
+            &mut |_| ControlFlow::Continue(()),
+            &mut |_, _| left_out_count += 1,
+        )
+        .unwrap();
+        assert_eq!(left_out_count, 0, "format={format:?}");
+
+        let bytes = out.into_inner();
+        let mut got: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+        read_entries(
+            format,
+            Path::new("test"),
+            Box::new(Cursor::new(bytes)),
+            None,
+            &NoForeignReader,
+            &mut |_, _| ControlFlow::Continue(()),
+            &mut |header, content| {
+                if header.kind == Kind::File {
+                    let mut buf = Vec::new();
+                    content.read_to_end(&mut buf)?;
+                    got.push((header.name.clone(), buf));
+                }
+                Ok(ControlFlow::Continue(()))
+            },
+        )
+        .unwrap();
+        assert_eq!(got.len(), expected.len(), "format={format:?}");
+        if format == Format::SevenZ {
+            // 7Z separates streamless (0-byte) files from solid stream blocks on read.
+            got.sort_by(|a, b| a.0.cmp(&b.0));
+        }
+        for ((exp_name, exp_data), (got_name, got_data)) in expected.iter().zip(got.iter()) {
+            assert_eq!(got_name, exp_name, "format={format:?}");
+            assert_eq!(got_data, exp_data, "format={format:?}");
+        }
+    }
+}

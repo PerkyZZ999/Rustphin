@@ -71,6 +71,7 @@ impl Chunk {
         self.ends.is_empty()
     }
 
+    #[inline]
     fn name(&self, index: usize) -> &[u8] {
         let start = if index == 0 {
             0
@@ -113,6 +114,7 @@ impl EntryStore {
     }
 
     /// The entry's file name as raw bytes. File names are not required to be UTF-8.
+    #[inline]
     pub fn name(&self, index: u32) -> &[u8] {
         let index = index as usize;
         self.chunks[index / CHUNK_LEN].name(index % CHUNK_LEN)
@@ -131,18 +133,21 @@ impl EntryStore {
     }
 
     /// The entry's kind.
+    #[inline]
     pub fn kind(&self, index: u32) -> EntryKind {
         let index = index as usize;
         self.chunks[index / CHUNK_LEN].kinds[index % CHUNK_LEN]
     }
 
     /// Whether the entry can be entered: a directory or a link to one.
+    #[inline]
     pub fn is_container(&self, index: u32) -> bool {
         let index = index as usize;
         self.chunks[index / CHUNK_LEN].containers[index % CHUNK_LEN]
     }
 
     /// Whether the entry is hidden by the dot-file convention.
+    #[inline]
     pub fn is_hidden(&self, index: u32) -> bool {
         self.name(index).first() == Some(&b'.')
     }

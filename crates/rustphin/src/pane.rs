@@ -95,10 +95,10 @@ type Keys = Arc<KeyTable>;
 /// `keys` with every entry id of `snapshot` in it.
 fn keys_for(keys: &Keys, snapshot: &Snapshot) -> Keys {
     static SHARED: std::sync::Mutex<Vec<Arc<KeyChunk>>> = std::sync::Mutex::new(Vec::new());
-    let highest = (0..snapshot.len()).map(|row| snapshot.entry_id(row)).max();
+    let highest = (!snapshot.is_empty()).then(|| snapshot.total().saturating_sub(1));
     match highest {
-        Some(id) if id as usize >= keys.len() => {
-            let needed = (id as usize) / KEY_CHUNK + 1;
+        Some(id) if id >= keys.len() => {
+            let needed = id / KEY_CHUNK + 1;
             let mut shared = SHARED
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1544,7 +1544,14 @@ impl Pane {
     /// The key of the line of the list holding entry `row`: its first entry's.
     fn line_key(&self, row: usize) -> Option<&str> {
         let snapshot = self.state.snapshot()?;
-        let first = row - row % self.lanes.get().max(1);
+        let first = if let Some(sections) = self.sections() {
+            match sections.line(sections.line_of(row)) {
+                Line::Entries(rows) => rows.start,
+                Line::Heading(_) => row,
+            }
+        } else {
+            row - row % self.lanes.get().max(1)
+        };
         self.keys.get(snapshot.entry_id(first) as usize)
     }
 
@@ -1632,20 +1639,7 @@ impl Pane {
             // precomputed off the UI thread without allocating a 4 MB Vec.
             (snapshot.len(), shown_size)
         } else {
-            let mut count = 0usize;
-            let mut total = None;
-            for row in 0..snapshot.len() {
-                if !selection.contains(snapshot, row) {
-                    continue;
-                }
-                count += 1;
-                if !snapshot.is_container(row)
-                    && let Some(meta) = snapshot.metadata(row)
-                {
-                    total = Some(total.unwrap_or(0) + meta.size);
-                }
-            }
-            (count, total)
+            selection.selected_summary(snapshot)
         };
         let parts = status_parts(&StatusFacts {
             shown: snapshot.len(),
@@ -3297,6 +3291,46 @@ mod tests {
         }
         let again = keys_for(&keys, &snapshot);
         assert!(Arc::ptr_eq(&keys, &again), "shared, not copied");
+    }
+
+    #[test]
+    fn line_key_in_grouped_icons_view_uses_section_line_start() {
+        // Section A has 5 entries (rows 0..5), Section B has 2 entries (rows 5..7).
+        // With 3 lanes per line:
+        //   line 0: Heading A
+        //   line 1: rows 0..3 (key = row 0)
+        //   line 2: rows 3..5 (key = row 3)
+        //   line 3: Heading B
+        //   line 4: rows 5..7 (key = row 5, NOT row 3!)
+        let (_dir, snapshot) = listed(&["a1", "a2", "a3", "a4", "a5", "b1", "b2"]);
+        let mut pane = Pane::new(1);
+        pane.mode = ViewMode::Icons;
+        pane.lanes.set(3);
+        pane.options.groups = true;
+        let keys = keys_for(&Keys::default(), &snapshot);
+        let sections = Arc::new(Sections::of(
+            (0..snapshot.len()).map(|row| RowFacts {
+                name: snapshot.name(row),
+                container: snapshot.is_container(row),
+                metadata: snapshot.metadata(row),
+            }),
+            SortKey::Name,
+            false,
+            &pane.zone,
+            jiff::Timestamp::now(),
+        ));
+        let (send, incoming) = flume::unbounded();
+        pane.incoming = Some(incoming);
+        pane.state.asked(snapshot.generation());
+        send.send(Incoming::Listing(Arc::clone(&snapshot), keys, sections))
+            .unwrap();
+        pane.take_snapshots();
+
+        let b1_key = snapshot.entry_id(5).to_string();
+        let a4_key = snapshot.entry_id(3).to_string();
+        assert_eq!(pane.line_key(4), Some(a4_key.as_str()));
+        assert_eq!(pane.line_key(5), Some(b1_key.as_str()));
+        assert_eq!(pane.line_key(6), Some(b1_key.as_str()));
     }
 }
 

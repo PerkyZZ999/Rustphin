@@ -86,13 +86,28 @@ pub fn load(wake: Waker) {
     let spawned = std::thread::Builder::new()
         .name("rustphin-types".into())
         .spawn(move || {
-            crate::admin::check_installed();
             let data_dirs = xdg::data_dirs();
-            let theme = xdg::config_home()
+            let config_dirs = xdg::config_dirs();
+            let theme_name = xdg::config_home()
                 .and_then(|config| rustphin_platform::icons::system_theme_name(&config))
                 .unwrap_or_else(|| DEFAULT_THEME.to_owned());
-            let theme = IconTheme::load(&theme, &data_dirs);
-            let apps = Associations::load(&xdg::config_dirs(), &data_dirs);
+            // Load independent desktop databases in parallel at startup.
+            let (theme, apps, mimes, accounts) = std::thread::scope(|scope| {
+                let admin_handle = scope.spawn(crate::admin::check_installed);
+                let apps_handle = scope.spawn(|| Associations::load(&config_dirs, &data_dirs));
+                let mimes_handle = scope.spawn(|| MimeDb::load(&data_dirs));
+                let accounts_handle = scope.spawn(Accounts::load);
+                let theme = IconTheme::load(&theme_name, &data_dirs);
+                let _ = admin_handle.join();
+                let apps = apps_handle
+                    .join()
+                    .unwrap_or_else(|_| Associations::load(&config_dirs, &data_dirs));
+                let mimes = mimes_handle
+                    .join()
+                    .unwrap_or_else(|_| MimeDb::load(&data_dirs));
+                let accounts = accounts_handle.join().unwrap_or_else(|_| Accounts::load());
+                (theme, apps, mimes, accounts)
+            });
             let app_icons = apps
                 .all()
                 .filter_map(|app| {
@@ -102,8 +117,8 @@ pub fn load(wake: Waker) {
                 .collect();
             let (desc_tx, desc_rx) = flume::unbounded::<(String, Option<Waker>)>();
             let types = Arc::new(Types {
-                mimes: MimeDb::load(&data_dirs),
-                accounts: Accounts::load(),
+                mimes,
+                accounts,
                 theme,
                 descriptions: std::sync::Mutex::default(),
                 desc_tx,

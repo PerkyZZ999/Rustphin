@@ -19,7 +19,7 @@ use std::{
     ops::ControlFlow,
     os::unix::{
         ffi::{OsStrExt as _, OsStringExt as _},
-        fs::MetadataExt as _,
+        fs::{DirBuilderExt as _, MetadataExt as _},
     },
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -271,11 +271,8 @@ fn work_folder(work: &Path, next_id: &AtomicU64) -> io::Result<WorkFolder> {
             std::process::id(),
             next_id.fetch_add(1, Ordering::Relaxed)
         ));
-        match fs::create_dir(&folder) {
-            Ok(()) => {
-                fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
-                return Ok(WorkFolder(folder));
-            }
+        match fs::DirBuilder::new().mode(0o700).create(&folder) {
+            Ok(()) => return Ok(WorkFolder(folder)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }

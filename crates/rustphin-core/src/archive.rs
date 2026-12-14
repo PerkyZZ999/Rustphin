@@ -7,14 +7,17 @@
 //! made. The engine (`ops::archive`) does the writing, through `Fs`.
 
 use std::{
+    collections::HashSet,
     ffi::OsStr,
-    io::{self, BufReader, Read, Seek, Write},
+    io::{self, BufReader, BufWriter, Cursor, Read, Seek, Write},
     ops::ControlFlow,
     os::unix::ffi::OsStrExt as _,
     path::{Component, Path, PathBuf},
+    sync::Arc,
 };
 
 use jiff::tz::TimeZone;
+use rayon::prelude::*;
 
 use crate::fs::ReadSeek;
 
@@ -23,18 +26,22 @@ use crate::fs::ReadSeek;
 const IO_BUFFER: usize = 256 * 1024;
 /// Buffer size for copying file payloads into new archives.
 const COPY_BUFFER: usize = 128 * 1024;
-/// Minimum uncompressed size before multi-threaded encoders spin up workers
-/// (must be large enough to split into multiple blocks).
-const MT_ENCODE_THRESHOLD: u64 = 4 * 1024 * 1024;
-/// Minimum uncompressed size before 7Z LZMA2 spawns multi-threaded encoders.
-const MT_SEVENZ_THRESHOLD: u64 = 8 * 1024 * 1024;
-/// Independent block/chunk size for multi-threaded XZ and 7Z compression.
+/// Minimum uncompressed size before multi-threaded encoders spin up workers.
+const MT_ENCODE_THRESHOLD: u64 = 1024 * 1024;
+/// Minimum uncompressed size before parallel ZIP/GZIP/7Z chunked encoding kicks in.
+const PARALLEL_ARCHIVE_MIN_BYTES: u64 = 256 * 1024;
+/// Maximum single file buffered in memory for parallel ZIP/7Z chunk encoding;
+/// larger files stream directly so huge archives keep bounded RAM.
+const PARALLEL_SINGLE_FILE_MAX: u64 = 8 * 1024 * 1024;
+/// Maximum total uncompressed bytes buffered per parallel compression wave.
+const PARALLEL_WAVE_MAX_BYTES: u64 = 48 * 1024 * 1024;
+/// Independent block/chunk size ceiling for multi-threaded XZ and 7Z compression.
 const MT_BLOCK_SIZE: u64 = 4 * 1024 * 1024;
 
 /// Worker thread count for parallel archive decoding/encoding, capped to keep
 /// memory bounded while saturating multi-core CPUs.
 pub(crate) fn archive_threads() -> u32 {
-    std::thread::available_parallelism().map_or(1, |count| (count.get() as u32).clamp(1, 8))
+    std::thread::available_parallelism().map_or(1, |count| (count.get() as u32).clamp(1, 16))
 }
 
 /// A seek-aware buffered reader for random-access archive formats (ZIP, 7Z).
@@ -634,35 +641,79 @@ pub(crate) struct ZipEntryMeta {
     pub modified: Option<i64>,
 }
 
+/// Maximum ZIP file size read once into shared memory so parallel extraction
+/// workers clone the parsed central directory without re-opening or re-parsing.
+const ZIP_SHARED_MEMORY_MAX: u64 = 2 * 1024 * 1024;
+
+enum ZipArchiveSource {
+    Memory(zip::ZipArchive<Cursor<Arc<[u8]>>>),
+    Stream(zip::ZipArchive<SeekBufReader<Box<dyn ReadSeek>>>),
+}
+
 /// A buffered ZIP archive handle for parallel extraction workers.
 pub(crate) struct ZipWorker {
-    archive: zip::ZipArchive<SeekBufReader<Box<dyn ReadSeek>>>,
+    archive: ZipArchiveSource,
     zone: TimeZone,
 }
 
 impl ZipWorker {
-    pub(crate) fn open(source: Box<dyn ReadSeek>) -> Result<Self, ReadError> {
-        let archive = zip::ZipArchive::new(SeekBufReader::with_capacity(IO_BUFFER, source))
-            .map_err(|error| ReadError::Damaged(error.to_string()))?;
+    pub(crate) fn open(mut source: Box<dyn ReadSeek>) -> Result<Self, ReadError> {
+        let len = source.seek(io::SeekFrom::End(0)).ok();
+        let _ = source.seek(io::SeekFrom::Start(0));
+        let archive = if let Some(len) = len
+            && len <= ZIP_SHARED_MEMORY_MAX
+        {
+            let mut data = Vec::with_capacity(len as usize);
+            source.read_to_end(&mut data)?;
+            let shared: Arc<[u8]> = data.into();
+            ZipArchiveSource::Memory(
+                zip::ZipArchive::new(Cursor::new(shared))
+                    .map_err(|error| ReadError::Damaged(error.to_string()))?,
+            )
+        } else {
+            ZipArchiveSource::Stream(
+                zip::ZipArchive::new(SeekBufReader::with_capacity(IO_BUFFER, source))
+                    .map_err(|error| ReadError::Damaged(error.to_string()))?,
+            )
+        };
         Ok(Self {
             archive,
             zone: TimeZone::system(),
         })
     }
 
+    /// Cheaply clones an in-memory worker (sharing the parsed Central Directory
+    /// and bytes with zero re-parsing); returns `None` for streaming archives.
+    pub(crate) fn try_clone(&self) -> Option<Self> {
+        match &self.archive {
+            ZipArchiveSource::Memory(archive) => Some(Self {
+                archive: ZipArchiveSource::Memory(archive.clone()),
+                zone: self.zone.clone(),
+            }),
+            ZipArchiveSource::Stream(_) => None,
+        }
+    }
+
     pub(crate) fn len(&self) -> usize {
-        self.archive.len()
+        match &self.archive {
+            ZipArchiveSource::Memory(a) => a.len(),
+            ZipArchiveSource::Stream(a) => a.len(),
+        }
     }
 
     pub(crate) fn has_duplicate_names(&self) -> bool {
-        self.archive.has_duplicate_names()
+        match &self.archive {
+            ZipArchiveSource::Memory(a) => a.has_duplicate_names(),
+            ZipArchiveSource::Stream(a) => a.has_duplicate_names(),
+        }
     }
 
     pub(crate) fn entry_meta(&self, index: usize) -> Result<ZipEntryMeta, ReadError> {
-        let entry = self
-            .archive
-            .by_index_data(index)
-            .map_err(|error| ReadError::Damaged(error.to_string()))?;
+        let entry = match &self.archive {
+            ZipArchiveSource::Memory(a) => a.by_index_data(index),
+            ZipArchiveSource::Stream(a) => a.by_index_data(index),
+        }
+        .map_err(|error| ReadError::Damaged(error.to_string()))?;
         let mode = entry.unix_mode();
         let is_dir = entry.is_dir();
         let is_symlink = !is_dir && entry.is_symlink();
@@ -685,20 +736,38 @@ impl ZipWorker {
     }
 
     pub(crate) fn read_dir_modified(&mut self, index: usize) -> Result<Option<i64>, ReadError> {
-        let file = self
-            .archive
-            .by_index(index)
-            .map_err(|error| ReadError::Damaged(error.to_string()))?;
-        Ok(modified_of(&file, &self.zone))
+        match &mut self.archive {
+            ZipArchiveSource::Memory(a) => {
+                let file = a
+                    .by_index(index)
+                    .map_err(|error| ReadError::Damaged(error.to_string()))?;
+                Ok(modified_of(&file, &self.zone))
+            }
+            ZipArchiveSource::Stream(a) => {
+                let file = a
+                    .by_index(index)
+                    .map_err(|error| ReadError::Damaged(error.to_string()))?;
+                Ok(modified_of(&file, &self.zone))
+            }
+        }
     }
 
     pub(crate) fn read_symlink_target(&mut self, index: usize) -> Result<Vec<u8>, ReadError> {
-        let mut file = self
-            .archive
-            .by_index(index)
-            .map_err(|error| ReadError::Damaged(error.to_string()))?;
         let mut target = Vec::new();
-        (&mut file).take(4096).read_to_end(&mut target)?;
+        match &mut self.archive {
+            ZipArchiveSource::Memory(a) => {
+                let mut file = a
+                    .by_index(index)
+                    .map_err(|error| ReadError::Damaged(error.to_string()))?;
+                (&mut file).take(4096).read_to_end(&mut target)?;
+            }
+            ZipArchiveSource::Stream(a) => {
+                let mut file = a
+                    .by_index(index)
+                    .map_err(|error| ReadError::Damaged(error.to_string()))?;
+                (&mut file).take(4096).read_to_end(&mut target)?;
+            }
+        }
         Ok(target)
     }
 
@@ -707,12 +776,22 @@ impl ZipWorker {
         index: usize,
         f: impl FnOnce(Option<i64>, &mut dyn Read) -> io::Result<()>,
     ) -> Result<(), ReadError> {
-        let mut file = self
-            .archive
-            .by_index(index)
-            .map_err(|error| ReadError::Damaged(error.to_string()))?;
-        let modified = modified_of(&file, &self.zone);
-        f(modified, &mut file)?;
+        match &mut self.archive {
+            ZipArchiveSource::Memory(a) => {
+                let mut file = a
+                    .by_index(index)
+                    .map_err(|error| ReadError::Damaged(error.to_string()))?;
+                let modified = modified_of(&file, &self.zone);
+                f(modified, &mut file)?;
+            }
+            ZipArchiveSource::Stream(a) => {
+                let mut file = a
+                    .by_index(index)
+                    .map_err(|error| ReadError::Damaged(error.to_string()))?;
+                let modified = modified_of(&file, &self.zone);
+                f(modified, &mut file)?;
+            }
+        }
         Ok(())
     }
 }
@@ -988,25 +1067,45 @@ pub fn write_archive<W: Write + Seek>(
         Format::SevenZ => write_seven_z(level, out, entries, open, written, left_out),
         Format::Tar => write_tar(out, entries, open, written).map(drop),
         Format::TarGz => {
-            let encoder =
-                flate2::write::GzEncoder::new(out, flate2::Compression::new(gzip_level(level)));
-            write_tar(encoder, entries, open, written)?
-                .finish()
-                .map(drop)
+            let total_bytes: u64 = entries.iter().map(|entry| entry.size).sum();
+            let threads = archive_threads() as usize;
+            let gz_level = flate2::Compression::new(gzip_level(level));
+            if threads > 1 && (total_bytes >= PARALLEL_ARCHIVE_MIN_BYTES || entries.len() >= 128) {
+                let block_size = if total_bytes < 8 * 1024 * 1024 {
+                    256 * 1024
+                } else {
+                    512 * 1024
+                };
+                let writer = ParallelGzWriter::new(out, gz_level, block_size, threads * 2);
+                write_tar(writer, entries, open, written)?.finish()
+            } else {
+                let encoder = flate2::write::GzEncoder::new(out, gz_level);
+                write_tar(encoder, entries, open, written)?
+                    .finish()
+                    .map(drop)
+            }
         }
         Format::TarXz => {
             let mut options = lzma_rust2::XzOptions::with_preset(xz_preset(level));
             let total_bytes: u64 = entries.iter().map(|entry| entry.size).sum();
             let threads = archive_threads();
             if threads > 1 && total_bytes >= MT_ENCODE_THRESHOLD {
-                options.set_block_size(std::num::NonZeroU64::new(MT_BLOCK_SIZE));
+                let block_size =
+                    (total_bytes / u64::from(threads)).clamp(512 * 1024, MT_BLOCK_SIZE);
+                options.set_block_size(std::num::NonZeroU64::new(block_size));
                 let encoder = lzma_rust2::XzWriterMt::new(out, options, threads)?;
-                write_tar(encoder, entries, open, written)?
+                let buffered = BufWriter::with_capacity(IO_BUFFER, encoder);
+                write_tar(buffered, entries, open, written)?
+                    .into_inner()
+                    .map_err(|err| err.into_error())?
                     .finish()
                     .map(drop)
             } else {
                 let encoder = lzma_rust2::XzWriter::new(out, options)?;
-                write_tar(encoder, entries, open, written)?
+                let buffered = BufWriter::with_capacity(IO_BUFFER, encoder);
+                write_tar(buffered, entries, open, written)?
+                    .into_inner()
+                    .map_err(|err| err.into_error())?
                     .finish()
                     .map(drop)
             }
@@ -1018,7 +1117,10 @@ pub fn write_archive<W: Write + Seek>(
             if threads > 1 && total_bytes >= MT_ENCODE_THRESHOLD {
                 let _ = encoder.multithread(threads);
             }
-            write_tar(encoder, entries, open, written)?
+            let buffered = BufWriter::with_capacity(IO_BUFFER, encoder);
+            write_tar(buffered, entries, open, written)?
+                .into_inner()
+                .map_err(|err| err.into_error())?
                 .finish()
                 .map(drop)
         }
@@ -1145,8 +1247,102 @@ fn zip_options(
     options
 }
 
+/// Compresses a byte stream into concatenated RFC 1952 gzip members in parallel
+/// waves on rayon, bounding peak memory to `max_wave * block_size`.
+struct ParallelGzWriter<W: Write> {
+    out: W,
+    level: flate2::Compression,
+    block_size: usize,
+    max_wave: usize,
+    current: Vec<u8>,
+    pending: Vec<Vec<u8>>,
+    wrote_any: bool,
+}
+
+impl<W: Write> ParallelGzWriter<W> {
+    fn new(out: W, level: flate2::Compression, block_size: usize, max_wave: usize) -> Self {
+        Self {
+            out,
+            level,
+            block_size,
+            max_wave: max_wave.max(2),
+            current: Vec::with_capacity(block_size),
+            pending: Vec::with_capacity(max_wave.max(2)),
+            wrote_any: false,
+        }
+    }
+
+    fn flush_wave(&mut self) -> io::Result<()> {
+        if self.pending.is_empty() {
+            return Ok(());
+        }
+        let level = self.level;
+        let compressed: io::Result<Vec<Vec<u8>>> = self
+            .pending
+            .par_iter()
+            .map(|block| {
+                let mut enc =
+                    flate2::write::GzEncoder::new(Vec::with_capacity(block.len() / 2 + 64), level);
+                enc.write_all(block)?;
+                enc.finish()
+            })
+            .collect();
+        for member in compressed? {
+            self.out.write_all(&member)?;
+            self.wrote_any = true;
+        }
+        self.pending.clear();
+        Ok(())
+    }
+
+    fn finish(mut self) -> io::Result<()> {
+        if !self.current.is_empty() {
+            let tail = std::mem::take(&mut self.current);
+            self.pending.push(tail);
+        }
+        self.flush_wave()?;
+        if !self.wrote_any {
+            // Emit a valid empty gzip member if zero bytes were written.
+            let enc = flate2::write::GzEncoder::new(&mut self.out, self.level);
+            enc.finish()?;
+        }
+        self.out.flush()
+    }
+}
+
+impl<W: Write> Write for ParallelGzWriter<W> {
+    fn write(&mut self, mut buf: &[u8]) -> io::Result<usize> {
+        let total = buf.len();
+        while !buf.is_empty() {
+            let room = self.block_size - self.current.len();
+            let take = buf.len().min(room);
+            self.current.extend_from_slice(&buf[..take]);
+            buf = &buf[take..];
+            if self.current.len() == self.block_size {
+                let full =
+                    std::mem::replace(&mut self.current, Vec::with_capacity(self.block_size));
+                self.pending.push(full);
+                if self.pending.len() >= self.max_wave {
+                    self.flush_wave()?;
+                }
+            }
+        }
+        Ok(total)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
+}
+
 /// The Info-ZIP extended timestamp field's id.
 const EXTENDED_TIMESTAMP: u16 = 0x5455;
+
+enum ZipItem<'a> {
+    Directory(&'a str, &'a Source),
+    Symlink(&'a str, &'a str, &'a Source),
+    File(&'a str, &'a Source, Vec<u8>),
+}
 
 fn write_zip<W: Write + Seek>(
     level: Level,
@@ -1161,28 +1357,136 @@ fn write_zip<W: Write + Seek>(
         zip::result::ZipError::Io(error) => error,
         other => io::Error::other(other.to_string()),
     };
+    let total_bytes: u64 = entries
+        .iter()
+        .filter(|e| e.kind == Kind::File)
+        .map(|e| e.size)
+        .sum();
+    let threads = archive_threads() as usize;
+    let can_parallel =
+        threads > 1 && entries.len() >= 2 && total_bytes >= PARALLEL_ARCHIVE_MIN_BYTES && {
+            // `ZipWriter::merge_archive` rejects duplicate entry names.
+            let mut seen: HashSet<&[u8]> = HashSet::with_capacity(entries.len());
+            entries.iter().all(|e| seen.insert(e.name.as_slice()))
+        };
+
     let mut archive = zip::ZipWriter::new(out);
     let mut buffer = vec![0u8; COPY_BUFFER];
+
+    if !can_parallel {
+        for entry in entries {
+            let Ok(name) = std::str::from_utf8(&entry.name) else {
+                left_out(entry, "ZIP archives need names that are valid text");
+                continue;
+            };
+            let options = zip_options(level, entry, zone);
+            match &entry.kind {
+                Kind::Directory => archive
+                    .add_directory(format!("{name}/"), options)
+                    .map_err(zip_error)?,
+                Kind::Link(target) => {
+                    let Ok(target) = std::str::from_utf8(target) else {
+                        left_out(entry, "ZIP archives need link targets that are valid text");
+                        continue;
+                    };
+                    archive
+                        .add_symlink(name, target, options)
+                        .map_err(zip_error)?;
+                }
+                Kind::File => {
+                    archive.start_file(name, options).map_err(zip_error)?;
+                    let content = open(&entry.path)?;
+                    let mut content = Counted {
+                        inner: content.take(entry.size),
+                        written: &mut *written,
+                    };
+                    copy_buffered(&mut content, &mut archive, &mut buffer)?;
+                }
+                Kind::Special => {}
+            }
+        }
+        archive.finish().map_err(zip_error)?;
+        return Ok(());
+    }
+
+    // Parallel ZIP compression: read files on the main thread in bounded waves,
+    // deflate disjoint batches concurrently on rayon into in-memory ZIP parts,
+    // and merge the pre-deflated streams in exact input order via `merge_archive`.
+    let batch_target_bytes =
+        (total_bytes / (threads as u64 * 2)).clamp(128 * 1024, 2 * 1024 * 1024);
+    let batch_target_items = (entries.len() / (threads * 2)).clamp(1, 256);
+    let mut wave: Vec<Vec<ZipItem<'_>>> = Vec::new();
+    let mut current_batch: Vec<ZipItem<'_>> = Vec::new();
+    let mut current_batch_bytes = 0u64;
+    let mut wave_bytes = 0u64;
+
+    let flush_wave = |archive: &mut zip::ZipWriter<&mut W>,
+                      wave: &mut Vec<Vec<ZipItem<'_>>>|
+     -> io::Result<()> {
+        if wave.is_empty() {
+            return Ok(());
+        }
+        let parts: io::Result<Vec<Vec<u8>>> = wave
+            .par_iter()
+            .map(|batch| {
+                let mut part = zip::ZipWriter::new(Cursor::new(Vec::new()));
+                for item in batch {
+                    match item {
+                        ZipItem::Directory(name, entry) => {
+                            let options = zip_options(level, entry, zone);
+                            part.add_directory(format!("{name}/"), options)
+                                .map_err(zip_error)?;
+                        }
+                        ZipItem::Symlink(name, target, entry) => {
+                            let options = zip_options(level, entry, zone);
+                            part.add_symlink(*name, *target, options)
+                                .map_err(zip_error)?;
+                        }
+                        ZipItem::File(name, entry, data) => {
+                            let options = zip_options(level, entry, zone);
+                            part.start_file(*name, options).map_err(zip_error)?;
+                            part.write_all(data)?;
+                        }
+                    }
+                }
+                let cursor = part.finish().map_err(zip_error)?;
+                Ok(cursor.into_inner())
+            })
+            .collect();
+        for buf in parts? {
+            let reader = zip::ZipArchive::new(Cursor::new(buf)).map_err(zip_error)?;
+            archive.merge_archive(reader).map_err(zip_error)?;
+        }
+        wave.clear();
+        Ok(())
+    };
+
     for entry in entries {
         let Ok(name) = std::str::from_utf8(&entry.name) else {
             left_out(entry, "ZIP archives need names that are valid text");
             continue;
         };
-        let options = zip_options(level, entry, zone);
         match &entry.kind {
-            Kind::Directory => archive
-                .add_directory(format!("{name}/"), options)
-                .map_err(zip_error)?,
+            Kind::Directory => {
+                current_batch.push(ZipItem::Directory(name, entry));
+            }
             Kind::Link(target) => {
                 let Ok(target) = std::str::from_utf8(target) else {
                     left_out(entry, "ZIP archives need link targets that are valid text");
                     continue;
                 };
-                archive
-                    .add_symlink(name, target, options)
-                    .map_err(zip_error)?;
+                current_batch.push(ZipItem::Symlink(name, target, entry));
             }
-            Kind::File => {
+            Kind::File if entry.size > PARALLEL_SINGLE_FILE_MAX => {
+                // Flush pending parallel batches before streaming a very large file
+                // directly so entry order is preserved and RAM stays bounded.
+                if !current_batch.is_empty() {
+                    wave.push(std::mem::take(&mut current_batch));
+                    current_batch_bytes = 0;
+                }
+                flush_wave(&mut archive, &mut wave)?;
+                wave_bytes = 0;
+                let options = zip_options(level, entry, zone);
                 archive.start_file(name, options).map_err(zip_error)?;
                 let content = open(&entry.path)?;
                 let mut content = Counted {
@@ -1191,9 +1495,37 @@ fn write_zip<W: Write + Seek>(
                 };
                 copy_buffered(&mut content, &mut archive, &mut buffer)?;
             }
+            Kind::File => {
+                let content = open(&entry.path)?;
+                let mut content = Counted {
+                    inner: content.take(entry.size),
+                    written: &mut *written,
+                };
+                let mut data = Vec::with_capacity(entry.size as usize);
+                copy_buffered(&mut content, &mut data, &mut buffer)?;
+                let len = data.len() as u64;
+                current_batch_bytes += len;
+                wave_bytes += len;
+                current_batch.push(ZipItem::File(name, entry, data));
+            }
             Kind::Special => {}
         }
+        if !current_batch.is_empty()
+            && (current_batch_bytes >= batch_target_bytes
+                || current_batch.len() >= batch_target_items)
+        {
+            wave.push(std::mem::take(&mut current_batch));
+            current_batch_bytes = 0;
+            if wave_bytes >= PARALLEL_WAVE_MAX_BYTES || wave.len() >= threads * 2 {
+                flush_wave(&mut archive, &mut wave)?;
+                wave_bytes = 0;
+            }
+        }
     }
+    if !current_batch.is_empty() {
+        wave.push(current_batch);
+    }
+    flush_wave(&mut archive, &mut wave)?;
     archive.finish().map_err(zip_error)?;
     Ok(())
 }
@@ -1216,6 +1548,31 @@ fn copy_buffered(
     }
 }
 
+fn seven_z_entry(name: &str, entry: &Source) -> io::Result<sevenz_rust2::ArchiveEntry> {
+    let mut item = match &entry.kind {
+        Kind::Directory => sevenz_rust2::ArchiveEntry::new_directory(name),
+        Kind::File => sevenz_rust2::ArchiveEntry::new_file(name),
+        Kind::Link(_) | Kind::Special => unreachable!(),
+    };
+    item.has_windows_attributes = true;
+    let type_bits = if entry.kind == Kind::Directory {
+        0o040_000
+    } else {
+        0o100_000
+    };
+    item.windows_attributes = 0x8000 | ((type_bits | (entry.mode & 0o7777)) << 16);
+    if entry.kind == Kind::Directory {
+        item.windows_attributes |= 0x10;
+    }
+    item.has_last_modified_date = true;
+    let modified = std::time::UNIX_EPOCH
+        + std::time::Duration::from_secs(u64::try_from(entry.modified).unwrap_or(0));
+    item.last_modified_date = modified
+        .try_into()
+        .map_err(|_| io::Error::other("a modification time 7Z cannot hold"))?;
+    Ok(item)
+}
+
 fn write_seven_z<W: Write + Seek>(
     level: Level,
     out: &mut W,
@@ -1224,62 +1581,203 @@ fn write_seven_z<W: Write + Seek>(
     written: Written<'_>,
     left_out: &mut dyn FnMut(&Source, &'static str),
 ) -> io::Result<()> {
-    use sevenz_rust2::{ArchiveEntry, ArchiveWriter, encoder_options::Lzma2Options};
+    use sevenz_rust2::{
+        ArchiveEntry, ArchiveWriter, SourceReader, encoder_options::Lzma2Options, prepare_block,
+    };
     let preset = xz_preset(level);
-    let total_bytes: u64 = entries.iter().map(|entry| entry.size).sum();
+    let total_bytes: u64 = entries
+        .iter()
+        .filter(|e| e.kind == Kind::File)
+        .map(|entry| entry.size)
+        .sum();
     let threads = archive_threads();
     let mut archive =
         ArchiveWriter::new(out).map_err(|error| io::Error::other(error.to_string()))?;
-    let lzma2 = if threads > 1 && total_bytes >= MT_SEVENZ_THRESHOLD {
-        Lzma2Options::from_level_mt(preset, threads, MT_BLOCK_SIZE)
+    let lzma2_direct = if threads > 1 && total_bytes >= MT_ENCODE_THRESHOLD {
+        let block_size = (total_bytes / u64::from(threads)).clamp(512 * 1024, MT_BLOCK_SIZE);
+        Lzma2Options::from_level_mt(preset, threads, block_size)
     } else {
         Lzma2Options::from_level(preset)
     };
-    archive.set_content_methods(vec![lzma2.into()]);
+    archive.set_content_methods(vec![lzma2_direct.into()]);
+
+    let single_methods = Arc::new(vec![Lzma2Options::from_level(preset).into()]);
+    let file_count = entries.iter().filter(|e| e.kind == Kind::File).count();
+    let use_solid_blocks = file_count >= 2 && total_bytes >= 32 * 1024;
+    if !use_solid_blocks {
+        for entry in entries {
+            let Ok(name) = std::str::from_utf8(&entry.name) else {
+                left_out(entry, "7Z archives need names that are valid text");
+                continue;
+            };
+            match &entry.kind {
+                Kind::Link(_) => {
+                    left_out(entry, "7Z archives made by Rustphin do not keep links");
+                    continue;
+                }
+                Kind::Special => continue,
+                Kind::Directory => {
+                    let item = seven_z_entry(name, entry)?;
+                    archive
+                        .push_archive_entry::<&[u8]>(item, None)
+                        .map_err(|error| io::Error::other(error.to_string()))?;
+                }
+                Kind::File => {
+                    let item = seven_z_entry(name, entry)?;
+                    let content = open(&entry.path)?;
+                    let content = Counted {
+                        inner: content.take(entry.size),
+                        written: &mut *written,
+                    };
+                    archive
+                        .push_archive_entry(item, Some(content))
+                        .map_err(|error| io::Error::other(error.to_string()))?;
+                }
+            }
+        }
+        archive.finish()?;
+        return Ok(());
+    }
+
+    // Parallel solid-block 7Z compression: group small/medium files into solid
+    // blocks compressed concurrently via `prepare_block`, eliminating per-file
+    // LZMA2 encoder initialization overhead while also improving compression ratio.
+    let block_target_bytes =
+        (total_bytes / u64::from(threads.max(1))).clamp(128 * 1024, 2 * 1024 * 1024);
+    let mut buffer = vec![0u8; COPY_BUFFER];
+    let mut wave: Vec<(Vec<ArchiveEntry>, Vec<Vec<u8>>)> = Vec::new();
+    let mut cur_entries: Vec<ArchiveEntry> = Vec::new();
+    let mut cur_data: Vec<Vec<u8>> = Vec::new();
+    let mut cur_bytes = 0u64;
+    let mut wave_bytes = 0u64;
+
+    let flush_wave = |archive: &mut ArchiveWriter<&mut W>,
+                      wave: &mut Vec<(Vec<ArchiveEntry>, Vec<Vec<u8>>)>|
+     -> io::Result<()> {
+        if wave.is_empty() {
+            return Ok(());
+        }
+        let batch = std::mem::take(wave);
+        let prepared: io::Result<Vec<_>> = batch
+            .into_par_iter()
+            .map(|(block_entries, block_data)| {
+                let readers: Vec<SourceReader<Cursor<Vec<u8>>>> = block_data
+                    .into_iter()
+                    .map(|bytes| SourceReader::new(Cursor::new(bytes)))
+                    .collect();
+                prepare_block(Arc::clone(&single_methods), block_entries, readers)
+                    .map_err(|error| io::Error::other(error.to_string()))
+            })
+            .collect();
+        for block in prepared? {
+            archive
+                .push_prepared_block(block)
+                .map_err(|error| io::Error::other(error.to_string()))?;
+        }
+        Ok(())
+    };
+
     for entry in entries {
         let Ok(name) = std::str::from_utf8(&entry.name) else {
             left_out(entry, "7Z archives need names that are valid text");
             continue;
         };
-        let mut item = match &entry.kind {
-            Kind::Directory => ArchiveEntry::new_directory(name),
-            Kind::File => ArchiveEntry::new_file(name),
+        match &entry.kind {
             Kind::Link(_) => {
                 left_out(entry, "7Z archives made by Rustphin do not keep links");
                 continue;
             }
             Kind::Special => continue,
-        };
-        item.has_windows_attributes = true;
-        let type_bits = if entry.kind == Kind::Directory {
-            0o040_000
-        } else {
-            0o100_000
-        };
-        item.windows_attributes = 0x8000 | ((type_bits | (entry.mode & 0o7777)) << 16);
-        if entry.kind == Kind::Directory {
-            item.windows_attributes |= 0x10;
+            Kind::Directory => {
+                let item = seven_z_entry(name, entry)?;
+                // Directories carry no stream; flush any active block only if needed
+                // or push directly into the current block so order is preserved.
+                if cur_entries.is_empty() && wave.is_empty() {
+                    archive
+                        .push_archive_entry::<&[u8]>(item, None)
+                        .map_err(|error| io::Error::other(error.to_string()))?;
+                } else {
+                    cur_entries.push(item);
+                    cur_data.push(Vec::new());
+                }
+            }
+            Kind::File if entry.size > PARALLEL_SINGLE_FILE_MAX => {
+                if !cur_entries.is_empty() {
+                    if cur_entries.iter().any(|e| e.has_stream) {
+                        wave.push((
+                            std::mem::take(&mut cur_entries),
+                            std::mem::take(&mut cur_data),
+                        ));
+                    } else {
+                        flush_wave(&mut archive, &mut wave)?;
+                        cur_data.clear();
+                        for item in std::mem::take(&mut cur_entries) {
+                            archive
+                                .push_archive_entry::<&[u8]>(item, None)
+                                .map_err(|error| io::Error::other(error.to_string()))?;
+                        }
+                    }
+                    cur_bytes = 0;
+                }
+                flush_wave(&mut archive, &mut wave)?;
+                wave_bytes = 0;
+                let item = seven_z_entry(name, entry)?;
+                let content = open(&entry.path)?;
+                let content = Counted {
+                    inner: content.take(entry.size),
+                    written: &mut *written,
+                };
+                archive
+                    .push_archive_entry(item, Some(content))
+                    .map_err(|error| io::Error::other(error.to_string()))?;
+            }
+            Kind::File => {
+                let mut item = seven_z_entry(name, entry)?;
+                let content = open(&entry.path)?;
+                let mut content = Counted {
+                    inner: content.take(entry.size),
+                    written: &mut *written,
+                };
+                let mut data = Vec::with_capacity(entry.size as usize);
+                copy_buffered(&mut content, &mut data, &mut buffer)?;
+                if data.is_empty() {
+                    item.has_stream = false;
+                }
+                let len = data.len() as u64;
+                cur_bytes += len;
+                wave_bytes += len;
+                cur_entries.push(item);
+                cur_data.push(data);
+                if cur_bytes >= block_target_bytes {
+                    wave.push((
+                        std::mem::take(&mut cur_entries),
+                        std::mem::take(&mut cur_data),
+                    ));
+                    cur_bytes = 0;
+                    if wave_bytes >= PARALLEL_WAVE_MAX_BYTES || wave.len() >= threads as usize {
+                        flush_wave(&mut archive, &mut wave)?;
+                        wave_bytes = 0;
+                    }
+                }
+            }
         }
-        item.has_last_modified_date = true;
-        let modified = std::time::UNIX_EPOCH
-            + std::time::Duration::from_secs(u64::try_from(entry.modified).unwrap_or(0));
-        item.last_modified_date = modified
-            .try_into()
-            .map_err(|_| io::Error::other("a modification time 7Z cannot hold"))?;
-        if entry.kind == Kind::File {
-            let content = open(&entry.path)?;
-            let content = Counted {
-                inner: content.take(entry.size),
-                written: &mut *written,
-            };
-            archive
-                .push_archive_entry(item, Some(content))
-                .map_err(|error| io::Error::other(error.to_string()))?;
+    }
+    if !cur_entries.is_empty() {
+        // Ensure a trailing block containing only directories/empty files (no stream)
+        // is pushed directly instead of passing an empty stream block to `prepare_block`.
+        if cur_entries.iter().any(|e| e.has_stream) {
+            wave.push((cur_entries, cur_data));
+            flush_wave(&mut archive, &mut wave)?;
         } else {
-            archive
-                .push_archive_entry::<&[u8]>(item, None)
-                .map_err(|error| io::Error::other(error.to_string()))?;
+            flush_wave(&mut archive, &mut wave)?;
+            for item in cur_entries {
+                archive
+                    .push_archive_entry::<&[u8]>(item, None)
+                    .map_err(|error| io::Error::other(error.to_string()))?;
+            }
         }
+    } else {
+        flush_wave(&mut archive, &mut wave)?;
     }
     archive.finish()?;
     Ok(())

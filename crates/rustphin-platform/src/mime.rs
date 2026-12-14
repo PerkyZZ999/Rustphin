@@ -16,13 +16,106 @@ pub const DIRECTORY: &str = "inode/directory";
 /// The type reported when a name matches no pattern.
 pub const UNKNOWN: &str = "application/octet-stream";
 
+#[derive(Debug, Clone)]
+struct AsciiMimeSlot {
+    hash: u64,
+    key: Box<[u8]>,
+    value: String,
+}
+
+/// Fast open-addressed hash table keyed by lowercased ASCII bytes, supporting
+/// zero-allocation, zero-copy case-insensitive ASCII lookups via FNV-1a.
+#[derive(Debug, Default)]
+struct AsciiMimeTable {
+    slots: Box<[Option<AsciiMimeSlot>]>,
+    max_len: usize,
+    first_byte_mask: u128,
+}
+
+impl AsciiMimeTable {
+    #[inline]
+    fn hash_ci(bytes: &[u8]) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for &b in bytes {
+            h ^= u64::from(b.to_ascii_lowercase());
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        h
+    }
+
+    fn from_map(map: &HashMap<String, (u32, String)>, filter: impl Fn(&str) -> bool) -> Self {
+        let items: Vec<(&str, &str)> = map
+            .iter()
+            .filter(|(k, _)| k.is_ascii() && filter(k))
+            .map(|(k, (_, v))| (k.as_str(), v.as_str()))
+            .collect();
+        if items.is_empty() {
+            return Self::default();
+        }
+        let cap = (items.len() * 2 + 1).next_power_of_two();
+        let mask = cap - 1;
+        let mut slots: Vec<Option<AsciiMimeSlot>> = vec![None; cap];
+        let mut max_len = 0usize;
+        let mut first_byte_mask = 0u128;
+        for (key, value) in items {
+            let bytes = key.as_bytes();
+            max_len = max_len.max(bytes.len());
+            if let Some(&first) = bytes.first() {
+                first_byte_mask |= 1u128 << first;
+            }
+            let h = Self::hash_ci(bytes);
+            let mut idx = (h as usize) & mask;
+            while slots[idx].is_some() {
+                idx = (idx + 1) & mask;
+            }
+            slots[idx] = Some(AsciiMimeSlot {
+                hash: h,
+                key: bytes.to_vec().into_boxed_slice(),
+                value: value.to_owned(),
+            });
+        }
+        Self {
+            slots: slots.into_boxed_slice(),
+            max_len,
+            first_byte_mask,
+        }
+    }
+
+    #[inline]
+    fn get_ci(&self, raw: &[u8]) -> Option<&str> {
+        if self.slots.is_empty() || raw.is_empty() || raw.len() > self.max_len {
+            return None;
+        }
+        let first = raw[0].to_ascii_lowercase();
+        if (self.first_byte_mask & (1u128 << first)) == 0 {
+            return None;
+        }
+        let h = Self::hash_ci(raw);
+        let mask = self.slots.len() - 1;
+        let mut idx = (h as usize) & mask;
+        loop {
+            match &self.slots[idx] {
+                None => return None,
+                Some(slot) if slot.hash == h && slot.key.eq_ignore_ascii_case(raw) => {
+                    return Some(slot.value.as_str());
+                }
+                Some(_) => idx = (idx + 1) & mask,
+            }
+        }
+    }
+}
+
 /// The name-matching part of the shared MIME database.
 #[derive(Debug, Default)]
 pub struct MimeDb {
-    /// Lower-cased suffix after `*.` to its type and weight.
+    /// Lower-cased suffix after `*.` to its type and weight (full Unicode map).
     suffixes: HashMap<String, (u32, String)>,
     /// Lower-cased whole file names (such as `makefile`) to their type and weight.
     literals: HashMap<String, (u32, String)>,
+    /// Fast ASCII-only FNV-1a lookup tables built once at load time.
+    ascii_suffixes: AsciiMimeTable,
+    ascii_plain_literals: AsciiMimeTable,
+    ascii_dot_literals: AsciiMimeTable,
     generic_icons: HashMap<String, String>,
     mime_dirs: Vec<PathBuf>,
     descriptions: Mutex<HashMap<String, Option<String>>>,
@@ -48,6 +141,9 @@ impl MimeDb {
                 }
             }
         }
+        db.ascii_suffixes = AsciiMimeTable::from_map(&db.suffixes, |_| true);
+        db.ascii_plain_literals = AsciiMimeTable::from_map(&db.literals, |k| !k.contains('.'));
+        db.ascii_dot_literals = AsciiMimeTable::from_map(&db.literals, |k| k.contains('.'));
         db
     }
 
@@ -86,15 +182,25 @@ impl MimeDb {
         if is_dir {
             return DIRECTORY;
         }
-        // Zero-allocation fast path for ordinary ASCII names up to 256 bytes.
-        if name.len() <= 256 && name.is_ascii() {
-            let mut stack = [0u8; 256];
-            for (dst, &src) in stack.iter_mut().zip(name.iter()) {
-                *dst = src.to_ascii_lowercase();
+        // Zero-copy, zero-allocation fast path for ASCII names using FNV-1a
+        // case-insensitive open-addressed tables.
+        if name.is_ascii() {
+            if let Some(dot) = name.iter().position(|&b| b == b'.') {
+                if let Some(mime) = self.ascii_dot_literals.get_ci(name) {
+                    return mime;
+                }
+                let mut rest = &name[dot + 1..];
+                loop {
+                    if let Some(mime) = self.ascii_suffixes.get_ci(rest) {
+                        return mime;
+                    }
+                    let Some(next) = rest.iter().position(|&b| b == b'.') else {
+                        return UNKNOWN;
+                    };
+                    rest = &rest[next + 1..];
+                }
             }
-            if let Ok(lower) = std::str::from_utf8(&stack[..name.len()]) {
-                return self.lookup_lower(lower);
-            }
+            return self.ascii_plain_literals.get_ci(name).unwrap_or(UNKNOWN);
         }
         let lower = String::from_utf8_lossy(name).to_lowercase();
         self.lookup_lower(&lower)

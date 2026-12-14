@@ -123,7 +123,10 @@ pub fn walk(
         let child = if kind.is_dir() && depth < MAX_DEPTH {
             match open_below(fd, bytes).and_then(Dir::new) {
                 Ok(child) => Some(child),
-                Err(Errno::XDEV | Errno::LOOP | Errno::NOENT | Errno::NOTDIR) => continue,
+                // A mount point on another filesystem is not descended into,
+                // but its own name can still match the query.
+                Err(Errno::XDEV) => None,
+                Err(Errno::LOOP | Errno::NOENT | Errno::NOTDIR) => continue,
                 Err(_) => {
                     end = End::Partial;
                     None

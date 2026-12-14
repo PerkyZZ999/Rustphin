@@ -241,38 +241,54 @@ impl ThumbnailCache {
     }
 
     /// Writes a thumbnail PNG atomically, readable by its owner only.
+    #[allow(clippy::too_many_arguments)]
     fn store(
         &self,
         target: &Path,
         uri: &str,
         stamp: Stamp,
         (width, height): (u32, u32),
+        color: png::ColorType,
         pixels: &[u8],
         original: Option<(u32, u32)>,
     ) -> Result<(), ThumbError> {
         let dir = target
             .parent()
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let temporary = dir.join(format!(".rustphin-{}-{id}", std::process::id()));
-        let out = fs::OpenOptions::new()
+        // Optimistically create the temp file directly; only build missing
+        // cache subdirectories on NotFound to avoid repeated stat walks.
+        let out = match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(&temporary)?;
+            .open(&temporary)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(dir)?;
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&temporary)?
+            }
+            Err(error) => return Err(error.into()),
+        };
         let written = (|| {
             let mut encoder =
                 png::Encoder::new(BufWriter::with_capacity(32 * 1024, out), width, height);
-            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_color(color);
             encoder.set_depth(png::BitDepth::Eight);
-            // Local cache file: fast deflate cuts PNG encoding time ~2-3x
-            // while remaining a standard freedesktop PNG readable by Dolphin.
-            encoder.set_compression(png::Compression::Fast);
+            // Local cache file: `Fastest` pairs `Filter::Up` with
+            // `FdeflateUltraFast`, avoiding `Filter::Adaptive`'s 5-filter trial
+            // per scanline while producing standard freedesktop PNGs.
+            encoder.set_compression(png::Compression::Fastest);
             let encode = |error: png::EncodingError| ThumbError::Unreadable(error.to_string());
             let mut text = vec![
                 ("Thumb::URI".to_owned(), uri.to_owned()),
@@ -302,18 +318,59 @@ impl ThumbnailCache {
         written
     }
 
-    /// Decodes `file` within the limits and scales it down to fit `size`.
-    fn render(file: &Path, size: ThumbSize) -> Result<(image::RgbaImage, (u32, u32)), ThumbError> {
+    /// Decodes `file` within the limits and scales it down to fit `size`,
+    /// preserving RGB8 without alpha expansion when the source is opaque RGB8.
+    fn render(file: &Path, size: ThumbSize) -> Result<RenderedThumb, ThumbError> {
         let image = decode(file, MAX_FILE_BYTES, false)?;
         let original = (image.width(), image.height());
         let edge = size.pixels();
-        // Never scaled up: a small image is its own thumbnail.
-        let scaled = if original.0 > edge || original.1 > edge {
-            image.thumbnail(edge, edge)
-        } else {
-            image
-        };
-        Ok((scaled.to_rgba8(), original))
+        let (target_w, target_h) = fit_within(original.0, original.1, edge);
+        let scaled = target_w < original.0 || target_h < original.1;
+        match image {
+            image::DynamicImage::ImageRgb8(rgb) => {
+                let (width, height, pixels) = if scaled {
+                    box_downscale::<3>(rgb.as_raw(), original.0, original.1, target_w, target_h)
+                } else {
+                    (original.0, original.1, rgb.into_raw())
+                };
+                Ok(RenderedThumb {
+                    width,
+                    height,
+                    color: png::ColorType::Rgb,
+                    pixels,
+                    original,
+                })
+            }
+            image::DynamicImage::ImageRgba8(rgba) => {
+                let (width, height, pixels) = if scaled {
+                    box_downscale::<4>(rgba.as_raw(), original.0, original.1, target_w, target_h)
+                } else {
+                    (original.0, original.1, rgba.into_raw())
+                };
+                Ok(RenderedThumb {
+                    width,
+                    height,
+                    color: png::ColorType::Rgba,
+                    pixels,
+                    original,
+                })
+            }
+            other => {
+                let rgba = other.to_rgba8();
+                let (width, height, pixels) = if scaled {
+                    box_downscale::<4>(rgba.as_raw(), original.0, original.1, target_w, target_h)
+                } else {
+                    (original.0, original.1, rgba.into_raw())
+                };
+                Ok(RenderedThumb {
+                    width,
+                    height,
+                    color: png::ColorType::Rgba,
+                    pixels,
+                    original,
+                })
+            }
+        }
     }
 
     /// Makes and stores the thumbnail of `file`, last modified at `mtime`.
@@ -330,6 +387,7 @@ impl ThumbnailCache {
             .ok()
             .filter(|rev| rev.modified.0 == mtime);
         self.generate_with_key(file, &uri, &name, Stamp { mtime, revision }, size)
+            .map(|(path, _)| path)
     }
 
     fn generate_with_key(
@@ -339,7 +397,7 @@ impl ThumbnailCache {
         name: &str,
         stamp: Stamp,
         size: ThumbSize,
-    ) -> Result<PathBuf, ThumbError> {
+    ) -> Result<(PathBuf, RenderedThumb), ThumbError> {
         // Thumbnails of thumbnails would fill the cache with itself.
         if file.starts_with(&self.root) {
             return Err(ThumbError::Unreadable("it is a thumbnail".to_owned()));
@@ -359,23 +417,31 @@ impl ThumbnailCache {
             .into());
         }
         match rendered {
-            Ok((pixels, original)) => {
+            Ok(thumb) => {
                 let target = self.root.join(size.dir()).join(name);
-                let dimensions = (pixels.width(), pixels.height());
                 self.store(
                     &target,
                     uri,
                     stamp,
-                    dimensions,
-                    pixels.as_raw(),
-                    Some(original),
+                    (thumb.width, thumb.height),
+                    thumb.color,
+                    &thumb.pixels,
+                    Some(thumb.original),
                 )?;
-                Ok(target)
+                Ok((target, thumb))
             }
             Err(error) => {
                 // A 1 × 1 marker; only its text chunks matter.
                 let fail = self.root.join(FAIL_DIR).join(name);
-                let _ = self.store(&fail, uri, stamp, (1, 1), &[0; 4], None);
+                let _ = self.store(
+                    &fail,
+                    uri,
+                    stamp,
+                    (1, 1),
+                    png::ColorType::Rgba,
+                    &[0; 4],
+                    None,
+                );
                 Err(error)
             }
         }
@@ -417,8 +483,145 @@ impl ThumbnailCache {
         if Self::is_current(&fail, stamp) {
             return None;
         }
-        self.generate_with_key(file, &uri, &name, stamp, size).ok()
+        self.generate_with_key(file, &uri, &name, stamp, size)
+            .ok()
+            .map(|(path, _)| path)
     }
+
+    /// Gets or generates a thumbnail and returns RGBA pixels ready to draw
+    /// directly, avoiding a redundant PNG re-decode from disk on cache misses.
+    pub fn get_picture_revision(
+        &self,
+        file: &Path,
+        size: ThumbSize,
+        edge: u32,
+        max_bytes: u64,
+        revision: Revision,
+    ) -> Option<crate::preview::Picture> {
+        if revision.bytes > max_bytes {
+            return None;
+        }
+        let stamp = revision.into();
+        let (uri, name) = Self::key_for(file);
+        let thumb = self.root.join(size.dir()).join(&name);
+        if Self::is_current(&thumb, stamp) {
+            return crate::preview::picture(&thumb, u64::MAX, (edge, edge)).ok();
+        }
+        let fail = self.root.join(FAIL_DIR).join(&name);
+        if Self::is_current(&fail, stamp) {
+            return None;
+        }
+        let (_, rendered) = self
+            .generate_with_key(file, &uri, &name, stamp, size)
+            .ok()?;
+        Some(rendered.into_picture(edge))
+    }
+}
+
+struct RenderedThumb {
+    width: u32,
+    height: u32,
+    color: png::ColorType,
+    pixels: Vec<u8>,
+    original: (u32, u32),
+}
+
+impl RenderedThumb {
+    fn into_picture(self, edge: u32) -> crate::preview::Picture {
+        let edge = edge.max(1);
+        let (fit_w, fit_h) = fit_within(self.width, self.height, edge);
+        let scaled = fit_w < self.width || fit_h < self.height;
+        let (width, height, rgba) = match self.color {
+            png::ColorType::Rgb => {
+                let (w, h, rgb) = if scaled {
+                    box_downscale::<3>(&self.pixels, self.width, self.height, fit_w, fit_h)
+                } else {
+                    (self.width, self.height, self.pixels)
+                };
+                let mut rgba = Vec::with_capacity(w as usize * h as usize * 4);
+                for px in rgb.as_chunks::<3>().0 {
+                    rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
+                }
+                (w, h, rgba)
+            }
+            _ => {
+                if scaled {
+                    box_downscale::<4>(&self.pixels, self.width, self.height, fit_w, fit_h)
+                } else {
+                    (self.width, self.height, self.pixels)
+                }
+            }
+        };
+        crate::preview::Picture {
+            width,
+            height,
+            pixels: rgba,
+            original: self.original,
+        }
+    }
+}
+
+/// Scales `(w, h)` down preserving aspect ratio to fit within `edge × edge`,
+/// matching `image::DynamicImage::thumbnail`. Never scales up.
+fn fit_within(w: u32, h: u32, edge: u32) -> (u32, u32) {
+    if w <= edge && h <= edge {
+        return (w, h);
+    }
+    let w_f = f64::from(w);
+    let h_f = f64::from(h);
+    let edge_f = f64::from(edge);
+    let ratio = (edge_f / w_f).min(edge_f / h_f);
+    let nw = (w_f * ratio).round().max(1.0) as u32;
+    let nh = (h_f * ratio).round().max(1.0) as u32;
+    (nw.min(edge), nh.min(edge))
+}
+
+/// Fast integer area-averaging (box) downscaler operating directly on raw
+/// packed `C`-channel 8-bit pixel buffers (`C = 3` RGB8 or `C = 4` RGBA8).
+fn box_downscale<const C: usize>(
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+) -> (u32, u32, Vec<u8>) {
+    let sw = src_w as usize;
+    let sh = src_h as usize;
+    let dw = dst_w as usize;
+    let dh = dst_h as usize;
+    let mut dst = vec![0u8; dw * dh * C];
+    let x_bounds: Vec<(usize, usize)> = (0..dw)
+        .map(|dx| {
+            let x0 = dx * sw / dw;
+            let x1 = ((dx + 1) * sw / dw).max(x0 + 1).min(sw);
+            (x0, x1)
+        })
+        .collect();
+    let row_stride = sw * C;
+    for dy in 0..dh {
+        let y0 = dy * sh / dh;
+        let y1 = ((dy + 1) * sh / dh).max(y0 + 1).min(sh);
+        let y_count = y1 - y0;
+        let dst_row = &mut dst[dy * dw * C..(dy + 1) * dw * C];
+        for (dx, &(x0, x1)) in x_bounds.iter().enumerate() {
+            let count = ((x1 - x0) * y_count) as u32;
+            let half = count / 2;
+            let mut sums = [0u32; C];
+            for y in y0..y1 {
+                let row = &src[y * row_stride + x0 * C..y * row_stride + x1 * C];
+                for px in row.as_chunks::<C>().0 {
+                    for c in 0..C {
+                        sums[c] += u32::from(px[c]);
+                    }
+                }
+            }
+            let out_px = &mut dst_row[dx * C..(dx + 1) * C];
+            for c in 0..C {
+                out_px[c] = ((sums[c] + half) / count) as u8;
+            }
+        }
+    }
+    (dst_w, dst_h, dst)
 }
 
 /// Decodes the picture `file` of at most `max_bytes` (and never more than

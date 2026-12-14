@@ -1,14 +1,20 @@
 //! The filesystem as the core sees it, behind a trait so tests can substitute it.
 
 use std::{
+    collections::HashMap,
+    ffi::OsStr,
     fs,
     io::{self, Read, Write},
     ops::ControlFlow,
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::unix::{
+        ffi::OsStrExt as _,
+        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
+    sync::{Arc, RwLock},
 };
 
-use crate::EntryKind;
+use crate::{CHUNK_LEN, Chunk, EntryKind};
 
 /// One directory entry as returned by a listing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,6 +171,23 @@ impl NewFile for fs::File {
     }
 }
 
+/// Fast relative file writer bound to a staged extraction root directory,
+/// caching open directory descriptors so parallel extraction threads issue
+/// single-component `openat` syscalls instead of walking deep absolute paths.
+pub trait DirWriter: Send + Sync {
+    /// Creates a new regular file `name` directly under `rel_parent` (relative
+    /// to the writer's root, which must already exist), writes `data`, and
+    /// applies `modified` (seconds since Unix epoch) without forcing `fsync`.
+    fn write_new_file_unsynced(
+        &self,
+        rel_parent: &Path,
+        name: &[u8],
+        mode: u32,
+        modified: Option<i64>,
+        data: &[u8],
+    ) -> io::Result<()>;
+}
+
 /// Batch metadata reader bound to an open directory descriptor, so detail
 /// loading avoids per-entry `PathBuf` allocations and full path traversal.
 pub trait DirMetadata: Send + Sync {
@@ -190,6 +213,56 @@ pub trait Fs: Send + Sync + 'static {
         path: &Path,
     ) -> io::Result<Box<dyn Iterator<Item = io::Result<RawEntry>> + '_>>;
 
+    /// Streams directory entries directly into [`Chunk`] buffers of up to
+    /// [`CHUNK_LEN`] entries, invoking `on_chunk` for each completed chunk and
+    /// stopping early if `should_stop()` becomes true. Returns the number of
+    /// unreadable entries skipped.
+    ///
+    /// The default implementation reads through [`Self::read_dir`]. [`RealFs`]
+    /// overrides this to write straight from `getdents64` into [`Chunk`] with
+    /// zero per-entry heap allocations.
+    fn read_dir_chunks(
+        &self,
+        path: &Path,
+        should_stop: &dyn Fn() -> bool,
+        on_chunk: &mut dyn FnMut(Chunk),
+    ) -> io::Result<usize> {
+        let entries = self.read_dir(path)?;
+        let mut chunk = Chunk::default();
+        let mut skipped = 0usize;
+        for (count, entry) in entries.enumerate() {
+            if count.is_multiple_of(512) && should_stop() {
+                return Ok(skipped);
+            }
+            let Ok(entry) = entry else {
+                skipped += 1;
+                continue;
+            };
+            let container = match entry.kind {
+                EntryKind::Directory => true,
+                EntryKind::Symlink => self.is_dir(&path.join(OsStr::from_bytes(&entry.name))),
+                EntryKind::File | EntryKind::Other => false,
+            };
+            chunk.push(&entry.name, entry.kind, container);
+            if entry.kind == EntryKind::Symlink
+                && let Ok(target) = self.read_link(&path.join(OsStr::from_bytes(&entry.name)))
+                && let Some(target_name) = target.file_name()
+            {
+                chunk.set_link_target(target_name.as_bytes());
+            }
+            if chunk.len() == CHUNK_LEN {
+                on_chunk(std::mem::replace(
+                    &mut chunk,
+                    Chunk::with_capacity(CHUNK_LEN),
+                ));
+            }
+        }
+        if !chunk.is_empty() && !should_stop() {
+            on_chunk(chunk);
+        }
+        Ok(skipped)
+    }
+
     /// Whether `path`, following symbolic links, is a directory.
     fn is_dir(&self, path: &Path) -> bool;
 
@@ -201,6 +274,19 @@ pub trait Fs: Send + Sync + 'static {
     /// lookups during batch detail loading.
     fn open_dir_metadata(&self, _path: &Path) -> Option<Box<dyn DirMetadata>> {
         None
+    }
+
+    /// Optionally opens a staged extraction root for fast `openat`-based
+    /// relative file writes across parallel worker threads.
+    fn open_dir_writer(&self, _root: &Path) -> Option<Box<dyn DirWriter>> {
+        None
+    }
+
+    /// Whether copying disjoint regular files inside a temporary staging folder
+    /// may execute concurrently across worker threads while preserving per-file
+    /// durability (`sync_all`) and size verification.
+    fn supports_parallel_copy(&self) -> bool {
+        false
     }
 
     /// Calls `on_change` whenever something directly inside the directory
@@ -400,6 +486,85 @@ impl Fs for RealFs {
         Ok(Box::new(FastReadDir::new(dir_fd)))
     }
 
+    fn read_dir_chunks(
+        &self,
+        path: &Path,
+        should_stop: &dyn Fn() -> bool,
+        on_chunk: &mut dyn FnMut(Chunk),
+    ) -> io::Result<usize> {
+        use rustix::fs::{AtFlags, FileType, Mode, OFlags, RawDir, open, readlinkat, statat};
+
+        let dir_fd = open(
+            path,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        let mut buf: Vec<u8> = Vec::with_capacity(256 * 1024);
+        let mut raw = RawDir::new(&dir_fd, buf.spare_capacity_mut());
+        let mut chunk = Chunk::default();
+        let mut skipped = 0usize;
+        let mut link_buf = Vec::new();
+        let mut count = 0usize;
+        while let Some(entry) = raw.next() {
+            if count.is_multiple_of(512) && should_stop() {
+                return Ok(skipped);
+            }
+            count += 1;
+            let Ok(entry) = entry else {
+                skipped += 1;
+                continue;
+            };
+            let c_name = entry.file_name();
+            let bytes = c_name.to_bytes();
+            if bytes == b"." || bytes == b".." {
+                continue;
+            }
+            let kind = match entry.file_type() {
+                FileType::Directory => EntryKind::Directory,
+                FileType::RegularFile => EntryKind::File,
+                FileType::Symlink => EntryKind::Symlink,
+                FileType::Unknown => match statat(&dir_fd, c_name, AtFlags::SYMLINK_NOFOLLOW) {
+                    Ok(st) => match FileType::from_raw_mode(st.st_mode) {
+                        FileType::Directory => EntryKind::Directory,
+                        FileType::RegularFile => EntryKind::File,
+                        FileType::Symlink => EntryKind::Symlink,
+                        _ => EntryKind::Other,
+                    },
+                    Err(_) => EntryKind::Other,
+                },
+                _ => EntryKind::Other,
+            };
+            let container = match kind {
+                EntryKind::Directory => true,
+                EntryKind::Symlink => statat(&dir_fd, c_name, AtFlags::empty())
+                    .is_ok_and(|st| FileType::from_raw_mode(st.st_mode) == FileType::Directory),
+                EntryKind::File | EntryKind::Other => false,
+            };
+            chunk.push(bytes, kind, container);
+            if kind == EntryKind::Symlink {
+                let reuse = std::mem::take(&mut link_buf);
+                if let Ok(target) = readlinkat(&dir_fd, c_name, reuse) {
+                    if let Some(target_name) =
+                        Path::new(OsStr::from_bytes(target.as_bytes())).file_name()
+                    {
+                        chunk.set_link_target(target_name.as_bytes());
+                    }
+                    link_buf = target.into_bytes();
+                }
+            }
+            if chunk.len() == CHUNK_LEN {
+                on_chunk(std::mem::replace(
+                    &mut chunk,
+                    Chunk::with_capacity(CHUNK_LEN),
+                ));
+            }
+        }
+        if !chunk.is_empty() && !should_stop() {
+            on_chunk(chunk);
+        }
+        Ok(skipped)
+    }
+
     fn is_dir(&self, path: &Path) -> bool {
         path.is_dir()
     }
@@ -429,6 +594,28 @@ impl Fs for RealFs {
         )
         .ok()?;
         Some(Box::new(RealDirMetadata(dir_fd)))
+    }
+
+    fn open_dir_writer(&self, root: &Path) -> Option<Box<dyn DirWriter>> {
+        let root_fd = rustix::fs::open(
+            root,
+            rustix::fs::OFlags::RDONLY
+                | rustix::fs::OFlags::DIRECTORY
+                | rustix::fs::OFlags::NOFOLLOW
+                | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        )
+        .ok()?;
+        let mut dirs = HashMap::new();
+        dirs.insert(PathBuf::new(), Arc::new(root_fd));
+        Some(Box::new(RealDirWriter {
+            root: root.to_path_buf(),
+            dirs: RwLock::new(dirs),
+        }))
+    }
+
+    fn supports_parallel_copy(&self) -> bool {
+        true
     }
 
     fn watch(&self, path: &Path, on_change: Box<dyn Fn() + Send + Sync>) -> io::Result<WatchGuard> {
@@ -731,6 +918,99 @@ impl Iterator for FastReadDir {
     }
 }
 
+struct RealDirWriter {
+    root: PathBuf,
+    dirs: RwLock<HashMap<PathBuf, Arc<rustix::fd::OwnedFd>>>,
+}
+
+impl RealDirWriter {
+    fn dir_fd(&self, rel_parent: &Path) -> io::Result<Arc<rustix::fd::OwnedFd>> {
+        {
+            let guard = self.dirs.read().unwrap_or_else(|e| e.into_inner());
+            if let Some(fd) = guard.get(rel_parent) {
+                return Ok(Arc::clone(fd));
+            }
+        }
+        let full = if rel_parent.as_os_str().is_empty() {
+            self.root.clone()
+        } else {
+            self.root.join(rel_parent)
+        };
+        let opened = Arc::new(rustix::fs::open(
+            &full,
+            rustix::fs::OFlags::RDONLY
+                | rustix::fs::OFlags::DIRECTORY
+                | rustix::fs::OFlags::NOFOLLOW
+                | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        )?);
+        let mut guard = self.dirs.write().unwrap_or_else(|e| e.into_inner());
+        // Bound cached directory descriptors to avoid hitting RLIMIT_NOFILE on
+        // archives with thousands of directories.
+        if guard.len() >= 256 {
+            guard.clear();
+        }
+        let entry = guard
+            .entry(rel_parent.to_path_buf())
+            .or_insert_with(|| Arc::clone(&opened));
+        Ok(Arc::clone(entry))
+    }
+
+    fn create_and_write(
+        dir_fd: &rustix::fd::OwnedFd,
+        c_name: &std::ffi::CStr,
+        mode: u32,
+        modified: Option<i64>,
+        data: &[u8],
+    ) -> io::Result<()> {
+        use rustix::fs::{Mode, OFlags, openat};
+        let fd = openat(
+            dir_fd,
+            c_name,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+            Mode::from_raw_mode(mode),
+        )?;
+        let mut file = fs::File::from(fd);
+        if !data.is_empty() {
+            file.write_all(data)?;
+        }
+        if let Some(seconds) = modified {
+            let times = modification_times(i128::from(seconds) * 1_000_000_000);
+            let _ = rustix::fs::futimens(&file, &times);
+        }
+        Ok(())
+    }
+}
+
+impl DirWriter for RealDirWriter {
+    fn write_new_file_unsynced(
+        &self,
+        rel_parent: &Path,
+        name: &[u8],
+        mode: u32,
+        modified: Option<i64>,
+        data: &[u8],
+    ) -> io::Result<()> {
+        let dir_fd = self.dir_fd(rel_parent)?;
+        if name.len() < 64 {
+            let mut stack = [0u8; 64];
+            stack[..name.len()].copy_from_slice(name);
+            if let Ok(c_name) = std::ffi::CStr::from_bytes_with_nul(&stack[..=name.len()]) {
+                return Self::create_and_write(&dir_fd, c_name, mode, modified, data);
+            }
+        } else if name.len() < 256 {
+            let mut stack = [0u8; 256];
+            stack[..name.len()].copy_from_slice(name);
+            if let Ok(c_name) = std::ffi::CStr::from_bytes_with_nul(&stack[..=name.len()]) {
+                return Self::create_and_write(&dir_fd, c_name, mode, modified, data);
+            }
+        }
+        let c_name = std::ffi::CString::new(name)
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+        Self::create_and_write(&dir_fd, &c_name, mode, modified, data)
+    }
+}
+
 struct RealDirMetadata(rustix::fd::OwnedFd);
 
 impl RealDirMetadata {
@@ -789,7 +1069,14 @@ impl RealDirMetadata {
 impl DirMetadata for RealDirMetadata {
     fn metadata_of(&self, name: &[u8], kind: EntryKind) -> io::Result<Metadata> {
         // Zero-allocation stack CString for all valid Linux filenames (NAME_MAX = 255).
-        if name.len() < 256 && !name.contains(&0) {
+        // Use a compact 64-byte buffer for ordinary names to minimise zeroing.
+        if name.len() < 64 {
+            let mut stack = [0u8; 64];
+            stack[..name.len()].copy_from_slice(name);
+            if let Ok(c_name) = std::ffi::CStr::from_bytes_with_nul(&stack[..=name.len()]) {
+                return self.stat_cstr(c_name, kind);
+            }
+        } else if name.len() < 256 {
             let mut stack = [0u8; 256];
             stack[..name.len()].copy_from_slice(name);
             if let Ok(c_name) = std::ffi::CStr::from_bytes_with_nul(&stack[..=name.len()]) {

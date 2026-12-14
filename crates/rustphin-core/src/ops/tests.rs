@@ -2455,3 +2455,52 @@ fn duplicating_copies_beside_the_original_numbers_repeats_and_undoes() {
     assert!(!dir.path().join("photos copy (1)").exists());
     assert!(dir.path().join("report copy.txt").exists());
 }
+
+#[test]
+fn copying_a_multi_directory_tree_on_real_fs_preserves_contents_links_and_permissions() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let d = dirs();
+    let tree = d.src.join("bundle");
+    fs::create_dir(&tree).unwrap();
+    for sub in 0..4 {
+        let dir = tree.join(format!("sub_{sub}"));
+        fs::create_dir(&dir).unwrap();
+        for idx in 0..12 {
+            let p = dir.join(format!("f_{idx:02}.dat"));
+            fs::write(&p, format!("payload-{sub}-{idx}")).unwrap();
+            if idx == 0 {
+                fs::set_permissions(&p, fs::Permissions::from_mode(0o750)).unwrap();
+            }
+        }
+    }
+    symlink("sub_0/f_00.dat", tree.join("latest")).unwrap();
+
+    let outcome = go(
+        &Request::Copy {
+            sources: vec![tree.clone()],
+            into: d.dst.clone(),
+        },
+        &mut Script::default(),
+    );
+    assert!(outcome.completed && outcome.skipped.is_empty());
+
+    let copied = d.dst.join("bundle");
+    for sub in 0..4 {
+        for idx in 0..12 {
+            let p = copied.join(format!("sub_{sub}/f_{idx:02}.dat"));
+            assert_eq!(
+                fs::read_to_string(&p).unwrap(),
+                format!("payload-{sub}-{idx}")
+            );
+            if idx == 0 {
+                let mode = fs::symlink_metadata(&p).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o750);
+            }
+        }
+    }
+    assert_eq!(
+        fs::read_link(copied.join("latest")).unwrap(),
+        Path::new("sub_0/f_00.dat")
+    );
+}
