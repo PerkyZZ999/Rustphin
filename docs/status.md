@@ -12,7 +12,7 @@ Read this file before you start work. Update it when you finish a task.
 | Next release | Not planned yet; the maintainer chooses its scope. |
 | Phase | Implement. Slices S1 to S12, S15 and S16 are done. S13 (fixes and hardening) and S14 (the Arch package) are open. |
 | Interface | RUNE (D-042), pinned to `dev` at `87001aa9` (W-255). |
-| Trial build | `fe9b9f5` (W-260, after v0.2.0), installed 2026-12-14. The maintainer uses it as the default file manager. |
+| Trial build | `068d33b` (W-261, after v0.2.0), installed 2026-12-14. The maintainer uses it as the default file manager. |
 | Pushed | `main` and the tag `v0.2.0`, 2026-12-14. The maintainer asks for each push (D-037). |
 | Success signal | The maintainer uses Rustphin in place of Dolphin for 2 weeks. A 500,000-entry folder opens, sorts and scrolls without a visible stall. |
 
@@ -48,7 +48,7 @@ The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole 
 
 Other open work:
 
-- The interface plan ([UI_REDESIGN_PLAN.md](UI_REDESIGN_PLAN.md)), in 5 stages. Done: stage 1, the toolbar fits the window (W-259); stage 2, tabs and places share one inset shape (W-260); stage 3, steady files (W-261). Next: stage 4, search, previews and transient surfaces.
+- The interface plan ([UI_REDESIGN_PLAN.md](UI_REDESIGN_PLAN.md)), in 5 stages. Done: stage 1, the toolbar fits the window (W-259); stage 2, tabs and places share one inset shape (W-260); stage 3, steady files (W-261); stage 4, the palette and the quick preview (W-262). Next: stage 5, forms, questions and operation feedback.
 
 - W-205: the first commit of a 500,000-entry folder takes 20 to 37 ms on the UI thread. R-101 sets 16 ms. The GUI benchmark that measures it is deferred (the maintainer's request).
 - W-210: move drag and drop to RUNE. It waits on anomalyco/rune#3458, which gives RUNE's drop target Move and Ask.

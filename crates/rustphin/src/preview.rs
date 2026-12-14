@@ -428,27 +428,28 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .motion(crate::motion::reflow())
                 .child(glyph),
         )
+        // The name first, its facts underneath, both giving way to the
+        // buttons.
         .child(
-            text(preview.name.clone())
-                .font(t.heading())
-                .color(t.text)
-                .role("heading")
-                .truncate_middle()
-                .shrink(),
-        );
-    // The quiet line gives way where the name and the button need the room.
-    head = if width >= size::SETTINGS_NARROW {
-        head.child(
-            text(preview.detail())
-                .font(t.data())
-                .color(t.text_muted)
-                .truncate()
+            col()
                 .grow(1.0)
-                .shrink(),
-        )
-    } else {
-        head.child(el().grow(1.0))
-    };
+                .shrink()
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text(preview.name.clone())
+                        .font(t.heading())
+                        .color(t.text)
+                        .role("heading")
+                        .truncate_middle(),
+                )
+                .child(
+                    text(preview.detail())
+                        .font(t.data())
+                        .color(t.text_muted)
+                        .truncate(),
+                ),
+        );
     head = head
         .child(widgets::dialog_button(
             t,

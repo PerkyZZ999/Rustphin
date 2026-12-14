@@ -1368,11 +1368,11 @@ Omit the checkbox. Save the default without opening the file.
   Show “View · active pane” below “Icons”. Omit the repeated word “Action” in the visible trail only.
   Keep the scope and full accessible description. For folders, keep the path.
 
-  Mark the chosen result with `selection`, `on-selection` and a 2 px leading edge.
+  Mark the chosen result with `selection`, `on-selection` and a 2 px leading edge. Reserve the edge on every result, so choosing one moves no text.
   Use `selection-hover` for the chosen result and `hover` elsewhere.
 
   Up, Down and Tab move the choice. Enter runs it. Escape closes the palette.
-  With no result, show “Nothing matches. Try fewer letters.” in muted `body-sm`.
+  With no result, name the scope and the query in muted `body-sm`: “No command, place, tab or recent folder matches “q”. Try fewer letters, or press Ctrl+F to search file names.” (W-262).
 - **Dialogs**. Use `surface-raised` with a 1 px `border-accent` outline and the 2 px halo over one scrim.
   Give batch rename and Compress to… a 48 px title row with an icon, `headline-sm` title and Close.
   Questions and problems start with the title. Keep the actions on `chrome` below the scrolling body.
@@ -1655,8 +1655,8 @@ The table separates the release code at `d3f1420` from that target.
 | Tabs | W-260: the strip uses `chrome-raised`. Each tab keeps its whole slot as the target and draws a 28 px `rounded.md` fill 4 px in. The active tab has `content`, `body-md-strong` and a 2 px top marker 8 px in from each end. No rules stand between tabs. The active tab scrolls into view. | None. |
 | Places and files | W-260: the current place and the Folders tree draw an 8 px-inset `rounded.md` fill inside the whole-row target. The place marker is 4 px inside the fill; icons start 16 px from the panel edge, and group chevrons line up with them. Details already has a 4 px inset. Selection keeps every name and figure still, and the shine plays once, never on a row scrolled back (W-195, W-197). Size and Items read from the right. W-261: the Columns path uses `current`, not `selection`. | None. |
 | Segments | Settings and operation dialogs outline each option separately. | Use one continuous outer contour with internal separators. |
-| Command palette | A command trail repeats “Action” before the scope. | Shorten the visible trail. Retain the accessible description and the scope. |
-| Other surfaces | Settings and entry Properties have their own windows. The Preview panel and quick preview share a body. | Apply the shared alignment, reading order, state feedback and focus rules. |
+| Command palette | W-262: the visible trail reads “View · active pane”; the accessible description keeps the category and the whole detail. Every result reserves its edge. The empty message names the scope and the query. | None. |
+| Other surfaces | Settings and entry Properties have their own windows. The Preview panel and quick preview share a body. W-262: the quick preview names the entry first, with its facts underneath; closing it leaves the keyboard on its entry. | Apply the shared alignment to Settings and Properties. |
 
 ### Existing capabilities
 

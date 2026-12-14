@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-14 — W-262 palette and preview
+
+- `rust-tc doctor`: exit 0. DESIGN.md lint: 0 errors. `rust-tc build`: passed.
+- New view tests for `trail` and `no_results`. New window tests: choosing the second palette result leaves its name at the same x (without the reserved edge it moved from 182 to 184 px and the test failed); the preview's facts share the name's left edge and sit under it (laying them side by side failed it). A first version of the palette test sent Down through `app::on_key`, which the palette field never sees, and passed vacuously; it now uses `rt.key` and checks the chosen row.
+- Checked, unchanged: menus stay inside the window and scroll when taller; Browse Archive marks the keyboard row with the selection fill and edge and a marked entry with a filled check box; closing the preview leaves the keyboard on its entry (`space_previews_a_text_and_space_closes_with_the_focus_where_it_was`).
+- Isolated KWin session, release build, `RUSTPHIN_OPAQUE=1`: the palette shows "Navigation · active pane" trails, the chosen Forward row lines up with Back; "zzqx" shows the new empty message; Space on a folder shows the name with "Folder" under it.
+- The W-261 build was installed on 2026-12-14: idle check 46 → 46 CPU ticks, backup `rustphin.pre-w261-backup`, `cmp` equal, running again with `--background`.
+
 ### 2026-12-14 — W-261 steady files
 
 - `rust-tc doctor`: exit 0. DESIGN.md lint: 0 errors. `rust-tc build`: passed.

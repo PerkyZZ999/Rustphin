@@ -151,6 +151,28 @@ pub fn split_label(label: &str) -> (&str, &str) {
     label.split_once(": ").unwrap_or(("", label))
 }
 
+/// The line under a result's name: its category and what it acts on,
+/// without the "Action" every command repeats. "View" and "Action ·
+/// active pane" give "View · active pane". The accessible description
+/// keeps the whole detail.
+pub fn trail(category: &str, detail: &str) -> String {
+    let detail = detail.strip_prefix("Action \u{b7} ").unwrap_or(detail);
+    match (category.is_empty(), detail.is_empty()) {
+        (true, _) => detail.to_owned(),
+        (false, true) => category.to_owned(),
+        (false, false) => format!("{category} \u{b7} {detail}"),
+    }
+}
+
+/// What the palette says when nothing matches `query`: what it searched,
+/// and where file names are found instead.
+pub fn no_results(query: &str) -> String {
+    format!(
+        "No command, place, tab or recent folder matches \u{201c}{}\u{201d}. Try fewer letters, or press Ctrl+F to search file names.",
+        query.trim()
+    )
+}
+
 /// The icon of a result's category.
 pub fn category_icon(category: &str) -> crate::icons::Icon {
     use crate::icons::Icon as I;
@@ -340,7 +362,28 @@ impl Results {
 mod tests {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::PathBuf};
 
-    use super::{Results, Target, candidates, result_icon, split_label};
+    use super::{Results, Target, candidates, no_results, result_icon, split_label, trail};
+
+    #[test]
+    fn a_command_trail_drops_the_repeated_action_and_keeps_the_scope() {
+        assert_eq!(
+            trail("View", "Action \u{b7} active pane"),
+            "View \u{b7} active pane"
+        );
+        assert_eq!(trail("", "Action \u{b7} window"), "window");
+        assert_eq!(trail("Recent", "~/Documents"), "Recent \u{b7} ~/Documents");
+        assert_eq!(trail("Tab", ""), "Tab");
+    }
+
+    #[test]
+    fn the_empty_palette_names_its_scope_and_the_query() {
+        let words = no_results(" zz ");
+        assert!(words.contains("\u{201c}zz\u{201d}"), "{words}");
+        assert!(
+            words.contains("command") && words.contains("Ctrl+F"),
+            "{words}"
+        );
+    }
     use crate::{icons::Icon as I, location::Location};
 
     #[test]

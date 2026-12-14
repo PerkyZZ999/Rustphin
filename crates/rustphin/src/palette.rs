@@ -263,7 +263,7 @@ pub fn view(s: &Ui, window_width: f32) -> Option<El> {
                 .virtual_rows_version((palette.results.generation, palette.results.selected)),
         );
     let note = if count == 0 && !palette.results.pending {
-        Some("Nothing matches. Try fewer letters.".to_owned())
+        Some(rustphin_view::palette::no_results(&palette.field.text))
     } else {
         palette.status.clone()
     };
@@ -337,10 +337,11 @@ fn result_row(s: &Ui, row_at: usize) -> El {
     };
     let chosen = palette.results.selected == row_at;
     let (category, name) = split_label(&candidate.label);
-    let trail = if category.is_empty() {
+    let trail = rustphin_view::palette::trail(category, &candidate.detail);
+    let described = if category.is_empty() {
         candidate.detail.clone()
     } else {
-        format!("{category} \u{203a} {}", candidate.detail)
+        format!("{category}, {}", candidate.detail)
     };
     let ink = if chosen { t.on_selection } else { t.text };
     let quiet = if chosen { t.on_selection } else { t.text_muted };
@@ -359,7 +360,7 @@ fn result_row(s: &Ui, row_at: usize) -> El {
         .hover(if chosen { t.selection_hover } else { t.hover })
         .role("option")
         .label(candidate.label.clone())
-        .description(format!("{trail}. Select, then press Enter to run."))
+        .description(format!("{described}. Select, then press Enter to run."))
         .focus_selected(chosen)
         .on_press(move |s: &mut Ui, tx: &mut Tx| {
             if let Some(palette) = s.palette.as_mut()
@@ -368,9 +369,12 @@ fn result_row(s: &Ui, row_at: usize) -> El {
                 confirm(s, tx);
             }
         });
-    if chosen {
-        line = line.child(el().w(size::SELECTION_BAR).h_full().fill(t.accent));
-    }
+    // The edge is always there, so choosing a row moves none of its text.
+    line = line.child(el().w(size::SELECTION_BAR).h_full().fill(if chosen {
+        t.accent
+    } else {
+        rune::Color::TRANSPARENT
+    }));
     let mut inside = row()
         .grow(1.0)
         .shrink()

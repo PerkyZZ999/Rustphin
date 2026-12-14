@@ -3077,6 +3077,38 @@ mod tests {
     }
 
     #[test]
+    fn choosing_a_palette_result_moves_none_of_its_words() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        open_palette(&mut rt);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        // Where the second result's name starts, before and after Down.
+        let name_x = |rt: &Runtime<Ui>| {
+            let second = results(rt)[1].clone();
+            let (_, name) = rustphin_view::palette::split_label(&second);
+            let row = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.role == "option" && e.label.as_deref() == Some(second.as_str()))
+                .unwrap();
+            rt.elements()
+                .into_iter()
+                .find(|e| e.path.starts_with(&row.path) && e.text.as_deref() == Some(name))
+                .unwrap()
+                .rect[0]
+        };
+        let before = name_x(&rt);
+        rt.key(KeyEvent {
+            key: Key::Down,
+            mods: Mods::default(),
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(name_x(&rt), before);
+    }
+
+    #[test]
     fn the_palette_runs_the_command_chosen() {
         let (_dir, mut rt) = window();
         until(&mut rt, |s| s.pane().status().starts_with("3 items"));
@@ -6380,6 +6412,29 @@ mod tests {
             ["b.txt"],
             "the list has the keys again"
         );
+    }
+
+    #[test]
+    fn the_preview_names_its_entry_first_with_the_facts_underneath() {
+        let (_dir, mut rt) = preview_window(&[("a.txt", b"alpha")], (900.0, 600.0));
+        preview_of(&mut rt, "a.txt");
+        until_said(&mut rt, "alpha");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let detail = rt.state.preview.as_ref().unwrap().detail();
+        let elements = rt.elements();
+        let name = elements
+            .iter()
+            .find(|e| e.role == "heading" && e.text.as_deref() == Some("a.txt"))
+            .unwrap()
+            .rect;
+        let facts = elements
+            .iter()
+            .find(|e| e.text.as_deref() == Some(detail.as_str()))
+            .unwrap()
+            .rect;
+        assert_eq!(facts[0], name[0], "one left edge");
+        assert!(facts[1] >= name[1] + name[3], "the facts under the name");
     }
 
     #[test]
