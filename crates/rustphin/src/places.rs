@@ -851,7 +851,7 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
             Color::TRANSPARENT
         })
         .on_press(move |s: &mut Ui| press(s, at, false))
-        .on_middle_press(move |s: &mut Ui, _| press(s, at, true))
+        .on_middle_press(move |s: &mut Ui, _: &mut rune::Tx| press(s, at, true))
         // The current place's 2 px royal-blue edge (DESIGN.md), gliding to
         // the next current place (W-174e).
         .child({
@@ -1176,7 +1176,7 @@ fn drive_row(s: &Ui, at: usize, view: &RowView) -> El {
         .description(view.description.clone())
         .focus_selected(view.current)
         .on_press(move |s: &mut Ui| press(s, at, false))
-        .on_middle_press(move |s: &mut Ui, _| press(s, at, true))
+        .on_middle_press(move |s: &mut Ui, _: &mut rune::Tx| press(s, at, true))
         .child(content);
     let card = row_handlers(card, at);
     let mut drive = col().w_full().px(space::XS);

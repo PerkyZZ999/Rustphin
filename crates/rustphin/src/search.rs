@@ -411,7 +411,7 @@ fn result_row(s: &Ui, index: usize) -> El {
         .description(detail.as_ref())
         .focus_selected(selected)
         .preserve_focus_on_press(true)
-        .on_press_tx(move |s: &mut Ui, tx| {
+        .on_press(move |s: &mut Ui, tx: &mut rune::Tx| {
             if active(s) && generation == s.search.generation {
                 pick(s, tx, index);
                 tx.focus(FIELD, false);

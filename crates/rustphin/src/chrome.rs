@@ -58,15 +58,15 @@ pub fn title_bar(t: &Theme, title: &str, mark: Option<rune::Image>, maximised: b
                     // RUNE minimises a borderless window itself since
                     // anomalyco/rune#1998 (W-221c; KWin was asked before).
                     window_button(t, "minimise", &icons::MINUS, "Minimise")
-                        .on_press_tx(|_: &mut Ui, tx: &mut Tx| tx.minimize()),
+                        .on_press(|_: &mut Ui, tx: &mut Tx| tx.minimize()),
                 )
                 .child(
                     window_button(t, "maximise", restore, says)
-                        .on_press_tx(|_: &mut Ui, tx: &mut Tx| tx.toggle_maximized()),
+                        .on_press(|_: &mut Ui, tx: &mut Tx| tx.toggle_maximized()),
                 )
                 .child(
                     window_button(t, "close", &icons::X, "Close")
-                        .on_press_tx(|s: &mut Ui, tx: &mut Tx| close(s, tx)),
+                        .on_press(|s: &mut Ui, tx: &mut Tx| close(s, tx)),
                 ),
         )
 }

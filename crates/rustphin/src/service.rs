@@ -211,10 +211,11 @@ fn document(
     let handle = app.handle();
     let hooks = handle.clone();
     let app = app
-        .window_options(WindowOptions {
-            transparent: true,
-            borderless: own_title_bar,
-            ..Default::default()
+        .window_options({
+            let mut options = WindowOptions::default();
+            options.transparent = true;
+            options.borderless = own_title_bar;
+            options
         })
         .on_window(move |window| desktop::on_window(&hooks, window))
         .on_close(app::closing)

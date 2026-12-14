@@ -2617,7 +2617,7 @@ fn one_click() -> bool {
 /// drag the selection out, open on a double press (or one click).
 fn entry_handlers(entry: El, at: At, id: u32) -> El {
     entry
-        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
+        .on_press(move |s: &mut Ui, tx: &mut Tx| {
             s.focus_pane(at);
             s.tabs.at_mut(at).press(id, tx.mods());
         })

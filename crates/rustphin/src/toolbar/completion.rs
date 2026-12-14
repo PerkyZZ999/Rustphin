@@ -201,7 +201,7 @@ pub fn suggestions(s: &Ui, anchor: Option<[f32; 4]>) -> Option<El> {
                 .role("option")
                 .label(suggestion.label.clone())
                 .focus_selected(selected)
-                .on_press_tx(move |s: &mut Ui, tx| {
+                .on_press(move |s: &mut Ui, tx: &mut rune::Tx| {
                     if s.location.completion.generation == generation {
                         open(s, index, tx);
                     }

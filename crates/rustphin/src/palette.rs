@@ -360,7 +360,7 @@ fn result_row(s: &Ui, row_at: usize) -> El {
         .label(candidate.label.clone())
         .description(format!("{trail}. Select, then press Enter to run."))
         .focus_selected(chosen)
-        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
+        .on_press(move |s: &mut Ui, tx: &mut Tx| {
             if let Some(palette) = s.palette.as_mut()
                 && palette.results.select(generation, row_at)
             {

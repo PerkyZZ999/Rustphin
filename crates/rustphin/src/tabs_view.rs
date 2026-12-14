@@ -107,7 +107,7 @@ fn tab_el(s: &Ui, tab: &WorkspaceTab, current: bool, width: f32) -> El {
             .label("Close tab")
             .help("Close tab (Ctrl+W)")
             .hover(t.hover)
-            .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
+            .on_press(move |s: &mut Ui, tx: &mut Tx| {
                 if let Some(row) = s.tabs.workspace().row_of(key) {
                     close_tab(s, row, tx);
                 }

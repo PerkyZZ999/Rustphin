@@ -460,9 +460,10 @@ fn app(props: Props) -> rune::App<Props> {
     };
     rune::App::new(spec)
         .init(move || props)
-        .window_options(rune::WindowOptions {
-            borderless: own_title_bar,
-            ..Default::default()
+        .window_options({
+            let mut options = rune::WindowOptions::default();
+            options.borderless = own_title_bar;
+            options
         })
         .on_close(|props: &mut Props, _: &mut Tx| props.closing())
 }

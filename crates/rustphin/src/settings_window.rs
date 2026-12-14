@@ -314,9 +314,10 @@ fn app(settings: SettingsUi) -> rune::App<SettingsUi> {
     };
     rune::App::new(spec)
         .init(move || settings)
-        .window_options(rune::WindowOptions {
-            borderless: own_title_bar,
-            ..Default::default()
+        .window_options({
+            let mut options = rune::WindowOptions::default();
+            options.borderless = own_title_bar;
+            options
         })
         .on_close(|s: &mut SettingsUi, _: &mut Tx| (s.closed)())
 }

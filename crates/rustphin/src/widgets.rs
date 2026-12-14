@@ -67,7 +67,7 @@ pub fn button<S: 'static>(
         .focusable(true)
         .hover(lit)
         .press_scale(0.97)
-        .on_press_tx(move |s: &mut S, tx: &mut Tx| act(s, tx))
+        .on_press(move |s: &mut S, tx: &mut Tx| act(s, tx))
 }
 
 /// A square button showing only `glyph`, with a tooltip.
@@ -89,7 +89,7 @@ pub fn icon_button<S: 'static>(
         .focusable(true)
         .hover(t.hover)
         .press_scale(0.97)
-        .on_press_tx(move |s: &mut S, tx: &mut Tx| act(s, tx))
+        .on_press(move |s: &mut S, tx: &mut Tx| act(s, tx))
         .child(icon(glyph, size::ICON).color(t.text))
 }
 

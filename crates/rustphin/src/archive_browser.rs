@@ -712,7 +712,7 @@ fn member_row(s: &Ui, index: usize) -> El {
                 .grow(1.0),
         )
         .child(text(detail).font(t.body()).color(muted));
-    item.on_press_tx(move |s: &mut Ui, tx| {
+    item.on_press(move |s: &mut Ui, tx: &mut rune::Tx| {
         if let Some(browser) = &mut s.archive_browser
             && browser.version == version
         {

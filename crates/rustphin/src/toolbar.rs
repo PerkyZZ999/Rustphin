@@ -358,7 +358,7 @@ fn tool(t: &Theme, item: &Item, turn: f32, act: impl Fn(&mut Ui, &mut Tx) + 'sta
         .help(tip)
         .focusable(true)
         .hover(t.hover)
-        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| act(s, tx))
+        .on_press(move |s: &mut Ui, tx: &mut Tx| act(s, tx))
         .child(
             el().rotate(turn)
                 .motion(crate::motion::reflow())

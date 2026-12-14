@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-12-13 — W-255 RUNE 87001aa9 and dependency update
+
+- Observed: `rust-tc doctor` passed after the upgrade (exit 0, "Rust-Toolchain: PASS"; tests, clippy, deny, shear, msrv, layers, fuzz-check).
+- API changes taken: `on_press_tx` became `on_press` (13 sites), three closures got a typed `Tx`, three `WindowOptions` literals became assignments (the struct is non-exhaustive).
+- Patch table: the four `accesskit_*` patches went (RUNE renamed its forks); `sctk-adwaita` is not used by Rustphin and is not patched.
+- `cargo tree -i zbus@5`: still pulled by `rune-accesskit-unix` through atspi, so the three `deny.toml` ignores stay.
+- `cargo upgrade --incompatible` then reported no newer direct dependency; `fuzz/Cargo.lock` updated too.
+- Not verified yet: the windows on the real desktop; the headless benchmarks (`rust-tc validate`).
+
 ### 2026-12-13 — W-254 Add network folder…
 
 - Observed: `rust-tc doctor` passed (exit 0, "Rust-Toolchain: PASS").

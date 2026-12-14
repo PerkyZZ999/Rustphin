@@ -351,6 +351,19 @@ out. The spike (W-173a) checks both.
 
 ### Motion vocabulary (for docs/history/plans.md)
 
+Learned in W-255 (the upgrade to `87001aa9`, 2026-12-13; 1,704 commits):
+
+- `on_press` takes either `Fn(&mut S)` or `Fn(&mut S, &mut Tx)`;
+  `on_press_tx` is gone. A closure whose `Tx` argument has no type gets
+  none inferred: write `tx: &mut rune::Tx`.
+- `WindowOptions` is `#[non_exhaustive]`: start from `default()` and set
+  its public fields.
+- RUNE ships its AccessKit forks under their own names
+  (`rune-accesskit-unix` and others), so they left the patch table. It now
+  patches `sctk-adwaita` too, which only RUNE's client-side window frame
+  uses; Rustphin draws its own title bar and does not patch it.
+- The AT-SPI bridge still pulls zbus 5 (the `deny.toml` ignores stay).
+
 Learned in W-202:
 
 - Space presses a focused button, Return does not: it goes on to the

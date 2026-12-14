@@ -756,7 +756,7 @@ fn entry_row(s: &Ui, drawn: &DrawnRow, cursor: bool, place: Place) -> El {
     let path = drawn.path.clone();
     line.hover(t.hover)
         .on_hover(move |s: &mut Ui| point_at(s, place, submenu))
-        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
+        .on_press(move |s: &mut Ui, tx: &mut Tx| {
             if submenu {
                 point_at(s, place, true);
             } else {
