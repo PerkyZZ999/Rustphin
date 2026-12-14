@@ -6931,6 +6931,10 @@ mod tests {
             .unwrap()
             .to_string_lossy()
             .into_owned();
+        // A worker reads the parent's column.
+        until(&mut rt, |s| {
+            crate::miller::shown(s, s.tabs.active_at(), &parent) > 0
+        });
         assert!(
             rt.elements()
                 .iter()

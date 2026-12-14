@@ -233,7 +233,7 @@ fn side(s: &Ui, at: At, folder: PathBuf, marked: Option<OsString>) -> El {
 
 /// How many entries the column of `folder` shows: hidden ones as the pane
 /// at `at` does.
-fn shown(s: &Ui, at: At, folder: &Path) -> usize {
+pub(crate) fn shown(s: &Ui, at: At, folder: &Path) -> usize {
     match s.miller.read.get(folder) {
         Some(Listing::Read(items, _)) if s.tabs.at(at).options().show_hidden => items.len(),
         Some(Listing::Read(_, unhidden)) => unhidden.len(),

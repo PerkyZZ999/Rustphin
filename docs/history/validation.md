@@ -5,6 +5,12 @@
 - `cargo-deny` failed `advisories` on yanked serde, serde_core and serde_derive 1.0.229, in `Cargo.lock` and in `fuzz/Cargo.lock`. `cargo update -p serde -p serde_core -p serde_derive` moved each to 1.0.230 in both. No other package changed.
 - `rust-tc doctor` passed, `fuzz-check` included.
 
+### 2026-12-13 — W-248 Columns test waits for the parent's column
+
+- Observed: one `rust-tc doctor` run failed `the_columns_view_shows_the_folders_above_and_the_focused_folder_beside_the_pane` ("the pane's folder in its parent's column"). Six runs of the test alone passed. Inferred: a worker reads the parent folder, and the test looked once.
+- The test now waits with the shared `until` helper until the parent's column has entries (`miller::shown`), then checks that the pane's folder is drawn there. Mutation: without the side columns in `miller.rs`, the test fails with the same message. `miller.rs` restored.
+- `rust-tc doctor` passed after the change (1511 tests).
+
 ### 2026-12-09 — Trial build of d162f0c installed
 
 - `rust-tc build` (locked release) of `d162f0c` (W-244, W-245), sha256 `d0bb3b2cd6d26e37af90…`. The same binary ran in an isolated KWin session: Ctrl+4 then Down showed the home folder's column with Music marked, Music's entries and "This folder is empty" for Jazz.
