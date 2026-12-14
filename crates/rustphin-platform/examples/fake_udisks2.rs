@@ -9,6 +9,10 @@
 //! Nothing is mounted or powered off for real: a "mount point" is a folder
 //! under the folder given, created at start.
 //!
+//! With `--plug-after SECONDS` it adds a sixth volume, "LATE" (vfat,
+//! removable, not mounted), that many seconds after it starts, as plugging
+//! in a stick does (W-252).
+//!
 //! ```sh
 //! dbus-daemon --session --nofork --print-address --address=unix:path=/tmp/home/system-bus &
 //! DBUS_SYSTEM_BUS_ADDRESS=unix:path=/tmp/home/system-bus \
@@ -324,6 +328,47 @@ fn specs() -> Vec<Spec> {
     ]
 }
 
+/// Adds the "LATE" volume after `seconds`, on a thread of its own: the
+/// object server announces it with InterfacesAdded, as UDisks2 does.
+fn plug_later(
+    connection: zbus::Connection,
+    root: &Path,
+    seconds: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let volume = Arc::new(Mutex::new(Volume {
+        name: "LATE",
+        mount_at: root.join("LATE"),
+        mounted: false,
+        fixed_mount: false,
+    }));
+    let block = Block {
+        label: "LATE",
+        size: 16_000_000_000,
+        drive: STICK,
+        id_type: "vfat",
+        crypto_backing: "/",
+        device: "/dev/sdd1",
+        uuid: "5E6F-7A8B",
+        read_only: false,
+    };
+    std::thread::Builder::new()
+        .name("plug".into())
+        .spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(seconds));
+            let path = format!("{ROOT}/block_devices/sdd1");
+            let server = connection.object_server();
+            let added = zbus::block_on(async {
+                server.at(path.as_str(), block).await?;
+                server.at(path.as_str(), Filesystem(volume)).await
+            });
+            match added {
+                Ok(_) => log("plugged in LATE"),
+                Err(error) => log(&format!("LATE could not be added: {error}")),
+            }
+        })?;
+    Ok(())
+}
+
 async fn serve(root: &Path) -> Result<zbus::Connection, Box<dyn std::error::Error>> {
     let mut builder = Builder::system()
         .name("org.freedesktop.UDisks2")
@@ -397,16 +442,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     the stand-in never serves the machine's system bus"
             .into());
     }
-    let root = std::env::args_os()
-        .nth(1)
-        .map(PathBuf::from)
-        .ok_or("usage: fake_udisks2 <folder for the mount points>")?;
+    let usage = "usage: fake_udisks2 <folder for the mount points> [--plug-after SECONDS]";
+    let mut args = std::env::args_os().skip(1);
+    let root = args.next().map(PathBuf::from).ok_or(usage)?;
+    let plug_after = match (args.next(), args.next()) {
+        (None, _) => None,
+        (Some(flag), Some(seconds)) if flag == "--plug-after" => Some(
+            seconds
+                .to_str()
+                .and_then(|seconds| seconds.parse::<u64>().ok())
+                .ok_or(usage)?,
+        ),
+        _ => return Err(usage.into()),
+    };
     std::fs::create_dir_all(&root)?;
     let root = root.canonicalize()?;
     // zbus 6 serves only while a thread is inside `block_on`: this one, for ever.
     zbus::block_on(async {
-        let _connection = serve(&root).await?;
+        let connection = serve(&root).await?;
         log(&format!("fake UDisks2 serving under {}", root.display()));
+        if let Some(seconds) = plug_after {
+            plug_later(connection.clone(), &root, seconds)?;
+        }
         std::future::pending::<Result<(), Box<dyn std::error::Error>>>().await
     })
 }

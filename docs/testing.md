@@ -524,13 +524,16 @@ stand-in and nothing else:
    fixed, mounted at `<home>/drives/Data`), "STICK" (exfat, removable, can
    power off, mounted at `<home>/drives/STICK`), "BACKUP" (ext4, removable,
    can power off, not mounted; Mount gives `<home>/drives/BACKUP`) and "FULL"
-   (squashfs, fixed, mounted at `<home>/drives/FULL`).
+   (squashfs, fixed, mounted at `<home>/drives/FULL`). With `--plug-after
+   SECONDS` it adds "LATE" (vfat, removable, not mounted) that many seconds
+   after it starts, as plugging in a stick does (DV11).
 4. Launch Rustphin with the same `DBUS_SYSTEM_BUS_ADDRESS` (kwin-mcp
    `launch_app` with that environment variable only).
 
 | ID | Steps | Expected |
 |---|---|---|
 | DV1 | Look at Devices (Style: Bars, the default) | System, Data and FULL, then "REMOVABLE" over BACKUP and STICK. Data: `hard-drive`, "Data" semibold, "20.4 GiB free" on the right, a blue bar, "Btrfs · Encrypted · 24.0 GiB". STICK: `usb`, its free space, "exFAT · 24.0 GiB" and an Eject button. BACKUP: no bar, "Not mounted · ext4 · 1.8 TiB" and a Mount button. FULL (with its squashfs): a red bar, red free space and "Almost full · SquashFS" (seen without the squashfs on 2026-11-15, W-159; the red state not seen) |
+| DV11 | Start the stand-in with `--plug-after 35`, launch Rustphin, wait for "plugged in LATE" | Five volumes at first; LATE appears under Removable without any input, "Not mounted · FAT · 14.9 GiB" with a Mount button (seen 2026-12-13, W-252) |
 | DV9 | Settings, Places, Drives, Style: Rings; then Compact; click Data | Rings: a ring around each icon, "20.4 GiB free · Btrfs · Encrypted", BACKUP's ring dashed. Compact: one line each with a small bar and "14%"; Data opens and shows Free, Used and Mount under its line (seen 2026-11-15, W-159) |
 | DV10 | Compact: Mount on BACKUP; then Eject on STICK | The stand-in prints Mount BACKUP and the folder opens, BACKUP gaining Eject; then Unmount STICK, PowerOff usb_stick, "“STICK” can be unplugged now." and STICK gaining Mount (seen 2026-11-15, W-159) |
 | DV2 | Right-click Data; Escape. Right-click System; Escape | Data: Open (Enter), Open in new tab, then Unmount, then Copy location and Properties, each with an icon. System: Open, Open in new tab, then Copy location and Properties only (no Unmount, no Safely remove) |

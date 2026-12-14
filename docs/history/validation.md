@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-12-13 — W-252 Hotplug of a volume, replayed
+
+- Read: `UDisks2::list` keeps every block with a Filesystem interface that is not a loop device or HintIgnore; the panel drops none. `UDisks2::watch` was only tested on a peer-to-peer bus.
+- Probe (scratch example, not kept): the production watch, on a private dbus-daemon, noticed an InterfacesAdded signal sent from another connection (`noticed: true`).
+- `fake_udisks2 --plug-after SECONDS` adds a removable vfat volume "LATE" through the ObjectManager. busctl showed six block devices after the delay, five before.
+- kwin-mcp isolated session, debug build of dc066a7 against the stand-in: five volumes at start; about 3 s after "plugged in LATE", LATE showed under Removable with Not mounted · FAT · 14.9 GiB and Mount, without input (screenshot).
+- Inferred: the device of the report is not a UDisks2 filesystem volume. Candidates: a phone (MTP), a locked LUKS volume, or a volume with no filesystem UDisks2 knows. Not verified; waits on the maintainer's answer.
+- `rust-tc doctor` passed.
+
 ### 2026-12-13 — W-251 Add to Places in a folder's menu
 
 - New `MenuCommand::AddToPlaces` (Lucide bookmark-plus) on one selected folder outside a trash; `menu::run` adds the selected path through `PlacesPanel::add_folder`, as Ctrl+Shift+D does for the folder shown.
