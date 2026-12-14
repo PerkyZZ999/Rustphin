@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "compilation": {
+    "source_root": "../..",
+    "crate_root": "verify/mode/lib.rs",
+    "crate_name": "rustphin_mode",
+    "edition": "2024",
+    "source_files": ["verify/mode/lib.rs", "crates/rustphin-core/src/mode.rs"]
+  },
+  "scope": { "kind": "selected_unit", "roots": ["mode::combine_mode"] },
+  "proof": {
+    "source_root": ".",
+    "sources": [
+      { "module": "Spec", "path": "Spec.lean", "role": "specification" },
+      { "module": "Proof", "path": "Proof.lean", "role": "proof" }
+    ]
+  }
+}
