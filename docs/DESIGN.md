@@ -851,7 +851,7 @@ Put the optional 40 px filter bar below the list. Finish each pane with its own 
 
 ### Navigation
 
-- **Title bar**. Put the 16 px logo on the left (`assets/rustphin-small.svg`, W-217).
+- **Title bar**. Put the 16 px logo on the left (`assets/rustphin.svg`, the brand kit's app icon, W-217, W-267). The brand kit is in `assets/brand/`; its royal blue `#4169E1` is the logo's own and stays apart from the interface tokens.
   Centre `<folder> — Rustphin` in `body-md` and `text-muted`.
   Put Minimise, Maximise or Restore, and Close on the right in 44 × 36 px targets.
   Use `minus`, `square` or `copy`, and `x`. Close takes `error-surface` on hover.
@@ -1062,7 +1062,7 @@ Use the [shared interaction states](#shared-interaction-states).
 | Context menu | Show each service action, its source and its switch. |
 | Confirmations | Trash and closing multiple tabs default to off. Empty trash defaults to on. Permanent deletion always requires confirmation. Executables offer Ask each time, Open it or Run it. |
 | Shortcuts | Search the read-only list. Group commands with keys by purpose. Separate alternative 20 px key caps with “or”. Show “No shortcut matches. Try another word.” on a miss. |
-| About | Show the 64 px logo, name, version, licence with Back, privacy statement, credits, settings path and Open the settings folder. Include the licence, behaviour, toolkit, icons and fonts in credits. |
+| About | Show the 64 px logo (`assets/rustphin.svg`), name, version, licence with Back, privacy statement, credits, settings path and Open the settings folder. Include the licence, behaviour, toolkit, icons and fonts in credits. |
 
 ## Elevation & Depth
 

@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-12-14 — W-267 brand logo
+
+- The maintainer made a new logo and asked for each variant in its place. Work done on the branch `brand-logo`, in its own worktree, while another agent works on `main`.
+- Variants used: app icon (`app-icon.svg`) for `assets/rustphin.svg`, the installed icons and the title bar (it reads at 16 px; compared with the one-colour `favicon.svg` at 16 px on `#1A1A1A`); the kit's PNGs for 16, 24, 32, 48, 64, 128, 256 and 512 px, and 22 px rendered from the SVG with resvg; `lockup-dark.svg` and `lockup-light.svg` in the README by colour scheme.
+- New test `about_shows_rustphin_s_logo`: fails with About's old folder glyph, passes now. `the_title_bar_shows_rustphin_s_own_icon` passes on the new file.
+- `rust-tc doctor`: exit 0. DESIGN.md lint: 0 errors. `rust-tc build`: passed.
+- Isolated KWin session, branch release build: the title bar shows the crab at 16 px and Settings › About shows it at 64 px.
+- Not verified: the icon in Plasma's task manager and launcher (needs an install); the README on GitHub (the branch is not pushed). Not used: the symbolic icon, the wordmarks and the stacked lockups.
+
 ### 2026-12-14 — W-266 accent toolbar separators
 
 - The maintainer asked for a separator to be a small vertical line in the accent colour instead of an empty gap.

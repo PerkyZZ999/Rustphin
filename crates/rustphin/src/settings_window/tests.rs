@@ -593,3 +593,20 @@ fn a_segmented_control_is_one_contour_with_seams_between_its_options() {
         .count();
     assert_eq!(seams, parts.len() - 1);
 }
+
+/// About shows Rustphin's own logo, not an interface glyph.
+#[test]
+fn about_shows_rustphin_s_logo() {
+    let (mut rt, _) = window();
+    rt.update(|s, _| {
+        s.icons = Some(crate::types::Icons::new(Arc::new(|| {})));
+        s.choose(Page::About);
+    });
+    frame(&mut rt);
+    let logo = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("settings/about/logo"));
+    let [_, _, w, h] = logo.map(|e| e.rect).unwrap_or_default();
+    assert_eq!((w, h), (size::ABOUT_LOGO, size::ABOUT_LOGO));
+}

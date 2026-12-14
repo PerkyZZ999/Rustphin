@@ -318,15 +318,15 @@ impl Icons {
         self.image(path, size, scale)
     }
 
-    /// Rustphin's own icon at `size` points, for the title bar (W-217): the
-    /// small drawing of `assets/`, made to read at 16 to 48 pixels.
+    /// Rustphin's own icon at `size` points, for the title bar (W-217) and
+    /// About: `assets/rustphin.svg`, the brand kit's app icon.
     pub fn mark(&self, size: f32, scale: f32) -> Image {
         let key = (size.to_bits(), scale.to_bits());
         let mut mark = self.mark.borrow_mut();
         match mark.as_ref() {
             Some((kept, image)) if *kept == key => image.clone(),
             _ => {
-                let svg: &[u8] = include_bytes!("../../../assets/rustphin-small.svg");
+                let svg: &[u8] = include_bytes!("../../../assets/rustphin.svg");
                 let image = self.cache.svg(svg, size, scale);
                 *mark = Some((key, image.clone()));
                 image

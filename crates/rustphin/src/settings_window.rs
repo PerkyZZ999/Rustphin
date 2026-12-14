@@ -76,7 +76,7 @@ pub struct SettingsUi {
     own_title_bar: bool,
     titled: bool,
     revision: u64,
-    /// The icons of service menus' actions, as loaded for this window.
+    /// The icons of service menus' actions and the About logo, as loaded for this window.
     icons: Option<crate::types::Icons>,
     scale: std::cell::Cell<f32>,
     _prefs_guard: Option<crate::prefs::WatchGuard>,
