@@ -52,6 +52,8 @@ pub struct Ui {
     /// The places drawer of a narrow window is open, over the folder it
     /// opened on; `places_shown` keeps the docked choice (W-243).
     pub places_drawer: Option<Option<PathBuf>>,
+    /// The tab the strip last scrolled into view.
+    shown_tab: Option<u32>,
     /// The side columns of the Columns view (W-245).
     pub miller: crate::miller::Columns,
     /// The Folders panel, while it is shown (F7).
@@ -212,6 +214,7 @@ impl Ui {
             keyboard_in_places: false,
             places_shown: true,
             places_drawer: None,
+            shown_tab: None,
             folders: None,
             miller: crate::miller::Columns::default(),
             clip_text: None,
@@ -494,6 +497,11 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed |= operations;
     changed |= crate::ops_view::follow_dialog(s);
     changed |= adopt_settings(s);
+    // The active tab stays in view in a strip that scrolls.
+    let tab = s.tabs.workspace().active().key();
+    if s.shown_tab.replace(tab) != Some(tab) {
+        tx.scroll_into_view(format!("tabs/{tab}/slot"));
+    }
     if std::mem::take(&mut s.close_now) {
         tx.close_window();
     }
@@ -6967,6 +6975,89 @@ mod tests {
         rt.update(|s, _| s.pane_mut().open(documents.clone()));
         until(&mut rt, |s| s.places_drawer.is_none());
         assert!(rt.state.places_shown, "the docked choice stays");
+    }
+
+    #[test]
+    fn the_active_tab_scrolls_into_view_when_the_strip_overflows() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        for _ in 0..11 {
+            rt.update(|s, _| crate::tabs_view::new_tab(s));
+        }
+        for _ in 0..3 {
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+        }
+        let elements = rt.elements();
+        let strip = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("tabs/row"))
+            .unwrap()
+            .rect;
+        let active = rt.state.tabs.workspace().active().key();
+        let tab = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(format!("tabs/{active}").as_str()))
+            .unwrap()
+            .rect;
+        assert!(
+            tab[0] >= strip[0] - 0.5 && tab[0] + tab[2] <= strip[0] + strip[2] + 0.5,
+            "tab {tab:?} in strip {strip:?}"
+        );
+    }
+
+    #[test]
+    fn a_tab_keeps_its_whole_target_and_draws_an_inset_fill_without_rules() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|s, _| crate::tabs_view::new_tab(s));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let elements = rt.elements();
+        let tabs: Vec<_> = elements
+            .iter()
+            .filter(|e| e.role == "tab" && !e.exiting)
+            .collect();
+        assert_eq!(tabs.len(), 2);
+        for tab in &tabs {
+            let [x, y, w, h] = tab.rect;
+            assert_eq!(w, size::TAB, "the whole tab takes presses");
+            let fill = elements
+                .iter()
+                .find(|e| {
+                    e.key
+                        .as_deref()
+                        .is_some_and(|key| key.ends_with("/fill") && key.starts_with("tabs/"))
+                        && e.path.starts_with(&tab.path)
+                })
+                .unwrap();
+            let [fx, fy, fw, fh] = fill.rect;
+            assert_eq!((fx - x, x + w - (fx + fw)), (space::XS, space::XS));
+            assert!(fy > y && fy + fh < y + h, "inset from top and bottom");
+        }
+        // No vertical rule between the tabs.
+        assert!(!elements.iter().any(|e| {
+            crate::target::unescaped(&e.path).contains("tabs/row")
+                && e.rect[2] == size::HAIRLINE
+                && !e.exiting
+        }));
+        // Only the active tab carries the short top marker, 8 px in.
+        let markers: Vec<_> = elements
+            .iter()
+            .filter(|e| {
+                crate::target::unescaped(&e.path).contains("tabs/row")
+                    && e.fill == rt.state.theme.accent
+                    && e.rect[3] == size::SELECTION_BAR
+            })
+            .collect();
+        assert_eq!(markers.len(), 1);
+        assert_eq!(
+            markers[0].rect[2],
+            size::TAB - 2.0 * space::XS - 2.0 * space::SM
+        );
     }
 
     #[test]

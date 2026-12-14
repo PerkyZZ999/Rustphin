@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-12-14 — W-260 tabs and places
+
+- `rust-tc doctor`: exit 0. DESIGN.md lint: 0 errors.
+- New window tests: a tab keeps its whole 160 px target, its fill sits 4 px in on each side and inside the strip's height, no hairline stands between tabs, and only the active tab has the top marker, 8 px in; the current place's fill sits 8 px in, with the marker 4 px inside it; with 12 tabs the active one lies inside the strip. Removing the tab inset, putting the rule back, removing the place inset or the scroll call each failed its test.
+- Found in the replay: the active tab of a strip that scrolls stayed out of view; nothing scrolled the strip. `poll` now asks RUNE to scroll the active tab into view when it changes.
+- Isolated KWin session, release build, `RUSTPHIN_OPAQUE=1`: three tabs and the places panel in colour and in greyscale; the active tab (weight, fill, marker) and the current place (marker) stay distinct in greyscale. With 9 tabs at 96 px, the active one shows whole at the right end.
+- The W-259 build was installed on 2026-12-14: idle check 3051 → 3051 CPU ticks, backup `rustphin.pre-w259-backup`, `cmp` equal, running again with `--background`.
+- Not verified: a folded place group in the session (the scene has none); hover over Close keeping neighbours still was not measured.
+
 ### 2026-12-14 — W-259 toolbar fit
 
 - `rust-tc doctor`: exit 0.

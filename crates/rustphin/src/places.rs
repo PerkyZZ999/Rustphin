@@ -762,10 +762,12 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
             } else {
                 &icons::CHEVRON_DOWN
             };
+            // The chevron lines up with the places' icons, 16 px in.
             let mut heading = row()
                 .w_full()
                 .h(size::PLACE_ROW)
-                .px(space::MD)
+                .pl(space::LG)
+                .pr(space::MD)
                 .gap(space::XS)
                 .center_y()
                 .role("button")
@@ -829,21 +831,43 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
         );
     }
     let tall = view.usage >= 0.0 || !view.figures.is_empty();
-    let mut line = row()
-        .w_full()
-        .h(if tall {
-            size::DEVICE_CARD
+    let height = if tall {
+        size::DEVICE_CARD
+    } else {
+        size::PLACE_ROW
+    };
+    // The current place's 2 px royal-blue edge (DESIGN.md), 4 px inside
+    // the fill, gliding to the next current place (W-174e).
+    let edge = el()
+        .pin(
+            Some(space::XS),
+            Some((height - size::ICON) / 2.),
+            None,
+            None,
+        )
+        .w(size::SELECTION_BAR)
+        .h(size::ICON)
+        .fill(if view.current {
+            t.accent
         } else {
-            size::PLACE_ROW
-        })
-        .px(space::MD)
+            Color::TRANSPARENT
+        });
+    let edge = if view.current {
+        edge.matched("places/current").motion(crate::motion::snap())
+    } else {
+        edge
+    };
+    // The fill sits 8 px inside the panel; the whole row still takes
+    // presses and drops. The icon starts 16 px from the panel's edge.
+    let mut fill = row()
+        .key("fill")
+        .grow(1.0)
+        .h_full()
+        .pl(space::SM)
+        .pr(space::XS)
         .gap(space::SM)
         .center_y()
-        .hover(t.hover)
-        .role("listitem")
-        .label(view.title.clone())
-        .description(view.description.clone())
-        .focus_selected(view.current)
+        .squircle(size::RADIUS)
         .fill(if view.current {
             t.selection
         } else if view.focused && s.keyboard_in_places {
@@ -851,36 +875,22 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
         } else {
             Color::TRANSPARENT
         })
-        .on_press(move |s: &mut Ui| press(s, at, false))
-        .on_middle_press(move |s: &mut Ui, _: &mut rune::Tx| press(s, at, true))
-        // The current place's 2 px royal-blue edge (DESIGN.md), gliding to
-        // the next current place (W-174e).
-        .child({
-            let edge = el()
-                .w(size::SELECTION_BAR)
-                .h(size::ICON)
-                .fill(if view.current {
-                    t.accent
-                } else {
-                    Color::TRANSPARENT
-                });
-            if view.current {
-                edge.matched("places/current").motion(crate::motion::snap())
-            } else {
-                edge
-            }
-        })
+        .child(edge)
         .child(icon(glyph, size::PLACE_ICON).color(if view.current {
             t.on_selection
         } else {
             t.text_muted
         }))
         .child(name);
+    if !view.current {
+        fill = fill.group_fill(t.hover);
+    }
     if view.ejectable {
-        line = line.child(
+        fill = fill.child(
             el().key("eject")
                 .size(size::DRIVE_BUTTON, size::DRIVE_BUTTON)
                 .center()
+                .squircle(size::RADIUS)
                 .role("button")
                 .label(format!("Eject {}", view.title))
                 .help(format!("Eject {}", view.title))
@@ -893,6 +903,19 @@ fn place_row(s: &Ui, at: usize, view: &RowView) -> El {
                 .child(icon(&icons::ARROW_UP_FROM_LINE, size::ICON).color(t.text_muted)),
         );
     }
+    let line = row()
+        .w_full()
+        .h(height)
+        .px(space::SM)
+        .center_y()
+        .hover_group()
+        .role("listitem")
+        .label(view.title.clone())
+        .description(view.description.clone())
+        .focus_selected(view.current)
+        .on_press(move |s: &mut Ui| press(s, at, false))
+        .on_middle_press(move |s: &mut Ui, _: &mut rune::Tx| press(s, at, true))
+        .child(fill);
     let line = row_handlers(line, at);
     if view.hidden { line.dim(0.6) } else { line }
 }
@@ -1413,6 +1436,41 @@ mod tests {
                     .is_some_and(|view| view.current && view.title == "Projects")
             })
         });
+    }
+
+    #[test]
+    fn the_current_place_is_an_inset_fill_with_its_marker_inside() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |rt| {
+            place(rt, "Projects").is_some()
+                && rt.state.places.panel.rows().iter().any(|row| {
+                    rt.state
+                        .places
+                        .panel
+                        .view(row)
+                        .is_some_and(|view| view.current && view.title == "Projects")
+                })
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let row = place(&rt, "Projects").unwrap();
+        let elements = rt.elements();
+        let inside = |e: &&rune::ElementInfo| e.path.starts_with(&row.path) && e.path != row.path;
+        let fill = elements
+            .iter()
+            .filter(inside)
+            .find(|e| e.key.as_deref() == Some("fill"))
+            .unwrap();
+        let [x, _, w, _] = row.rect;
+        let [fx, _, fw, _] = fill.rect;
+        assert_eq!((fx - x, x + w - (fx + fw)), (space::SM, space::SM));
+        assert_eq!(fill.fill, rt.state.theme.selection);
+        let marker = elements
+            .iter()
+            .filter(inside)
+            .find(|e| e.fill == rt.state.theme.accent && e.rect[2] == size::SELECTION_BAR)
+            .unwrap();
+        assert_eq!(marker.rect[0] - fx, space::XS, "4 px inside the fill");
     }
 
     #[test]

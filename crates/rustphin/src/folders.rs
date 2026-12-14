@@ -2,6 +2,7 @@
 //! `rustphin_view::folder_tree`, which follows the active pane. Each open
 //! folder is read on a worker thread.
 
+use crate::widgets::Squircle;
 use std::{borrow::Cow, path::PathBuf};
 
 use rune::{Color, El, col, el, icon, row, text};
@@ -171,22 +172,17 @@ fn tree_row(s: &Ui, index: usize) -> El {
     };
     let path = line.path.clone();
     let depth = line.depth as f32;
+    // As in Places: the fill sits 8 px inside the panel, and the whole
+    // row takes presses.
     let mut item = row()
         .w_full()
         .h(size::PLACE_ROW)
-        .pl(space::SM + depth * space::LG)
-        .pr(space::MD)
-        .gap(space::XS)
+        .px(space::SM)
         .center_y()
-        .hover(t.hover)
+        .hover_group()
         .role("treeitem")
         .label(line.name.clone())
         .focus_selected(current)
-        .fill(if current {
-            t.selection
-        } else {
-            Color::TRANSPARENT
-        })
         .on_press(move |s: &mut Ui| {
             if s.pane().location().as_deref() != Some(path.as_path()) {
                 s.pane_mut().open(path.clone());
@@ -195,27 +191,48 @@ fn tree_row(s: &Ui, index: usize) -> El {
     if line.fold != Fold::Leaf {
         item = item.expanded(open);
     }
-    item.child(chevron)
-        .child(
-            icon(
-                if open {
-                    &icons::FOLDER_OPEN
+    let fill = row()
+        .key("fill")
+        .grow(1.0)
+        .h_full()
+        .pl(space::XS + depth * space::LG)
+        .pr(space::XS)
+        .gap(space::XS)
+        .center_y()
+        .squircle(size::RADIUS)
+        .fill(if current {
+            t.selection
+        } else {
+            Color::TRANSPARENT
+        });
+    let fill = if current {
+        fill
+    } else {
+        fill.group_fill(t.hover)
+    };
+    item.child(
+        fill.child(chevron)
+            .child(
+                icon(
+                    if open {
+                        &icons::FOLDER_OPEN
+                    } else {
+                        &icons::FOLDER
+                    },
+                    size::PLACE_ICON,
+                )
+                .color(if current {
+                    t.on_selection
                 } else {
-                    &icons::FOLDER
-                },
-                size::PLACE_ICON,
+                    t.text_muted
+                }),
             )
-            .color(if current {
-                t.on_selection
-            } else {
-                t.text_muted
-            }),
-        )
-        .child(
-            text(line.name.clone())
-                .font(t.body())
-                .color(ink)
-                .truncate()
-                .grow(1.0),
-        )
+            .child(
+                text(line.name.clone())
+                    .font(t.body())
+                    .color(ink)
+                    .truncate()
+                    .grow(1.0),
+            ),
+    )
 }

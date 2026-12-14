@@ -52,7 +52,7 @@ pub fn strip(s: &Ui, cx: &mut Cx<Ui>) -> El {
         .key(STRIP)
         .w_full()
         .h(size::TABS)
-        .fill(t.chrome)
+        .fill(t.chrome_raised)
         .role("tablist")
         .label("Tabs")
         .child(row().w_full().grow(1.0).child(tabs).child(add))
@@ -91,8 +91,9 @@ fn tab_el(s: &Ui, tab: &WorkspaceTab, current: bool, width: f32) -> El {
         .center_y()
         .child(icon(&icons::FOLDER, size::ICON).color(ink))
         .child(
+            // The tab's width is fixed, so the heavier weight moves nothing.
             text(title.clone())
-                .font(t.body())
+                .font(if current { t.strong() } else { t.body() })
                 .color(ink)
                 .truncate()
                 .grow(1.0)
@@ -120,17 +121,35 @@ fn tab_el(s: &Ui, tab: &WorkspaceTab, current: bool, width: f32) -> El {
             close.group_opacity(0.0, 1.0)
         });
     }
-    let mut body = col()
-        .key(format!("tabs/{key}"))
-        .transition(crate::motion::grow())
-        .w(width)
-        .h_full()
+    // The fill sits inside the tab, 4 px from each side; the whole tab
+    // still takes presses and drags.
+    let mut fill = el()
+        .key(format!("tabs/{key}/fill"))
+        .w_full()
+        .h(size::TABS - 2. * space::XS)
+        .squircle(size::RADIUS)
         .fill(if current {
             t.content
         } else {
             rune::Color::TRANSPARENT
         })
-        .hover(t.hover)
+        .child(inside);
+    if current {
+        fill = fill.child(
+            el().pin(Some(space::SM), Some(0.0), Some(space::SM), None)
+                .h(size::SELECTION_BAR)
+                .fill(t.accent),
+        );
+    } else {
+        fill = fill.group_fill(t.hover);
+    }
+    let body = row()
+        .key(format!("tabs/{key}"))
+        .transition(crate::motion::grow())
+        .w(width)
+        .h_full()
+        .px(space::XS)
+        .center_y()
         .hover_group()
         .role("tab")
         .label(title)
@@ -163,15 +182,11 @@ fn tab_el(s: &Ui, tab: &WorkspaceTab, current: bool, width: f32) -> El {
                 Phase::Up => {}
             }
         });
-    if current {
-        body = body.child(el().w_full().h(size::SELECTION_BAR).fill(t.accent));
-    }
     // Keyed, so a tab being dragged keeps its element as it moves.
     row()
         .key(format!("tabs/{key}/slot"))
         .h_full()
-        .child(body.child(inside))
-        .child(el().w(size::HAIRLINE).h_full().fill(t.border))
+        .child(body.child(fill))
 }
 
 /// The active tab's page: its pane, or its two side by side.
