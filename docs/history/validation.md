@@ -6,6 +6,7 @@
 - The workspace version went from 0.1.0 to 0.2.0 (`Cargo.toml`); `Cargo.lock` and `fuzz/Cargo.lock` were updated by Cargo; the PKGBUILD's placeholder `pkgver` was set to 0.2.0 (its `pkgver()` reads the tag).
 - `rust-tc doctor`: exit 0, "Rust-Toolchain: PASS", before the commit that the tag names.
 - The release notes list the work items since `v0.1.0` (W-165 to W-256) in summary. Like v0.1.0, the release has no binary attached.
+- Install of the 0.2.0 build: `rust-tc build` (1m 31s); an isolated kwin-mcp session showed the window and Settings' About row reading 0.2.0. The running Rustphin was idle (36 → 36 CPU ticks over 10 s); backed up to `~/.local/bin/rustphin.pre-v0.2.0-backup`, `rustphin --quit`, replaced through a rename (`cmp` equal) and relaunched with `--background`.
 
 ### 2026-12-14 — W-256 squircle corners
 
