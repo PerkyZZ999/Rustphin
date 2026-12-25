@@ -2504,3 +2504,375 @@ fn copying_a_multi_directory_tree_on_real_fs_preserves_contents_links_and_permis
         Path::new("sub_0/f_00.dat")
     );
 }
+
+#[test]
+fn parallel_tree_copy_preserves_readonly_root_raw_bytes_modes_and_mtimes() {
+    let d = dirs();
+    let tree = d.src.join("readonly_bundle");
+    fs::create_dir(&tree).unwrap();
+    let mtime_ns: i128 = 1_640_000_000_321_654_987;
+    let set_mtime = |path: &Path| {
+        rustix::fs::utimensat(
+            rustix::fs::CWD,
+            path,
+            &rustix::fs::Timestamps {
+                last_access: rustix::fs::Timespec {
+                    tv_sec: 0,
+                    tv_nsec: rustix::fs::UTIME_OMIT,
+                },
+                last_modification: rustix::fs::Timespec {
+                    tv_sec: mtime_ns.div_euclid(1_000_000_000) as i64,
+                    tv_nsec: mtime_ns.rem_euclid(1_000_000_000) as _,
+                },
+            },
+            rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
+        )
+        .unwrap();
+    };
+    let mut raw_paths = Vec::new();
+    for sub in 0..3 {
+        let dir = tree.join(format!("sub_{sub}"));
+        fs::create_dir(&dir).unwrap();
+        for idx in 0..12 {
+            let name = if sub == 0 && idx == 0 {
+                OsString::from_vec(b"raw-\xff-file.bin".to_vec())
+            } else {
+                OsString::from(format!("f_{idx:02}.dat"))
+            };
+            let p = dir.join(&name);
+            fs::write(&p, format!("data-{sub}-{idx}")).unwrap();
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o640)).unwrap();
+            set_mtime(&p);
+            raw_paths.push(p);
+        }
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o550)).unwrap();
+        set_mtime(&dir);
+    }
+    symlink("sub_1/f_01.dat", tree.join("ptr")).unwrap();
+    fs::set_permissions(&tree, fs::Permissions::from_mode(0o500)).unwrap();
+    set_mtime(&tree);
+
+    let outcome = go(
+        &Request::Copy {
+            sources: vec![tree.clone()],
+            into: d.dst.clone(),
+        },
+        &mut Script::default(),
+    );
+    let copied = d.dst.join("readonly_bundle");
+    assert!(
+        outcome.completed && outcome.skipped.is_empty(),
+        "{outcome:?}"
+    );
+    assert_eq!(fs::symlink_metadata(&copied).unwrap().mode() & 0o777, 0o500);
+    assert_eq!(RealFs.info(&copied).unwrap().modified_ns, mtime_ns);
+    assert_eq!(
+        fs::read_link(copied.join("ptr")).unwrap(),
+        Path::new("sub_1/f_01.dat")
+    );
+    let raw_copy = copied
+        .join("sub_0")
+        .join(OsStr::from_bytes(b"raw-\xff-file.bin"));
+    assert_eq!(fs::read(&raw_copy).unwrap(), b"data-0-0");
+    assert_eq!(RealFs.info(&raw_copy).unwrap().mode, 0o640);
+    assert_eq!(RealFs.info(&raw_copy).unwrap().modified_ns, mtime_ns);
+    let sub0 = copied.join("sub_0");
+    assert_eq!(RealFs.info(&sub0).unwrap().mode, 0o550);
+    assert_eq!(RealFs.info(&sub0).unwrap().modified_ns, mtime_ns);
+
+    // Restore write bits so TempDir cleans up cleanly.
+    for root in [&tree, &copied] {
+        fs::set_permissions(root, fs::Permissions::from_mode(0o700)).unwrap();
+        for sub in 0..3 {
+            fs::set_permissions(
+                root.join(format!("sub_{sub}")),
+                fs::Permissions::from_mode(0o700),
+            )
+            .unwrap();
+        }
+    }
+}
+
+#[test]
+fn parallel_multifile_copy_handles_conflicts_dirs_links_and_undo() {
+    let d = dirs();
+    let mut sources = Vec::new();
+    for i in 0..42 {
+        let p = d.src.join(format!("item_{i:02}.txt"));
+        fs::write(&p, format!("content-{i}")).unwrap();
+        sources.push(p);
+    }
+    let conflict_src = sources[20].clone();
+    fs::write(d.dst.join("item_20.txt"), "existing").unwrap();
+
+    let sub = d.src.join("folder");
+    fs::create_dir(&sub).unwrap();
+    fs::write(sub.join("inside.txt"), "nested").unwrap();
+    sources.push(sub);
+
+    let sym = d.src.join("sym_link");
+    symlink("item_00.txt", &sym).unwrap();
+    sources.push(sym);
+
+    let mut script = Script::conflicts(&[(ConflictChoice::Skip, false)]);
+    let outcome = go(
+        &Request::Copy {
+            sources,
+            into: d.dst.clone(),
+        },
+        &mut script,
+    );
+    assert!(outcome.completed);
+    assert_eq!(script.asked.len(), 1);
+    assert_eq!(script.asked[0].source, conflict_src);
+    assert_eq!(outcome.skipped.len(), 1);
+    assert_eq!(read(d.dst.join("item_20.txt")), "existing");
+    assert_eq!(read(d.dst.join("item_00.txt")), "content-0");
+    assert_eq!(read(d.dst.join("item_41.txt")), "content-41");
+    assert_eq!(read(d.dst.join("folder/inside.txt")), "nested");
+    assert_eq!(
+        fs::read_link(d.dst.join("sym_link")).unwrap(),
+        Path::new("item_00.txt")
+    );
+    let copied_count = outcome
+        .changes
+        .iter()
+        .filter(|c| matches!(c, Change::Copied { .. }))
+        .count();
+    assert_eq!(copied_count, 43);
+    let last = script.reports.last().unwrap();
+    assert_eq!(last.items_done, last.items_total);
+    assert_eq!(last.bytes_done, last.bytes_total);
+
+    let bin = TempDir::new().unwrap();
+    let trash = FolderTrash::new(bin.path());
+    super::undo::undo(&RealFs, &trash, &outcome.changes, &mut Script::default()).unwrap();
+    assert!(!d.dst.join("item_00.txt").exists());
+    assert!(!d.dst.join("item_41.txt").exists());
+    assert!(!d.dst.join("folder").exists());
+    assert!(!d.dst.join("sym_link").exists());
+    assert_eq!(read(d.dst.join("item_20.txt")), "existing");
+}
+
+#[test]
+fn parallel_multifile_copy_cleans_up_temp_files_on_cancel() {
+    let d = dirs();
+    let mut sources = Vec::new();
+    for i in 0..40 {
+        let p = d.src.join(format!("c_{i:02}.bin"));
+        fs::write(&p, vec![i as u8; 4096]).unwrap();
+        sources.push(p);
+    }
+    let mut script = Script {
+        cancel_after: Some(2),
+        ..Script::default()
+    };
+    let outcome = go(
+        &Request::Copy {
+            sources,
+            into: d.dst.clone(),
+        },
+        &mut script,
+    );
+    assert!(!outcome.completed);
+    let leftovers: Vec<_> = fs::read_dir(&d.dst)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        leftovers.iter().all(|name| !name.starts_with(TEMP_PREFIX)),
+        "temp files left behind: {leftovers:?}"
+    );
+}
+
+#[test]
+fn parallel_delete_removes_large_tree_and_skips_readonly_subdir_cleanly() {
+    let d = dirs();
+    let big = d.src.join("big");
+    for sub in 0..3 {
+        let dir = big.join(format!("d_{sub}"));
+        fs::create_dir_all(&dir).unwrap();
+        for i in 0..20 {
+            fs::write(dir.join(format!("f_{i:02}")), b"x").unwrap();
+        }
+    }
+    let outcome = go(
+        &Request::Delete {
+            paths: vec![big.clone()],
+        },
+        &mut Script::default(),
+    );
+    assert!(outcome.completed && outcome.skipped.is_empty());
+    assert!(!big.exists());
+
+    let locked = d.src.join("locked");
+    fs::create_dir(&locked).unwrap();
+    for i in 0..20 {
+        fs::write(locked.join(format!("stay_{i:02}")), b"keep").unwrap();
+    }
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let mut script = Script::failures(&[Recovery::Skip; 20]);
+    let skipped = go(
+        &Request::Delete {
+            paths: vec![locked.clone()],
+        },
+        &mut script,
+    );
+    assert!(skipped.completed);
+    assert_eq!(skipped.skipped.len(), 20);
+    assert!(locked.is_dir());
+    assert!(locked.join("stay_00").exists());
+    assert!(skipped.changes.is_empty());
+
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn parallel_copy_skips_mount_sync_while_cross_device_move_enforces_sync_barrier() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    struct ParallelSyncSpyFs {
+        cross_device_from: PathBuf,
+        sync_fs_calls: AtomicUsize,
+        fail_sync_fs: AtomicBool,
+    }
+
+    impl crate::Fs for ParallelSyncSpyFs {
+        fn read_dir(
+            &self,
+            path: &Path,
+        ) -> io::Result<Box<dyn Iterator<Item = io::Result<crate::RawEntry>> + '_>> {
+            RealFs.read_dir(path)
+        }
+        fn is_dir(&self, path: &Path) -> bool {
+            RealFs.is_dir(path)
+        }
+        fn metadata(&self, path: &Path) -> io::Result<crate::Metadata> {
+            RealFs.metadata(path)
+        }
+        fn open_dir_metadata(&self, path: &Path) -> Option<Box<dyn crate::DirMetadata>> {
+            RealFs.open_dir_metadata(path)
+        }
+        fn open_staged_copier(&self) -> Option<Box<dyn crate::StagedCopier>> {
+            RealFs.open_staged_copier()
+        }
+        fn read_dir_info(&self, path: &Path) -> Option<io::Result<Vec<crate::DirEntryInfo>>> {
+            RealFs.read_dir_info(path)
+        }
+        fn supports_parallel_copy(&self) -> bool {
+            true
+        }
+        fn watch(
+            &self,
+            path: &Path,
+            on_change: Box<dyn Fn() + Send + Sync>,
+        ) -> io::Result<crate::WatchGuard> {
+            RealFs.watch(path, on_change)
+        }
+        fn info(&self, path: &Path) -> io::Result<crate::FileInfo> {
+            RealFs.info(path)
+        }
+        fn create_dir(&self, path: &Path, mode: u32) -> io::Result<()> {
+            RealFs.create_dir(path, mode)
+        }
+        fn copy_file(
+            &self,
+            from: &Path,
+            to: &Path,
+            progress: &mut dyn FnMut(u64) -> std::ops::ControlFlow<()>,
+        ) -> io::Result<()> {
+            RealFs.copy_file(from, to, progress)
+        }
+        fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
+            if from.starts_with(&self.cross_device_from) && !to.starts_with(&self.cross_device_from)
+            {
+                return Err(io::Error::from(io::ErrorKind::CrossesDevices));
+            }
+            RealFs.rename_new(from, to)
+        }
+        fn rename_over(&self, from: &Path, to: &Path) -> io::Result<()> {
+            if from.starts_with(&self.cross_device_from) && !to.starts_with(&self.cross_device_from)
+            {
+                return Err(io::Error::from(io::ErrorKind::CrossesDevices));
+            }
+            RealFs.rename_over(from, to)
+        }
+        fn remove_file(&self, path: &Path) -> io::Result<()> {
+            RealFs.remove_file(path)
+        }
+        fn remove_dir(&self, path: &Path) -> io::Result<()> {
+            RealFs.remove_dir(path)
+        }
+        fn sync_directory(&self, path: &Path) -> io::Result<()> {
+            RealFs.sync_directory(path)
+        }
+        fn set_attributes(&self, path: &Path, info: &crate::FileInfo) -> io::Result<()> {
+            RealFs.set_attributes(path, info)
+        }
+        fn set_dir_attributes_unsynced(
+            &self,
+            path: &Path,
+            mode: u32,
+            modified_ns: Option<i128>,
+        ) -> io::Result<()> {
+            RealFs.set_dir_attributes_unsynced(path, mode, modified_ns)
+        }
+        fn sync_filesystem(&self, path: &Path) -> io::Result<()> {
+            self.sync_fs_calls.fetch_add(1, Ordering::Relaxed);
+            if self.fail_sync_fs.load(Ordering::Relaxed) {
+                return Err(io::Error::other("injected syncfs failure"));
+            }
+            RealFs.sync_filesystem(path)
+        }
+    }
+
+    let d = dirs();
+    let folder = d.src.join("bundle");
+    fs::create_dir(&folder).unwrap();
+    for i in 0..20 {
+        fs::write(folder.join(format!("f_{i:02}.txt")), format!("v-{i}")).unwrap();
+    }
+    let spy = ParallelSyncSpyFs {
+        cross_device_from: d.src.clone(),
+        sync_fs_calls: AtomicUsize::new(0),
+        fail_sync_fs: AtomicBool::new(true),
+    };
+
+    // 1. Plain copy: must not stall on a mount-wide syncfs.
+    let copy_outcome = run(
+        &spy,
+        &NoTrash,
+        &NoForeignReader,
+        &Request::Copy {
+            sources: vec![folder.clone()],
+            into: d.dst.clone(),
+        },
+        &mut Script::default(),
+    )
+    .unwrap();
+    assert!(copy_outcome.completed && copy_outcome.skipped.is_empty());
+    assert_eq!(spy.sync_fs_calls.load(Ordering::Relaxed), 0);
+    assert_eq!(read(d.dst.join("bundle/f_19.txt")), "v-19");
+
+    // 2. Cross-filesystem move: must enforce sync_filesystem before deleting source;
+    //    skipping a sync failure keeps the entire source tree intact.
+    fs::remove_dir_all(d.dst.join("bundle")).unwrap();
+    let mut skip_sync = Script::failures(&[Recovery::Skip]);
+    let move_outcome = run(
+        &spy,
+        &NoTrash,
+        &NoForeignReader,
+        &Request::Move {
+            sources: vec![folder.clone()],
+            into: d.dst.clone(),
+        },
+        &mut skip_sync,
+    )
+    .unwrap();
+    assert!(move_outcome.completed);
+    assert_eq!(spy.sync_fs_calls.load(Ordering::Relaxed), 1);
+    assert_eq!(move_outcome.skipped.len(), 1);
+    assert!(folder.join("f_00.txt").exists());
+    assert!(folder.join("f_19.txt").exists());
+}

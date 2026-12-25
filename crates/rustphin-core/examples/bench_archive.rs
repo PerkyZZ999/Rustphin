@@ -272,6 +272,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let xz_tree = work.join("src-xz-16m");
     let sevenz_tree = work.join("src-7z-500");
     let copy_tree = work.join("src-copy-1000");
+    let flat_copy_dir = work.join("src-copy-1000-flat");
 
     prepare_small_tree(&small_tree, SMALL_FILES, SMALL_DIRS, 2048)?;
     prepare_large_tree(&large_tree, LARGE_FILES, LARGE_FILE_BYTES)?;
@@ -279,6 +280,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     prepare_large_tree(&xz_tree, 8, LARGE_FILE_BYTES)?;
     prepare_small_tree(&sevenz_tree, SEVENZ_FILES, 10, 4096)?;
     prepare_small_tree(&copy_tree, COPY_FILES, 20, 4096)?;
+    fs::create_dir_all(&flat_copy_dir)?;
+    let flat_sources: Vec<PathBuf> = (0..COPY_FILES)
+        .map(|i| {
+            let p = flat_copy_dir.join(format!("flat_{i:05}.txt"));
+            fs::write(&p, fill_pattern(20_000 + i, 4096))?;
+            Ok::<_, Box<dyn Error>>(p)
+        })
+        .collect::<Result<_, _>>()?;
 
     let (ops, events) = Operations::new(
         Arc::new(RealFs),
@@ -362,6 +371,73 @@ fn main() -> Result<(), Box<dyn Error>> {
         copy_ev
     );
     fs::remove_dir_all(&copy_dest)?;
+
+    let flat_dest = work.join("out-copy-1000-files");
+    if flat_dest.exists() {
+        fs::remove_dir_all(&flat_dest)?;
+    }
+    fs::create_dir_all(&flat_dest)?;
+    let (flat_time, flat_ev) = run_op(
+        &ops,
+        &events,
+        Request::Copy {
+            sources: flat_sources,
+            into: flat_dest.clone(),
+        },
+    )?;
+    println!(
+        "{:<18} {:>20} | copy    ={:>7.1} ms ({:>5} ev)",
+        "copy-1000-files",
+        "1000 files",
+        flat_time.as_secs_f64() * 1e3,
+        flat_ev
+    );
+    fs::remove_dir_all(&flat_dest)?;
+
+    let large_copy_dest = work.join("out-copy-16x2m");
+    if large_copy_dest.exists() {
+        fs::remove_dir_all(&large_copy_dest)?;
+    }
+    fs::create_dir_all(&large_copy_dest)?;
+    let (large_copy_time, large_copy_ev) = run_op(
+        &ops,
+        &events,
+        Request::Copy {
+            sources: vec![large_tree.clone()],
+            into: large_copy_dest.clone(),
+        },
+    )?;
+    println!(
+        "{:<18} {:>20} | copy    ={:>7.1} ms ({:>5} ev)",
+        "copy-16x2m",
+        "16 x 2 MiB",
+        large_copy_time.as_secs_f64() * 1e3,
+        large_copy_ev
+    );
+    fs::remove_dir_all(&large_copy_dest)?;
+
+    let delete_target = work.join("out-delete-1000");
+    if delete_target.exists() {
+        fs::remove_dir_all(&delete_target)?;
+    }
+    prepare_small_tree(&delete_target, COPY_FILES, 20, 4096)?;
+    let (del_time, del_ev) = run_op(
+        &ops,
+        &events,
+        Request::Delete {
+            paths: vec![delete_target.clone()],
+        },
+    )?;
+    println!(
+        "{:<18} {:>20} | delete  ={:>7.1} ms ({:>5} ev)",
+        "delete-1000-small",
+        "1000 files",
+        del_time.as_secs_f64() * 1e3,
+        del_ev
+    );
+    if delete_target.exists() {
+        fs::remove_dir_all(&delete_target)?;
+    }
 
     if let Some(dir) = listing_dir {
         bench_filter_and_focus(&dir)?;

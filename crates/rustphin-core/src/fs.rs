@@ -11,7 +11,10 @@ use std::{
         fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     },
     path::{Path, PathBuf},
-    sync::{Arc, RwLock},
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use crate::{CHUNK_LEN, Chunk, EntryKind};
@@ -197,6 +200,44 @@ pub trait DirMetadata: Send + Sync {
     fn metadata_of(&self, name: &[u8], kind: EntryKind) -> io::Result<Metadata>;
 }
 
+/// Fast file copier for temporary staging folders, caching open directory
+/// descriptors and skipping per-file `fsync` barriers so the caller can issue
+/// one [`Fs::sync_filesystem`] call after staging a batch of files.
+pub trait StagedCopier: Send + Sync {
+    /// Copies the regular file `from` to the new file `to`, preserving its
+    /// permission bits and nanosecond modification time, verifying on the open
+    /// destination handle that its length equals `expected_size`, and returning
+    /// the destination's [`FileInfo`].
+    ///
+    /// Does not call `sync_all` on `to`. Fails with
+    /// [`io::ErrorKind::AlreadyExists`] when `to` exists and with
+    /// [`io::ErrorKind::Interrupted`] when `progress` returns
+    /// [`ControlFlow::Break`]. After any error `to` may exist with partial
+    /// content; the caller removes it.
+    fn copy_file_staged(
+        &self,
+        from: &Path,
+        to: &Path,
+        expected_size: u64,
+        progress: &mut dyn FnMut(u64) -> ControlFlow<()>,
+    ) -> io::Result<FileInfo>;
+}
+
+/// One direct child name (as raw bytes) paired with its `lstat`-equivalent
+/// [`FileInfo`], returned by [`Fs::read_dir_info`].
+pub type DirEntryInfo = (Vec<u8>, FileInfo);
+
+/// Result of [`Fs::remove_leaves_in_dir`].
+#[derive(Debug)]
+pub struct RemovedLeaves {
+    /// Number of entries actually removed.
+    pub removed: usize,
+    /// `(index, error)` pairs for entries that could not be removed.
+    pub failed: Vec<(usize, io::Error)>,
+    /// True when removal ended early because the caller's stop flag was set.
+    pub stopped: bool,
+}
+
 /// Filesystem access used by the core.
 ///
 /// The methods that change the filesystem are deliberately small steps, so a
@@ -282,9 +323,43 @@ pub trait Fs: Send + Sync + 'static {
         None
     }
 
-    /// Whether copying disjoint regular files inside a temporary staging folder
-    /// may execute concurrently across worker threads while preserving per-file
-    /// durability (`sync_all`) and size verification.
+    /// Optionally opens a staged file copier that caches directory descriptors
+    /// and defers durability to a single [`Self::sync_filesystem`] call.
+    fn open_staged_copier(&self) -> Option<Box<dyn StagedCopier>> {
+        None
+    }
+
+    /// Reads a directory's direct children together with their `lstat`-equivalent
+    /// [`FileInfo`], without following symlinks. Returns `None` if this
+    /// filesystem has no combined fast path.
+    fn read_dir_info(&self, _path: &Path) -> Option<io::Result<Vec<DirEntryInfo>>> {
+        None
+    }
+
+    /// Removes direct non-directory children `names` inside `dir` using a single
+    /// open directory descriptor, stopping early if `stop` becomes true.
+    /// Returns `None` if this filesystem has no batched unlink path.
+    fn remove_leaves_in_dir(
+        &self,
+        _dir: &Path,
+        _names: &[&[u8]],
+        _stop: &AtomicBool,
+    ) -> Option<io::Result<RemovedLeaves>> {
+        None
+    }
+
+    /// Recursively removes `path` and everything beneath it using
+    /// directory-relative syscalls without following symbolic links. Returns
+    /// `true` if the fast path handled removal (ignoring errors, as temporary
+    /// cleanup does), or `false` if the caller should fall back to its generic
+    /// removal loop.
+    fn remove_dir_all_fast(&self, _path: &Path) -> bool {
+        false
+    }
+
+    /// Whether staged copies, tree scans and leaf deletions may run
+    /// concurrently and defer durability to a single [`Self::sync_filesystem`]
+    /// barrier before publication (D-011).
     fn supports_parallel_copy(&self) -> bool {
         false
     }
@@ -614,6 +689,28 @@ impl Fs for RealFs {
         }))
     }
 
+    fn open_staged_copier(&self) -> Option<Box<dyn StagedCopier>> {
+        Some(Box::new(RealStagedCopier::default()))
+    }
+
+    fn read_dir_info(&self, path: &Path) -> Option<io::Result<Vec<DirEntryInfo>>> {
+        Some(read_dir_info_real(path))
+    }
+
+    fn remove_leaves_in_dir(
+        &self,
+        dir: &Path,
+        names: &[&[u8]],
+        stop: &AtomicBool,
+    ) -> Option<io::Result<RemovedLeaves>> {
+        Some(remove_leaves_in_dir_real(dir, names, stop))
+    }
+
+    fn remove_dir_all_fast(&self, path: &Path) -> bool {
+        remove_dir_all_fast_real(path);
+        true
+    }
+
     fn supports_parallel_copy(&self) -> bool {
         true
     }
@@ -729,7 +826,8 @@ impl Fs for RealFs {
         let directory = open_directory(path)?;
         match rustix::fs::syncfs(&directory) {
             Ok(()) => Ok(()),
-            Err(_) => directory.sync_all(),
+            Err(rustix::io::Errno::NOSYS | rustix::io::Errno::OPNOTSUPP) => directory.sync_all(),
+            Err(error) => Err(error.into()),
         }
     }
 
@@ -982,6 +1080,351 @@ impl RealDirWriter {
     }
 }
 
+/// Zero-allocation stack `CStr` helper for valid Linux filenames (`NAME_MAX = 255`).
+fn with_cstr<T>(name: &[u8], f: impl FnOnce(&std::ffi::CStr) -> io::Result<T>) -> io::Result<T> {
+    if name.len() < 64 {
+        let mut stack = [0u8; 64];
+        stack[..name.len()].copy_from_slice(name);
+        if let Ok(c_name) = std::ffi::CStr::from_bytes_with_nul(&stack[..=name.len()]) {
+            return f(c_name);
+        }
+    } else if name.len() < 256 {
+        let mut stack = [0u8; 256];
+        stack[..name.len()].copy_from_slice(name);
+        if let Ok(c_name) = std::ffi::CStr::from_bytes_with_nul(&stack[..=name.len()]) {
+            return f(c_name);
+        }
+    }
+    let c_name =
+        std::ffi::CString::new(name).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    f(&c_name)
+}
+
+const STAGED_DIR_CACHE_LIMIT: usize = 128;
+
+struct CachedDir {
+    fd: Arc<rustix::fd::OwnedFd>,
+    device: u64,
+}
+
+#[derive(Default)]
+struct RealStagedCopier {
+    dirs: RwLock<HashMap<PathBuf, CachedDir>>,
+    ficlone_disabled: AtomicBool,
+}
+
+impl RealStagedCopier {
+    fn dir_fd(&self, dir: &Path) -> io::Result<(Arc<rustix::fd::OwnedFd>, u64)> {
+        {
+            let guard = self.dirs.read().unwrap_or_else(|e| e.into_inner());
+            if let Some(entry) = guard.get(dir) {
+                return Ok((Arc::clone(&entry.fd), entry.device));
+            }
+        }
+        let open_path = if dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            dir
+        };
+        let fd = Arc::new(rustix::fs::open(
+            open_path,
+            rustix::fs::OFlags::RDONLY
+                | rustix::fs::OFlags::DIRECTORY
+                | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        )?);
+        let device = rustix::fs::fstat(&fd)?.st_dev;
+        let mut guard = self.dirs.write().unwrap_or_else(|e| e.into_inner());
+        if guard.len() >= STAGED_DIR_CACHE_LIMIT {
+            guard.clear();
+        }
+        let entry = guard.entry(dir.to_path_buf()).or_insert_with(|| CachedDir {
+            fd: Arc::clone(&fd),
+            device,
+        });
+        Ok((Arc::clone(&entry.fd), entry.device))
+    }
+}
+
+impl StagedCopier for RealStagedCopier {
+    fn copy_file_staged(
+        &self,
+        from: &Path,
+        to: &Path,
+        expected_size: u64,
+        progress: &mut dyn FnMut(u64) -> ControlFlow<()>,
+    ) -> io::Result<FileInfo> {
+        use rustix::fs::{Mode, OFlags, futimens, openat};
+
+        let src_parent = from
+            .parent()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "source has no parent"))?;
+        let src_name = from.file_name().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "source has no file name")
+        })?;
+        let dst_parent = to.parent().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "destination has no parent")
+        })?;
+        let dst_name = to.file_name().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "destination has no file name")
+        })?;
+
+        let (src_dir_fd, _) = self.dir_fd(src_parent)?;
+        let (dst_dir_fd, dst_dev) = self.dir_fd(dst_parent)?;
+        // `NONBLOCK` prevents blocking if a FIFO is passed; it is ignored on regular files.
+        let src_fd = with_cstr(src_name.as_bytes(), |c_name| {
+            openat(
+                &src_dir_fd,
+                c_name,
+                OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(Into::into)
+        })?;
+        let mut source = fs::File::from(src_fd);
+        let source_meta = source.metadata()?;
+        if !source_meta.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "not a regular file",
+            ));
+        }
+        let mode = source_meta.mode() & 0o7777;
+        let dst_fd = with_cstr(dst_name.as_bytes(), |c_name| {
+            openat(
+                &dst_dir_fd,
+                c_name,
+                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+                Mode::from_raw_mode(mode),
+            )
+            .map_err(Into::into)
+        })?;
+        let mut target = fs::File::from(dst_fd);
+        let src_mtime_ns =
+            i128::from(source_meta.mtime()) * 1_000_000_000 + i128::from(source_meta.mtime_nsec());
+        copy_contents_with_hints(
+            &mut source,
+            &mut target,
+            source_meta.len(),
+            source_meta.dev() == dst_dev,
+            Some(&self.ficlone_disabled),
+            progress,
+        )?;
+        // The mode given at creation is reduced by the umask; set it exactly.
+        target.set_permissions(fs::Permissions::from_mode(mode))?;
+        futimens(&target, &modification_times(src_mtime_ns))?;
+        let target_meta = target.metadata()?;
+        let size = target_meta.len();
+        if size != expected_size {
+            return Err(io::Error::other(format!(
+                "the copy has {size} bytes but the original had {expected_size}; it changed while being copied"
+            )));
+        }
+        Ok(FileInfo::from(&target_meta))
+    }
+}
+
+fn read_dir_info_real(path: &Path) -> io::Result<Vec<DirEntryInfo>> {
+    use rustix::fs::{AtFlags, FileType, Mode, OFlags, RawDir, StatxFlags, makedev, open, statx};
+
+    let dir_fd = open(
+        path,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let mut buf: Vec<u8> = Vec::with_capacity(128 * 1024);
+    let mut raw = RawDir::new(&dir_fd, buf.spare_capacity_mut());
+    let mut entries = Vec::new();
+    while let Some(entry) = raw.next() {
+        let entry = entry?;
+        let c_name = entry.file_name();
+        let bytes = c_name.to_bytes();
+        if bytes == b"." || bytes == b".." {
+            continue;
+        }
+        let st = statx(
+            &dir_fd,
+            c_name,
+            AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT,
+            StatxFlags::BASIC_STATS,
+        )?;
+        let kind = match FileType::from_raw_mode(u32::from(st.stx_mode)) {
+            FileType::Directory => EntryKind::Directory,
+            FileType::RegularFile => EntryKind::File,
+            FileType::Symlink => EntryKind::Symlink,
+            _ => EntryKind::Other,
+        };
+        let info = FileInfo {
+            kind,
+            size: st.stx_size,
+            modified_ns: i128::from(st.stx_mtime.tv_sec) * 1_000_000_000
+                + i128::from(st.stx_mtime.tv_nsec),
+            device: makedev(st.stx_dev_major, st.stx_dev_minor),
+            inode: st.stx_ino,
+            mode: u32::from(st.stx_mode) & 0o7777,
+        };
+        entries.push((bytes.to_vec(), info));
+    }
+    Ok(entries)
+}
+
+fn remove_leaves_in_dir_real(
+    dir: &Path,
+    names: &[&[u8]],
+    stop: &AtomicBool,
+) -> io::Result<RemovedLeaves> {
+    use rustix::fs::{AtFlags, Mode, OFlags, open, unlinkat};
+
+    let dir_fd = open(
+        dir,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    if names.len() >= 64 {
+        use rayon::prelude::*;
+        let chunk_size = names
+            .len()
+            .div_ceil(rayon::current_num_threads().max(1))
+            .max(32);
+        let parts: Vec<RemovedLeaves> = names
+            .par_chunks(chunk_size)
+            .enumerate()
+            .map(|(chunk_idx, chunk)| {
+                let base = chunk_idx * chunk_size;
+                let mut removed = 0usize;
+                let mut failed = Vec::new();
+                let mut stopped = false;
+                for (offset, name) in chunk.iter().enumerate() {
+                    if offset.is_multiple_of(32) && stop.load(Ordering::Relaxed) {
+                        stopped = true;
+                        break;
+                    }
+                    let res = with_cstr(name, |c_name| {
+                        unlinkat(&dir_fd, c_name, AtFlags::empty()).map_err(Into::into)
+                    });
+                    match res {
+                        Ok(()) => removed += 1,
+                        Err(error) => failed.push((base + offset, error)),
+                    }
+                }
+                RemovedLeaves {
+                    removed,
+                    failed,
+                    stopped,
+                }
+            })
+            .collect();
+        let mut removed = 0usize;
+        let mut failed = Vec::new();
+        let mut stopped = false;
+        for part in parts {
+            removed += part.removed;
+            failed.extend(part.failed);
+            stopped |= part.stopped;
+        }
+        failed.sort_by_key(|(idx, _)| *idx);
+        return Ok(RemovedLeaves {
+            removed,
+            failed,
+            stopped,
+        });
+    }
+    let mut removed = 0usize;
+    let mut failed = Vec::new();
+    let mut stopped = false;
+    for (idx, name) in names.iter().enumerate() {
+        if idx.is_multiple_of(32) && stop.load(Ordering::Relaxed) {
+            stopped = true;
+            break;
+        }
+        let res = with_cstr(name, |c_name| {
+            unlinkat(&dir_fd, c_name, AtFlags::empty()).map_err(Into::into)
+        });
+        match res {
+            Ok(()) => removed += 1,
+            Err(error) => failed.push((idx, error)),
+        }
+    }
+    Ok(RemovedLeaves {
+        removed,
+        failed,
+        stopped,
+    })
+}
+
+fn remove_dir_all_fast_real(path: &Path) {
+    use rustix::fs::{AtFlags, FileType, Mode, OFlags, RawDir, open, statat, unlinkat};
+
+    fn remove_entry(path: &Path) {
+        let dir_fd = match open(
+            path,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        ) {
+            Ok(fd) => fd,
+            Err(rustix::io::Errno::NOTDIR | rustix::io::Errno::LOOP) => {
+                let _ = fs::remove_file(path);
+                return;
+            }
+            Err(_) => {
+                let _ = fs::remove_dir(path);
+                return;
+            }
+        };
+        // Collect entries before unlinking so directory mutation cannot cause
+        // `getdents64` to skip siblings on any filesystem.
+        let mut leaves: Vec<Vec<u8>> = Vec::new();
+        let mut subdirs: Vec<Vec<u8>> = Vec::new();
+        {
+            let mut buf: Vec<u8> = Vec::with_capacity(64 * 1024);
+            let mut raw = RawDir::new(&dir_fd, buf.spare_capacity_mut());
+            while let Some(entry) = raw.next() {
+                let Ok(entry) = entry else {
+                    break;
+                };
+                let c_name = entry.file_name();
+                let bytes = c_name.to_bytes();
+                if bytes == b"." || bytes == b".." {
+                    continue;
+                }
+                let is_dir = match entry.file_type() {
+                    FileType::Directory => true,
+                    FileType::Unknown => statat(&dir_fd, c_name, AtFlags::SYMLINK_NOFOLLOW)
+                        .is_ok_and(|st| FileType::from_raw_mode(st.st_mode) == FileType::Directory),
+                    _ => false,
+                };
+                if is_dir {
+                    subdirs.push(bytes.to_vec());
+                } else {
+                    leaves.push(bytes.to_vec());
+                }
+            }
+        }
+        for name in leaves {
+            let _ = with_cstr(&name, |c_name| {
+                unlinkat(&dir_fd, c_name, AtFlags::empty()).map_err(Into::into)
+            });
+        }
+        let mut non_empty_subdirs = Vec::new();
+        for name in subdirs {
+            let removed = with_cstr(&name, |c_name| {
+                unlinkat(&dir_fd, c_name, AtFlags::REMOVEDIR).map_err(Into::into)
+            });
+            if removed.is_err() {
+                non_empty_subdirs.push(name);
+            }
+        }
+        // Close `dir_fd` before recursing so deep trees keep O(1) open descriptors.
+        drop(dir_fd);
+        for sub in non_empty_subdirs {
+            remove_entry(&path.join(OsStr::from_bytes(&sub)));
+        }
+        let _ = fs::remove_dir(path);
+    }
+
+    remove_entry(path);
+}
+
 impl DirWriter for RealDirWriter {
     fn write_new_file_unsynced(
         &self,
@@ -992,22 +1435,9 @@ impl DirWriter for RealDirWriter {
         data: &[u8],
     ) -> io::Result<()> {
         let dir_fd = self.dir_fd(rel_parent)?;
-        if name.len() < 64 {
-            let mut stack = [0u8; 64];
-            stack[..name.len()].copy_from_slice(name);
-            if let Ok(c_name) = std::ffi::CStr::from_bytes_with_nul(&stack[..=name.len()]) {
-                return Self::create_and_write(&dir_fd, c_name, mode, modified, data);
-            }
-        } else if name.len() < 256 {
-            let mut stack = [0u8; 256];
-            stack[..name.len()].copy_from_slice(name);
-            if let Ok(c_name) = std::ffi::CStr::from_bytes_with_nul(&stack[..=name.len()]) {
-                return Self::create_and_write(&dir_fd, c_name, mode, modified, data);
-            }
-        }
-        let c_name = std::ffi::CString::new(name)
-            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-        Self::create_and_write(&dir_fd, &c_name, mode, modified, data)
+        with_cstr(name, |c_name| {
+            Self::create_and_write(&dir_fd, c_name, mode, modified, data)
+        })
     }
 }
 
@@ -1068,24 +1498,7 @@ impl RealDirMetadata {
 
 impl DirMetadata for RealDirMetadata {
     fn metadata_of(&self, name: &[u8], kind: EntryKind) -> io::Result<Metadata> {
-        // Zero-allocation stack CString for all valid Linux filenames (NAME_MAX = 255).
-        // Use a compact 64-byte buffer for ordinary names to minimise zeroing.
-        if name.len() < 64 {
-            let mut stack = [0u8; 64];
-            stack[..name.len()].copy_from_slice(name);
-            if let Ok(c_name) = std::ffi::CStr::from_bytes_with_nul(&stack[..=name.len()]) {
-                return self.stat_cstr(c_name, kind);
-            }
-        } else if name.len() < 256 {
-            let mut stack = [0u8; 256];
-            stack[..name.len()].copy_from_slice(name);
-            if let Ok(c_name) = std::ffi::CStr::from_bytes_with_nul(&stack[..=name.len()]) {
-                return self.stat_cstr(c_name, kind);
-            }
-        }
-        let c_name = std::ffi::CString::new(name)
-            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-        self.stat_cstr(&c_name, kind)
+        with_cstr(name, |c_name| self.stat_cstr(c_name, kind))
     }
 }
 
@@ -1169,12 +1582,39 @@ fn copy_contents(
     len: u64,
     progress: &mut dyn FnMut(u64) -> ControlFlow<()>,
 ) -> io::Result<()> {
+    copy_contents_with_hints(source, target, len, true, None, progress)
+}
+
+/// Copies `len` bytes using optional `same_device` and `ficlone_disabled` hints
+/// so staged batch copies avoid repeated `ENOSYS`/`EOPNOTSUPP` `FICLONE` ioctls.
+fn copy_contents_with_hints(
+    source: &mut fs::File,
+    target: &mut fs::File,
+    len: u64,
+    same_device: bool,
+    ficlone_disabled: Option<&AtomicBool>,
+    progress: &mut dyn FnMut(u64) -> ControlFlow<()>,
+) -> io::Result<()> {
     let mut report = |bytes: u64| match progress(bytes) {
         ControlFlow::Continue(()) => Ok(()),
         ControlFlow::Break(()) => Err(io::Error::from(io::ErrorKind::Interrupted)),
     };
-    if len > 0 && rustix::fs::ioctl_ficlone(&*target, &*source).is_ok() {
-        return report(len);
+    let try_ficlone = len > 0
+        && same_device
+        && !ficlone_disabled.is_some_and(|flag| flag.load(Ordering::Relaxed));
+    if try_ficlone {
+        match rustix::fs::ioctl_ficlone(&*target, &*source) {
+            Ok(()) => return report(len),
+            Err(
+                rustix::io::Errno::OPNOTSUPP | rustix::io::Errno::NOTTY | rustix::io::Errno::INVAL,
+            ) => {
+                if let Some(flag) = ficlone_disabled {
+                    flag.store(true, Ordering::Relaxed);
+                }
+            }
+            // Do not disable permanently on `EXDEV` or transient errors.
+            Err(_) => {}
+        }
     }
     let mut copied = 0;
     let mut fallback = false;
@@ -1429,5 +1869,200 @@ mod tests {
                 (b"link".to_vec(), EntryKind::Symlink),
             ]
         );
+    }
+
+    #[test]
+    fn read_dir_info_matches_info_bit_for_bit_across_kinds_modes_and_raw_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("exec.bin");
+        let sub = dir.path().join("subdir");
+        let link = dir.path().join("sym");
+        let broken = dir.path().join("dangling");
+        let raw_name = OsStr::from_bytes(b"bad-\xff-name");
+        let raw_path = dir.path().join(raw_name);
+
+        fs::write(&file, b"payload-123").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o751)).unwrap();
+        let mtime_ns: i128 = 1_650_000_000_123_456_789;
+        rustix::fs::utimensat(
+            rustix::fs::CWD,
+            &file,
+            &modification_times(mtime_ns),
+            rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
+        )
+        .unwrap();
+        fs::create_dir(&sub).unwrap();
+        fs::set_permissions(&sub, fs::Permissions::from_mode(0o750)).unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        std::os::unix::fs::symlink("missing", &broken).unwrap();
+        fs::write(&raw_path, b"raw").unwrap();
+
+        let entries = RealFs.read_dir_info(dir.path()).unwrap().unwrap();
+        let by_name: HashMap<Vec<u8>, FileInfo> = entries.into_iter().collect();
+        assert_eq!(by_name.len(), 5);
+
+        for name in [
+            b"exec.bin".as_slice(),
+            b"subdir",
+            b"sym",
+            b"dangling",
+            b"bad-\xff-name",
+        ] {
+            let expected = RealFs
+                .info(&dir.path().join(OsStr::from_bytes(name)))
+                .unwrap();
+            let actual = by_name.get(name).copied().unwrap();
+            assert_eq!(actual, expected, "mismatch for {:?}", name);
+        }
+        assert_eq!(by_name[b"exec.bin".as_slice()].modified_ns, mtime_ns);
+    }
+
+    #[test]
+    fn staged_copier_preserves_content_mode_nanosecond_mtime_and_raw_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let src_dir = dir.path().join("src");
+        let dst_dir = dir.path().join("dst");
+        fs::create_dir(&src_dir).unwrap();
+        fs::create_dir(&dst_dir).unwrap();
+
+        let raw_name = OsStr::from_bytes(b"copy-\xfe\xff.dat");
+        let src = src_dir.join(raw_name);
+        let dst = dst_dir.join(raw_name);
+        let payload = b"staged copy content 0123456789";
+        fs::write(&src, payload).unwrap();
+        fs::set_permissions(&src, fs::Permissions::from_mode(0o775)).unwrap();
+        let mtime_ns: i128 = 1_612_345_678_987_654_321;
+        rustix::fs::utimensat(
+            rustix::fs::CWD,
+            &src,
+            &modification_times(mtime_ns),
+            rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
+        )
+        .unwrap();
+
+        let copier = RealFs.open_staged_copier().unwrap();
+        let mut reported = 0u64;
+        let info = copier
+            .copy_file_staged(&src, &dst, payload.len() as u64, &mut |n| {
+                reported += n;
+                ControlFlow::Continue(())
+            })
+            .unwrap();
+
+        assert_eq!(reported, payload.len() as u64);
+        assert_eq!(fs::read(&dst).unwrap(), payload);
+        assert_eq!(info, RealFs.info(&dst).unwrap());
+        assert_eq!(info.mode, 0o775);
+        assert_eq!(info.modified_ns, mtime_ns);
+    }
+
+    #[test]
+    fn staged_copier_rejects_size_mismatch_existing_dest_and_non_regular_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("source.bin");
+        let dst = dir.path().join("dest.bin");
+        let sub = dir.path().join("subdir");
+        let fifo = dir.path().join("pipe");
+        fs::write(&src, b"12345").unwrap();
+        fs::create_dir(&sub).unwrap();
+        rustix::fs::mknodat(
+            rustix::fs::CWD,
+            &fifo,
+            rustix::fs::FileType::Fifo,
+            rustix::fs::Mode::from_raw_mode(0o600),
+            0,
+        )
+        .unwrap();
+
+        let copier = RealFs.open_staged_copier().unwrap();
+        let mismatch = copier
+            .copy_file_staged(&src, &dst, 99, &mut |_| ControlFlow::Continue(()))
+            .unwrap_err();
+        assert_eq!(mismatch.kind(), io::ErrorKind::Other);
+        assert!(mismatch.to_string().contains("99"));
+
+        // `dst` already exists now from the partial/mismatched write: must fail with AlreadyExists.
+        let exists = copier
+            .copy_file_staged(&src, &dst, 5, &mut |_| ControlFlow::Continue(()))
+            .unwrap_err();
+        assert_eq!(exists.kind(), io::ErrorKind::AlreadyExists);
+
+        let dir_err = copier
+            .copy_file_staged(&sub, &dir.path().join("out-dir"), 0, &mut |_| {
+                ControlFlow::Continue(())
+            })
+            .unwrap_err();
+        assert_eq!(dir_err.kind(), io::ErrorKind::InvalidInput);
+
+        let fifo_err = copier
+            .copy_file_staged(&fifo, &dir.path().join("out-fifo"), 0, &mut |_| {
+                ControlFlow::Continue(())
+            })
+            .unwrap_err();
+        assert_eq!(fifo_err.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn remove_leaves_in_dir_handles_parallel_batch_errors_and_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut owned_names = Vec::new();
+        for i in 0..80 {
+            let name = format!("leaf_{i:03}");
+            fs::write(dir.path().join(&name), b"x").unwrap();
+            owned_names.push(name);
+        }
+        fs::create_dir(dir.path().join("keep_dir")).unwrap();
+        owned_names.push("keep_dir".to_owned());
+        let refs: Vec<&[u8]> = owned_names.iter().map(String::as_bytes).collect();
+
+        let stop = AtomicBool::new(false);
+        let res = RealFs
+            .remove_leaves_in_dir(dir.path(), &refs, &stop)
+            .unwrap()
+            .unwrap();
+        assert!(!res.stopped);
+        assert_eq!(res.removed, 80);
+        assert_eq!(res.failed.len(), 1);
+        assert_eq!(res.failed[0].0, 80);
+        assert!(dir.path().join("keep_dir").is_dir());
+
+        fs::write(dir.path().join("untouched"), b"y").unwrap();
+        let stop_now = AtomicBool::new(true);
+        let stopped = RealFs
+            .remove_leaves_in_dir(dir.path(), &[b"untouched".as_slice()], &stop_now)
+            .unwrap()
+            .unwrap();
+        assert!(stopped.stopped);
+        assert_eq!(stopped.removed, 0);
+        assert!(dir.path().join("untouched").exists());
+    }
+
+    #[test]
+    fn remove_dir_all_fast_deletes_tree_without_following_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        let target = dir.path().join("temp-root");
+        fs::create_dir_all(outside.join("nested")).unwrap();
+        fs::write(outside.join("nested/keep.txt"), b"safe").unwrap();
+        fs::create_dir_all(target.join("a/b/c")).unwrap();
+        fs::create_dir_all(target.join("empty")).unwrap();
+        fs::write(target.join("a/file.txt"), b"gone").unwrap();
+        std::os::unix::fs::symlink(&outside, target.join("a/link_out")).unwrap();
+
+        assert!(RealFs.remove_dir_all_fast(&target));
+        assert!(!target.exists());
+        assert_eq!(fs::read(outside.join("nested/keep.txt")).unwrap(), b"safe");
+    }
+
+    #[test]
+    fn sync_filesystem_fails_for_missing_path_and_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        let link = dir.path().join("link");
+        fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        assert!(RealFs.sync_filesystem(&dir.path().join("missing")).is_err());
+        assert!(RealFs.sync_filesystem(&link).is_err());
     }
 }

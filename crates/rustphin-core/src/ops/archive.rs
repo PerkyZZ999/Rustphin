@@ -195,6 +195,9 @@ impl Engine<'_> {
     /// Removes the temporary folder `path` and everything in it. Failures
     /// are ignored: it is hidden, and its name marks it as Rustphin's.
     fn remove_temp(&self, path: &Path) {
+        if self.fs.supports_parallel_copy() && self.fs.remove_dir_all_fast(path) {
+            return;
+        }
         let Ok(info) = self.fs.info(path) else {
             return;
         };

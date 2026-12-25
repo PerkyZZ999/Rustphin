@@ -1,5 +1,18 @@
 # Validation evidence
 
+### 2026-12-25 — W-275a file transfers, tree scanning and deletion
+
+- Optimised staged folder copy, top-level multi-file copy, tree scanning and recursive deletion in `rustphin-core` (`fs.rs`, `ops.rs`, `ops/archive.rs`) while keeping `FaultFs` and `AdminFs` on the sequential per-entry sync path.
+- Added `StagedCopier` (`RealStagedCopier` caching directory descriptors with `openat`, same-device `FICLONE` hints, `fchmod`, `futimens` and open-handle size verification), `Fs::read_dir_info` (`RawDir` + `statx`), `Fs::remove_leaves_in_dir` (`unlinkat` in 4,096-leaf batches), `Fs::remove_dir_all_fast` for temporary folders, and `RealFs::sync_filesystem` propagating non-`ENOSYS`/`EOPNOTSUPP` errors. Non-destructive parallel copies (`!moving && !replace`) match staged archive extraction without a mount-wide `syncfs`, while cross-filesystem moves and overwrites enforce a destination `sync_filesystem` barrier before publication and source deletion.
+- New tests (11): 6 in `fs::tests` (`read_dir_info`, `StagedCopier` content/mode/mtime/raw-bytes and error rejections, `remove_leaves_in_dir`, `remove_dir_all_fast`, `sync_filesystem`) and 5 in `ops::tests` (read-only root tree copy, multi-file copy with conflict/dir/link/undo, multi-file copy cancel cleanup, parallel delete with read-only subdir skip, and `ParallelSyncSpyFs` verifying plain copy skips `syncfs` while cross-device move enforces it and preserves source on Skip).
+- Release `bench_archive` on XFS (`reflink=1`, NVMe, 16 CPUs), baseline (`39f7e13`) → after W-275a (2 back-to-back runs):
+  - `copy-1000-small` (1,000 files, 20 folders, 4 KiB): `233.9–262.1 ms` → `20.6–21.0 ms` (11.1×–12.7× faster).
+  - `copy-1000-files` (1,000 individual selected files): `1,169.9 ms` → `40.6–52.1 ms` (22.5×–28.8× faster).
+  - `copy-16x2m` (16 × 2 MiB folder): `30.2 ms` → `22.3–26.1 ms` (dirty source pages flushed by XFS `FICLONE`; `4.9–6.3 ms` on synced source pages).
+  - `delete-1000-small` (1,000 files, 20 folders): `19.3 ms` → `14.9–15.8 ms`.
+- Every recipe of `rust-tc doctor` passed after the final edit.
+- Not verified: kernel `EIO`/`ENOSPC` from `syncfs` (verified by code inspection), live KWin session replay (no UI files changed), physical power loss.
+
 ### 2026-12-25 — W-274 interface audit
 
 - RUNE's `a11y_audit()` over the window (9 states) and the 9 Settings pages found the unnamed controls and the small targets. 2 permanent tests now keep every control and picture named.

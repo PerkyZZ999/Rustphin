@@ -947,25 +947,11 @@ impl Engine<'_> {
     /// Reads `path` and, for a directory, everything inside it.
     fn scan(&self, path: PathBuf) -> io::Result<Node> {
         let info = self.fs.info(&path)?;
-        let mut node = Node {
-            path,
-            info,
-            children: Vec::new(),
-            unreadable: None,
-        };
-        if info.kind != EntryKind::Directory {
-            return Ok(node);
+        if self.fs.supports_parallel_copy() {
+            Ok(scan_node_parallel(self.fs, path, info))
+        } else {
+            Ok(scan_node_sequential(self.fs, path, info))
         }
-        let listed = self.fs.read_dir(&node.path).and_then(|entries| {
-            entries
-                .map(|entry| self.scan(node.path.join(OsStr::from_bytes(&entry?.name))))
-                .collect::<io::Result<Vec<_>>>()
-        });
-        match listed {
-            Ok(children) => node.children = children,
-            Err(error) => node.unreadable = Some(error.kind()),
-        }
-        Ok(node)
     }
 
     /// Checks a copy or move in full and reads what a copy has to transfer.
@@ -1100,8 +1086,83 @@ impl Engine<'_> {
         let fs = self.fs;
         let is_dir = node.info.kind == EntryKind::Directory;
         let mut emptied = true;
-        for child in &node.children {
-            emptied &= self.delete_tree(child)?;
+        if is_dir && fs.supports_parallel_copy() {
+            let (dirs, leaves): (Vec<&Node>, Vec<&Node>) = node
+                .children
+                .iter()
+                .partition(|child| child.info.kind == EntryKind::Directory);
+            if leaves.len() >= 16 {
+                for dir_child in dirs {
+                    emptied &= self.delete_tree(dir_child)?;
+                }
+                // Batch by 4,096 leaves so huge flat directories still report
+                // progress and respond to cancellation promptly.
+                const DELETE_LEAF_CHUNK: usize = 4_096;
+                let mut fallback_from: Option<usize> = None;
+                for (chunk_idx, leaf_chunk) in leaves.chunks(DELETE_LEAF_CHUNK).enumerate() {
+                    let base = chunk_idx * DELETE_LEAF_CHUNK;
+                    let stop = AtomicBool::new(self.controller.cancelled());
+                    if stop.load(Ordering::Relaxed) {
+                        return Err(Stop);
+                    }
+                    let names: Vec<&[u8]> = leaf_chunk
+                        .iter()
+                        .map(|child| {
+                            child
+                                .path
+                                .file_name()
+                                .map(OsStr::as_bytes)
+                                .unwrap_or_default()
+                        })
+                        .collect();
+                    match fs.remove_leaves_in_dir(&node.path, &names, &stop) {
+                        Some(Ok(result)) => {
+                            if result.stopped || self.controller.cancelled() {
+                                return Err(Stop);
+                            }
+                            if result.removed > 0 {
+                                self.finished(result.removed as u64);
+                            }
+                            for (offset, first_error) in result.failed {
+                                let child = leaf_chunk[offset];
+                                self.checkpoint(&child.path)?;
+                                let mut err = Some(first_error);
+                                let removed = self.attempt(&child.path, |_| {
+                                    if let Some(initial) = err.take() {
+                                        return Ok(Err(initial));
+                                    }
+                                    Ok(fs.remove_file(&child.path))
+                                })?;
+                                if let Err(reason) = &removed {
+                                    self.skipped.push(Skipped {
+                                        path: child.path.clone(),
+                                        reason: reason.clone(),
+                                    });
+                                    emptied = false;
+                                }
+                                self.finished(1);
+                            }
+                        }
+                        Some(Err(_)) | None => {
+                            fallback_from = Some(base);
+                            break;
+                        }
+                    }
+                }
+                if let Some(start) = fallback_from {
+                    for child in &leaves[start..] {
+                        emptied &= self.delete_tree(child)?;
+                    }
+                }
+            } else {
+                for child in &node.children {
+                    emptied &= self.delete_tree(child)?;
+                }
+            }
+        } else {
+            for child in &node.children {
+                emptied &= self.delete_tree(child)?;
+            }
         }
         if !emptied {
             // It still holds something that was kept, so it stays too; that
@@ -1146,12 +1207,281 @@ impl Engine<'_> {
     }
 
     fn transfer(&mut self, plan: Vec<Node>, into: &Path, moving: bool) -> Result<(), Stop> {
+        if !moving && self.fs.supports_parallel_copy() {
+            let dir_meta = self.fs.open_dir_metadata(into);
+            let mut run: Vec<(Node, PathBuf)> = Vec::new();
+            for node in plan {
+                let Some(name) = node.path.file_name().map(OsStr::to_owned) else {
+                    continue;
+                };
+                let target = into.join(&name);
+                let target_missing = if node.info.kind == EntryKind::File && target != node.path {
+                    match dir_meta.as_deref() {
+                        Some(dm) => matches!(
+                            dm.metadata_of(name.as_bytes(), EntryKind::File),
+                            Err(error) if error.kind() == io::ErrorKind::NotFound
+                        ),
+                        None => matches!(
+                            self.fs.info(&target),
+                            Err(error) if error.kind() == io::ErrorKind::NotFound
+                        ),
+                    }
+                } else {
+                    false
+                };
+                if target_missing {
+                    run.push((node, target));
+                } else {
+                    self.copy_file_run(std::mem::take(&mut run), into)?;
+                    self.place(node, target, false)?;
+                }
+            }
+            return self.copy_file_run(run, into);
+        }
         for node in plan {
             let Some(name) = node.path.file_name().map(OsStr::to_owned) else {
                 continue;
             };
             self.place(node, into.join(name), moving)?;
         }
+        Ok(())
+    }
+
+    fn remove_temp_file(fs: &dyn Fs, path: &Path) {
+        if let Err(error) = fs.remove_file(path)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!(path = %path.display(), %error, "partial copy left behind");
+        }
+    }
+
+    /// Stages a contiguous run of non-conflicting top-level regular files in
+    /// parallel, syncs the destination filesystem once, then publishes each
+    /// staged file via `rename_new` (falling back to [`Self::place`] on conflicts
+    /// or errors).
+    fn copy_file_run(&mut self, run: Vec<(Node, PathBuf)>, into: &Path) -> Result<(), Stop> {
+        if run.is_empty() {
+            return Ok(());
+        }
+        if run.len() < 16 {
+            for (node, target) in run {
+                self.place(node, target, false)?;
+            }
+            return Ok(());
+        }
+        self.checkpoint(&run[0].0.path)?;
+        let before = (self.progress.items_done, self.progress.bytes_done);
+        let temps: Vec<PathBuf> = run.iter().map(|_| into.join(temp_name())).collect();
+        let copier = self.fs.open_staged_copier();
+        let copier_ref = copier.as_deref();
+        let workers = run.len().min(rayon::current_num_threads().max(1));
+        let next_idx = AtomicUsize::new(0);
+        let stop = AtomicBool::new(false);
+        let merged: Mutex<Vec<(usize, Result<FileInfo, io::Error>)>> =
+            Mutex::new(Vec::with_capacity(run.len()));
+        let (prog_tx, prog_rx) = flume::bounded::<(u64, u64, Option<PathBuf>)>(128);
+        let fs = self.fs;
+        let run_ref = &run;
+        let temps_ref = &temps;
+        let next_ref = &next_idx;
+        let stop_ref = &stop;
+        let merged_ref = &merged;
+
+        rayon::in_place_scope(|scope| {
+            for _ in 0..workers {
+                let tx = prog_tx.clone();
+                scope.spawn(move |_| {
+                    let mut local: Vec<(usize, Result<FileInfo, io::Error>)> = Vec::new();
+                    let mut pending_bytes = 0u64;
+                    let mut pending_items = 0u64;
+                    let mut last_path: Option<PathBuf> = None;
+                    loop {
+                        if stop_ref.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let idx = next_ref.fetch_add(1, Ordering::Relaxed);
+                        let Some((node, _)) = run_ref.get(idx) else {
+                            break;
+                        };
+                        let temp = &temps_ref[idx];
+                        let mut entry_bytes = 0u64;
+                        let copied = {
+                            let mut progress_cb = |bytes: u64| {
+                                entry_bytes += bytes;
+                                if entry_bytes >= crate::COPY_STEP as u64 {
+                                    let _ = tx.try_send((entry_bytes, 0, None));
+                                    entry_bytes = 0;
+                                }
+                                if stop_ref.load(Ordering::Relaxed) {
+                                    ControlFlow::Break(())
+                                } else {
+                                    ControlFlow::Continue(())
+                                }
+                            };
+                            if let Some(copier) = copier_ref {
+                                copier.copy_file_staged(
+                                    &node.path,
+                                    temp,
+                                    node.info.size,
+                                    &mut progress_cb,
+                                )
+                            } else {
+                                fs.copy_file(&node.path, temp, &mut progress_cb)
+                                    .and_then(|()| {
+                                        let info = fs.info(temp)?;
+                                        if info.size == node.info.size {
+                                            Ok(info)
+                                        } else {
+                                            Err(io::Error::other(format!(
+                                                "the copy has {} bytes but the original had {}; it changed while being copied",
+                                                info.size, node.info.size
+                                            )))
+                                        }
+                                    })
+                            }
+                        };
+                        match copied {
+                            Ok(info) if !stop_ref.load(Ordering::Relaxed) => {
+                                local.push((idx, Ok(info)));
+                                pending_bytes += entry_bytes;
+                                pending_items += 1;
+                                if pending_items >= 8 || pending_bytes >= crate::COPY_STEP as u64 {
+                                    last_path = Some(node.path.clone());
+                                    let _ = tx.try_send((
+                                        pending_bytes,
+                                        pending_items,
+                                        last_path.take(),
+                                    ));
+                                    pending_bytes = 0;
+                                    pending_items = 0;
+                                }
+                            }
+                            Err(error) if !stop_ref.load(Ordering::Relaxed) => {
+                                Self::remove_temp_file(fs, temp);
+                                local.push((idx, Err(error)));
+                            }
+                            _ => {
+                                Self::remove_temp_file(fs, temp);
+                                break;
+                            }
+                        }
+                    }
+                    if !local.is_empty() {
+                        merged_ref
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .extend(local);
+                    }
+                    if pending_bytes > 0 || pending_items > 0 {
+                        let _ = tx.send((pending_bytes, pending_items, last_path));
+                    }
+                });
+            }
+            drop(prog_tx);
+
+            loop {
+                match prog_rx.recv_timeout(Duration::from_millis(20)) {
+                    Ok((bytes, items, path)) => {
+                        self.progress.bytes_done = self.progress.bytes_done.saturating_add(bytes);
+                        self.progress.items_done = self.progress.items_done.saturating_add(items);
+                        if let Some(path) = path {
+                            self.progress.current = path;
+                        }
+                        self.controller.progress(&self.progress);
+                        if self.controller.cancelled() {
+                            stop_ref.store(true, Ordering::Relaxed);
+                        }
+                    }
+                    Err(flume::RecvTimeoutError::Timeout) => {
+                        if self.controller.cancelled() {
+                            stop_ref.store(true, Ordering::Relaxed);
+                        }
+                    }
+                    Err(flume::RecvTimeoutError::Disconnected) => break,
+                }
+            }
+        });
+
+        let mut results = merged.into_inner().unwrap_or_else(|e| e.into_inner());
+        results.sort_by_key(|(idx, _)| *idx);
+        let mut staged: Vec<(usize, FileInfo)> = Vec::new();
+        let mut failed: Vec<(usize, Option<io::Error>)> = Vec::new();
+        let mut staged_bytes = 0u64;
+        for (idx, outcome) in results {
+            match outcome {
+                Ok(info) => {
+                    staged_bytes = staged_bytes.saturating_add(run[idx].0.info.size);
+                    staged.push((idx, info));
+                }
+                Err(error) => failed.push((idx, Some(error))),
+            }
+        }
+        // Reconcile progress strictly from succeeded staged files so retries or
+        // skipped entries are never double-counted or short.
+        self.progress.items_done = before.0 + staged.len() as u64;
+        self.progress.bytes_done = before.1 + staged_bytes;
+
+        if stop.load(Ordering::Relaxed) || self.controller.cancelled() {
+            for (idx, _) in staged {
+                Self::remove_temp_file(self.fs, &temps[idx]);
+            }
+            return Err(Stop);
+        }
+
+        let mut slots: Vec<Option<(Node, PathBuf)>> = run.into_iter().map(Some).collect();
+        // Top-level `copy_file_run` never deletes sources and never replaces
+        // existing targets (`rename_new` only), matching staged archive
+        // extraction: every file's content, mode, mtime and size are verified
+        // before atomic publication without stalling on a mount-wide `syncfs`.
+
+        let mut staged_iter = staged.into_iter();
+        while let Some((idx, info)) = staged_iter.next() {
+            if self.controller.cancelled() {
+                Self::remove_temp_file(self.fs, &temps[idx]);
+                for (rest, _) in staged_iter {
+                    Self::remove_temp_file(self.fs, &temps[rest]);
+                }
+                return Err(Stop);
+            }
+            let Some((_, ref target)) = slots[idx] else {
+                Self::remove_temp_file(self.fs, &temps[idx]);
+                continue;
+            };
+            match self.fs.rename_new(&temps[idx], target) {
+                Ok(()) => {
+                    self.changes.push(Change::Copied {
+                        to: target.clone(),
+                        info,
+                    });
+                }
+                Err(error) => {
+                    Self::remove_temp_file(self.fs, &temps[idx]);
+                    self.progress.items_done = self.progress.items_done.saturating_sub(1);
+                    if let Some((ref node, _)) = slots[idx] {
+                        self.progress.bytes_done =
+                            self.progress.bytes_done.saturating_sub(node.info.size);
+                    }
+                    let err = (error.kind() != io::ErrorKind::AlreadyExists).then_some(error);
+                    failed.push((idx, err));
+                }
+            }
+        }
+
+        failed.sort_by_key(|(idx, _)| *idx);
+        for (idx, initial_error) in failed {
+            let Some((node, target)) = slots[idx].take() else {
+                continue;
+            };
+            if let Some(error) = initial_error {
+                self.checkpoint(&node.path)?;
+                if let Some(reason) = self.ask(&node.path, error)? {
+                    self.skip(&node, reason);
+                    continue;
+                }
+            }
+            self.place(node, target, false)?;
+        }
+        self.controller.progress(&self.progress);
         Ok(())
     }
 
@@ -1283,7 +1613,7 @@ impl Engine<'_> {
             let placed = if moving {
                 self.move_entry(&node, &target, replace)?
             } else {
-                self.copy_entry(&node, &target, replace)?
+                self.copy_entry(&node, &target, replace, replace)?
             };
             match placed {
                 Ok(Placed::Done | Placed::LeftOut) => return Ok(()),
@@ -1351,16 +1681,22 @@ impl Engine<'_> {
     }
 
     /// Copies `node` to `target` through a temporary name beside it.
+    ///
+    /// When `durable` is true (a cross-filesystem move that will delete the
+    /// source, or an overwrite replacing an existing target), parallel tree
+    /// copies issue a destination [`Fs::sync_filesystem`] barrier before
+    /// publishing `temp`.
     fn copy_entry(
         &mut self,
         node: &Node,
         target: &Path,
         replace: bool,
+        durable: bool,
     ) -> Result<io::Result<Placed>, Stop> {
         let temp = target.with_file_name(temp_name());
         let mut created = Vec::new();
         let before = (self.progress.items_done, self.progress.bytes_done);
-        if let Err(Stop) = self.copy_tree(node, &temp, &mut created) {
+        if let Err(Stop) = self.copy_tree(node, &temp, &mut created, durable) {
             self.discard(created);
             return Err(Stop);
         }
@@ -1471,12 +1807,13 @@ impl Engine<'_> {
         node: &Node,
         to: &Path,
         created: &mut Vec<(PathBuf, bool)>,
+        durable: bool,
     ) -> Result<(), Stop> {
         if node.info.kind == EntryKind::Directory
             && self.fs.supports_parallel_copy()
             && node.count().0 >= 16
         {
-            return self.copy_tree_parallel(node, to, created);
+            return self.copy_tree_parallel(node, to, created, durable);
         }
         self.copy_tree_sequential(node, to, created)
     }
@@ -1536,46 +1873,41 @@ impl Engine<'_> {
     }
 
     /// Copies a directory tree inside its temporary staging folder with
-    /// concurrent leaf-file copies and per-depth directory syncs so the
-    /// filesystem can group-commit `fsync` barriers while every single file
-    /// still completes open-handle `sync_all()` and size verification (D-011).
+    /// concurrent staged leaf copies and parallel deepest-first unsynced
+    /// directory attribute updates. When `durable` is true (cross-filesystem
+    /// move or overwrite), issues one [`Fs::sync_filesystem`] durability
+    /// barrier before publication (D-011).
     fn copy_tree_parallel<'a>(
         &mut self,
         root: &'a Node,
         to: &Path,
         created: &mut Vec<(PathBuf, bool)>,
+        durable: bool,
     ) -> Result<(), Stop> {
         let mut dirs_by_depth: Vec<Vec<(&'a Node, PathBuf)>> = Vec::new();
         let mut files: Vec<(&'a Node, PathBuf)> = Vec::new();
         self.prepare_parallel_copy_dirs(root, to, 0, created, &mut dirs_by_depth, &mut files)?;
 
+        let fs = self.fs;
         if !files.is_empty() {
-            enum CopyOutcome {
-                Pending,
-                Done,
-                Failed(io::Error),
-            }
-            // Copy-sync is I/O-bound waiting on kernel journal flushes; running
-            // up to 64 concurrent copies lets filesystems (XFS/ext4) group-commit
-            // far more `sync_all` barriers per disk flush while preserving full
-            // per-file durability and size verification.
-            let workers = files.len().min(64);
+            let copier = fs.open_staged_copier();
+            let copier_ref = copier.as_deref();
+            let workers = files.len().min(rayon::current_num_threads().max(1));
             let next_idx = AtomicUsize::new(0);
             let stop = AtomicBool::new(false);
-            let outcomes: Vec<Mutex<CopyOutcome>> = (0..files.len())
-                .map(|_| Mutex::new(CopyOutcome::Pending))
-                .collect();
+            let merged: Mutex<Vec<(usize, Result<(), io::Error>)>> =
+                Mutex::new(Vec::with_capacity(files.len()));
             let (prog_tx, prog_rx) = flume::bounded::<(u64, u64, Option<PathBuf>)>(128);
-            let fs = self.fs;
             let files_ref = &files;
             let next_ref = &next_idx;
             let stop_ref = &stop;
-            let outcomes_ref = &outcomes;
+            let merged_ref = &merged;
 
-            std::thread::scope(|scope| {
+            rayon::in_place_scope(|scope| {
                 for _ in 0..workers {
                     let tx = prog_tx.clone();
-                    scope.spawn(move || {
+                    scope.spawn(move |_| {
+                        let mut local: Vec<(usize, Result<(), io::Error>)> = Vec::new();
                         let mut pending_bytes = 0u64;
                         let mut pending_items = 0u64;
                         let mut last_path: Option<PathBuf> = None;
@@ -1588,8 +1920,8 @@ impl Engine<'_> {
                                 break;
                             };
                             let mut entry_bytes = 0u64;
-                            let copied = fs
-                                .copy_file(&node.path, dest, &mut |bytes| {
+                            let copied = {
+                                let mut progress_cb = |bytes: u64| {
                                     entry_bytes += bytes;
                                     if entry_bytes >= crate::COPY_STEP as u64 {
                                         let _ = tx.try_send((entry_bytes, 0, None));
@@ -1600,23 +1932,35 @@ impl Engine<'_> {
                                     } else {
                                         ControlFlow::Continue(())
                                     }
-                                })
-                                .and_then(|()| {
-                                    let size = fs.info(dest)?.size;
-                                    if size == node.info.size {
-                                        Ok(())
-                                    } else {
-                                        Err(io::Error::other(format!(
-                                            "the copy has {size} bytes but the original had {}; it changed while being copied",
-                                            node.info.size
-                                        )))
-                                    }
-                                });
+                                };
+                                if let Some(copier) = copier_ref {
+                                    copier
+                                        .copy_file_staged(
+                                            &node.path,
+                                            dest,
+                                            node.info.size,
+                                            &mut progress_cb,
+                                        )
+                                        .map(|_| ())
+                                } else {
+                                    fs.copy_file(&node.path, dest, &mut progress_cb).and_then(
+                                        |()| {
+                                            let size = fs.info(dest)?.size;
+                                            if size == node.info.size {
+                                                Ok(())
+                                            } else {
+                                                Err(io::Error::other(format!(
+                                                    "the copy has {size} bytes but the original had {}; it changed while being copied",
+                                                    node.info.size
+                                                )))
+                                            }
+                                        },
+                                    )
+                                }
+                            };
                             match copied {
                                 Ok(()) if !stop_ref.load(Ordering::Relaxed) => {
-                                    *outcomes_ref[idx]
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner()) = CopyOutcome::Done;
+                                    local.push((idx, Ok(())));
                                     pending_bytes += entry_bytes;
                                     pending_items += 1;
                                     if pending_items >= 8 || pending_bytes >= crate::COPY_STEP as u64
@@ -1632,33 +1976,20 @@ impl Engine<'_> {
                                     }
                                 }
                                 Err(error) if !stop_ref.load(Ordering::Relaxed) => {
-                                    if let Err(rm) = fs.remove_file(dest)
-                                        && rm.kind() != io::ErrorKind::NotFound
-                                    {
-                                        tracing::warn!(
-                                            path = %dest.display(),
-                                            error = %rm,
-                                            "partial copy left behind"
-                                        );
-                                    }
-                                    *outcomes_ref[idx]
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner()) =
-                                        CopyOutcome::Failed(error);
+                                    Self::remove_temp_file(fs, dest);
+                                    local.push((idx, Err(error)));
                                 }
                                 _ => {
-                                    if let Err(rm) = fs.remove_file(dest)
-                                        && rm.kind() != io::ErrorKind::NotFound
-                                    {
-                                        tracing::warn!(
-                                            path = %dest.display(),
-                                            error = %rm,
-                                            "partial copy left behind"
-                                        );
-                                    }
+                                    Self::remove_temp_file(fs, dest);
                                     break;
                                 }
                             }
+                        }
+                        if !local.is_empty() {
+                            merged_ref
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .extend(local);
                         }
                         if pending_bytes > 0 || pending_items > 0 {
                             let _ = tx.send((pending_bytes, pending_items, last_path));
@@ -1694,16 +2025,17 @@ impl Engine<'_> {
 
             // Record every completed file in `created` (after all directories) so
             // cancellation or rename conflict cleans up files before folders.
+            let mut results = merged.into_inner().unwrap_or_else(|e| e.into_inner());
+            results.sort_by_key(|(idx, _)| *idx);
             let mut failed_indices = Vec::new();
-            for (idx, mutex) in outcomes.into_iter().enumerate() {
-                match mutex.into_inner().unwrap_or_else(|e| e.into_inner()) {
-                    CopyOutcome::Done => {
+            for (idx, outcome) in results {
+                match outcome {
+                    Ok(()) => {
                         created.push((files[idx].1.clone(), false));
                     }
-                    CopyOutcome::Failed(error) => {
+                    Err(error) => {
                         failed_indices.push((idx, error));
                     }
-                    CopyOutcome::Pending => {}
                 }
             }
             if stop.load(Ordering::Relaxed) || self.controller.cancelled() {
@@ -1731,45 +2063,37 @@ impl Engine<'_> {
             }
         }
 
-        // Sync directory attributes strictly deepest-first; disjoint siblings at
-        // the same depth sync concurrently so the kernel can group-commit them.
+        // Apply directory attributes strictly deepest-first without per-directory
+        // fsyncs; one `sync_filesystem` barrier below makes the whole tree durable.
         for level in dirs_by_depth.into_iter().rev() {
             if self.controller.cancelled() {
                 return Err(Stop);
             }
-            let fs = self.fs;
             let failures: Vec<(usize, io::Error)> = if level.len() >= 2 {
-                let errors: Mutex<Vec<(usize, io::Error)>> = Mutex::new(Vec::new());
-                let errors_ref = &errors;
-                let level_ref = &level;
-                let workers = (crate::archive::archive_threads() as usize).min(level.len());
-                let next_idx = AtomicUsize::new(0);
-                let next_ref = &next_idx;
-                std::thread::scope(|scope| {
-                    for _ in 0..workers {
-                        scope.spawn(move || {
-                            loop {
-                                let idx = next_ref.fetch_add(1, Ordering::Relaxed);
-                                let Some((dir_node, dest)) = level_ref.get(idx) else {
-                                    break;
-                                };
-                                if let Err(error) = fs.set_attributes(dest, &dir_node.info) {
-                                    errors_ref
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner())
-                                        .push((idx, error));
-                                }
-                            }
-                        });
-                    }
-                });
-                let mut list = errors.into_inner().unwrap_or_else(|e| e.into_inner());
+                use rayon::prelude::*;
+                let mut list: Vec<(usize, io::Error)> = level
+                    .par_iter()
+                    .enumerate()
+                    .filter_map(|(idx, (dir_node, dest))| {
+                        fs.set_dir_attributes_unsynced(
+                            dest,
+                            dir_node.info.mode,
+                            Some(dir_node.info.modified_ns),
+                        )
+                        .err()
+                        .map(|error| (idx, error))
+                    })
+                    .collect();
                 list.sort_by_key(|(idx, _)| *idx);
                 list
             } else {
                 let mut list = Vec::new();
                 for (idx, (dir_node, dest)) in level.iter().enumerate() {
-                    if let Err(error) = fs.set_attributes(dest, &dir_node.info) {
+                    if let Err(error) = fs.set_dir_attributes_unsynced(
+                        dest,
+                        dir_node.info.mode,
+                        Some(dir_node.info.modified_ns),
+                    ) {
                         list.push((idx, error));
                     }
                 }
@@ -1786,7 +2110,11 @@ impl Engine<'_> {
                     if let Some(initial) = err.take() {
                         return Ok(Err(initial));
                     }
-                    Ok(fs.set_attributes(dest, &dir_node.info))
+                    Ok(fs.set_dir_attributes_unsynced(
+                        dest,
+                        dir_node.info.mode,
+                        Some(dir_node.info.modified_ns),
+                    ))
                 })? {
                     self.left_out.insert(dir_node.path.clone());
                     self.skipped.push(Skipped {
@@ -1797,6 +2125,22 @@ impl Engine<'_> {
                     });
                 }
                 self.finished(1);
+            }
+        }
+        if durable && !created.is_empty() {
+            // Sync the destination parent so even a read-only (`0o500`/`0o000`)
+            // staged root directory can be made durable without `EACCES`.
+            let sync_target = to.parent().unwrap_or(to);
+            if let Err(reason) =
+                self.attempt(sync_target, |_| Ok(fs.sync_filesystem(sync_target)))?
+            {
+                self.left_out.insert(root.path.clone());
+                self.skipped.push(Skipped {
+                    path: root.path.clone(),
+                    reason: format!(
+                        "folder copy could not be synced; its original tree was kept: {reason}"
+                    ),
+                });
             }
         }
         Ok(())
@@ -1915,7 +2259,7 @@ impl Engine<'_> {
         let (items, bytes) = scanned.count();
         self.progress.items_total += items - 1;
         self.progress.bytes_total += bytes;
-        match self.copy_entry(&scanned, target, replace)? {
+        match self.copy_entry(&scanned, target, replace, true)? {
             Ok(Placed::Done) => {}
             other => {
                 self.progress.items_total -= items - 1;
@@ -1999,6 +2343,93 @@ impl Engine<'_> {
                 false
             }
         }
+    }
+}
+
+/// Sequentially scans a tree starting from an already-read `info`.
+fn scan_node_sequential(fs: &dyn Fs, path: PathBuf, info: FileInfo) -> Node {
+    let mut node = Node {
+        path,
+        info,
+        children: Vec::new(),
+        unreadable: None,
+    };
+    if info.kind != EntryKind::Directory {
+        return node;
+    }
+    let listed = fs.read_dir(&node.path).and_then(|entries| {
+        entries
+            .map(|entry| {
+                let child_path = node.path.join(OsStr::from_bytes(&entry?.name));
+                let child_info = fs.info(&child_path)?;
+                Ok(scan_node_sequential(fs, child_path, child_info))
+            })
+            .collect::<io::Result<Vec<_>>>()
+    });
+    match listed {
+        Ok(children) => node.children = children,
+        Err(error) => node.unreadable = Some(error.kind()),
+    }
+    node
+}
+
+/// Scans a tree using `Fs::read_dir_info` and parallel subdirectory recursion
+/// when a directory has at least two direct child directories.
+fn scan_node_parallel(fs: &dyn Fs, path: PathBuf, info: FileInfo) -> Node {
+    if info.kind != EntryKind::Directory {
+        return Node {
+            path,
+            info,
+            children: Vec::new(),
+            unreadable: None,
+        };
+    }
+    let entries = match fs.read_dir_info(&path) {
+        Some(Ok(entries)) => entries,
+        Some(Err(error)) => {
+            return Node {
+                path,
+                info,
+                children: Vec::new(),
+                unreadable: Some(error.kind()),
+            };
+        }
+        None => return scan_node_sequential(fs, path, info),
+    };
+    let mut children: Vec<Node> = entries
+        .into_iter()
+        .map(|(name, child_info)| Node {
+            path: path.join(OsStr::from_bytes(&name)),
+            info: child_info,
+            children: Vec::new(),
+            unreadable: None,
+        })
+        .collect();
+    let dir_count = children
+        .iter()
+        .filter(|child| child.info.kind == EntryKind::Directory)
+        .count();
+    if dir_count >= 2 {
+        use rayon::prelude::*;
+        children.par_iter_mut().for_each(|child| {
+            if child.info.kind == EntryKind::Directory {
+                let scanned = scan_node_parallel(fs, child.path.clone(), child.info);
+                *child = scanned;
+            }
+        });
+    } else {
+        for child in &mut children {
+            if child.info.kind == EntryKind::Directory {
+                let scanned = scan_node_parallel(fs, child.path.clone(), child.info);
+                *child = scanned;
+            }
+        }
+    }
+    Node {
+        path,
+        info,
+        children,
+        unreadable: None,
     }
 }
 
