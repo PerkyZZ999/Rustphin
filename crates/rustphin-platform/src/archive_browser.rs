@@ -2,7 +2,7 @@
 //! file or temporary extraction and retains paths as bytes.
 
 use std::{
-    collections::BTreeMap,
+    collections::HashMap,
     fs::File,
     io::{self, Cursor, Read, Seek, SeekFrom},
     os::unix::ffi::OsStrExt,
@@ -61,7 +61,7 @@ pub enum MemberKind {
 /// Immediate children of each folder, sorted with folders first.
 #[derive(Debug, Default)]
 pub struct Catalogue {
-    folders: BTreeMap<PathBuf, Vec<Member>>,
+    folders: HashMap<PathBuf, Vec<Member>>,
     rows: usize,
     path_bytes: usize,
     omitted: usize,
@@ -134,15 +134,25 @@ impl Catalogue {
         let id = self.rows;
         self.rows += 1;
         if let Some(parent) = path.parent() {
-            self.folders
-                .entry(parent.to_owned())
-                .or_default()
-                .push(Member {
+            if let Some(rows) = self.folders.get_mut(parent) {
+                rows.push(Member {
                     id,
                     path,
                     kind,
                     size,
                 });
+            } else {
+                let key = parent.to_owned();
+                self.folders.insert(
+                    key,
+                    vec![Member {
+                        id,
+                        path,
+                        kind,
+                        size,
+                    }],
+                );
+            }
         }
         Ok(())
     }
@@ -278,6 +288,7 @@ fn scan(
         cancelled,
         deadline: Instant::now() + SCAN_TIME,
         remaining: MAX_INPUT,
+        ops: 0,
     };
     let before = input.file.metadata().map_err(io_error)?;
     let source = FileInfo::from(&before);
@@ -304,7 +315,7 @@ fn scan(
         None => browse(name, &mut input, cancelled, deadline, visit)?,
         Some(bytes) => browse(name, &mut Cursor::new(bytes), cancelled, deadline, visit)?,
     }
-    input.check().map_err(io_error)?;
+    input.check_final().map_err(io_error)?;
     if FileInfo::from(&input.file.metadata().map_err(io_error)?) != source {
         return Err(LoadError::Changed);
     }
@@ -323,12 +334,13 @@ fn browse(
     let header_len = input.read(&mut head).map_err(io_error)?;
     input.rewind().map_err(io_error)?;
     let mut seen = 0;
+    let mut ops = 0u64;
     libarchive::browse(
         name,
         &head[..header_len],
         Box::new(input),
         |header, size_known, reader| {
-            check_deadline(cancelled, deadline)?;
+            check_deadline(cancelled, deadline, &mut ops)?;
             seen += 1;
             if seen > MAX_ROWS {
                 return Err(io::Error::other(LoadError::Limit));
@@ -367,11 +379,13 @@ fn io_error(error: io::Error) -> LoadError {
         .unwrap_or(LoadError::Unreadable)
 }
 
-fn check_deadline(cancelled: &AtomicBool, deadline: Instant) -> io::Result<()> {
+fn check_deadline(cancelled: &AtomicBool, deadline: Instant, ops: &mut u64) -> io::Result<()> {
     if cancelled.load(Ordering::Relaxed) {
         return Err(io::Error::other(LoadError::Cancelled));
     }
-    if Instant::now() >= deadline {
+    let op = *ops;
+    *ops = op.wrapping_add(1);
+    if op & 63 == 0 && Instant::now() >= deadline {
         return Err(io::Error::other(LoadError::TimedOut));
     }
     Ok(())
@@ -382,11 +396,25 @@ struct BoundedInput<'a> {
     cancelled: &'a AtomicBool,
     deadline: Instant,
     remaining: u64,
+    ops: u64,
 }
 
 impl BoundedInput<'_> {
-    fn check(&self) -> io::Result<()> {
-        check_deadline(self.cancelled, self.deadline)?;
+    fn check(&mut self) -> io::Result<()> {
+        check_deadline(self.cancelled, self.deadline, &mut self.ops)?;
+        if self.remaining == 0 {
+            return Err(io::Error::other(LoadError::Limit));
+        }
+        Ok(())
+    }
+
+    fn check_final(&self) -> io::Result<()> {
+        if self.cancelled.load(Ordering::Relaxed) {
+            return Err(io::Error::other(LoadError::Cancelled));
+        }
+        if Instant::now() >= self.deadline {
+            return Err(io::Error::other(LoadError::TimedOut));
+        }
         if self.remaining == 0 {
             return Err(io::Error::other(LoadError::Limit));
         }
@@ -631,5 +659,53 @@ mod tests {
             load_inner(&vec![PathBuf::from("a.tar"); MAX_NESTING + 1]),
             Err(LoadError::TooDeep)
         ));
+    }
+
+    #[test]
+    fn archive_browser_sorts_multi_folder_catalogue_and_enforces_deadline_and_cancel() {
+        let directory = tempfile::tempdir().unwrap();
+        let archive = directory.path().join("many.tar");
+        let mut owned_names = Vec::new();
+        for dir in (0..10).rev() {
+            for file in (0..30).rev() {
+                owned_names.push(format!("dir_{dir:02}/file_{file:02}.txt").into_bytes());
+            }
+        }
+        let entries: Vec<(&[u8], &[u8])> = owned_names
+            .iter()
+            .map(|name| (name.as_slice(), b"x".as_slice()))
+            .collect();
+        member_archive(&archive, &entries);
+
+        let catalogue = load(&archive, &[], None, &AtomicBool::new(false)).unwrap();
+        assert_eq!(catalogue.row_count(), 310);
+        let root = catalogue.children(Path::new(""));
+        let root_names: Vec<_> = root.iter().map(|m| m.path.to_str().unwrap()).collect();
+        let expected_root: Vec<String> = (0..10).map(|d| format!("dir_{d:02}")).collect();
+        assert_eq!(root_names, expected_root);
+        let first_dir = catalogue.children(Path::new("dir_00"));
+        assert_eq!(first_dir.len(), 30);
+        let first_names: Vec<_> = first_dir
+            .iter()
+            .map(|m| m.path.file_name().unwrap().to_str().unwrap())
+            .collect();
+        let expected_files: Vec<String> = (0..30).map(|f| format!("file_{f:02}.txt")).collect();
+        assert_eq!(first_names, expected_files);
+
+        // Throttled deadline still fires on op 0 and cancelled fires immediately.
+        let past = Instant::now() - Duration::from_secs(1);
+        let mut ops = 0u64;
+        let err = check_deadline(&AtomicBool::new(false), past, &mut ops).unwrap_err();
+        assert!(matches!(io_error(err), LoadError::TimedOut));
+        let err = check_deadline(&AtomicBool::new(true), Instant::now() + SCAN_TIME, &mut ops)
+            .unwrap_err();
+        assert!(matches!(io_error(err), LoadError::Cancelled));
+        // Between throttle intervals, deadline is skipped until op 64.
+        let mut ops = 1u64;
+        assert!(check_deadline(&AtomicBool::new(false), past, &mut ops).is_ok());
+        assert_eq!(ops, 2);
+        ops = 64;
+        let err = check_deadline(&AtomicBool::new(false), past, &mut ops).unwrap_err();
+        assert!(matches!(io_error(err), LoadError::TimedOut));
     }
 }

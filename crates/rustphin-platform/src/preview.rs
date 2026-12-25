@@ -68,17 +68,59 @@ pub struct Folder {
 /// a picture that could not be read.
 pub fn picture(file: &Path, max_bytes: u64, room: (u32, u32)) -> Result<Picture, ThumbError> {
     std::panic::catch_unwind(|| {
-        let mut image = thumbnails::decode(file, max_bytes, true)?;
+        let image = thumbnails::decode(file, max_bytes, true)?;
         let original = (image.width(), image.height());
         let room = (room.0.max(1), room.1.max(1));
-        if original.0 > room.0 || original.1 > room.1 {
-            image = image.thumbnail(room.0, room.1);
-        }
-        let pixels = image.to_rgba8();
+        let (target_w, target_h) =
+            thumbnails::fit_within_rect(original.0, original.1, room.0, room.1);
+        let scaled = target_w < original.0 || target_h < original.1;
+        let (width, height, pixels) = match image {
+            image::DynamicImage::ImageRgb8(rgb) => {
+                let (w, h, rgb_bytes) = if scaled {
+                    thumbnails::box_downscale::<3>(
+                        rgb.as_raw(),
+                        original.0,
+                        original.1,
+                        target_w,
+                        target_h,
+                    )
+                } else {
+                    (original.0, original.1, rgb.into_raw())
+                };
+                (w, h, thumbnails::expand_rgb_to_rgba(&rgb_bytes))
+            }
+            image::DynamicImage::ImageRgba8(rgba) => {
+                if scaled {
+                    thumbnails::box_downscale::<4>(
+                        rgba.as_raw(),
+                        original.0,
+                        original.1,
+                        target_w,
+                        target_h,
+                    )
+                } else {
+                    (original.0, original.1, rgba.into_raw())
+                }
+            }
+            other => {
+                let rgba = other.to_rgba8();
+                if scaled {
+                    thumbnails::box_downscale::<4>(
+                        rgba.as_raw(),
+                        original.0,
+                        original.1,
+                        target_w,
+                        target_h,
+                    )
+                } else {
+                    (original.0, original.1, rgba.into_raw())
+                }
+            }
+        };
         Ok(Picture {
-            width: pixels.width(),
-            height: pixels.height(),
-            pixels: pixels.into_raw(),
+            width,
+            height,
+            pixels,
             original,
         })
     })
@@ -578,6 +620,43 @@ mod tests {
         fs::write(&file, bytes).unwrap();
         let picture = picture(&file, 1 << 20, (100, 100)).unwrap();
         assert_eq!(picture.original, (20, 40));
+    }
+
+    #[test]
+    fn picture_downscales_rgb8_and_rgba8_preserving_colors_and_aspect_ratio() {
+        let dir = tempfile::tempdir().unwrap();
+        let rgb_path = dir.path().join("rgb.png");
+        let rgb = image::RgbImage::from_fn(200, 100, |x, _| {
+            if x < 100 {
+                image::Rgb([220, 40, 10])
+            } else {
+                image::Rgb([15, 60, 230])
+            }
+        });
+        rgb.save(&rgb_path).unwrap();
+        let pic = picture(&rgb_path, 1 << 20, (50, 50)).unwrap();
+        assert_eq!(pic.original, (200, 100));
+        assert_eq!((pic.width, pic.height), (50, 25));
+        assert_eq!(&pic.pixels[..4], &[220, 40, 10, 255]);
+        assert_eq!(&pic.pixels[49 * 4..50 * 4], &[15, 60, 230, 255]);
+
+        let rgba_path = dir.path().join("rgba.png");
+        let rgba = image::RgbaImage::from_fn(100, 200, |_, y| {
+            if y < 100 {
+                image::Rgba([20, 200, 80, 180])
+            } else {
+                image::Rgba([190, 30, 150, 90])
+            }
+        });
+        rgba.save(&rgba_path).unwrap();
+        let pic = picture(&rgba_path, 1 << 20, (80, 50)).unwrap();
+        assert_eq!(pic.original, (100, 200));
+        assert_eq!((pic.width, pic.height), (25, 50));
+        assert_eq!(&pic.pixels[..4], &[20, 200, 80, 180]);
+        assert_eq!(
+            &pic.pixels[(49 * 25) * 4..(49 * 25 + 1) * 4],
+            &[190, 30, 150, 90]
+        );
     }
 
     #[test]

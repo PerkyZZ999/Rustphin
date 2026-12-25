@@ -34,7 +34,7 @@ pub const TOO_SLOW: &str = "Taking too long to preview.";
 pub const TEXT_CUT: &str = "Showing up to 512 KiB or 8,192 lines.";
 
 /// What an entry previews as.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     /// Decoded: the types the thumbnailer reads.
     Picture,

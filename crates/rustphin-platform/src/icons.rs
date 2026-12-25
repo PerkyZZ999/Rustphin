@@ -501,17 +501,18 @@ impl IconTheme {
         };
         // Fast path: when the winning candidate is valid (regular file or
         // verified symlink), avoid allocating/sorting a Vec completely.
-        let mut best: Option<(usize, u32)> = None;
+        let mut best: Option<(usize, u32, _)> = None;
         for (i, cell) in hits.iter().enumerate() {
             let packed = cell.load(Ordering::Relaxed);
             if hit_link_state(packed) == LINK_BROKEN {
                 continue;
             }
-            if best.is_none_or(|(_, cur)| rank(packed) < rank(cur)) {
-                best = Some((i, packed));
+            let r = rank(packed);
+            if best.is_none_or(|(_, _, cur_rank)| r < cur_rank) {
+                best = Some((i, packed, r));
             }
         }
-        let (best_idx, best_packed) = best?;
+        let (best_idx, best_packed, _) = best?;
         let best_path = self.hit_path(best_packed, name);
         if Self::hit_is_valid(&hits[best_idx], best_packed, &best_path) {
             return Some(best_path);

@@ -176,17 +176,10 @@ impl ThumbnailCache {
         self.root.join(FAIL_DIR).join(Self::name(file))
     }
 
-    /// Whether the PNG at `thumb` records `mtime` as its original's
-    /// modification time.
-    fn is_current(thumb: &Path, stamp: Stamp) -> bool {
-        let Ok(file) = fs::File::open(thumb) else {
-            return false;
-        };
-        let Ok(reader) = png::Decoder::new(io::BufReader::new(file)).read_info() else {
-            return false;
-        };
+    /// Whether a cached PNG's text chunks match `stamp`.
+    fn chunks_are_current(info: &png::Info<'_>, stamp: Stamp) -> bool {
         let expected = stamp.mtime.to_string();
-        let chunks = &reader.info().uncompressed_latin1_text;
+        let chunks = &info.uncompressed_latin1_text;
         if !chunks
             .iter()
             .any(|chunk| chunk.keyword == "Thumb::MTime" && chunk.text == expected)
@@ -199,6 +192,153 @@ impl ThumbnailCache {
                 "Thumb::Size" => chunk.text.parse::<u64>() == Ok(revision.bytes),
                 _ => true,
             })
+        })
+    }
+
+    /// Whether the PNG at `thumb` records `mtime` as its original's
+    /// modification time.
+    fn is_current(thumb: &Path, stamp: Stamp) -> bool {
+        let Ok(file) = fs::File::open(thumb) else {
+            return false;
+        };
+        let Ok(reader) = png::Decoder::new(io::BufReader::new(file)).read_info() else {
+            return false;
+        };
+        Self::chunks_are_current(reader.info(), stamp)
+    }
+
+    /// Validates and decodes a cached thumbnail PNG in a single open + header
+    /// parse pass, avoiding the duplicate open and parse on cache hits.
+    fn read_current_picture(thumb: &Path, stamp: Stamp, edge: u32) -> CurrentThumb {
+        let Ok(file) = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(thumb)
+        else {
+            return CurrentThumb::StaleOrMissing;
+        };
+        if !file.metadata().is_ok_and(|meta| meta.is_file()) {
+            return CurrentThumb::StaleOrMissing;
+        }
+        let mut decoder = png::Decoder::new(io::BufReader::with_capacity(32 * 1024, file));
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let Ok(mut reader) = decoder.read_info() else {
+            return CurrentThumb::StaleOrMissing;
+        };
+        if !Self::chunks_are_current(reader.info(), stamp) {
+            return CurrentThumb::StaleOrMissing;
+        }
+        let (width, height) = (reader.info().width, reader.info().height);
+        if width == 0 || height == 0 || width > MAX_IMAGE_EDGE || height > MAX_IMAGE_EDGE {
+            return CurrentThumb::Corrupt;
+        }
+        let parse_dim = |key: &str| {
+            reader
+                .info()
+                .uncompressed_latin1_text
+                .iter()
+                .find(|chunk| chunk.keyword == key)
+                .and_then(|chunk| chunk.text.parse::<u32>().ok())
+                .filter(|&value| value > 0)
+        };
+        let original = parse_dim("Thumb::Image::Width")
+            .zip(parse_dim("Thumb::Image::Height"))
+            .unwrap_or((width, height));
+        let (color, depth) = reader.output_color_type();
+        if depth != png::BitDepth::Eight {
+            return CurrentThumb::Corrupt;
+        }
+        let Some(buf_size) = reader.output_buffer_size() else {
+            return CurrentThumb::Corrupt;
+        };
+        if buf_size as u64 > MAX_DECODE_BYTES {
+            return CurrentThumb::Corrupt;
+        }
+        let mut buf = vec![0u8; buf_size];
+        let frame =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| reader.next_frame(&mut buf)));
+        let Ok(Ok(frame_info)) = frame else {
+            return CurrentThumb::Corrupt;
+        };
+        if frame_info.width != width || frame_info.height != height {
+            return CurrentThumb::Corrupt;
+        }
+        let Some(raw) = buf.get(..frame_info.buffer_size()) else {
+            return CurrentThumb::Corrupt;
+        };
+        let edge = edge.max(1);
+        let (fit_w, fit_h) = fit_within(width, height, edge);
+        let scaled = fit_w < width || fit_h < height;
+        let pixel_count = width as usize * height as usize;
+        let (out_w, out_h, pixels) = match color {
+            png::ColorType::Rgb => {
+                let Some(expected) = pixel_count.checked_mul(3) else {
+                    return CurrentThumb::Corrupt;
+                };
+                let Some(src) = raw.get(..expected) else {
+                    return CurrentThumb::Corrupt;
+                };
+                let (w, h, rgb) = if scaled {
+                    box_downscale::<3>(src, width, height, fit_w, fit_h)
+                } else {
+                    (width, height, src.to_vec())
+                };
+                (w, h, expand_rgb_to_rgba(&rgb))
+            }
+            png::ColorType::Rgba => {
+                let Some(expected) = pixel_count.checked_mul(4) else {
+                    return CurrentThumb::Corrupt;
+                };
+                if raw.len() < expected {
+                    return CurrentThumb::Corrupt;
+                }
+                if scaled {
+                    box_downscale::<4>(&raw[..expected], width, height, fit_w, fit_h)
+                } else {
+                    buf.truncate(expected);
+                    (width, height, buf)
+                }
+            }
+            png::ColorType::Grayscale => {
+                let Some(src) = raw.get(..pixel_count) else {
+                    return CurrentThumb::Corrupt;
+                };
+                let (w, h, gray) = if scaled {
+                    box_downscale::<1>(src, width, height, fit_w, fit_h)
+                } else {
+                    (width, height, src.to_vec())
+                };
+                let mut rgba = Vec::with_capacity(gray.len() * 4);
+                for &g in &gray {
+                    rgba.extend_from_slice(&[g, g, g, 255]);
+                }
+                (w, h, rgba)
+            }
+            png::ColorType::GrayscaleAlpha => {
+                let Some(expected) = pixel_count.checked_mul(2) else {
+                    return CurrentThumb::Corrupt;
+                };
+                let Some(src) = raw.get(..expected) else {
+                    return CurrentThumb::Corrupt;
+                };
+                let (w, h, ga) = if scaled {
+                    box_downscale::<2>(src, width, height, fit_w, fit_h)
+                } else {
+                    (width, height, src.to_vec())
+                };
+                let mut rgba = Vec::with_capacity(w as usize * h as usize * 4);
+                for px in ga.as_chunks::<2>().0 {
+                    rgba.extend_from_slice(&[px[0], px[0], px[0], px[1]]);
+                }
+                (w, h, rgba)
+            }
+            png::ColorType::Indexed => return CurrentThumb::Corrupt,
+        };
+        CurrentThumb::Fresh(crate::preview::Picture {
+            width: out_w,
+            height: out_h,
+            pixels,
+            original,
         })
     }
 
@@ -504,8 +644,10 @@ impl ThumbnailCache {
         let stamp = revision.into();
         let (uri, name) = Self::key_for(file);
         let thumb = self.root.join(size.dir()).join(&name);
-        if Self::is_current(&thumb, stamp) {
-            return crate::preview::picture(&thumb, u64::MAX, (edge, edge)).ok();
+        match Self::read_current_picture(&thumb, stamp, edge) {
+            CurrentThumb::Fresh(picture) => return Some(picture),
+            CurrentThumb::Corrupt => return None,
+            CurrentThumb::StaleOrMissing => {}
         }
         let fail = self.root.join(FAIL_DIR).join(&name);
         if Self::is_current(&fail, stamp) {
@@ -516,6 +658,21 @@ impl ThumbnailCache {
             .ok()?;
         Some(rendered.into_picture(edge))
     }
+}
+
+enum CurrentThumb {
+    Fresh(crate::preview::Picture),
+    Corrupt,
+    StaleOrMissing,
+}
+
+/// Expands packed RGB8 bytes into straight RGBA8 with opaque alpha.
+pub(crate) fn expand_rgb_to_rgba(rgb: &[u8]) -> Vec<u8> {
+    let mut rgba = Vec::with_capacity((rgb.len() / 3) * 4);
+    for px in rgb.as_chunks::<3>().0 {
+        rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
+    }
+    rgba
 }
 
 struct RenderedThumb {
@@ -538,11 +695,7 @@ impl RenderedThumb {
                 } else {
                     (self.width, self.height, self.pixels)
                 };
-                let mut rgba = Vec::with_capacity(w as usize * h as usize * 4);
-                for px in rgb.as_chunks::<3>().0 {
-                    rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
-                }
-                (w, h, rgba)
+                (w, h, expand_rgb_to_rgba(&rgb))
             }
             _ => {
                 if scaled {
@@ -561,24 +714,29 @@ impl RenderedThumb {
     }
 }
 
-/// Scales `(w, h)` down preserving aspect ratio to fit within `edge × edge`,
-/// matching `image::DynamicImage::thumbnail`. Never scales up.
-fn fit_within(w: u32, h: u32, edge: u32) -> (u32, u32) {
-    if w <= edge && h <= edge {
+/// Scales `(w, h)` down preserving aspect ratio to fit within
+/// `max_w × max_h`, matching `image::DynamicImage::thumbnail`. Never scales up.
+pub(crate) fn fit_within_rect(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
+    if w <= max_w && h <= max_h {
         return (w, h);
     }
     let w_f = f64::from(w);
     let h_f = f64::from(h);
-    let edge_f = f64::from(edge);
-    let ratio = (edge_f / w_f).min(edge_f / h_f);
+    let ratio = (f64::from(max_w) / w_f).min(f64::from(max_h) / h_f);
     let nw = (w_f * ratio).round().max(1.0) as u32;
     let nh = (h_f * ratio).round().max(1.0) as u32;
-    (nw.min(edge), nh.min(edge))
+    (nw.min(max_w), nh.min(max_h))
 }
 
-/// Fast integer area-averaging (box) downscaler operating directly on raw
-/// packed `C`-channel 8-bit pixel buffers (`C = 3` RGB8 or `C = 4` RGBA8).
-fn box_downscale<const C: usize>(
+/// Scales `(w, h)` down preserving aspect ratio to fit within `edge × edge`,
+/// matching `image::DynamicImage::thumbnail`. Never scales up.
+fn fit_within(w: u32, h: u32, edge: u32) -> (u32, u32) {
+    fit_within_rect(w, h, edge, edge)
+}
+
+/// Fast row-major integer area-averaging (box) downscaler operating directly
+/// on raw packed `C`-channel 8-bit pixel buffers.
+pub(crate) fn box_downscale<const C: usize>(
     src: &[u8],
     src_w: u32,
     src_h: u32,
@@ -598,26 +756,34 @@ fn box_downscale<const C: usize>(
         })
         .collect();
     let row_stride = sw * C;
+    let mut acc = vec![[0u32; C]; dw];
     for dy in 0..dh {
         let y0 = dy * sh / dh;
         let y1 = ((dy + 1) * sh / dh).max(y0 + 1).min(sh);
         let y_count = y1 - y0;
-        let dst_row = &mut dst[dy * dw * C..(dy + 1) * dw * C];
-        for (dx, &(x0, x1)) in x_bounds.iter().enumerate() {
-            let count = ((x1 - x0) * y_count) as u32;
-            let half = count / 2;
-            let mut sums = [0u32; C];
-            for y in y0..y1 {
-                let row = &src[y * row_stride + x0 * C..y * row_stride + x1 * C];
-                for px in row.as_chunks::<C>().0 {
+        acc.fill([0u32; C]);
+        for y in y0..y1 {
+            let src_row = &src[y * row_stride..(y + 1) * row_stride];
+            for (dx, &(x0, x1)) in x_bounds.iter().enumerate() {
+                let sum = &mut acc[dx];
+                for px in src_row[x0 * C..x1 * C].as_chunks::<C>().0 {
                     for c in 0..C {
-                        sums[c] += u32::from(px[c]);
+                        sum[c] += u32::from(px[c]);
                     }
                 }
             }
-            let out_px = &mut dst_row[dx * C..(dx + 1) * C];
+        }
+        let dst_row = &mut dst[dy * dw * C..(dy + 1) * dw * C];
+        for ((dx, &(x0, x1)), out_px) in x_bounds
+            .iter()
+            .enumerate()
+            .zip(dst_row.as_chunks_mut::<C>().0)
+        {
+            let count = ((x1 - x0) * y_count) as u32;
+            let half = count / 2;
+            let sum = acc[dx];
             for c in 0..C {
-                out_px[c] = ((sums[c] + half) / count) as u8;
+                out_px[c] = ((sum[c] + half) / count) as u8;
             }
         }
     }
@@ -1017,5 +1183,169 @@ mod tests {
             image::open(thumbnail).unwrap().to_rgba8().get_pixel(0, 0).0,
             [224, 0, 0, 255]
         );
+    }
+
+    #[test]
+    fn get_picture_revision_cache_hit_preserves_file_and_reports_original_dimensions() {
+        let f = fixture();
+        let file = f.dir.join("wide.png");
+        picture(&file, 400, 200);
+        let rev = Revision::read(&file).unwrap();
+        let first = f
+            .cache
+            .get_picture_revision(&file, ThumbSize::Large, 128, u64::MAX, rev)
+            .unwrap();
+        let thumb = f.cache.path_for(&file, ThumbSize::Large);
+        let inode = fs::metadata(&thumb).unwrap().ino();
+
+        let second = f
+            .cache
+            .get_picture_revision(&file, ThumbSize::Large, 128, u64::MAX, rev)
+            .unwrap();
+        assert_eq!(fs::metadata(&thumb).unwrap().ino(), inode);
+        assert_eq!(second, first);
+        assert_eq!((second.width, second.height), (128, 64));
+        assert_eq!(second.original, (400, 200));
+        assert_eq!(&second.pixels[..4], &[255, 0, 0, 255]);
+        assert_eq!(&second.pixels[(127) * 4..128 * 4], &[0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn get_picture_revision_returns_none_for_corrupt_current_png() {
+        let f = fixture();
+        let file = f.dir.join("src.png");
+        picture(&file, 64, 64);
+        let rev = Revision::read(&file).unwrap();
+        let thumb = f.cache.path_for(&file, ThumbSize::Normal);
+        fs::create_dir_all(thumb.parent().unwrap()).unwrap();
+        let mut raw = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut raw, 32, 32);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder
+                .add_text_chunk("Thumb::MTime".into(), rev.modified.0.to_string())
+                .unwrap();
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&vec![128u8; 32 * 32 * 4]).unwrap();
+        }
+        // Truncate inside IDAT so header text chunks remain valid while pixel decode fails.
+        raw.truncate(raw.len() - 16);
+        fs::write(&thumb, raw).unwrap();
+
+        assert_eq!(
+            f.cache
+                .get_picture_revision(&file, ThumbSize::Normal, 32, u64::MAX, rev),
+            None
+        );
+    }
+
+    #[test]
+    fn get_picture_revision_decodes_palette_and_grayscale_foreign_thumbnails() {
+        let f = fixture();
+        let palette_src = f.dir.join("pal.png");
+        picture(&palette_src, 32, 32);
+        let pal_rev = Revision::read(&palette_src).unwrap();
+        let pal_thumb = f.cache.path_for(&palette_src, ThumbSize::Normal);
+        fs::create_dir_all(pal_thumb.parent().unwrap()).unwrap();
+        {
+            let mut encoder = png::Encoder::new(fs::File::create(&pal_thumb).unwrap(), 4, 4);
+            encoder.set_color(png::ColorType::Indexed);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_palette(vec![10, 200, 30]);
+            encoder
+                .add_text_chunk("Thumb::MTime".into(), pal_rev.modified.0.to_string())
+                .unwrap();
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[0u8; 16])
+                .unwrap();
+        }
+        let pal_pic = f
+            .cache
+            .get_picture_revision(&palette_src, ThumbSize::Normal, 64, u64::MAX, pal_rev)
+            .unwrap();
+        assert_eq!((pal_pic.width, pal_pic.height), (4, 4));
+        assert_eq!(&pal_pic.pixels[..4], &[10, 200, 30, 255]);
+
+        let gray_src = f.dir.join("gray.png");
+        picture(&gray_src, 32, 32);
+        let gray_rev = Revision::read(&gray_src).unwrap();
+        let gray_thumb = f.cache.path_for(&gray_src, ThumbSize::Normal);
+        {
+            let mut encoder = png::Encoder::new(fs::File::create(&gray_thumb).unwrap(), 4, 4);
+            encoder.set_color(png::ColorType::Grayscale);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder
+                .add_text_chunk("Thumb::MTime".into(), gray_rev.modified.0.to_string())
+                .unwrap();
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[77u8; 16])
+                .unwrap();
+        }
+        let gray_pic = f
+            .cache
+            .get_picture_revision(&gray_src, ThumbSize::Normal, 64, u64::MAX, gray_rev)
+            .unwrap();
+        assert_eq!((gray_pic.width, gray_pic.height), (4, 4));
+        assert_eq!(&gray_pic.pixels[..4], &[77, 77, 77, 255]);
+    }
+
+    #[test]
+    fn box_downscale_matches_column_inner_reference_on_odd_dimensions() {
+        fn reference<const C: usize>(
+            src: &[u8],
+            src_w: u32,
+            src_h: u32,
+            dst_w: u32,
+            dst_h: u32,
+        ) -> Vec<u8> {
+            let (sw, sh, dw, dh) = (
+                src_w as usize,
+                src_h as usize,
+                dst_w as usize,
+                dst_h as usize,
+            );
+            let mut dst = vec![0u8; dw * dh * C];
+            for dy in 0..dh {
+                let y0 = dy * sh / dh;
+                let y1 = ((dy + 1) * sh / dh).max(y0 + 1).min(sh);
+                for dx in 0..dw {
+                    let x0 = dx * sw / dw;
+                    let x1 = ((dx + 1) * sw / dw).max(x0 + 1).min(sw);
+                    let count = ((x1 - x0) * (y1 - y0)) as u32;
+                    let half = count / 2;
+                    let mut sums = [0u32; C];
+                    for y in y0..y1 {
+                        for x in x0..x1 {
+                            for c in 0..C {
+                                sums[c] += u32::from(src[(y * sw + x) * C + c]);
+                            }
+                        }
+                    }
+                    for c in 0..C {
+                        dst[(dy * dw + dx) * C + c] = ((sums[c] + half) / count) as u8;
+                    }
+                }
+            }
+            dst
+        }
+
+        let (sw, sh, dw, dh) = (37u32, 29u32, 11u32, 9u32);
+        let rgb: Vec<u8> = (0..(sw * sh * 3) as usize)
+            .map(|i| ((i * 37 + 13) & 0xff) as u8)
+            .collect();
+        let (ow, oh, got_rgb) = box_downscale::<3>(&rgb, sw, sh, dw, dh);
+        assert_eq!((ow, oh), (dw, dh));
+        assert_eq!(got_rgb, reference::<3>(&rgb, sw, sh, dw, dh));
+
+        let rgba: Vec<u8> = (0..(sw * sh * 4) as usize)
+            .map(|i| ((i * 53 + 7) & 0xff) as u8)
+            .collect();
+        let (ow, oh, got_rgba) = box_downscale::<4>(&rgba, sw, sh, dw, dh);
+        assert_eq!((ow, oh), (dw, dh));
+        assert_eq!(got_rgba, reference::<4>(&rgba, sw, sh, dw, dh));
     }
 }

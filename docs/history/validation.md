@@ -1,5 +1,21 @@
 # Validation evidence
 
+### 2026-12-25 — W-275d platform search, media, checksums, archive browser and image LRU
+
+- Optimised platform and image-cache hot paths in `rustphin-platform` (`filename_search.rs`, `thumbnails.rs`, `preview.rs`, `checksum.rs`, `archive_browser.rs`, `icons.rs`), `rustphin-view` (`preview.rs`), and `rustphin` (`image_work.rs`) with zero new `unsafe` blocks.
+- Rewrote `filename_search::walk` with a zero-spawn calling-thread depth-1 `RawDir` pass followed by up to 8 scoped work-stealing `RawDir` + `openat2` workers constructing `parent` lazily on match; added single-pass cached PNG validation and decode (`read_current_picture`) to `ThumbnailCache::get_picture_revision`; flipped `box_downscale` to row-major scanline accumulation and switched `preview::picture` off `image::DynamicImage::thumbnail` to `box_downscale`; added `fadvise(Sequential)`, zero-allocation hex encoding and a scoped double-buffered 1 MiB pipeline for checksums >= 4 MiB; switched `archive_browser::Catalogue` to `HashMap` with zero-allocation existing-parent inserts and 64-op throttled deadline checks; replaced `image_work::Cache`'s linear `VecDeque` scan with an O(1) indexed doubly-linked LRU; cached `best_rank` in `IconTheme::find_one`.
+- Empirical rejection recorded during review: combining `is_ascii()` and first-dot scanning into a manual byte loop in `MimeDb::mime_type` defeated stdlib's SIMD `is_ascii()` (`2.1 ms` → `2.7–3.8 ms`) and was reverted.
+- New tests (11): 3 in `filename_search.rs` (parallel nested tree with dirs/files/symlinks/hidden, limit + mid-walk cancel, unreadable child + depth > `MAX_DEPTH` partial), 4 in `thumbnails.rs` (`get_picture_revision` cache-hit inode/original preservation, corrupt current PNG refusal, palette/grayscale foreign thumbnails, row-major `box_downscale` reference parity), 1 in `preview.rs` (RGB8/RGBA8 downscale color & aspect parity), 1 in `checksum.rs` (5 MiB pipelined SHA-256/MD5 parity + mid-file stop), 1 in `archive_browser.rs` (multi-folder sorting + deadline/cancel), and 1 in `image_work.rs` (O(1) LRU promotion, in-place replacement byte accounting, and `CACHE_ENTRIES` eviction).
+- Extended `crates/rustphin-platform/examples/bench_platform.rs` with 6 new workloads and measured release `bench_platform` before (`eec01a9`, host load 1.99–5.74) → after W-275d (host load 9.47–13.77):
+  - `filename-search-10k` (200 folders, 10,000 files): `2.4 ms` → `0.7 ms` (`0.6 ms` min; 3.4×–4.0× faster).
+  - `thumbs-24-pic-hit` (24 cached `get_picture_revision` hits): `11.5–11.6 ms` → `4.6 ms` (2.5× faster).
+  - `preview-12-1080p` (12 × 1280×960 PNG previews to 512×384): `185.4–191.0 ms` → `116.1–118.1 ms` (1.6× faster).
+  - `archive-browse-5000` (5,000-file `.tar.gz` catalogue): `8.0 ms` → `5.3–5.4 ms` (1.5× faster).
+  - `checksum-64m-sha256`: `39.8–39.9 ms` → `37.3 ms` (`36.8 ms` min); `checksum-64m-md5`: `114.2–115.8 ms` → `112.1 ms`.
+  - `mime-100k-lookups`: `2.1–2.4 ms` → `2.1 ms`; `icon-theme-load`: `6.3 ms` → `6.7–7.1 ms`; `tree-size-5000`: `1.4 ms` → `1.4–2.0 ms`.
+- Every recipe of `rust-tc doctor` passed after the final edit.
+- Not verified: live KWin session replay (only the internal `image_work::Cache` data structure changed in `rustphin`, verified by headless unit tests).
+
 ### 2026-12-25 — W-275c core listing, metadata loading and sorting
 
 - Optimised directory listing, metadata loading and re-sorting in `rustphin-core` (`entry.rs`, `model.rs`, `sort.rs`, `filter.rs`) using safe Rust only.

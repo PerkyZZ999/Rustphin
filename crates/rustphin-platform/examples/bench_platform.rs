@@ -9,20 +9,26 @@ use std::{
     fs,
     io::BufWriter,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     time::Instant,
 };
 
 use rustphin_core::{
-    FolderWalker, RealFs,
+    FolderWalker, NameFilter, RealFs,
     archive::{Format, Level},
     ops::{Finished, Layout, NoTrash, OpEvent, Operations, Request},
 };
 use rustphin_platform::{
+    archive_browser,
     archive_tool::ForeignArchives,
-    icons,
+    checksum::{self, Algorithm},
+    filename_search, icons,
     mime::MimeDb,
-    thumbnails::{ThumbSize, ThumbnailCache},
+    preview,
+    thumbnails::{Revision, ThumbSize, ThumbnailCache},
     tree_size::TreeWalker,
     xdg,
 };
@@ -139,8 +145,125 @@ fn bench_thumbnails(work: &Path) -> Result<(), Box<dyn Error>> {
     }
     let hit_ms = start.elapsed().as_secs_f64() * 1e3;
 
+    let revisions: Vec<Revision> = paths
+        .iter()
+        .map(|path| Revision::read(path))
+        .collect::<Result<_, _>>()?;
+    let start = Instant::now();
+    let mut pic_hit = 0usize;
+    for (path, &rev) in paths.iter().zip(&revisions) {
+        if cache
+            .get_picture_revision(path, ThumbSize::Large, 128, u64::MAX, rev)
+            .is_some()
+        {
+            pic_hit += 1;
+        }
+    }
+    let pic_hit_ms = start.elapsed().as_secs_f64() * 1e3;
+
     println!("thumbs-24-gen      {:>7.1} ms (ok={ok}/24)", gen_ms);
     println!("thumbs-24-hit      {:>7.1} ms (hit={hit}/24)", hit_ms);
+    println!(
+        "thumbs-24-pic-hit  {:>7.1} ms (hit={pic_hit}/24)",
+        pic_hit_ms
+    );
+    Ok(())
+}
+
+fn bench_preview(work: &Path) -> Result<(), Box<dyn Error>> {
+    let img_dir = work.join("preview-src");
+    fs::create_dir_all(&img_dir)?;
+    let mut paths = Vec::with_capacity(12);
+    let mut pixels = vec![0u8; 1280 * 960 * 3];
+    for i in 0..12u8 {
+        let path = img_dir.join(format!("p_{i:02}.png"));
+        let file = fs::File::create(&path)?;
+        let mut encoder = png::Encoder::new(BufWriter::new(file), 1280, 960);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fastest);
+        let mut writer = encoder.write_header()?;
+        for (idx, chunk) in pixels.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+            chunk[0] = ((idx + usize::from(i) * 19) & 0xff) as u8;
+            chunk[1] = (((idx >> 4) + usize::from(i) * 37) & 0xff) as u8;
+            chunk[2] = (((idx >> 8) + usize::from(i) * 59) & 0xff) as u8;
+        }
+        writer.write_image_data(&pixels)?;
+        paths.push(path);
+    }
+
+    let start = Instant::now();
+    let mut ok = 0usize;
+    for path in &paths {
+        if preview::picture(path, u64::MAX, (512, 384)).is_ok() {
+            ok += 1;
+        }
+    }
+    let preview_ms = start.elapsed().as_secs_f64() * 1e3;
+    println!("preview-12-1080p   {:>7.1} ms (ok={ok}/12)", preview_ms);
+    Ok(())
+}
+
+fn bench_filename_search(work: &Path) -> Result<(), Box<dyn Error>> {
+    let root = work.join("search-10k");
+    for d in 0..20 {
+        for sub in 0..10 {
+            fs::create_dir_all(root.join(format!("d_{d:02}/sub_{sub}")))?;
+        }
+    }
+    for i in 0..10_000usize {
+        let d = i / 500;
+        let sub = (i / 50) % 10;
+        fs::write(root.join(format!("d_{d:02}/sub_{sub}/f_{i:05}.dat")), b"")?;
+    }
+    let query = NameFilter::new("f_09999").ok_or("invalid query")?;
+    let start = Instant::now();
+    let mut found = 0usize;
+    let end = filename_search::walk(&root, &query, 100, || false, |_| found += 1);
+    let search_ms = start.elapsed().as_secs_f64() * 1e3;
+    println!(
+        "filename-search-10k {:>6.1} ms (found={found}, end={end:?})",
+        search_ms
+    );
+    Ok(())
+}
+
+fn bench_checksums(work: &Path) -> Result<(), Box<dyn Error>> {
+    let path = work.join("blob-64m.bin");
+    let mut block = vec![0u8; 1024 * 1024];
+    for (i, byte) in block.iter_mut().enumerate() {
+        *byte = (i.wrapping_mul(31).wrapping_add(17) & 0xff) as u8;
+    }
+    {
+        use std::io::Write as _;
+        let mut out = BufWriter::new(fs::File::create(&path)?);
+        for _ in 0..64 {
+            out.write_all(&block)?;
+        }
+        out.flush()?;
+    }
+
+    let stop = AtomicBool::new(false);
+    let done = AtomicU64::new(0);
+    let start = Instant::now();
+    let sha = checksum::calculate(&path, Algorithm::Sha256, &stop, &done)?;
+    let sha_ms = start.elapsed().as_secs_f64() * 1e3;
+
+    done.store(0, Ordering::Relaxed);
+    let start = Instant::now();
+    let md5 = checksum::calculate(&path, Algorithm::Md5, &stop, &done)?;
+    let md5_ms = start.elapsed().as_secs_f64() * 1e3;
+
+    println!(
+        "checksum-64m-sha256 {:>6.1} ms (len={})",
+        sha_ms,
+        sha.as_deref().map_or(0, str::len)
+    );
+    println!(
+        "checksum-64m-md5    {:>6.1} ms (len={})",
+        md5_ms,
+        md5.as_deref().map_or(0, str::len)
+    );
     Ok(())
 }
 
@@ -208,6 +331,14 @@ fn bench_tree_size_and_foreign(work: &Path) -> Result<(), Box<dyn Error>> {
             }
         }
     }
+    let start = Instant::now();
+    let catalogue = archive_browser::load(&tar_path, &[], None, &AtomicBool::new(false))?;
+    let browse_ms = start.elapsed().as_secs_f64() * 1e3;
+    println!(
+        "archive-browse-5000 {:>6.1} ms (rows={})",
+        browse_ms,
+        catalogue.row_count()
+    );
     // Rename to .tgz-foreign so `archive::detect` returns None and routes through ForeignArchives (libarchive)!
     let foreign_path = work.join("sample.pax");
     fs::rename(&tar_path, &foreign_path)?;
@@ -247,6 +378,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("=== bench_platform in {} ===", work.display());
     bench_icons_and_mime();
     bench_thumbnails(&work)?;
+    bench_preview(&work)?;
+    bench_filename_search(&work)?;
+    bench_checksums(&work)?;
     bench_tree_size_and_foreign(&work)?;
     fs::remove_dir_all(&work)?;
     Ok(())

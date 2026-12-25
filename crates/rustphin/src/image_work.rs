@@ -1,7 +1,7 @@
 //! Shared scheduling and decoded-image retention for thumbnails and Space previews.
 
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     path::PathBuf,
     sync::{
         Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak,
@@ -21,13 +21,13 @@ const WAITING_PREVIEWS: usize = 32;
 const CACHE_BYTES: usize = 32 * 1024 * 1024;
 const CACHE_ENTRIES: usize = 512;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Output {
     Thumbnail(u32),
     Preview(Kind, (u32, u32)),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Request {
     pub path: PathBuf,
     pub output: Output,
@@ -175,28 +175,89 @@ impl Job {
     }
 }
 
-struct Retained {
+struct LruNode {
     request: Request,
     revision: Revision,
     answer: Arc<Answer>,
     bytes: usize,
+    prev: Option<usize>,
+    next: Option<usize>,
 }
 
+/// O(1) indexed doubly-linked LRU cache bounded by both bytes and entry count.
 #[derive(Default)]
 struct Cache {
-    images: VecDeque<Retained>,
+    index: HashMap<Request, usize>,
+    nodes: Vec<Option<LruNode>>,
+    free: Vec<usize>,
+    head: Option<usize>,
+    tail: Option<usize>,
+    len: usize,
     bytes: usize,
 }
 
 impl Cache {
+    fn unlink(&mut self, slot: usize) {
+        let (prev, next) = match self.nodes.get(slot).and_then(Option::as_ref) {
+            Some(node) => (node.prev, node.next),
+            None => return,
+        };
+        if let Some(prev_slot) = prev {
+            if let Some(node) = self.nodes.get_mut(prev_slot).and_then(Option::as_mut) {
+                node.next = next;
+            }
+        } else if self.head == Some(slot) {
+            self.head = next;
+        }
+        if let Some(next_slot) = next {
+            if let Some(node) = self.nodes.get_mut(next_slot).and_then(Option::as_mut) {
+                node.prev = prev;
+            }
+        } else if self.tail == Some(slot) {
+            self.tail = prev;
+        }
+        if let Some(node) = self.nodes.get_mut(slot).and_then(Option::as_mut) {
+            node.prev = None;
+            node.next = None;
+        }
+    }
+
+    fn push_tail(&mut self, slot: usize) {
+        let old_tail = self.tail;
+        if let Some(node) = self.nodes.get_mut(slot).and_then(Option::as_mut) {
+            node.prev = old_tail;
+            node.next = None;
+        }
+        if let Some(tail_slot) = old_tail {
+            if let Some(tail_node) = self.nodes.get_mut(tail_slot).and_then(Option::as_mut) {
+                tail_node.next = Some(slot);
+            }
+        } else {
+            self.head = Some(slot);
+        }
+        self.tail = Some(slot);
+    }
+
+    fn remove_slot(&mut self, slot: usize) -> Option<LruNode> {
+        self.unlink(slot);
+        let node = self.nodes.get_mut(slot).and_then(Option::take)?;
+        self.free.push(slot);
+        self.len = self.len.saturating_sub(1);
+        self.bytes = self.bytes.saturating_sub(node.bytes);
+        Some(node)
+    }
+
     fn get(&mut self, request: &Request, revision: Revision) -> Option<Arc<Answer>> {
-        let at = self
-            .images
-            .iter()
-            .position(|entry| entry.request == *request && entry.revision == revision)?;
-        let entry = self.images.remove(at)?;
-        let answer = entry.answer.clone();
-        self.images.push_back(entry);
+        let slot = *self.index.get(request)?;
+        let node = self.nodes.get(slot).and_then(Option::as_ref)?;
+        if node.revision != revision {
+            return None;
+        }
+        let answer = node.answer.clone();
+        if self.tail != Some(slot) {
+            self.unlink(slot);
+            self.push_tail(slot);
+        }
         Some(answer)
     }
 
@@ -213,26 +274,41 @@ impl Cache {
         if bytes == 0 || bytes > CACHE_BYTES {
             return;
         }
-        if let Some(at) = self
-            .images
-            .iter()
-            .position(|entry| entry.request == request)
-            && let Some(old) = self.images.remove(at)
-        {
-            self.bytes -= old.bytes;
+        if let Some(old_slot) = self.index.remove(&request) {
+            let _ = self.remove_slot(old_slot);
         }
-        while self.bytes + bytes > CACHE_BYTES || self.images.len() >= CACHE_ENTRIES {
-            let Some(old) = self.images.pop_front() else {
+        while self.bytes + bytes > CACHE_BYTES || self.len >= CACHE_ENTRIES {
+            let Some(oldest) = self.head else {
                 break;
             };
-            self.bytes -= old.bytes;
+            if let Some(old) = self.remove_slot(oldest) {
+                self.index.remove(&old.request);
+            } else {
+                break;
+            }
         }
-        self.images.push_back(Retained {
+        let key = request.clone();
+        let node = LruNode {
             request,
             revision,
             answer,
             bytes,
-        });
+            prev: None,
+            next: None,
+        };
+        let slot = if let Some(reused) = self.free.pop() {
+            if let Some(entry) = self.nodes.get_mut(reused) {
+                *entry = Some(node);
+            }
+            reused
+        } else {
+            let idx = self.nodes.len();
+            self.nodes.push(Some(node));
+            idx
+        };
+        self.index.insert(key, slot);
+        self.push_tail(slot);
+        self.len += 1;
         self.bytes += bytes;
     }
 }
@@ -674,5 +750,64 @@ mod tests {
             "both pictures exceed the byte budget"
         );
         assert!(Arc::ptr_eq(&cache.get(&newer, after).unwrap(), &second));
+    }
+
+    #[test]
+    fn lru_cache_promotes_hits_replaces_in_place_and_caps_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("f.png");
+        std::fs::write(&p, b"v1").unwrap();
+        let rev = Revision::read(&p).unwrap();
+        let frames = ImageCache::new(Arc::new(|| {}));
+        let make = |edge: u32, color: u8| {
+            let image = frames.rgba(edge, edge, vec![color; edge as usize * edge as usize * 4]);
+            image.wait().unwrap();
+            Arc::new(Answer::Picture(Picture {
+                image,
+                original: (edge, edge),
+                source: PictureSource::Thumbnail,
+                media: None,
+            }))
+        };
+
+        // Entry-count cap + LRU promotion on `get`.
+        let mut cache = Cache::default();
+        let mut reqs = Vec::with_capacity(CACHE_ENTRIES + 1);
+        for i in 0..CACHE_ENTRIES {
+            let r = request(&format!("item-{i}.png"), Output::Thumbnail(48));
+            cache.keep(r.clone(), rev, make(1, (i & 0xff) as u8));
+            reqs.push(r);
+        }
+        assert_eq!(cache.len, CACHE_ENTRIES);
+        // Promote item-0 so item-1 becomes the least recently used.
+        assert!(cache.get(&reqs[0], rev).is_some());
+        let extra = request("extra.png", Output::Thumbnail(48));
+        cache.keep(extra.clone(), rev, make(1, 255));
+        assert_eq!(cache.len, CACHE_ENTRIES);
+        assert!(cache.get(&reqs[0], rev).is_some(), "promoted entry kept");
+        assert!(cache.get(&reqs[1], rev).is_none(), "oldest unused evicted");
+        assert!(cache.get(&extra, rev).is_some());
+
+        // Update-in-place replaces tracked byte count cleanly without drifting.
+        let mut small = Cache::default();
+        let target = request("replace.png", Output::Thumbnail(128));
+        let first = make(10, 1);
+        let second = make(20, 2);
+        let Answer::Picture(first_pic) = &*first else {
+            panic!("expected picture");
+        };
+        let Answer::Picture(second_pic) = &*second else {
+            panic!("expected picture");
+        };
+        let first_bytes = first_pic.image.decoded_bytes();
+        let second_bytes = second_pic.image.decoded_bytes();
+        assert_ne!(first_bytes, second_bytes);
+        small.keep(target.clone(), rev, first);
+        assert_eq!(small.bytes, first_bytes);
+        assert_eq!(small.len, 1);
+        small.keep(target.clone(), rev, second.clone());
+        assert_eq!(small.bytes, second_bytes);
+        assert_eq!(small.len, 1);
+        assert!(Arc::ptr_eq(&small.get(&target, rev).unwrap(), &second));
     }
 }
