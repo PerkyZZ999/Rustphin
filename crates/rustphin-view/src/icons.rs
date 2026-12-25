@@ -91,6 +91,7 @@ macro_rules! for_each_icon {
             Power,
             RefreshCw,
             Replace,
+            Redo2,
             RotateCcw,
             RotateCw,
             Scissors,

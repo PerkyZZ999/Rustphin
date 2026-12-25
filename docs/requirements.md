@@ -85,6 +85,7 @@ Conventions:
 - **Acceptance:**
   - [x] Rename, move, copy, create and trash can be undone in reverse order within the session.
   - [x] Undo refuses, with an explanation, when the affected files have changed since the operation.
+  - [x] Redo does what undo took back, in order, until another operation changes something. It runs as a new operation, so it never replaces a file without a question (W-273).
 - **Validation:** test
 
 #### R-009 — Trash

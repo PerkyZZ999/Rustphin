@@ -1243,7 +1243,7 @@ fn checksums_page(s: &Props, view: &View, page: El) -> El {
         .w_full()
         .gap(space::SM)
         .child(
-            row()
+            crate::widgets::field_box::<Props>(row(), EXPECTED)
                 .grow(1.0)
                 .shrink()
                 .h(size::BUTTON)

@@ -1134,6 +1134,43 @@ mod tests {
         assert!(rt.state.theme.window.a < 1.0, "glass once KWin blurs");
     }
 
+    /// Nothing on screen is without a name for a screen reader (W-274).
+    #[test]
+    fn every_control_and_picture_of_the_window_has_a_name() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let mut unnamed = Vec::new();
+        for command in [
+            None,
+            Some(WindowCommand::ShowOperations),
+            Some(WindowCommand::ToggleSplit),
+            Some(WindowCommand::ToggleFolders),
+            Some(WindowCommand::TogglePreviewPanel),
+            Some(WindowCommand::ShowFilter),
+            Some(WindowCommand::SearchNames),
+            Some(WindowCommand::EditLocation),
+            Some(WindowCommand::OpenPalette),
+        ] {
+            if let Some(command) = command {
+                run_window(&mut rt, command);
+            }
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            unnamed.extend(
+                rt.a11y_audit()
+                    .into_iter()
+                    .filter(|issue| {
+                        matches!(
+                            issue.rule,
+                            rune::A11yAuditRule::UnnamedControl | rune::A11yAuditRule::UnnamedImage
+                        )
+                    })
+                    .map(|issue| format!("{command:?}: {:?} {}", issue.key, issue.detail)),
+            );
+        }
+        assert_eq!(unnamed, Vec::<String>::new());
+    }
+
     /// W-201: DESIGN.md's Blur status.
     #[test]
     fn the_blur_line_says_why_and_stays_dismissed_until_blur_changes() {
@@ -4238,7 +4275,7 @@ mod tests {
         assert!(
             shown_texts(&rt)
                 .iter()
-                .any(|words| words.starts_with("No operation is running"))
+                .any(|words| words.starts_with("Nothing has run yet"))
         );
         rt.update(|s, _| {
             crate::ops_view::follow_dialog(s);
@@ -4355,6 +4392,60 @@ mod tests {
             crate::ops_view::follow_dialog(s);
         });
         assert_eq!(rt.state.ops_dialog, None);
+    }
+
+    /// W-272, W-273: the notice of an undo offers Redo, and the Operations
+    /// dialog lists what ran, also a rename, which gives no notice.
+    #[test]
+    fn an_undo_can_be_redone_and_finished_operations_stay_listed() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        run_window(&mut rt, WindowCommand::Redo);
+        assert!(
+            rt.state
+                .notice()
+                .is_some_and(|(words, _)| words.contains("nothing to redo"))
+        );
+        let reported = |rt: &mut Runtime<Ui>, count: usize| {
+            until(rt, |_| {
+                let zone = jiff::tz::TimeZone::UTC;
+                crate::hub::with(|hub| hub.board.reports().shown(&zone).len() == count)
+            });
+        };
+        let (old, new) = (dir.path().join("notes.txt"), dir.path().join("kept.txt"));
+        crate::hub::start(
+            rustphin_core::ops::Request::Rename {
+                path: old.clone(),
+                new_name: "kept.txt".into(),
+            },
+            false,
+        );
+        reported(&mut rt, 1);
+        run_window(&mut rt, WindowCommand::Undo);
+        until(&mut rt, |s| {
+            s.notice()
+                .is_some_and(|(words, _)| words.starts_with("Undid"))
+        });
+        assert!(old.exists());
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "ops/redo");
+        reported(&mut rt, 3);
+        assert!(new.exists() && !old.exists());
+
+        run_window(&mut rt, WindowCommand::ShowOperations);
+        rt.frame(1.0 / 60.0);
+        let words = shown_texts(&rt);
+        let renamed = words.iter().filter(|w| w.starts_with("Renamed")).count();
+        assert_eq!(renamed, 2, "the rename and its redo: {words:?}");
+        assert!(words.iter().any(|w| w.starts_with("Undid")), "{words:?}");
+        click(&mut rt, "transfers/clear");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            shown_texts(&rt)
+                .iter()
+                .any(|w| w.starts_with("Nothing has run yet"))
+        );
     }
 
     #[test]

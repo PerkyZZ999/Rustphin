@@ -1,5 +1,28 @@
 # Validation evidence
 
+### 2026-12-25 — W-274 interface audit
+
+- RUNE's `a11y_audit()` over the window (9 states) and the 9 Settings pages found the unnamed controls and the small targets. 2 permanent tests now keep every control and picture named.
+- Found on screen: the footer of Rename and Compress to… painted over the blue outline; batch rename opened with a red error; the notice "Undid: …" stayed after a redo. After a copy and then a rename, Undo on the notice of the copy would have undone the rename.
+- New tests: a press beside the text of a search box, a switch turned by its words, an unwritten rule, the outdated notice. Each failed with its fix removed.
+- One run of 1,566 tests failed in `f7_shows_a_folder_tree…` with a panic in RUNE (`keep_scan.rs:526`, "clean span own mismatch"). It is anomalyco/rune#11867, open since 2026-12-23, with the same hash values: 2 virtual lists in one window. 400 repeated runs of the test alone passed. `retained-paint` is off until the fix.
+- Scroll benchmark on 100,000 files, both builds in one session: with it 373 CPU ticks in 20 s and 0 of 1,200 intervals dropped; without it 371 ticks and 2 dropped (0.17%). Both pass.
+- Every recipe of `rust-tc doctor` passed for W-272 to W-274 (1,566 tests). DESIGN.md lint: 0 errors. `rust-tc build` passed.
+- Isolated KWin session, release build without `retained-paint`: batch rename, split view with the Folders panel, Settings › Views.
+- Open from the audit: switches are 20 px high (their whole row takes a press), and a tab takes no keyboard focus (Ctrl+Tab and Alt+1 to Alt+9 do).
+
+### 2026-12-25 — W-273 redo
+
+- New tests in `ops::worker`: `redo_does_what_undo_took_back_in_order`, `another_change_after_an_undo_ends_the_redo`, `a_refused_redo_replaces_nothing_and_can_be_tried_again`. Without the clearing, and with a refused redo thrown away, they failed.
+- An undone Restore and a recovery of names cannot be redone: their records in the trash or on disk are gone.
+- Isolated KWin session: rename, Ctrl+Z, Ctrl+Shift+Z, checked on disk.
+
+### 2026-12-25 — W-272 finished operations
+
+- New tests: 5 in `reports`, `every_finished_operation_is_reported_also_a_quiet_one`, and the window test `an_undo_can_be_redone_and_finished_operations_stay_listed`. Mutations (a deep entry offered again, an offer that stays, a list that is not cleared) made them fail.
+- Isolated KWin session, release build: after a rename, Ctrl+Z and Ctrl+Shift+Z, "show operations" in the palette listed the three under Finished, latest first, with the time (TD8 without the click on Redo).
+- Not verified on screen: Try again, Copy report, a long left-out list.
+
 ### 2026-12-25 — W-271 RUNE fe9b5cfd
 
 - Source changes: one test call (`accessibility_json` became `accessibility_tree`) and comments. The `[patch.crates-io]` table and the 3 advisory ignores for zbus 5 went.

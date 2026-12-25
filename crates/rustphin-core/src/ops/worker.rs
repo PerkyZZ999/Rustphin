@@ -127,7 +127,28 @@ struct Shared {
     foreign: Arc<dyn ForeignReader>,
     events: flume::Sender<OpEvent>,
     history: Mutex<History>,
+    /// What undo took back, latest last, until something else changes.
+    undone: Mutex<Vec<Request>>,
     running: Mutex<HashMap<OpId, Running>>,
+}
+
+/// What a new operation does.
+enum Work {
+    /// Something the user asked for.
+    New(Request),
+    /// What the latest undo took back, once more.
+    Again(Request),
+    /// Revert the latest operation.
+    Undo,
+}
+
+/// Whether `request` still means the same once it was undone. An undone
+/// restore has a new record in the trash, and a recovery has none left.
+fn repeatable(request: &Request) -> bool {
+    !matches!(
+        request,
+        Request::Restore { .. } | Request::RecoverRenameBatch { .. }
+    )
 }
 
 /// What an operation that panicked ends with: said to the user after "Not
@@ -175,6 +196,7 @@ impl Operations {
             foreign,
             events,
             history: Mutex::default(),
+            undone: Mutex::default(),
             running: Mutex::default(),
         });
         (
@@ -188,7 +210,7 @@ impl Operations {
 
     /// Starts `request`. Its events carry the returned id.
     pub fn start(&self, request: Request) -> OpId {
-        self.spawn(Some(request))
+        self.spawn(Work::New(request))
     }
 
     /// Starts reverting the most recent operation that can be undone.
@@ -197,7 +219,21 @@ impl Operations {
         if lock(&self.shared.history).is_empty() {
             return None;
         }
-        Some(self.spawn(None))
+        Some(self.spawn(Work::Undo))
+    }
+
+    /// Whether [`Self::redo`] has something to do.
+    pub fn can_redo(&self) -> bool {
+        !lock(&self.shared.undone).is_empty()
+    }
+
+    /// Does what the latest undo took back once more. Returns `None` when
+    /// there is nothing: no undo yet, or another operation changed something
+    /// since. It runs as a new operation, with every check and question of
+    /// one, so nothing is replaced without asking.
+    pub fn redo(&self) -> Option<OpId> {
+        let request = lock(&self.shared.undone).pop()?;
+        Some(self.spawn(Work::Again(request)))
     }
 
     /// The request the next [`Self::undo`] would revert.
@@ -239,8 +275,8 @@ impl Operations {
         }
     }
 
-    /// Runs `request`, or an undo when there is none, on a new thread.
-    fn spawn(&self, request: Option<Request>) -> OpId {
+    /// Does `work` on a new thread.
+    fn spawn(&self, work: Work) -> OpId {
         let id = OpId(self.next_id.fetch_add(1, Ordering::Relaxed));
         let cancel = Arc::new(AtomicBool::new(false));
         let (answers, answer_receiver) = flume::unbounded();
@@ -252,7 +288,7 @@ impl Operations {
             },
         );
         let shared = self.shared.clone();
-        let work = move || {
+        let run = move || {
             let mut controller = ChannelController {
                 id,
                 events: shared.events.clone(),
@@ -262,9 +298,10 @@ impl Operations {
             };
             // A panic in the operation must still end it for the interface,
             // which otherwise shows it running for ever.
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match request {
-                Some(request) => perform(&shared, id, request, &mut controller),
-                None => revert(&shared, id, &mut controller),
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match work {
+                Work::New(request) => perform(&shared, id, request, false, &mut controller),
+                Work::Again(request) => perform(&shared, id, request, true, &mut controller),
+                Work::Undo => revert(&shared, id, &mut controller),
             }))
             .unwrap_or_else(|_| Finished::Refused(INTERNAL_ERROR.to_owned()));
             lock(&shared.running).remove(&id);
@@ -272,7 +309,7 @@ impl Operations {
         };
         if let Err(error) = thread::Builder::new()
             .name("rustphin-operation".to_owned())
-            .spawn(work)
+            .spawn(run)
         {
             lock(&self.shared.running).remove(&id);
             let _ = self.shared.events.send(OpEvent::Finished {
@@ -300,6 +337,7 @@ fn perform(
     shared: &Shared,
     id: OpId,
     request: Request,
+    again: bool,
     controller: &mut ChannelController,
 ) -> Finished {
     let _ = shared.events.send(OpEvent::Started {
@@ -315,10 +353,25 @@ fn perform(
         controller,
     ) {
         Ok(outcome) => {
-            lock(&shared.history).push(request, outcome.changes.clone());
+            if outcome.changes.is_empty() {
+                if again {
+                    lock(&shared.undone).push(request);
+                }
+            } else {
+                if !again {
+                    lock(&shared.undone).clear();
+                }
+                lock(&shared.history).push(request, outcome.changes.clone());
+            }
             Finished::Done(outcome)
         }
-        Err(error) => Finished::Refused(error.to_string()),
+        Err(error) => {
+            // Nothing changed: it can be tried again.
+            if again {
+                lock(&shared.undone).push(request);
+            }
+            Finished::Refused(error.to_string())
+        }
     }
 }
 
@@ -334,9 +387,13 @@ fn revert(shared: &Shared, id: OpId, controller: &mut ChannelController) -> Fini
         undo: true,
     });
     match history.undo_last(&*shared.fs, &*shared.trash, controller) {
-        Some(Ok(record)) => Finished::Undone {
-            kept: super::kept(&record.changes),
-        },
+        Some(Ok(record)) => {
+            let kept = super::kept(&record.changes);
+            if repeatable(&record.request) {
+                lock(&shared.undone).push(record.request);
+            }
+            Finished::Undone { kept }
+        }
         Some(Err(error)) => Finished::UndoFailed(error.to_string()),
         None => Finished::UndoFailed("there is nothing to undo".to_owned()),
     }
@@ -481,6 +538,71 @@ mod tests {
         fn restore(&self, _: &crate::ops::TrashedItem) -> std::io::Result<()> {
             panic!("a bug in the trash")
         }
+    }
+
+    /// Starts `id`'s operation to its end, past its start.
+    fn ended(events: &flume::Receiver<OpEvent>, id: OpId) -> Finished {
+        assert!(matches!(next(events), OpEvent::Started { .. }));
+        finished(events, id)
+    }
+
+    fn rename(path: PathBuf, new_name: &str) -> Request {
+        Request::Rename {
+            path,
+            new_name: new_name.into(),
+        }
+    }
+
+    #[test]
+    fn redo_does_what_undo_took_back_in_order() {
+        let d = dirs();
+        file(d.src.join("a"), "a");
+        let (ops, events) = operations(RealFs);
+        assert!(ops.redo().is_none(), "nothing was undone yet");
+        ended(&events, ops.start(rename(d.src.join("a"), "b")));
+        ended(&events, ops.start(rename(d.src.join("b"), "c")));
+        ended(&events, ops.undo().unwrap());
+        ended(&events, ops.undo().unwrap());
+        assert_eq!(names(&d.src), ["a"]);
+
+        ended(&events, ops.redo().unwrap());
+        assert_eq!(names(&d.src), ["b"]);
+        ended(&events, ops.redo().unwrap());
+        assert_eq!(names(&d.src), ["c"]);
+        assert!(ops.redo().is_none());
+        ended(&events, ops.undo().unwrap());
+        assert_eq!(names(&d.src), ["b"], "a redone operation can be undone");
+    }
+
+    #[test]
+    fn another_change_after_an_undo_ends_the_redo() {
+        let d = dirs();
+        file(d.src.join("a"), "a");
+        let (ops, events) = operations(RealFs);
+        ended(&events, ops.start(rename(d.src.join("a"), "b")));
+        ended(&events, ops.undo().unwrap());
+        ended(&events, ops.start(rename(d.src.join("a"), "z")));
+        assert!(ops.redo().is_none());
+        assert_eq!(names(&d.src), ["z"]);
+    }
+
+    #[test]
+    fn a_refused_redo_replaces_nothing_and_can_be_tried_again() {
+        let d = dirs();
+        file(d.src.join("a"), "mine");
+        let (ops, events) = operations(RealFs);
+        ended(&events, ops.start(rename(d.src.join("a"), "b")));
+        ended(&events, ops.undo().unwrap());
+        file(d.src.join("b"), "someone else's");
+
+        let refused = ended(&events, ops.redo().unwrap());
+        assert!(matches!(refused, Finished::Refused(_)), "{refused:?}");
+        assert_eq!(read(d.src.join("b")), "someone else's");
+        assert_eq!(read(d.src.join("a")), "mine");
+
+        fs::remove_file(d.src.join("b")).unwrap();
+        ended(&events, ops.redo().unwrap());
+        assert_eq!(names(&d.src), ["b"]);
     }
 
     #[test]

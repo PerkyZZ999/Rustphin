@@ -37,6 +37,8 @@ pub fn title_bar(t: &Theme, title: &str, mark: Option<rune::Image>, maximised: b
                 .child(match mark {
                     Some(mark) => el()
                         .key("chrome/mark")
+                        .role("img")
+                        .label("Rustphin")
                         .size(size::ICON, size::ICON)
                         .pixels(mark.pixels()),
                     None => icon(&icons::FOLDER_OPEN, size::ICON).color(t.accent),

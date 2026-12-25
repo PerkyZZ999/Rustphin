@@ -32,14 +32,15 @@ pub struct Asking {
 /// A dialog of the operations' over the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dialog {
-    /// Every running operation; `seen` once one was shown, so that it
-    /// closes itself when the last one ends, as KDE's copy window does.
+    /// Every running operation, then the finished ones (W-272); `seen` once
+    /// a running one was shown, so that it closes itself when the last one
+    /// ends, as KDE's copy window does.
     Transfers { seen: bool },
     /// What the last operation left out.
     Problems,
 }
 
-/// Show running operations: the transfer dialog.
+/// Show the running and the finished operations: the transfer dialog.
 pub fn show_operations(s: &mut Ui) {
     s.ops_dialog = Some(Dialog::Transfers { seen: false });
 }
@@ -224,6 +225,17 @@ pub fn notice_bar(s: &Ui) -> Option<El> {
                 |s: &mut Ui, _| hub::undo(s.admin()),
             ));
         }
+        if notice.offers_redo && hub::can_redo(s.admin()) {
+            line = line.child(widgets::button(
+                t,
+                "ops/redo",
+                "Redo (Ctrl+Shift+Z)",
+                Some(&icons::REDO_2),
+                Style::Plain,
+                true,
+                |s: &mut Ui, _| hub::redo(s.admin()),
+            ));
+        }
         bar = bar.child(line.child(widgets::icon_button(
             t,
             "ops/dismiss",
@@ -346,7 +358,7 @@ pub fn question(s: &Ui) -> Option<El> {
     if shown.password {
         content = content.child(
             el().w_full().px(space::LG).child(
-                row()
+                crate::widgets::field_box::<Ui>(row(), PASSWORD)
                     .w_full()
                     .h(size::BUTTON)
                     .px(space::SM)
@@ -449,7 +461,7 @@ pub fn dialog(s: &Ui, window: [f32; 2]) -> Option<El> {
     let width = size::DIALOG.min(window[0] - 2.0 * space::LG);
     let (key, title, body) = match s.ops_dialog? {
         Dialog::Transfers { .. } => {
-            let title = "Running operations".to_owned();
+            let title = "Operations".to_owned();
             (TRANSFERS, title, transfers(s, width, window[1]))
         }
         Dialog::Problems => {
@@ -490,14 +502,15 @@ pub const TRANSFERS: &str = "transfers";
 /// The problems dialog's key.
 pub const PROBLEMS: &str = "problems";
 
-/// Every running operation on a card of its own, in a dialog `width`
-/// points wide over a window `height` points high.
+/// Every running operation on a card of its own, then the finished ones,
+/// in a dialog `width` points wide over a window `height` points high.
 fn transfers(s: &Ui, width: f32, height: f32) -> El {
     let t = &s.theme;
     let cards = hub::with(|hub| hub.board.transfers(Instant::now()));
-    if cards.is_empty() {
+    let finished = finished(s);
+    if cards.is_empty() && finished.is_empty() {
         return text(
-            "No operation is running. A copy, move or other operation that takes a while is shown here.",
+            "Nothing has run yet. Each copy, move or other operation is listed here until Rustphin ends.",
         )
         .font(t.body())
         .color(t.text_muted)
@@ -636,7 +649,113 @@ fn transfers(s: &Ui, width: f32, height: f32) -> El {
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
-        .children(list)
+        .children(list.chain(finished))
+}
+
+/// How many left-out entries a finished operation lists; Copy report gives
+/// them all.
+const LEFT_OUT_SHOWN: usize = 5;
+
+/// The finished operations under their heading, latest first.
+fn finished(s: &Ui) -> Vec<El> {
+    let t = &s.theme;
+    let reports = hub::with(|hub| hub.board.reports().shown(&TimeZone::system()));
+    if reports.is_empty() {
+        return Vec::new();
+    }
+    let heading = row()
+        .key(format!("{TRANSFERS}/finished"))
+        .w_full()
+        .center_y()
+        .child(
+            text("Finished")
+                .font(t.strong())
+                .color(t.text)
+                .grow(1.0)
+                .role("heading"),
+        )
+        .child(widgets::dialog_button(
+            t,
+            format!("{TRANSFERS}/clear"),
+            "Clear list",
+            None,
+            Style::Plain,
+            true,
+            |_: &mut Ui, _| hub::clear_reports(),
+        ));
+    let lines = reports.into_iter().map(|report| {
+        let number = report.number;
+        let glyph = icons::by_name(report.icon).unwrap_or(&icons::INFO);
+        let ink = match report.icon {
+            _ if report.is_error => t.danger,
+            "circle-check" => t.success,
+            _ => t.text_muted,
+        };
+        let more = report.left_out.len().saturating_sub(LEFT_OUT_SHOWN);
+        let mut words = col()
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
+            .gap(2.0)
+            .child(
+                text(report.text.clone())
+                    .font(t.body())
+                    .color(t.text)
+                    .wrap(),
+            )
+            .child(text(report.when).font(t.small_data()).color(t.text_muted));
+        // One entry is named in the sentence already.
+        if report.left_out.len() > 1 {
+            words = words.children(report.left_out.into_iter().take(LEFT_OUT_SHOWN).map(
+                |(path, reason)| {
+                    text(format!("{path}: {reason}"))
+                        .font(t.small_data())
+                        .color(t.text_muted)
+                        .truncate_middle()
+                },
+            ));
+        }
+        if more > 0 {
+            words = words.child(
+                text(format!("and {more} more"))
+                    .font(t.small())
+                    .color(t.text_muted),
+            );
+        }
+        let mut line = row()
+            .key(format!("{TRANSFERS}/report/{number}"))
+            .w_full()
+            .py(space::XS)
+            .gap(space::SM)
+            .role("group")
+            .label(report.text)
+            .child(el().pt(2.0).child(icon(glyph, size::ICON).color(ink)))
+            .child(words);
+        if report.can_retry {
+            line = line.child(widgets::dialog_icon_button(
+                t,
+                format!("{TRANSFERS}/report/{number}/again"),
+                &icons::ROTATE_CW,
+                "Try again",
+                "Try what was left out again",
+                move |_: &mut Ui, _| hub::try_again(number),
+            ));
+        }
+        line.child(widgets::dialog_icon_button(
+            t,
+            format!("{TRANSFERS}/report/{number}/copy"),
+            &icons::COPY,
+            "Copy report",
+            "Copy this report as text",
+            move |_: &mut Ui, tx: &mut Tx| {
+                let zone = TimeZone::system();
+                if let Some(text) = hub::with(|hub| hub.board.reports().as_text(number, &zone)) {
+                    tx.copy(text);
+                }
+            },
+        ))
+    });
+    std::iter::once(heading).chain(lines).collect()
 }
 
 /// The problems dialog's title and list: each entry left out, with why.

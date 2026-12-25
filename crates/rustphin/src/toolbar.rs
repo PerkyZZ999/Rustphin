@@ -504,6 +504,7 @@ fn location(s: &Ui, width: f32) -> El {
                 .h(size::TOOL_BUTTON - 2.0 * space::XS)
                 .center()
                 .squircle(size::RADIUS)
+                .min_w(size::TARGET_MIN)
                 .role("link")
                 .label(label.clone())
                 .hover(t.hover)
@@ -525,6 +526,8 @@ fn location(s: &Ui, width: f32) -> El {
     shell
         .child(icon(glyph, size::ICON).color(t.text_muted))
         .child(crumbs)
+        .role("group")
+        .label("Location bar")
         // A press on the bar beside the crumbs types a location.
         .on_press(|s: &mut Ui| edit_location(s))
         .child(el().w(space::SM).fill(Color::TRANSPARENT))

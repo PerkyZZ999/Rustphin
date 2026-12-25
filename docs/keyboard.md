@@ -88,7 +88,7 @@ the current folder. Settings uses its own page search.
 | Delete permanently | Shift+Delete | Shift+Delete (confirmed) | Q8 |
 | Cut / Copy / Paste | Ctrl+X / Ctrl+C / Ctrl+V | same | C1 |
 | Undo | Ctrl+Z | Ctrl+Z | — |
-| Redo | Ctrl+Shift+Z | not offered (no redo) | — |
+| Redo | Ctrl+Shift+Z | Ctrl+Shift+Z: what the last undo took back, until another operation changes something | — |
 | Properties | Alt+Enter | Alt+Enter (nothing selected: the folder shown, as in Dolphin) | I5 |
 | Duplicate here | Ctrl+D | Ctrl+D, context menu, palette: "name copy.ext", then "name copy (1).ext"; the copies are selected (D-021) | K18 |
 | Copy location | Ctrl+Alt+C | Ctrl+Alt+C, context menu (remote folders give their address) | K12 |

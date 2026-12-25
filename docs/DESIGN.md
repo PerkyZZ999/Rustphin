@@ -1042,10 +1042,11 @@ Use the [shared interaction states](#shared-interaction-states).
 
 | Control | Treatment |
 | --- | --- |
-| Switch | 36 × 20 px. On uses `primary` and an `on-primary` knob on the right. Off uses `track`, `border-strong` and a muted knob on the left. Halve opacity when unavailable. Mark a locked setting with `lock`. |
+| Switch | 36 × 20 px. On uses `primary` and an `on-primary` knob on the right. Off uses `track`, `border-strong` and a muted knob on the left. Halve opacity when unavailable. Mark a locked setting with `lock`. A press on the words of the setting turns the switch too (W-274). |
 | Segments | For 2 or 3 short options, use a 28 px group with a single `rounded.md` contour. Left and Right choose. Follow the shared segment rules below. |
 | Drop-down | 216 × 28 px with `chevron-down`. Put a `check` beside the chosen option on `surface-raised`. |
-| Slider | 160 px `track` with a 16 px handle. Show the value in a 64 px `data-md` box. Announce it on release and on each arrow key. |
+| Slider | 160 px `track` with a 16 px handle, in a target 24 px high. Show the value in a 64 px `data-md` box. Announce it on release and on each arrow key. |
+| Field box | A press on the icon or the margins of a field puts the keyboard in the field (W-274). Every control has a target of 24 × 24 px or more. |
 | Chips | 28 px. Show `selection` and a check when on. Use `border-strong` and muted words when off. |
 | Look tiles | Preview each look at 64 px high. Mark the choice with a 2 px `primary-bright` outline, `current` fill and a check. |
 | Other controls | Use a text field for text, an outlined button for an action or a badge with `circle-check` and `tertiary` text for success. |
@@ -1520,8 +1521,8 @@ Offer Details (“Show every running operation”) and `circle-stop` (“Stop th
   Divide the remaining amount by speed. Show exact seconds below 10 seconds, then round in 5 second steps.
   Use minutes or hours with 5 minute steps for longer estimates.
 
-**Transfer dialog** (W-149). Open Details or “Files: Show running operations” from the palette.
-Use a 480 px dialog titled “Running operations” with Close (Esc).
+**Operations dialog** (W-149, W-272). Open Details or “Files: Show operations” from the palette.
+Use a 480 px dialog titled “Operations” with Close (Esc).
 After the same 300 ms delay, show one card per operation, oldest first.
 Scroll the body when necessary. Tab visits Stop on each card and then Close.
 Give each card a `border-strong` outline and 12 px padding.
@@ -1535,14 +1536,21 @@ Give each card a `border-strong` outline and 12 px padding.
 | Graph | Use `graph` to draw a 48 px history with a 1 px `progress` line over a `track` baseline. Scale to the peak over 60 seconds. Add one point per second on the right. Always include numeric speed. |
 
 Remove the card when the operation ends. After the last card leaves, close the dialog and show the result.
-Keep a question above the transfer dialog until the user answers it.
-When empty, show “No operation is running. A copy, move or other operation that takes a while is shown here.”
+Keep a question above the Operations dialog until the user answers it.
+When empty, show “Nothing has run yet. Each copy, move or other operation is listed here until Rustphin ends.”
+
+**Finished operations** (W-272). List them under the running ones, latest first, with the heading “Finished” and “Clear list”.
+Keep the last 50 in memory only. Include creations and renames, which give no notice.
+Give each its notice icon, its sentence, then the time and a duration of 1 second or more in muted `data-sm`: “14:32, took 3 s”.
+When it left out several entries, name the first 5 with their reasons, then “and N more”.
+Offer “Try again” (`rotate-cw`) once when every entry left out is one that the user picked. Never offer it for a permanent deletion.
+Offer “Copy report” (`copy`): the sentence, the time and every entry left out, as text.
 
 ### Notices and folder states
 
 **Notice line**. Use 44 px after an operation or while connecting to a network folder.
 Pair the result with an emerald `circle-check`, muted `info` or `triangle-alert`.
-Include Undo (Ctrl+Z) only for reversible results. Include Details for skipped entries.
+Include Undo (Ctrl+Z) only for reversible results, and Redo (Ctrl+Shift+Z, `redo-2`) after an undo. Include Details for skipped entries.
 
 Offer “Dismiss this message”. Dismiss ordinary results after 6 seconds (`NOTICE_TIME`).
 Keep pending notices until the result arrives.
@@ -1683,7 +1691,7 @@ The 4 view modes share selection, zoom and keyboard commands.
 The interface also includes thumbnails, inline rename, the filter, status lines, banners and menus.
 The command palette and Settings buttons replace the old Actions button (W-154, W-156).
 
-Operations use the activity and notice lines, the transfer dialog, questions and a problems list.
+Operations use the activity and notice lines, the Operations dialog, questions and a problems list.
 Batch rename and Compress to… have their own cards.
 The Settings window uses the search, sections and controls from the W-155 [mockup](mockup/SettingsDialog_Refined/).
 Rustphin keeps its own type scale, corners and depth.

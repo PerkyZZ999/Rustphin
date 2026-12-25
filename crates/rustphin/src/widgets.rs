@@ -271,6 +271,16 @@ pub fn tool_separator(t: &Theme, height: f32) -> El {
     )
 }
 
+/// A text field's box `shell`, around the field `field`: a press on its icon
+/// or its margins puts the keyboard in the field too (W-274).
+pub fn field_box<S: 'static>(shell: El, field: impl Into<String>) -> El {
+    let field = field.into();
+    shell
+        // No control of its own to a screen reader: the field is.
+        .role("none")
+        .on_press(move |_: &mut S, tx: &mut Tx| tx.focus(field.clone(), false))
+}
+
 /// A hairline across its container.
 pub fn divider(t: &Theme) -> El {
     el().w_full().h(size::HAIRLINE).fill(t.border)
@@ -359,7 +369,15 @@ pub fn surface(t: &Theme, key: impl Into<String>, content: El) -> El {
                 .w_full()
                 .squircle(size::RADIUS_LG)
                 .fill(t.raised)
-                .border(1.0, t.border_accent)
-                .child(content),
+                .child(content)
+                // Over the content: a dialog's footer has a fill of its own.
+                .child(
+                    el().absolute(0.0, 0.0)
+                        .w_full()
+                        .h_full()
+                        .squircle(size::RADIUS_LG)
+                        .border(1.0, t.border_accent)
+                        .inert(),
+                ),
         )
 }

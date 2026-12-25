@@ -610,3 +610,76 @@ fn about_shows_rustphin_s_logo() {
     let [_, _, w, h] = logo.map(|e| e.rect).unwrap_or_default();
     assert_eq!((w, h), (size::ABOUT_LOGO, size::ABOUT_LOGO));
 }
+
+/// Where the element `key` is on screen.
+fn rect(rt: &Runtime<SettingsUi>, key: &str) -> [f32; 4] {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .map(|e| e.rect)
+        .unwrap()
+}
+
+fn press_at(rt: &mut Runtime<SettingsUi>, x: f32, y: f32) {
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    frame(rt);
+}
+
+/// W-274: only the 15 points of its text line took a press.
+#[test]
+fn a_press_on_a_search_box_beside_its_text_puts_the_keyboard_in_it() {
+    let (mut rt, _) = window();
+    let [x, y, _, h] = rect(&rt, SEARCH);
+    press_at(&mut rt, x - space::SM * 2.0, y + h / 2.0);
+    let mut focused = None;
+    rt.update(|_, tx| focused = tx.focused().map(str::to_owned));
+    assert_eq!(focused.as_deref(), Some(SEARCH), "on its icon");
+}
+
+/// W-274: a switch turns by a press on its words, and once by one on itself.
+#[test]
+fn a_switch_turns_by_its_words_and_by_itself() {
+    let (mut rt, _) = window();
+    let keeps = || crate::prefs::with(|store| store.settings().keep_running());
+    let before = keeps();
+    let [x, y, _, h] = rect(&rt, "settings/row/keep-running");
+    press_at(&mut rt, x + space::LG * 2.0, y + h / 2.0);
+    assert_eq!(keeps(), !before, "by its words");
+    let [x, y, w, h] = rect(&rt, "settings/switch/keep-running");
+    press_at(&mut rt, x + w / 2.0, y + h / 2.0);
+    assert_eq!(keeps(), before, "by the switch");
+}
+
+#[test]
+fn every_control_and_picture_of_settings_has_a_name() {
+    let (mut rt, _) = window();
+    let mut unnamed = Vec::new();
+    for page in [
+        Page::General,
+        Page::Appearance,
+        Page::Views,
+        Page::Toolbar,
+        Page::Places,
+        Page::ContextMenu,
+        Page::Confirmations,
+        Page::Shortcuts,
+        Page::About,
+    ] {
+        rt.update(|s, _| s.choose(page));
+        frame(&mut rt);
+        unnamed.extend(
+            rt.a11y_audit()
+                .into_iter()
+                .filter(|issue| {
+                    matches!(
+                        issue.rule,
+                        rune::A11yAuditRule::UnnamedControl | rune::A11yAuditRule::UnnamedImage
+                    )
+                })
+                .map(|issue| format!("{page:?}: {:?} {}", issue.key, issue.detail)),
+        );
+    }
+    assert_eq!(unnamed, Vec::<String>::new());
+}

@@ -255,6 +255,7 @@ pub const COMMAND_ICONS: &[(&str, crate::icons::Icon)] = {
         ("Files: Compress to\u{2026}", I::Archive),
         ("Files: Copy location", I::Link),
         ("Files: Undo last operation", I::Undo2),
+        ("Files: Redo", I::Redo2),
         ("Files: Move selection to trash", I::Trash),
         ("Files: Delete selection permanently…", I::CircleX),
         ("Files: Stop running operations", I::CircleStop),

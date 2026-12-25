@@ -38,6 +38,8 @@ pub struct Notice {
     /// Whether it reports an operation that can be undone, so an undo
     /// button belongs beside it.
     pub offers_undo: bool,
+    /// Whether it reports an undo, so a redo button belongs beside it.
+    pub offers_redo: bool,
     /// Whether it reports something that was done as asked (the check
     /// mark); otherwise, when nothing went wrong, it only informs.
     pub success: bool,
@@ -247,6 +249,7 @@ pub fn result_notice(done: &str, undo: bool, result: &Finished) -> Option<Notice
             text: format!("Not done: {reason}."),
             is_error: true,
             offers_undo: false,
+            offers_redo: false,
             success: false,
         }),
         Finished::Undone { kept } => Some(Notice {
@@ -263,18 +266,21 @@ pub fn result_notice(done: &str, undo: bool, result: &Finished) -> Option<Notice
             },
             is_error: false,
             offers_undo: false,
+            offers_redo: true,
             success: true,
         }),
         Finished::UndoFailed(reason) if undo => Some(Notice {
             text: format!("Could not undo ({done}): {reason}."),
             is_error: true,
             offers_undo: false,
+            offers_redo: false,
             success: false,
         }),
         Finished::UndoFailed(reason) => Some(Notice {
             text: format!("Could not undo: {reason}."),
             is_error: true,
             offers_undo: false,
+            offers_redo: false,
             success: false,
         }),
     }
@@ -325,6 +331,7 @@ pub fn outcome_notice(done: &str, outcome: &Outcome) -> Option<Notice> {
             is_error: false,
             // Only what the history keeps: see `History::push`.
             offers_undo: rustphin_core::ops::undoable(&outcome.changes),
+            offers_redo: false,
             success: true,
         });
     }
@@ -337,6 +344,7 @@ pub fn outcome_notice(done: &str, outcome: &Outcome) -> Option<Notice> {
             text: failed.reason.clone(),
             is_error: true,
             offers_undo: false,
+            offers_redo: false,
             success: false,
         });
     }
@@ -366,6 +374,7 @@ pub fn outcome_notice(done: &str, outcome: &Outcome) -> Option<Notice> {
         text,
         is_error: left_out > 0,
         offers_undo: false,
+        offers_redo: false,
         success: false,
     })
 }
@@ -556,6 +565,7 @@ mod tests {
             text: String::new(),
             is_error,
             offers_undo: false,
+            offers_redo: false,
             success,
         };
         assert_eq!(notice(false, true).icon(), "circle-check");
@@ -619,6 +629,7 @@ mod tests {
                 text: "Copied 3 items to “x”.".into(),
                 is_error: false,
                 offers_undo: false,
+                offers_redo: false,
                 success: true,
             })
         );
@@ -632,6 +643,7 @@ mod tests {
                 text: "Undid: moved 3 items to “x”.".into(),
                 is_error: false,
                 offers_undo: false,
+                offers_redo: true,
                 success: true,
             })
         );

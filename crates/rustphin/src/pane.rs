@@ -2344,6 +2344,8 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     let scrolled = pane.scrolled.clone();
     let list = col()
         .key(pane.list_key())
+        .role("list")
+        .label("Folder contents")
         .w_full()
         .grow(1.0)
         .min_h(0.0)

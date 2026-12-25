@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use jiff::tz::TimeZone;
+use jiff::{Timestamp, tz::TimeZone};
 use rustphin_core::ops::{
     Change, ConflictChoice, Finished, OpEvent, OpId, Progress, Recovery, Request, Resolution,
 };
@@ -24,9 +24,10 @@ use rustphin_platform::clipboard::FileClip;
 use crate::{
     operations::{
         Listed, Notice, Problems, activity, activity_icon, activity_verb, cut_sets, fraction, past,
-        pick_up_notice, result_notice,
+        pick_up_notice, result_notice, upper_first,
     },
     questions::{self, Answer, Question},
+    reports::{Report, Reports, again},
     transfer::{self, Card, Meter},
 };
 
@@ -53,6 +54,7 @@ pub fn is_admin(id: OpId) -> bool {
 #[derive(Debug)]
 struct Running {
     id: OpId,
+    request: Request,
     label: String,
     done: String,
     undo: bool,
@@ -157,6 +159,8 @@ pub struct OperationBoard {
     notice: Option<Notice>,
     notice_serial: u64,
     problems: Option<Problems>,
+    reports: Reports,
+    wall: Timestamp,
     words: HashMap<OpId, Words>,
     reveal: HashSet<OpId>,
     created: (u64, Vec<PathBuf>),
@@ -195,6 +199,7 @@ impl OperationBoard {
                 };
                 self.running.push(Running {
                     id,
+                    request: request.clone(),
                     label,
                     done,
                     undo,
@@ -233,12 +238,12 @@ impl OperationBoard {
             }
             OpEvent::Finished { id, result } => FollowUp {
                 redraw_after: None,
-                expiry: self.finish(id, &result),
+                expiry: self.finish(id, &result, now),
             },
         }
     }
 
-    fn finish(&mut self, id: OpId, result: &Finished) -> Option<Expiry> {
+    fn finish(&mut self, id: OpId, result: &Finished, now: Instant) -> Option<Expiry> {
         self.changes += 1;
         if self.reveal.remove(&id)
             && let Finished::Done(outcome) = result
@@ -270,7 +275,22 @@ impl OperationBoard {
         let (done, undo) = finished
             .as_ref()
             .map_or(("", false), |running| (running.done.as_str(), running.undo));
-        let notice = result_notice(done, undo, result)?;
+        let notice = result_notice(done, undo, result);
+        if let Some(running) = &finished {
+            self.reports
+                .push(report(running, notice.as_ref(), result, now, self.wall));
+        }
+        let Some(notice) = notice else {
+            // Undo and Redo on an earlier notice would now act on this one.
+            if self
+                .notice
+                .as_ref()
+                .is_some_and(|notice| notice.offers_undo || notice.offers_redo)
+            {
+                self.dismiss();
+            }
+            return None;
+        };
         let problems = match result {
             Finished::Done(outcome) if !outcome.skipped.is_empty() => Some(Problems {
                 title: finished
@@ -310,6 +330,7 @@ impl OperationBoard {
                 text,
                 is_error,
                 offers_undo: false,
+                offers_redo: false,
                 success: false,
             },
             !is_error,
@@ -324,6 +345,7 @@ impl OperationBoard {
                 text,
                 is_error: false,
                 offers_undo: false,
+                offers_redo: false,
                 success: false,
             },
             false,
@@ -358,6 +380,32 @@ impl OperationBoard {
     pub fn dismiss(&mut self) {
         self.notice = None;
         self.problems = None;
+    }
+
+    /// Says that there is nothing to redo.
+    pub fn nothing_to_redo(&mut self) -> Option<Expiry> {
+        self.say("There is nothing to redo.".to_owned(), false)
+    }
+
+    /// The time of day the next events arrive at, for their reports.
+    pub fn set_wall_clock(&mut self, wall: Timestamp) {
+        self.wall = wall;
+    }
+
+    /// The finished operations.
+    pub fn reports(&self) -> &Reports {
+        &self.reports
+    }
+
+    /// Forgets the finished operations.
+    pub fn clear_reports(&mut self) {
+        self.reports.clear();
+    }
+
+    /// Does what report `number` left out once more.
+    pub fn try_again(&mut self, number: u64) -> Option<Launch> {
+        let (request, admin) = self.reports.take_again(number)?;
+        Some(Launch::plain(request, admin))
     }
 
     /// Says that there is nothing to undo.
@@ -629,6 +677,34 @@ impl OperationBoard {
     }
 }
 
+/// The report of `running`, ended with `result` at `now`. Creating and
+/// renaming give no notice, but are reported like the rest.
+fn report(
+    running: &Running,
+    notice: Option<&Notice>,
+    result: &Finished,
+    now: Instant,
+    ended: Timestamp,
+) -> Report {
+    let left_out = match result {
+        Finished::Done(outcome) => outcome.skipped.clone(),
+        _ => Vec::new(),
+    };
+    Report {
+        text: notice.map_or_else(
+            || format!("{}.", upper_first(&running.done)),
+            |notice| notice.text.clone(),
+        ),
+        icon: notice.map_or("circle-check", Notice::icon),
+        is_error: notice.is_some_and(|notice| notice.is_error),
+        ended,
+        took: now.saturating_duration_since(running.started),
+        again: again(&running.request, &left_out),
+        left_out,
+        admin: is_admin(running.id),
+    }
+}
+
 /// What emptying the trash comes to.
 #[derive(Debug)]
 pub enum TrashEmptying {
@@ -767,6 +843,65 @@ mod tests {
 
     fn notice(board: &OperationBoard) -> Option<String> {
         board.notice().map(|notice| notice.text.clone())
+    }
+
+    #[test]
+    fn a_quiet_operation_takes_away_a_notice_whose_undo_meant_an_earlier_one() {
+        let now = Instant::now();
+        let rename = || Request::Rename {
+            path: "/a/x".into(),
+            new_name: "y".into(),
+        };
+        let mut board = OperationBoard::new();
+        let _ = board.on_event(started(id(1), copy("/b")), now);
+        let copied = vec![Change::Copied {
+            to: "/b/report.pdf".into(),
+            info: info(),
+        }];
+        let _ = board.on_event(finished(id(1), copied, &[]), now);
+        assert!(board.notice().unwrap().offers_undo);
+        let _ = board.on_event(started(id(2), rename()), now);
+        let _ = board.on_event(finished(id(2), Vec::new(), &[]), now);
+        assert_eq!(notice(&board), None);
+
+        // A message without either button stays.
+        let _ = board.say("Connected.".to_owned(), false);
+        let _ = board.on_event(started(id(3), rename()), now);
+        let _ = board.on_event(finished(id(3), Vec::new(), &[]), now);
+        assert_eq!(notice(&board).as_deref(), Some("Connected."));
+    }
+
+    #[test]
+    fn every_finished_operation_is_reported_also_a_quiet_one() {
+        let start = Instant::now();
+        let mut board = OperationBoard::new();
+        board.set_wall_clock(Timestamp::from_second(1_800_000_000).unwrap());
+        let rename = Request::Rename {
+            path: "/a/x".into(),
+            new_name: "y".into(),
+        };
+        let _ = board.on_event(started(id(1), rename), start);
+        let _ = board.on_event(finished(id(1), Vec::new(), &[]), start);
+        assert_eq!(notice(&board), None, "a rename shows in the list itself");
+        let _ = board.on_event(started(id(2), copy("/b")), start);
+        let _ = board.on_event(
+            finished(id(2), Vec::new(), &["/a/report.pdf"]),
+            start + Duration::from_secs(4),
+        );
+
+        let shown = board.reports().shown(&TimeZone::UTC);
+        assert_eq!(shown.len(), 2);
+        assert!(shown[0].is_error);
+        assert_eq!(shown[0].when, "08:00, took 4 s");
+        assert_eq!(shown[0].left_out[0].0, "/a/report.pdf");
+        assert!(shown[1].text.starts_with("Renamed"), "{}", shown[1].text);
+
+        // The notice goes; the report stays.
+        board.dismiss();
+        assert_eq!(board.reports().shown(&TimeZone::UTC).len(), 2);
+        let launch = board.try_again(shown[0].number).unwrap();
+        assert_eq!(launch.request, copy("/b"));
+        assert!(!launch.admin);
     }
 
     #[test]

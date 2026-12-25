@@ -64,6 +64,7 @@ flowchart LR
 | `pane_state`, `pane` | One pane between snapshots (W-121, W-122): its folder kept as a path, the listing shown and the newest asked for, selection carried and awaited, the name being edited, failures; `PaneState::arrive` decides what each snapshot changes. `pane` holds the wording: why a folder could not be shown, status line, columns that fit, type-ahead, typed locations, crumbs, fading of hidden and cut entries, the scroll benchmark's verdict. |
 | `selection_actions` | What an action on the selection means in the folder shown (W-126): trash or delete, duplicate, new folder or file, extract, compress, batch rename; the result is an engine request, a dialog handed over by ticket (`HandOff`) or something to say. |
 | `operation_board`, `operations`, `questions`, `transfer` | The operations' sequencing (W-124): progress, the question in front and what answering means, notices and their expiry, what an operation left out, what is revealed, the cut set. Free of clocks: engine events and their arrival time in, `Launch`/`Reply`/expiry out. `operations` and `questions` hold the words. `transfer` (W-149) measures each operation: a smoothed speed from one sample a second, the time remaining and its wording, the last minute's samples for the speed graph, and the transfer dialog's cards; the board asks to be ticked once a second while something runs. |
+| `reports` | The finished operations of the run (W-272): their sentence, time, what they left out, their text for the clipboard and the request that tries the left-out part again. In memory only. |
 | `workspace`, `tabs`, `session` | A window's tabs of one or two panes (W-130): split and join, close and reopen, Alt+number, the session they make; the saved session's format and its ordered background saves. |
 | `place_icons` | The icons Change icon… offers, by kind, and the picker's choice (W-209); `groups` keeps what is chosen |
 | `places_panel`, `groups`, `place_menu` | The places panel's state and decisions (W-127): rows, focus, hide or remove, reorder, drops, folds, rename, headings; place groups and the panel's separators (W-152) in Rustphin's own file (D-008); the panel's menus. |
@@ -356,7 +357,11 @@ Learned in W-271 (the upgrade to `fe9b5cfd`, 2026-12-25; 3,438 commits):
   silent stub: no error, only a missing behaviour. With
   `default-features = false`, these left the build: `retained-paint`,
   `partial-damage`, `layer-effects`, `cpu-boot`, `autohint` and `tt-hinting`.
-  `Cargo.toml` names each part that Rustphin uses. At each upgrade, compare
+  `Cargo.toml` names each part that Rustphin uses. `retained-paint` is off on
+  purpose (W-274): with 2 virtual lists in a window, it can take a changed list
+  for unchanged (anomalyco/rune#11867). A debug build then panics in
+  `keep_scan.rs`. The scroll benchmark shows no cost without it. Turn it on
+  again when the issue is fixed. At each upgrade, compare
   that list with RUNE's `default` list.
 - The command-line tools (`--rune --snap`) need `devtools`. Rustphin's
   `tools` feature turns them on: `cargo run -p rustphin --features tools --

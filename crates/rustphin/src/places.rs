@@ -690,6 +690,8 @@ pub fn view(s: &Ui) -> El {
     }
     let panel = col()
         .key("places")
+        .role("group")
+        .label("Places panel")
         .w_full()
         .grow(1.0)
         .min_h(0.0)

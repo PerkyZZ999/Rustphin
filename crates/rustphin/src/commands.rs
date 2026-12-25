@@ -147,6 +147,7 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
             }
         }
         W::Undo => hub::undo(s.admin()),
+        W::Redo => hub::redo(s.admin()),
         W::StopOperations => hub::cancel(None),
         W::ShowOperations => crate::ops_view::show_operations(s),
         W::OpenSettings => crate::launch::launch(s, crate::launch::Launch::Settings),

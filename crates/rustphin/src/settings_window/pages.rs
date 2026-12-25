@@ -50,7 +50,7 @@ fn search(
     hint: &str,
     edit: fn(&mut SettingsUi) -> &mut TextEdit,
 ) -> El {
-    row()
+    crate::widgets::field_box::<SettingsUi>(row(), key)
         .w_full()
         .h(size::BUTTON)
         .px(space::SM)
@@ -511,35 +511,38 @@ pub fn groups(s: &SettingsUi) -> El {
                 let first = group.name.clone();
                 line = line
                     .child(
-                        row()
-                            .grow(1.0)
-                            .shrink()
-                            .h(size::SETTING_CONTROL)
-                            .px(space::SM)
-                            .center_y()
-                            .squircle(size::RADIUS)
-                            .border(1.0, t.border)
-                            .child(
-                                text_input(&editing, t.body())
-                                    .key(format!("settings/group/{at}/name"))
-                                    .single_line()
-                                    .grow(1.0)
-                                    .color(t.text)
-                                    .placeholder("Group name", t.text_muted)
-                                    .label("Group name")
-                                    .on_edit(move |s: &mut SettingsUi| {
-                                        s.group_names
-                                            .entry(at)
-                                            .or_insert_with(|| TextEdit::new(&first))
-                                    })
-                                    .on_input_key(move |s: &mut SettingsUi, ev: &KeyEvent, _| {
-                                        let enter = ev.key == Key::Enter;
-                                        if enter && let Some(typed) = s.group_names.remove(&at) {
-                                            s.edit_group(GroupEdit::Rename(at, typed.text.clone()));
-                                        }
-                                        enter
-                                    }),
-                            ),
+                        crate::widgets::field_box::<SettingsUi>(
+                            row(),
+                            format!("settings/group/{at}/name"),
+                        )
+                        .grow(1.0)
+                        .shrink()
+                        .h(size::SETTING_CONTROL)
+                        .px(space::SM)
+                        .center_y()
+                        .squircle(size::RADIUS)
+                        .border(1.0, t.border)
+                        .child(
+                            text_input(&editing, t.body())
+                                .key(format!("settings/group/{at}/name"))
+                                .single_line()
+                                .grow(1.0)
+                                .color(t.text)
+                                .placeholder("Group name", t.text_muted)
+                                .label("Group name")
+                                .on_edit(move |s: &mut SettingsUi| {
+                                    s.group_names
+                                        .entry(at)
+                                        .or_insert_with(|| TextEdit::new(&first))
+                                })
+                                .on_input_key(move |s: &mut SettingsUi, ev: &KeyEvent, _| {
+                                    let enter = ev.key == Key::Enter;
+                                    if enter && let Some(typed) = s.group_names.remove(&at) {
+                                        s.edit_group(GroupEdit::Rename(at, typed.text.clone()));
+                                    }
+                                    enter
+                                }),
+                        ),
                     )
                     .child(el().w(size::SLIDER_VALUE).child(quiet(
                         t,

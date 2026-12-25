@@ -565,12 +565,14 @@ both run at once.
 | ID | Steps | Expected |
 |---|---|---|
 | TD1 | Start the copy of `big` | After 300 ms the activity line: the sentence over "n of N · x of y", then from the first second the speed, and after about three seconds "about … left"; a Details button before Stop, with the tooltip "Show every running operation" |
-| TD2 | Click Details | "Running operations" over the dimmed window with one card: icon, sentence and Stop; the bar; "n of N items · x of y"; the path of the file being copied, elided in the middle; the speed and time remaining with "Peak …" on the right; under them the speed graph growing from the right; Close |
-| TD3 | Escape; start the copy of `many` as well; Ctrl+Shift+P, type "show running", Enter; then Tab | The line says "(and 1 more)"; the dialog opens with two cards, oldest first, each with its own figures and graph; Tab puts a royal-blue ring on a card's Stop |
+| TD2 | Click Details | "Operations" over the dimmed window with one card: icon, sentence and Stop; the bar; "n of N items · x of y"; the path of the file being copied, elided in the middle; the speed and time remaining with "Peak …" on the right; under them the speed graph growing from the right; Close |
+| TD3 | Escape; start the copy of `many` as well; Ctrl+Shift+P, type "show operations", Enter; then Tab | The line says "(and 1 more)"; the dialog opens with two cards, oldest first, each with its own figures and graph; Tab puts a royal-blue ring on a card's Stop |
 | TD4 | Click Stop on the second card | Only that operation stops: its card leaves, the other goes on, and the notice line (behind the dialog) reports the stopped one |
 | TD5 | Let the last operation end with the dialog open | The dialog closes itself; the notice line says what was done (with Undo when it can be undone) |
 | TD6 | Copy `many` onto the prepared destination, answer the first question with Merge (R), open the dialog and wait | "“dir39” already exists" opens over the transfer dialog; after Merge the transfer dialog is still there, and its graph shows the pause; the same for "“file0999.txt” already exists" |
-| TD7 | With nothing running: Ctrl+Shift+P, "show running", Enter | The dialog says "No operation is running. A copy, move or other operation that takes a while is shown here." with Close |
+| TD7 | In a new session: Ctrl+Shift+P, "show operations", Enter | The dialog says "Nothing has run yet. Each copy, move or other operation is listed here until Rustphin ends." with Close |
+| TD8 | Rename a folder; Ctrl+Z; click Redo on the notice; Ctrl+Shift+P, "show operations", Enter | The notice "Undid: …" has Redo (Ctrl+Shift+Z); the folder has its new name on disk; the dialog lists the rename, the undo and the rename again under "Finished", latest first, each with its time |
+| TD9 | Click "Copy report" on a line, then "Clear list" | The clipboard holds the sentence and the time; the dialog says that nothing has run yet |
 
 ## Button icons (W-097)
 

@@ -216,7 +216,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         .px(space::LG)
         .gap(space::MD)
         .child(
-            row()
+            crate::widgets::field_box::<Ui>(row(), SEARCH)
                 .w_full()
                 .h(size::BUTTON)
                 .px(space::SM)

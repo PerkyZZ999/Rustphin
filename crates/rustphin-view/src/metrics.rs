@@ -243,6 +243,8 @@ pub mod size {
     pub const SWITCH_HEIGHT: f32 = 20.;
     /// A slider's track in Settings.
     pub const SLIDER: f32 = 160.;
+    /// The least width and height a control can be hit at (WCAG 2.5.8).
+    pub const TARGET_MIN: f32 = 24.;
     /// The box beside a slider that shows its value.
     pub const SLIDER_VALUE: f32 = 64.;
     /// The drawing of a window in each look on the Appearance page.

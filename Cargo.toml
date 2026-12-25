@@ -23,9 +23,11 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958
     "accessibility", "dbus", "embedded-fonts", "hunspell", "native-file-dialog", "png", "svg",
     # Fields, selectable text and virtual rows.
     "text-edit", "text-selection", "virtual-list",
-    # Drawing: reuse between frames, repaint of the changed part only, group
-    # opacity, the first frame before the GPU is ready, and font hinting.
-    "retained-paint", "partial-damage", "layer-effects", "cpu-boot", "autohint", "tt-hinting",
+    # Drawing: repaint of the changed part only, group opacity, the first frame
+    # before the GPU is ready, and font hinting. `retained-paint` is off: with
+    # two virtual lists in a window it can keep stale pixels
+    # (anomalyco/rune#11867, W-271). Turn it on again once that is fixed.
+    "partial-damage", "layer-effects", "cpu-boot", "autohint", "tt-hinting",
 ] }
 # RUNE's components, for their scroll bars (W-215), without the syntax
 # highlighter Rustphin has no use for.

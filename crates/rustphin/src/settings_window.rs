@@ -480,7 +480,7 @@ fn title_row(s: &SettingsUi, narrow: bool) -> El {
     } else {
         size::SETTINGS_SEARCH
     };
-    let mut search = row()
+    let mut search = widgets::field_box::<SettingsUi>(row(), SEARCH)
         .w(width)
         .h(size::BUTTON)
         .px(space::SM)
@@ -860,13 +860,20 @@ fn setting_row(s: &SettingsUi, setting: &Row, first: bool) -> El {
     if !first {
         out = out.child(widgets::divider(t));
     }
-    out.child(
-        el().w_full()
-            .min_h(size::SETTING_LINE - size::HAIRLINE)
-            .px(space::LG)
-            .py(space::MD)
-            .child(body),
-    )
+    let mut line = el()
+        .w_full()
+        .min_h(size::SETTING_LINE - size::HAIRLINE)
+        .px(space::LG)
+        .py(space::MD)
+        .child(body);
+    // A press on a switch's words turns it too (W-274).
+    if let Control::Toggle { on, enabled: true } = setting.control {
+        let key = setting.key;
+        line = line.role("none").on_press(move |s: &mut SettingsUi| {
+            s.set(key, if on { "false" } else { "true" });
+        });
+    }
+    out.child(line)
 }
 
 /// The key of a row's drop-down button.
@@ -1014,7 +1021,7 @@ fn control_view(s: &SettingsUi, setting: &Row) -> Option<El> {
                 .cloned()
                 .unwrap_or_else(|| TextEdit::new(value));
             let first = value.clone();
-            row()
+            widgets::field_box::<SettingsUi>(row(), format!("settings/text/{key}"))
                 .w_full()
                 .max_w(size::SETTING_FIELD)
                 .h(size::BUTTON)
@@ -1228,7 +1235,7 @@ fn slider(
     let bar = el()
         .key(format!("settings/slider/{key}"))
         .w(size::SLIDER)
-        .h(knob)
+        .h(size::TARGET_MIN)
         .role("slider")
         .label(label.to_owned())
         .description(words.clone())
@@ -1258,7 +1265,7 @@ fn slider(
             true
         })
         .child(
-            el().absolute(0.0, (knob - space::XS) / 2.0)
+            el().absolute(0.0, (size::TARGET_MIN - space::XS) / 2.0)
                 .w(size::SLIDER)
                 .h(space::XS)
                 .squircle(size::RADIUS)
@@ -1271,7 +1278,7 @@ fn slider(
                 ),
         )
         .child(
-            el().absolute(at * (size::SLIDER - knob), 0.0)
+            el().absolute(at * (size::SLIDER - knob), (size::TARGET_MIN - knob) / 2.0)
                 .size(knob, knob)
                 .squircle(size::RADIUS)
                 .fill(if s.sliding.is_some() {

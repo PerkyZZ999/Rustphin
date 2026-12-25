@@ -280,6 +280,8 @@ impl BatchRename {
     /// What the dialog shows now.
     pub fn view(&self) -> BatchView {
         let title = format!("Rename {} items", self.selected.len());
+        // Nothing typed yet is no mistake: the dialog opens this way.
+        let unwritten = matches!(self.mode, Mode::Replace) && self.find.is_empty();
         match self.preview() {
             Err(problem) => BatchView {
                 title,
@@ -294,7 +296,11 @@ impl BatchRename {
                 let shown = |name: &OsString| display_name(name.as_encoded_bytes()).into_owned();
                 BatchView {
                     title,
-                    problem: preview.plan_problem.clone().unwrap_or_default(),
+                    problem: if unwritten {
+                        String::new()
+                    } else {
+                        preview.plan_problem.clone().unwrap_or_default()
+                    },
                     row_problems: row_problems(preview.rows.iter().map(|row| {
                         row.problems
                             .iter()
@@ -302,7 +308,7 @@ impl BatchRename {
                             .collect()
                     }))
                     .unwrap_or_default(),
-                    unchanged: !changed && preview.can_apply(),
+                    unchanged: unwritten || (!changed && preview.can_apply()),
                     ready: preview.can_apply() && changed,
                     rows: preview
                         .rows
@@ -559,6 +565,19 @@ mod tests {
 
     fn batch(selected: Vec<OsString>, staying: Vec<OsString>) -> BatchRename {
         BatchRename::new("/srv".into(), selected, staying)
+    }
+
+    #[test]
+    fn a_rule_not_yet_written_is_no_mistake_but_renames_nothing() {
+        let mut batch = batch(vec!["a.jpg".into(), "b.jpg".into()], Vec::new());
+        let view = batch.view();
+        assert_eq!(view.problem, "");
+        assert!(view.unchanged && !view.ready);
+        assert_eq!(batch.request(), None);
+        // A rule that cannot work is still said to be wrong.
+        batch.regex = true;
+        batch.find = "(".into();
+        assert_ne!(batch.view().problem, "");
     }
 
     #[test]

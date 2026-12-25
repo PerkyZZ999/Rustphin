@@ -172,9 +172,11 @@ pub enum WindowCommand {
     MoveToOtherView,
     /// Undo the last operation.
     Undo,
+    /// Do what the last undo took back once more.
+    Redo,
     /// Stop the running operations.
     StopOperations,
-    /// Show every running operation (the transfer dialog).
+    /// Show the running and the finished operations (the transfer dialog).
     ShowOperations,
     /// Show what the last operation left out (the problems dialog).
     ShowProblems,
@@ -882,6 +884,12 @@ pub const COMMANDS: &[Command] = &[
         keys: &[window("Ctrl+Z")],
     },
     Command {
+        id: "redo",
+        label: "Files: Redo",
+        action: Action::Window(WindowCommand::Redo),
+        keys: &[window("Ctrl+Shift+Z")],
+    },
+    Command {
         id: "stop-operations",
         label: "Files: Stop running operations",
         action: Action::Window(WindowCommand::StopOperations),
@@ -889,7 +897,7 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         id: "show-operations",
-        label: "Files: Show running operations",
+        label: "Files: Show operations",
         action: Action::Window(WindowCommand::ShowOperations),
         keys: &[],
     },
@@ -1773,6 +1781,7 @@ mod tests {
         ("Delete permanently", &["delete-permanently"]),
         ("Cut / Copy / Paste", &["cut", "copy", "paste"]),
         ("Undo", &["undo"]),
+        ("Redo", &["redo"]),
         ("Properties", &["show-properties"]),
         ("Duplicate here", &["duplicate"]),
         ("Copy location", &["copy-location"]),

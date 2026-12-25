@@ -294,6 +294,9 @@ pub fn poll(now: Instant) -> (bool, Option<Instant>) {
         let before = hub.revision;
         let events: Vec<OpEvent> = hub.events.try_iter().collect();
         let changed = !events.is_empty();
+        if changed {
+            hub.board.set_wall_clock(jiff::Timestamp::now());
+        }
         for event in events {
             hub.on_event(event);
         }
@@ -422,6 +425,41 @@ pub fn undo(admin: bool) {
             let expiry = hub.board.nothing_to_undo();
             hub.schedule(expiry);
         }
+        changed(hub);
+    });
+}
+
+/// Does what the latest undo took back once more, on the runner that
+/// [`undo`] uses; or says that there is nothing.
+pub fn redo(admin: bool) {
+    with(|hub| {
+        if hub.runner(admin).redo().is_none() {
+            let expiry = hub.board.nothing_to_redo();
+            hub.schedule(expiry);
+        }
+        changed(hub);
+    });
+}
+
+/// Whether [`redo`] has something to do.
+pub fn can_redo(admin: bool) -> bool {
+    with(|hub| hub.runner(admin).can_redo())
+}
+
+/// Does what the finished operation `number` left out once more.
+pub fn try_again(number: u64) {
+    with(|hub| {
+        if let Some(launch) = hub.board.try_again(number) {
+            hub.launch(launch);
+        }
+        changed(hub);
+    });
+}
+
+/// Forgets the finished operations.
+pub fn clear_reports() {
+    with(|hub| {
+        hub.board.clear_reports();
         changed(hub);
     });
 }

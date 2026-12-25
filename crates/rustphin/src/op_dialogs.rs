@@ -195,7 +195,7 @@ pub fn cancel(s: &mut Ui) {
 /// Enter accepting.
 fn field(s: &Ui, field: Field, label: &str, editing: &TextEdit) -> El {
     let t = &s.theme;
-    row()
+    crate::widgets::field_box::<Ui>(row(), field.key())
         .grow(1.0)
         .shrink()
         .min_w(size::PROPERTIES_ROW_LABEL)
