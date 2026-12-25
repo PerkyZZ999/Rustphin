@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-14.
+Last updated: 2026-12-25.
 
 Read this file before you start work. Update it when you finish a task.
 

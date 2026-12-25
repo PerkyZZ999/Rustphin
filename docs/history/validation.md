@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-25 — W-270 dependency update
+
+- The maintainer asked to update all dependencies. `Cargo.toml` changed for the 2 crates with a new major line; `cargo update` did the rest, in both lock files. No source change was needed.
+- Read the changelogs of `sevenz-rust2`, `lzma-rust2` and `zip`. `sevenz-rust2` 0.30 derives an AES key with 2^19 rounds for each `Password` value. Rustphin makes one for each archive that it reads and writes no encrypted archive, so the cost is about 10 ms for each encrypted archive.
+- New in the lock file: `zoter` 0.3 (MIT, by the authors of zbus), an optional dependency of zbus. It is not compiled into Rustphin (`cargo tree -i zoter` prints nothing).
+- Every recipe of `rust-tc doctor` passed: fmt, quick (1,550 tests), deps, features, layers, msrv, fuzz-check. They ran side by side with a target folder each. `features` ran on a copy of the sources: cargo-hack removes the dev-dependencies from the manifests while it runs, and a first side-by-side run in one folder failed for that reason.
+- Not done: the `stable` toolchain of the machine (1.100.1) was not moved to 1.101.
+
 ### 2026-12-14 — W-269 release v0.3.0
 
 - The maintainer asked to push, release v0.3.0 on GitHub and install it.

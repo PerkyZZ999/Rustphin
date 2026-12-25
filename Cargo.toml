@@ -67,9 +67,9 @@ zip = { version = "9.9", default-features = false, features = ["aes-crypto", "bz
 tar = "0.4"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 bzip2 = "0.6"
-lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "encoder", "optimization", "xz"] }
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "encoder", "optimization", "xz"] }
 zstd = { version = "0.14", features = ["zstdmt"] }
-sevenz-rust2 = { version = "0.28", default-features = false, features = ["aes256", "bzip2", "compress", "deflate", "zstd", "util"] }
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["aes256", "bzip2", "compress", "deflate", "zstd", "util"] }
 png = "0.18"
 
 [workspace.lints.rust]
