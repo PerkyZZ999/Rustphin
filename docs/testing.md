@@ -397,7 +397,7 @@ adapter, not to Qt's. W-114h confirmed on Qt that entries are list items by name
 and report "selected", toolbar buttons are named with a Press action, the places
 panel is a named panel with a "Places" list, and a question is a dialog by its
 title with pressable buttons. W-173a saw RUNE's rows announced by name. Every
-other row here **needs replay** on RUNE's AccessKit adapter before it counts as evidence.
+other row here **needs replay** on RUNE's accessibility adapter before it counts as evidence.
 
 | # | Steps | Expected / evidence to retain |
 |---|---|---|

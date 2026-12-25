@@ -11,18 +11,9 @@ all-features = true
 
 [advisories]
 yanked = "deny"
-# Informational lifecycle notices, not vulnerability exceptions. Rustphin's
-# own D-Bus code is on zbus 6 since W-212. RUNE's Linux desktop services and
-# its AccessKit AT-SPI bridge (`rune-accesskit-unix`, checked again at RUNE 87001aa in W-255) still use zbus 5. The ignored
-# standalone crates were merged into zbus 6. Re-check at each RUNE upgrade. (The notices the
-# GPUI toolkit brought in went with it in W-114i.)
-ignore = [
-    # Approved by the maintainer on 2026-10-18: upstream merged these
-    # standalone crates into zbus 6.
-    { id = "RUSTSEC-2026-0370", reason = "zvariant: retained by RUNE's AccessKit AT-SPI bridge (zbus 5); review at RUNE upgrade" },
-    { id = "RUSTSEC-2026-0371", reason = "zbus_names: retained by RUNE's AccessKit AT-SPI bridge (zbus 5); review at RUNE upgrade" },
-    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: retained through zvariant in zbus 5 (RUNE's AccessKit); review at RUNE upgrade" },
-]
+# RUNE's own D-Bus code replaced zbus 5 in W-271, so the three notices about
+# zbus 5's crates went with it.
+ignore = []
 
 [licenses]
 version = 2
@@ -52,7 +43,11 @@ confidence-threshold = 0.8
 # libbz2-rs-sys, the pure-Rust bzip2 used for ZIP, TAR.BZ2 and 7Z archives
 # (W-111, D-032), keeps bzip2's own licence (bzip2-1.0.6): permissive
 # zlib/BSD-style terms, compatible with GPLv3. Allowed for that crate only.
+# rune-text-fonts (W-271) embeds fonts under the SIL Open Font License, which
+# permits bundling with software under any licence, as Rustphin's own fonts in
+# crates/rustphin/fonts are. Allowed for that crate only.
 exceptions = [
+    { name = "rune-text-fonts", allow = ["OFL-1.1"] },
     { name = "libfuzzer-sys", allow = ["NCSA"] },
     { name = "libbz2-rs-sys", allow = ["bzip2-1.0.6"] },
 ]
@@ -96,5 +91,5 @@ skip-tree = []
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-# RUNE and the crates it patches, pinned to one revision (D-042).
+# RUNE, pinned to one revision (D-042).
 allow-git = ["https://github.com/anomalyco/rune"]

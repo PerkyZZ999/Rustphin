@@ -1,7 +1,7 @@
 //! Compositor blur behind a translucent window.
 //!
 //! RUNE asks for no blur on Wayland, and the legacy `org_kde_kwin_blur`
-//! protocol its winit knows is no longer advertised by current KWin.
+//! protocol is no longer advertised by current KWin.
 //! [`WaylandBlur`] asks for blur through `ext-background-effect-v1` instead,
 //! on the toolkit's own Wayland connection (D-010, D-042).
 

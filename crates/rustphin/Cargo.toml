@@ -10,6 +10,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# RUNE's command-line tools (`--rune --snap out.png`). Never in a release.
+tools = ["rune/devtools", "rune/tooling"]
+
 [dependencies]
 rustphin-core.workspace = true
 rustphin-platform.workspace = true

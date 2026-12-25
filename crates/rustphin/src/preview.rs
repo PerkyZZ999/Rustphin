@@ -507,7 +507,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
                 .shrink()
                 .center_y()
                 .gap(space::XS)
-                // Not "text": AccessKit names a text by its value alone.
+                // Not "text": RUNE names a text by its value alone.
                 .role("group")
                 .label(rules::KEYS)
                 // Icons, as arrows as text load the system's math fonts (W-184).

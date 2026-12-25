@@ -11,7 +11,7 @@ Read this file before you start work. Update it when you finish a task.
 | Version | 0.3.0, released 2026-12-14 (tag `v0.3.0`, notes in `docs/releases/v0.3.0.md`): accent toolbar separators (W-266), the code-review hardening and performance pass (W-267) and the origami crab logo (W-268). 0.2.1 and 0.2.0 were released earlier the same day; 0.1.0 on 2026-11-15. |
 | Next release | Not planned yet; the maintainer chooses its scope. |
 | Phase | Implement. Slices S1 to S12, S15 and S16 are done. S13 (fixes and hardening) and S14 (the Arch package) are open. |
-| Interface | RUNE (D-042), pinned to `dev` at `87001aa9` (W-255). |
+| Interface | RUNE (D-042), pinned to `dev` at `fe9b5cfd` (W-271). |
 | Trial build | v0.3.0, installed 2026-12-14. The maintainer uses it as the default file manager. |
 | Pushed | `main` and the tags `v0.2.0`, `v0.2.1` and `v0.3.0`, 2026-12-14. The maintainer asks for each push (D-037). |
 | Success signal | The maintainer uses Rustphin in place of Dolphin for 2 weeks. A 500,000-entry folder opens, sorts and scrolls without a visible stall. |
@@ -51,7 +51,7 @@ Other open work:
 - The interface plan ([UI_REDESIGN_PLAN.md](UI_REDESIGN_PLAN.md)), in 5 stages. Done: stage 1, the toolbar fits the window (W-259); stage 2, tabs and places share one inset shape (W-260); stage 3, steady files (W-261); stage 4, the palette and the quick preview (W-262); stage 5, segments and Properties headings (W-263). Open from the plan: a replay at exactly 480 px with Larger text, and the batch-rename and operation-dialog details of stage 5 that the code already met but no session replayed.
 
 - W-205: the first commit of a 500,000-entry folder takes 20 to 37 ms on the UI thread. R-101 sets 16 ms. The GUI benchmark that measures it is deferred (the maintainer's request).
-- W-210: move drag and drop to RUNE. It waits on anomalyco/rune#3458, which gives RUNE's drop target Move and Ask.
+- W-210: move drag and drop to RUNE. anomalyco/rune#3458 is closed and in the pinned revision (W-271): RUNE's drop target takes Move and Ask. Ready to start.
 - Agent-STE: requirements.md, architecture.md, testing.md and DESIGN.md still have linter errors (W-238). Rewrite each one when a work item changes it.
 - W-246: optional Anneal proofs in `verify/` (`rust-tc verify`). One unit is proved: `combine_mode`. A hosted CI job for it waits on the maintainer's approval, because the project has no hosted CI. `verify/README.md` lists the next candidates.
 - W-179: the Arch package. Installation and the AUR are the maintainer's steps.

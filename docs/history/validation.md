@@ -1,5 +1,17 @@
 # Validation evidence
 
+### 2026-12-25 — W-271 RUNE fe9b5cfd
+
+- Source changes: one test call (`accessibility_json` became `accessibility_tree`) and comments. The `[patch.crates-io]` table and the 3 advisory ignores for zbus 5 went.
+- Found by comparing RUNE's feature lists of both revisions: with `default-features = false`, `retained-paint`, `partial-damage`, `layer-effects`, `cpu-boot`, `autohint` and `tt-hinting` had left the build with no error. `Cargo.toml` names them now, with `text-edit`, `text-selection` and `virtual-list`, which only `rune-kit` kept on. `ogg-audio` and `metal-backend` went: Rustphin plays no sound and runs on Linux only.
+- `deny.toml`: a new exception for `rune-text-fonts` (SIL Open Font License, embedded fonts), for that crate only.
+- `--rune --snap` needs RUNE's `devtools`: the new `tools` feature of `rustphin` turns it on. Not run in this entry.
+- Every recipe of `rust-tc doctor` passed (1,550 tests). `rust-tc build` passed.
+- Isolated KWin session, release build, opaque, 1100 × 720: the window, thumbnails, a rename and its undo (checked on disk), the quick preview and the file menu. AT-SPI gave the menu item "Rename (F2)" with a click action.
+- Scroll benchmark on 100,000 generated files: first entries 128.4 ms; "median 16.62 ms, max 28.06 ms, 1 dropped (0.08%) => PASS" and "median 16.59 ms, max 24.00 ms, 0 dropped (0.00%) => PASS".
+- anomalyco/rune#3458 is closed: RUNE's drop target takes Move and Ask. W-210 can start.
+- Not verified: blur and drag and drop on the real desktop.
+
 ### 2026-12-25 — W-270 dependency update
 
 - The maintainer asked to update all dependencies. `Cargo.toml` changed for the 2 crates with a new major line; `cargo update` did the rest, in both lock files. No source change was needed.

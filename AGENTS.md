@@ -128,7 +128,7 @@ Rules:
 Install these tools:
 
 - Rust through rustup: stable, plus the `1.100.0` toolchain for the minimum-version check.
-- A Wayland session with Vulkan. RUNE draws through wgpu.
+- A Wayland session with Vulkan. RUNE draws with its own Vulkan backend.
 - libwayland 1.23 or later.
 - libarchive. `rustphin-platform` links it.
 - The Rust-Toolchain tools: `rust-tc`, `just`, `cargo-deny`, `cargo-shear`, `cargo-nextest`, `cargo-hack`.
@@ -144,7 +144,7 @@ rust-tc run                # build (release) and run, opening the home folder
 rust-tc run ~/Documents    # open a specific folder
 ```
 
-Arguments after `--rune` go to RUNE's own tools:
+Arguments after `--rune` go to RUNE's own tools. They need the `tools` feature (`cargo run -p rustphin --features tools -- --rune …`):
 
 - `--rune --snap out.png` renders the window headless. Give it an isolated `HOME`.
 - `RUSTPHIN_RUNE_TOOLS_WINDOW=settings` or `=properties` renders the Settings window or the folder's Properties.
@@ -195,13 +195,13 @@ Hard rules:
 - Do not add `cargo-audit`. `cargo-deny` owns the advisories. Do not call the separate `rust-doctor` binary. Do not add SonarQube.
 - Do not allow a lint for a whole crate or module. Each `allow` needs an understood reason, the narrowest scope and a comment if the reason is not obvious.
 - Do not invent fuzz targets to satisfy the toolchain.
-- The project reviewed `deny.toml`. Its three advisory ignores record "unmaintained" notices for zbus 5 crates. Only RUNE's accessibility code (AccessKit's AT-SPI bridge) still uses them; Rustphin uses zbus 6 (W-212). Check them again at each RUNE upgrade.
+- The project reviewed `deny.toml`. It ignores no advisory since W-271.
 - A new licence, exception or ignore in `deny.toml` needs a comment that says why. A banned network, TLS or telemetry crate needs a new decision (D-018).
 - Run `rust-tc miri` after a change to the `unsafe` code in `rustphin-platform`, where Miri can run it.
 
 ## Development workflow
 
-- When you start work on Rustphin, check the head of RUNE `dev` upstream. Move the toolkit and its workspace patches to the latest commit as a separate work item. Keep the verified revision pinned in `Cargo.toml` and `Cargo.lock`.
+- When you start work on Rustphin, check the head of RUNE `dev` upstream. Move the toolkit to the latest commit as a separate work item. Compare the feature list in `Cargo.toml` with RUNE's `default` features: a part whose feature is off becomes a silent stub (W-271). Keep the verified revision pinned in `Cargo.toml` and `Cargo.lock`.
 - Add a dependency only when it is necessary. Check its licence first.
 - `spikes/` holds throwaway reference code from Discovery, outside the workspace. Port ideas from it. Do not depend on it or extend it.
 - If you are not sure of a RUNE API, read its source under `~/.cargo/git/checkouts/rune-*/<revision>/crates/rune/src/`. The RUNE notes in `docs/architecture.md` keep what the project learned.

@@ -16,14 +16,20 @@ rustphin-platform = { path = "crates/rustphin-platform" }
 rustphin-view = { path = "crates/rustphin-view" }
 
 # RUNE, the interface toolkit (W-173, D-042): MIT, pinned to
-# one `dev` revision; an upgrade is a work item. Its patches below come from
-# the same revision (RUNE's README, "Depending on Rune"). Keep features
-# explicit for Linux Wayland. Rustphin draws its own window decorations,
-# so RUNE's optional sctk-adwaita frame and title support are omitted.
-rune = { git = "https://github.com/anomalyco/rune", rev = "87001aa9598e6541c1ab07b3664eb89cc00e90cd", default-features = false, features = ["accessibility", "dbus", "embedded-fonts", "hunspell", "metal-backend", "native-file-dialog", "ogg-audio", "png", "svg"] }
+# one `dev` revision; an upgrade is a work item. Keep features explicit for
+# Linux Wayland. RUNE compiles a part whose feature is off to a silent stub,
+# so at each upgrade compare this list with RUNE's `default` features (W-271).
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
+    "accessibility", "dbus", "embedded-fonts", "hunspell", "native-file-dialog", "png", "svg",
+    # Fields, selectable text and virtual rows.
+    "text-edit", "text-selection", "virtual-list",
+    # Drawing: reuse between frames, repaint of the changed part only, group
+    # opacity, the first frame before the GPU is ready, and font hinting.
+    "retained-paint", "partial-damage", "layer-effects", "cpu-boot", "autohint", "tt-hinting",
+] }
 # RUNE's components, for their scroll bars (W-215), without the syntax
 # highlighter Rustphin has no use for.
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "87001aa9598e6541c1ab07b3664eb89cc00e90cd", default-features = false }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false }
 
 jiff = "1.1"
 serde = { version = "1", features = ["derive"] }
@@ -81,12 +87,6 @@ unwrap_used = "deny"
 expect_used = "deny"
 dbg_macro = "deny"
 todo = "deny"
-
-[patch.crates-io]
-winit = { git = "https://github.com/anomalyco/rune", rev = "87001aa9598e6541c1ab07b3664eb89cc00e90cd" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "87001aa9598e6541c1ab07b3664eb89cc00e90cd" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "87001aa9598e6541c1ab07b3664eb89cc00e90cd" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "87001aa9598e6541c1ab07b3664eb89cc00e90cd" }
 
 # Optimise dependencies in debug builds: image decoding, archive codecs and
 # RUNE's renderer are many times slower unoptimised. Workspace crates stay

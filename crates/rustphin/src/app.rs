@@ -1139,7 +1139,7 @@ mod tests {
     fn the_blur_line_says_why_and_stays_dismissed_until_blur_changes() {
         let (_dir, mut rt) = window();
         rt.frame(1.0 / 60.0);
-        let announced = rt.accessibility_json().to_string();
+        let announced = format!("{:?}", rt.accessibility_tree());
         assert!(announced.contains("Background blur unavailable; using the opaque theme."));
         click(&mut rt, "blur-missing/dismiss");
         rt.update(|s, _| s.follow_desktop());

@@ -223,7 +223,7 @@ The result keeps the member paths inside a new folder named for the archive.
 - **Fuzzing:** the separate `fuzz/` workspace targets URI lists and name display (`uri`), places parsing and edits (`places`), desktop classification and Exec parsing (`desktop`), thumbnail generation (`images`), kio-admin entries (`admin_entry`) and archive names, links and the Rust readers (`archive_entry`). `rust-tc fuzz <target> [seconds]` runs a bounded libFuzzer/AddressSanitizer campaign from reviewed seeds. `rust-tc doctor` includes the harness's format, lint and dependency-policy checks (`fuzz-check`); campaigns run explicitly. libFuzzer never ships in the application.
 - **Formal proofs (optional, W-246):** `rust-tc verify` runs the Anneal units in `verify/` (Anneal 0.2.0-alpha.17, pinned in the `justfile`). Each unit compiles a production module of a crate with `#[path]` and checks a Lean 4 proof of its specification against the captured MIR. Today it proves that `combine_mode` takes the nine permission bits from the edit and the special bits from the disk. `verify/README.md` lists the trusted assumptions, the limits and the next candidates. The proofs add to the tests; they do not replace them, and `rust-tc doctor` does not run them.
 - **Benchmarks:** headless listing, details and sort on a generated 500,000-entry directory (`rust-tc bench-listing`, R-101) and palette ranking over 10,000 recent locations (`rust-tc bench-palette`, R-015); both fail when their thresholds are missed. Frame rate is measured in the running app with `RUSTPHIN_SCROLL_BENCH`.
-- **Accessibility:** RUNE exposes the views over AT-SPI through AccessKit once the session's accessibility bus is enabled: entries are list items by name with their selected state, buttons are named with actions, dialogs carry their title (W-173a, W-173h). There is no Orca pass (D-023).
+- **Accessibility:** RUNE exposes the views over AT-SPI through its own bridge (`rune-a11y`) once the session's accessibility bus is enabled: entries are list items by name with their selected state, buttons are named with actions, dialogs carry their title (W-173a, W-173h). There is no Orca pass (D-023).
 - **UI tests:** the scenarios in docs/testing.md, replayed through kwin-mcp in an isolated KWin session with an isolated home, alongside the installed Dolphin: navigation, drag and drop, clipboard, tabs, palette, operations, archives, administrator mode against `fake_admin_helper`, background mode. Results are recorded in docs/history/validation.md.
 - **Manual checklists:** keyboard-only operation (docs/keyboard.md), visual review and blur on the real desktop, a real USB drive, a non-KDE drop target.
 - **Risk-specific:** no file-operation UI is usable on real data until the engine's fault-injection suite passes.
@@ -265,10 +265,10 @@ marked so.
   between frames with `&mut State`, then the view runs again and the diff
   retargets animated property tracks. Hover and press never re-run the view.
 - Its own stack below that: Taffy layout (`row()`, `col()`, `el()`, `text()`,
-  flexbox and grid), Parley text with its own glyph rasteriser, wgpu rendering
-  (one instanced "uber" pipeline, Vulkan on Linux), winit windows (a vendored
-  0.30 fork), AccessKit accessibility (AT-SPI on Linux through
-  `accesskit_unix`).
+  flexbox and grid), and since W-271 its own crates in place of outside ones:
+  text (`rune-text`), GPU backends (`rune-gpu`, Vulkan on Linux), windows
+  (`rune-window`), accessibility (`rune-a11y`, AT-SPI on Linux) and D-Bus
+  (`rune-dbus`). winit, wgpu, Parley and AccessKit are gone.
 - Crates: `rune` (core), `rune-core` (tokens, colours, themes as data),
   `rune-motion` (springs, tweens, decay, keyframes, loops, choreography),
   `rune-kit` (components with `@opencode/ui`'s names), `rune-fx` (GPU effects),
@@ -278,9 +278,8 @@ marked so.
   and "Breaking:" entries appear regularly in CHANGELOG.md. Upstream takes no
   pull requests; bugs and ideas go in as issues.
 - Toolchain: edition 2024, pinned to Rust 1.99.1 upstream; builds on 1.100.
-  An app must copy Rune's `[patch.crates-io]` table (winit, sctk-adwaita,
-  parley_engine, wgpu-hal, accesskit_windows, accesskit_macos) at the same
-  revision. Linux build needs libxkbcommon and libwayland-client.
+  RUNE needs no `[patch.crates-io]` table since W-271. It loads libxkbcommon
+  and libwayland-client at run time.
 
 ### The parts Rustphin needs, and what RUNE has
 
@@ -306,7 +305,7 @@ marked so.
 | Clipboard | text, HTML, PNG through arboard; file lists stay ours (`rustphin-platform::clipboard`, data-control) | |
 | Portal file dialogs | `tx.open_folder(..)` with the `native-file-dialog` feature (XDG portal over zbus) | Enabled on the pinned RUNE revision for W-234. |
 | Reduced motion | read from KDE's animation duration factor; `Cx::reduced_motion` | |
-| Tests without a window | `Runtime::new(state, view, size, env)`, `rt.find`, `rt.pointer_down/up`, `rt.key`, `rt.presented(key)`, `rt.accessibility_json()`; `--snap`, `--tree`, `--script` on any debug binary | README "Agent tooling" |
+| Tests without a window | `Runtime::new(state, view, size, env)`, `rt.find`, `rt.pointer_down/up`, `rt.key`, `rt.presented(key)`, `rt.accessibility_tree()`, `rt.a11y_audit()`; `--snap`, `--tree`, `--script` on any debug binary | README "Agent tooling" |
 
 ### Gaps on Linux and Wayland
 
@@ -350,6 +349,23 @@ connection, the way D-010 did for GPUI: `ext-background-effect-v1` for blur
 out. The spike (W-173a) checks both.
 
 ### Motion vocabulary (for docs/history/plans.md)
+
+Learned in W-271 (the upgrade to `fe9b5cfd`, 2026-12-25; 3,438 commits):
+
+- RUNE split into many features. A part whose feature is off compiles to a
+  silent stub: no error, only a missing behaviour. With
+  `default-features = false`, these left the build: `retained-paint`,
+  `partial-damage`, `layer-effects`, `cpu-boot`, `autohint` and `tt-hinting`.
+  `Cargo.toml` names each part that Rustphin uses. At each upgrade, compare
+  that list with RUNE's `default` list.
+- The command-line tools (`--rune --snap`) need `devtools`. Rustphin's
+  `tools` feature turns them on: `cargo run -p rustphin --features tools --
+  --rune --snap out.png`.
+- `Runtime::accessibility_json` needs the `json` feature. Tests read
+  `accessibility_tree()`.
+- `Runtime::a11y_audit()` lists unnamed controls and small targets.
+- The patch table, AccessKit and zbus 5 left the build, so `deny.toml` ignores
+  no advisory.
 
 Learned in W-255 (the upgrade to `87001aa9`, 2026-12-13; 1,704 commits):
 
@@ -489,7 +505,7 @@ Learned in W-192:
   lays out and animates on a virtual clock; tests press, type and read
   presented rects and the accessibility tree. This covers much of what
   docs/testing.md replays through kwin-mcp today.
-- Every debug build takes `--snap out.png`, `--tree` (elements and
+- A build with the `tools` feature of `rustphin` takes `--snap out.png`, `--tree` (elements and
   accessibility as JSON), `--script steps.json`, `--trace`, `--video`.
 - kwin-mcp still drives the real window over AT-SPI for scenarios that need
   the desktop (drag and drop, blur, activation).

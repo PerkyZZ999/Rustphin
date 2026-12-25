@@ -54,7 +54,7 @@ impl<'w> WindowSurface<'w> {
         // handle borrows; libwayland returns the display that proxy belongs to
         // without taking ownership of anything.
         let display = unsafe {
-            // Linked or loaded at run time (RUNE's winit loads libwayland), the
+            // Linked or loaded at run time (RUNE loads libwayland), the
             // macro finds the function either way.
             #[allow(unused_imports)]
             use wayland_sys::client::*;
