@@ -82,8 +82,10 @@ fn zip_of_sample(zone: &TimeZone) -> Vec<u8> {
         &entries,
         zone,
         open,
+        None,
         &mut |_| ControlFlow::Continue(()),
         &mut |_, reason| panic!("left out: {reason}"),
+        false,
     )
     .unwrap();
     out.into_inner()
@@ -644,5 +646,443 @@ fn parallel_targz_zip_and_sevenz_round_trip_above_parallel_thresholds() {
             assert_eq!(got_name, exp_name, "format={format:?}");
             assert_eq!(got_data, exp_data, "format={format:?}");
         }
+    }
+}
+
+fn pseudo_random(seed: u64, len: usize) -> Vec<u8> {
+    let mut x = seed;
+    (0..len)
+        .map(|_| {
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (x >> 33) as u8
+        })
+        .collect()
+}
+
+struct MemPread(Vec<u8>);
+
+impl Pread for MemPread {
+    fn len(&self) -> u64 {
+        self.0.len() as u64
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        let start = usize::try_from(offset).unwrap_or(self.0.len());
+        if start >= self.0.len() {
+            return Ok(0);
+        }
+        let take = buf.len().min(self.0.len() - start);
+        buf[..take].copy_from_slice(&self.0[start..start + take]);
+        Ok(take)
+    }
+}
+
+#[test]
+fn direct_zip_writer_round_trips_modes_mtimes_symlinks_empty_incompressible_and_large_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let incomp_small = pseudo_random(1, 2048);
+    let incomp_big = pseudo_random(2, 128 * 1024);
+    let large_payload: Vec<u8> = (0..(9 * 1024 * 1024usize))
+        .map(|i| ((i.wrapping_mul(17) ^ (i >> 8)) & 0xff) as u8)
+        .collect();
+    let make_file = |rel: &[u8], data: &[u8], mode: u32, modified: i64| {
+        let safe = format!("f_{}", modified);
+        let p = dir.path().join(safe);
+        std::fs::write(&p, data).unwrap();
+        Source {
+            path: p,
+            name: rel.to_vec(),
+            kind: Kind::File,
+            mode,
+            modified,
+            size: data.len() as u64,
+        }
+    };
+    let entries = vec![
+        Source {
+            path: dir.path().to_path_buf(),
+            name: b"pkg".to_vec(),
+            kind: Kind::Directory,
+            mode: 0o750,
+            modified: SAMPLE_TIME,
+            size: 0,
+        },
+        make_file(b"pkg/empty.txt", &[], 0o644, SAMPLE_TIME + 1),
+        make_file(
+            b"pkg/run.sh",
+            b"#!/bin/sh\necho hi\n",
+            0o755,
+            SAMPLE_TIME + 2,
+        ),
+        make_file(b"pkg/rand_small.bin", &incomp_small, 0o640, SAMPLE_TIME + 3),
+        make_file(b"pkg/rand_big.bin", &incomp_big, 0o640, SAMPLE_TIME + 4),
+        make_file(
+            b"pkg/utf8-caf\xc3\xa9.txt",
+            b"coffee",
+            0o644,
+            SAMPLE_TIME + 5,
+        ),
+        make_file(b"pkg/large.bin", &large_payload, 0o644, SAMPLE_TIME + 6),
+        Source {
+            path: dir.path().join("sym"),
+            name: b"pkg/sym".to_vec(),
+            kind: Kind::Link(b"run.sh".to_vec()),
+            mode: 0o777,
+            modified: SAMPLE_TIME + 7,
+            size: 0,
+        },
+        make_file(b"pkg/bad-\xff.txt", b"skip", 0o644, SAMPLE_TIME + 8),
+        Source {
+            path: dir.path().join("bad_sym"),
+            name: b"pkg/bad_sym".to_vec(),
+            kind: Kind::Link(b"target-\xff".to_vec()),
+            mode: 0o777,
+            modified: SAMPLE_TIME,
+            size: 0,
+        },
+    ];
+
+    let mut out = Cursor::new(Vec::new());
+    let mut left_out = Vec::new();
+    let sync_open: SyncOpen<'_> = &|path| Ok(Box::new(std::fs::File::open(path)?));
+    write_zip(
+        Level::Normal,
+        &mut out,
+        &entries,
+        &five_hours_behind(),
+        &|path| Ok(Box::new(std::fs::File::open(path)?)),
+        Some(sync_open),
+        &mut |_| ControlFlow::Continue(()),
+        &mut |src, reason| left_out.push((src.name.clone(), reason)),
+        false,
+    )
+    .unwrap();
+    assert_eq!(left_out.len(), 2);
+    assert_eq!(left_out[0].0, b"pkg/bad-\xff.txt");
+    assert_eq!(left_out[0].1, "ZIP archives need names that are valid text");
+    assert_eq!(left_out[1].0, b"pkg/bad_sym");
+    assert_eq!(
+        left_out[1].1,
+        "ZIP archives need link targets that are valid text"
+    );
+
+    let bytes = out.into_inner();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let ut_time = |file: &zip::read::ZipFile<'_, Cursor<Vec<u8>>>| {
+        file.extra_data_fields().find_map(|f| match f {
+            zip::extra_fields::ExtraField::ExtendedTimestamp(t) => t.mod_time(),
+            _ => None,
+        })
+    };
+
+    {
+        let d = archive.by_name("pkg/").unwrap();
+        assert!(d.is_dir());
+        assert_eq!(d.unix_mode().unwrap() & 0o7777, 0o750);
+        assert_eq!(ut_time(&d), Some(SAMPLE_TIME as u32));
+    }
+    {
+        let mut f = archive.by_name("pkg/empty.txt").unwrap();
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf).unwrap();
+        assert!(buf.is_empty());
+        assert_eq!(ut_time(&f), Some((SAMPLE_TIME + 1) as u32));
+    }
+    {
+        let mut f = archive.by_name("pkg/run.sh").unwrap();
+        assert_eq!(f.unix_mode().unwrap() & 0o7777, 0o755);
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf).unwrap();
+        assert_eq!(buf, b"#!/bin/sh\necho hi\n");
+    }
+    {
+        let mut f = archive.by_name("pkg/rand_small.bin").unwrap();
+        assert_eq!(f.compression(), zip::CompressionMethod::Stored);
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf).unwrap();
+        assert_eq!(buf, incomp_small);
+    }
+    {
+        let mut f = archive.by_name("pkg/rand_big.bin").unwrap();
+        assert_eq!(f.compression(), zip::CompressionMethod::Stored);
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf).unwrap();
+        assert_eq!(buf, incomp_big);
+    }
+    {
+        let mut f = archive.by_name("pkg/utf8-café.txt").unwrap();
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf).unwrap();
+        assert_eq!(buf, b"coffee");
+    }
+    {
+        let mut f = archive.by_name("pkg/large.bin").unwrap();
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf).unwrap();
+        assert_eq!(buf.len(), large_payload.len());
+        assert!(buf == large_payload);
+        assert_eq!(ut_time(&f), Some((SAMPLE_TIME + 6) as u32));
+    }
+    {
+        let mut s = archive.by_name("pkg/sym").unwrap();
+        assert!(s.is_symlink());
+        assert_eq!(s.unix_mode().unwrap() & 0o170_000, 0o120_000);
+        let mut target = Vec::new();
+        s.read_to_end(&mut target).unwrap();
+        assert_eq!(target, b"run.sh");
+    }
+}
+
+#[test]
+fn direct_zip_writer_encodes_valid_zip64_headers_when_forced() {
+    let (_dir, entries) = sample();
+    let mut out = Cursor::new(Vec::new());
+    write_zip(
+        Level::Normal,
+        &mut out,
+        &entries,
+        &five_hours_behind(),
+        &|path| Ok(Box::new(std::fs::File::open(path)?)),
+        None,
+        &mut |_| ControlFlow::Continue(()),
+        &mut |_, reason| panic!("left out: {reason}"),
+        true,
+    )
+    .unwrap();
+    let bytes = out.into_inner();
+    assert!(bytes.windows(4).any(|w| w == b"PK\x06\x06"));
+    assert!(bytes.windows(4).any(|w| w == b"PK\x06\x07"));
+
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    assert_eq!(archive.len(), 3);
+    let mut a = Vec::new();
+    archive
+        .by_name("top/a.txt")
+        .unwrap()
+        .read_to_end(&mut a)
+        .unwrap();
+    assert_eq!(a, b"alpha");
+    let mut big = Vec::new();
+    archive
+        .by_name("top/big.bin")
+        .unwrap()
+        .read_to_end(&mut big)
+        .unwrap();
+    assert!(big == big_content());
+}
+
+#[test]
+fn parallel_zip_plan_rejects_corrupt_crc_truncated_stream_and_zip_bomb() {
+    let mut base = Vec::new();
+    {
+        let mut zip = zip::ZipWriter::new(Cursor::new(&mut base));
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        zip.start_file("a.txt", opts).unwrap();
+        zip.write_all(&vec![b'A'; 10_000]).unwrap();
+        zip.finish().unwrap();
+    }
+    let cd_pos = base.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+
+    // Helper to extract entry 0 through ZipPlan::extract_file_entry.
+    let run_extract = |data: Vec<u8>, use_pread: bool| -> Result<Vec<u8>, ReadError> {
+        let len = data.len() as u64;
+        let plan = if use_pread {
+            let shared: Arc<dyn Pread> = Arc::new(MemPread(data.clone()));
+            let backing = ArchiveBacking::Pread(Arc::clone(&shared));
+            let zone = TimeZone::system();
+            let mut tc = TimeCache::default();
+            let archive = zip::ZipArchive::new(SeekBufReader::with_capacity(
+                IO_BUFFER,
+                PreadCursor::new(shared),
+            ))
+            .unwrap();
+            let (has_dup, entries) = collect_zip_plan(&archive, &zone, &mut tc).unwrap();
+            ZipPlan {
+                backing,
+                has_duplicate_names: has_dup,
+                entries,
+                zone,
+            }
+        } else {
+            ZipPlan::open(Box::new(Cursor::new(data)), || None)?.unwrap()
+        };
+        let _ = len;
+        let mut hdr = Vec::new();
+        let mut comp = Vec::new();
+        let mut out = Vec::new();
+        let mut dec = flate2::Decompress::new(false);
+        let mut fb = None;
+        let got = std::cell::RefCell::new(Vec::new());
+        plan.extract_file_entry(
+            0,
+            &plan.entries[0],
+            &mut hdr,
+            &mut comp,
+            &mut out,
+            &mut dec,
+            &mut fb,
+            |_, bytes| {
+                got.borrow_mut().extend_from_slice(bytes);
+                Ok(())
+            },
+            |_, reader| {
+                reader.read_to_end(&mut got.borrow_mut())?;
+                Ok(())
+            },
+        )?;
+        Ok(got.into_inner())
+    };
+
+    // Valid baseline succeeds under both Memory and Pread.
+    assert_eq!(run_extract(base.clone(), false).unwrap().len(), 10_000);
+    assert_eq!(run_extract(base.clone(), true).unwrap().len(), 10_000);
+
+    // 1. Corrupt CRC32 in Central Directory -> Damaged.
+    let mut bad_crc = base.clone();
+    bad_crc[cd_pos + 16] ^= 0xFF;
+    assert!(matches!(
+        run_extract(bad_crc, false),
+        Err(ReadError::Damaged(_))
+    ));
+
+    // 2. Zip-bomb size overflow (declared uncompressed size 100 < actual 10_000) -> Damaged.
+    let mut bomb = base.clone();
+    bomb[cd_pos + 24..cd_pos + 28].copy_from_slice(&100u32.to_le_bytes());
+    assert!(matches!(
+        run_extract(bomb, false),
+        Err(ReadError::Damaged(_))
+    ));
+    let mut bomb_pread = base.clone();
+    bomb_pread[cd_pos + 24..cd_pos + 28].copy_from_slice(&100u32.to_le_bytes());
+    assert!(matches!(
+        run_extract(bomb_pread, true),
+        Err(ReadError::Damaged(_))
+    ));
+
+    // 3. Truncated deflate stream -> Damaged.
+    let mut trunc = base.clone();
+    let local_name_len = u16::from_le_bytes([trunc[26], trunc[27]]) as usize;
+    let local_extra_len = u16::from_le_bytes([trunc[28], trunc[29]]) as usize;
+    let data_start = 30 + local_name_len + local_extra_len;
+    let comp_len = u32::from_le_bytes(trunc[cd_pos + 20..cd_pos + 24].try_into().unwrap()) as usize;
+    assert!(comp_len > 2);
+    trunc[data_start + comp_len - 1] = 0;
+    trunc[cd_pos + 20..cd_pos + 24].copy_from_slice(&((comp_len - 2) as u32).to_le_bytes());
+    assert!(matches!(
+        run_extract(trunc, false),
+        Err(ReadError::Damaged(_))
+    ));
+}
+
+#[test]
+fn parallel_gz_writer_is_rfc1952_compatible_and_reader_detects_corruption() {
+    // Emit 6 distinct RP gzip members (at least 3 waves with threads = 2).
+    let mut gz = Vec::new();
+    let mut plain_expected = Vec::new();
+    let mut compress = flate2::Compress::new(flate2::Compression::fast(), false);
+    for i in 0..6u8 {
+        let block: Vec<u8> = (0..40_000usize)
+            .map(|j| i.wrapping_add((j * 13) as u8))
+            .collect();
+        plain_expected.extend_from_slice(&block);
+        let member = encode_rp_gzip_member(&mut compress, &block, 4).unwrap();
+        gz.extend_from_slice(&member);
+    }
+
+    // 1. Standard RFC 1952 MultiGzDecoder reads identical bytes.
+    let mut std_out = Vec::new();
+    flate2::bufread::MultiGzDecoder::new(Cursor::new(&gz))
+        .read_to_end(&mut std_out)
+        .unwrap();
+    assert_eq!(std_out, plain_expected);
+
+    // 2. probe_rp_gzip finds all 6 members and ParallelGzReader decodes across 3 waves.
+    let mut cursor = Cursor::new(gz.clone());
+    let members = probe_rp_gzip(&mut cursor).unwrap().unwrap();
+    assert_eq!(members.len(), 6);
+    let mut par_out = Vec::new();
+    ParallelGzReader::new(Box::new(cursor), members.clone(), 2)
+        .read_to_end(&mut par_out)
+        .unwrap();
+    assert_eq!(par_out, plain_expected);
+
+    // 3. Flipping a bit in middle member payload -> InvalidData.
+    let (mid_off, mid_len) = members[2];
+    let mut bad_crc = gz.clone();
+    bad_crc[(mid_off + mid_len - 8) as usize] ^= 0x01;
+    let err = ParallelGzReader::new(Box::new(Cursor::new(bad_crc)), members.clone(), 2)
+        .read_to_end(&mut Vec::new())
+        .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+
+    // 4. Corrupting ISIZE in middle member -> InvalidData.
+    let mut bad_isize = gz.clone();
+    bad_isize[(mid_off + mid_len - 1) as usize] ^= 0x01;
+    let err = ParallelGzReader::new(Box::new(Cursor::new(bad_isize)), members.clone(), 2)
+        .read_to_end(&mut Vec::new())
+        .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+
+    // 5. External tar.gz without RP FEXTRA still reads via threaded fallback.
+    let mut ext_tar_gz = Vec::new();
+    {
+        let enc = flate2::write::GzEncoder::new(&mut ext_tar_gz, flate2::Compression::fast());
+        let mut tar = tar::Builder::new(enc);
+        let mut h = tar::Header::new_gnu();
+        h.set_size(5);
+        h.set_mode(0o644);
+        h.set_cksum();
+        tar.append_data(&mut h, "ext.txt", &b"hello"[..]).unwrap();
+        tar.into_inner().unwrap().finish().unwrap();
+    }
+    assert!(
+        probe_rp_gzip(&mut Cursor::new(ext_tar_gz.clone()))
+            .unwrap()
+            .is_none()
+    );
+    let got = read_back(Format::TarGz, ext_tar_gz);
+    assert_eq!(got[b"ext.txt".as_slice()].1, b"hello");
+}
+
+#[test]
+fn time_cache_matches_jiff_across_dst_transitions_and_leap_years() {
+    let zone = TimeZone::get("America/Toronto").unwrap();
+    let mut cache = TimeCache::default();
+    let stamps = [
+        1_704_067_200_i64, // 2024-01-01 winter EST (-05)
+        1_709_164_800,     // 2024-02-29 leap day EST (-05)
+        1_710_054_000,     // 2024-03-10 just before spring forward
+        1_710_057_600,     // 2024-03-10 just after spring forward (EDT -04)
+        1_719_792_000,     // 2024-07-01 summer EDT (-04)
+        1_730_613_600,     // 2024-11-03 fall-back ambiguous hour
+        1_730_620_800,     // 2024-11-03 after fall-back EST (-05)
+    ];
+    for ts in stamps {
+        let civil = zone.to_datetime(jiff::Timestamp::from_second(ts).unwrap());
+        let expected_time = ((civil.hour().unsigned_abs() as u16) << 11)
+            | ((civil.minute().unsigned_abs() as u16) << 5)
+            | ((civil.second().unsigned_abs() as u16) / 2);
+        let expected_date = (((civil.year().clamp(1980, 2107) as u16) - 1980) << 9)
+            | ((civil.month().unsigned_abs() as u16) << 5)
+            | (civil.day().unsigned_abs() as u16);
+        assert_eq!(
+            cache.dos_parts(ts, &zone),
+            (expected_time, expected_date),
+            "ts={ts}"
+        );
+
+        let dt = zip::DateTime::from_date_and_time(
+            civil.year() as u16,
+            civil.month().unsigned_abs(),
+            civil.day().unsigned_abs(),
+            civil.hour().unsigned_abs(),
+            civil.minute().unsigned_abs(),
+            (civil.second().unsigned_abs() / 2) * 2,
+        )
+        .unwrap();
+        assert_eq!(cache.zip_time(dt, &zone), zip_time(dt, &zone), "ts={ts}");
     }
 }

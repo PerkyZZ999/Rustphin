@@ -1583,3 +1583,306 @@ fn staged_foreign_reader_moves_file_in_place_and_strips_setid_bits() {
         0o755
     );
 }
+
+#[test]
+fn parallel_zip_extracts_stored_deflated_and_bzip2_entries_via_single_parse() {
+    let d = dirs();
+    let mut bytes = Vec::new();
+    {
+        let mut zip = zip::ZipWriter::new(Cursor::new(&mut bytes));
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .unix_permissions(0o640);
+        let deflated = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .unix_permissions(0o755);
+        let bzip = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Bzip2)
+            .unix_permissions(0o644);
+        let mut dir_opts = zip::write::FullFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .unix_permissions(0o755);
+        let _ = dir_opts.add_extra_field(0x5455, vec![1, 0x00, 0x2f, 0x54, 0x65], false);
+        zip.add_directory("mix/", dir_opts).unwrap();
+        for i in 0..10 {
+            zip.start_file(format!("mix/s_{i:02}.txt"), stored).unwrap();
+            zip.write_all(format!("stored-{i}").as_bytes()).unwrap();
+            zip.start_file(format!("mix/d_{i:02}.txt"), deflated)
+                .unwrap();
+            zip.write_all(format!("deflated-{i}-{}", "x".repeat(64)).as_bytes())
+                .unwrap();
+        }
+        zip.start_file("mix/exotic.bz2.txt", bzip).unwrap();
+        zip.write_all(b"bzip2-payload-content").unwrap();
+        zip.add_symlink("mix/good_link", "s_00.txt", stored)
+            .unwrap();
+        zip.add_symlink("mix/bad_link", "../../outside", stored)
+            .unwrap();
+        zip.start_file("../evil.txt", stored).unwrap();
+        zip.write_all(b"nope").unwrap();
+        zip.finish().unwrap();
+    }
+    fs::write(d.src.join("mix.zip"), bytes).unwrap();
+
+    let outcome = run(
+        &RealFs,
+        &NoTrash,
+        &NoForeignReader,
+        &extract(&d.src.join("mix.zip"), &d.dst, Layout::Here),
+        &mut Archivist::default(),
+    )
+    .unwrap();
+
+    assert!(outcome.completed);
+    assert_eq!(outcome.skipped.len(), 2);
+    assert_eq!(read(d.dst.join("mix/s_09.txt")), "stored-9");
+    assert!(read(d.dst.join("mix/d_05.txt")).starts_with("deflated-5-"));
+    assert_eq!(
+        read(d.dst.join("mix/exotic.bz2.txt")),
+        "bzip2-payload-content"
+    );
+    assert_eq!(
+        fs::read_link(d.dst.join("mix/good_link")).unwrap(),
+        PathBuf::from("s_00.txt")
+    );
+    assert_eq!(
+        fs::metadata(d.dst.join("mix/d_00.txt"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o755
+    );
+    assert_eq!(
+        std::os::unix::fs::MetadataExt::mtime(&fs::metadata(d.dst.join("mix")).unwrap()),
+        i64::from(u32::from_le_bytes([0x00, 0x2f, 0x54, 0x65]))
+    );
+    assert!(!d.dst.join("mix/bad_link").exists());
+    assert!(!d.dst.join("evil.txt").exists());
+}
+
+#[test]
+fn parallel_seven_z_extracts_multiblock_with_empty_files_modes_hostile_paths_and_passwords() {
+    use sevenz_rust2::{
+        ArchiveEntry, ArchiveWriter, Password, SourceReader, encoder_options::Lzma2Options,
+        prepare_block,
+    };
+    use std::sync::Arc;
+
+    let build_7z = |password: Option<&str>, include_hostile: bool| -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        let mut writer = ArchiveWriter::new(&mut out).unwrap();
+        let mut methods_vec = vec![sevenz_rust2::EncoderConfiguration::from(
+            Lzma2Options::from_level(1),
+        )];
+        if let Some(pw) = password {
+            methods_vec.push(sevenz_rust2::EncoderConfiguration::from(
+                sevenz_rust2::encoder_options::AesEncoderOptions::new(Password::from(pw)),
+            ));
+        }
+        let methods = Arc::new(methods_vec);
+        let make_entry = |name: &str, is_dir: bool, mode: u32, mtime: u64| {
+            let mut e = if is_dir {
+                ArchiveEntry::new_directory(name)
+            } else {
+                ArchiveEntry::new_file(name)
+            };
+            e.has_windows_attributes = true;
+            let ty = if is_dir { 0o040_000 } else { 0o100_000 };
+            e.windows_attributes = 0x8000 | ((ty | mode) << 16);
+            if is_dir {
+                e.windows_attributes |= 0x10;
+            }
+            e.has_last_modified_date = true;
+            e.last_modified_date = (std::time::UNIX_EPOCH + std::time::Duration::from_secs(mtime))
+                .try_into()
+                .unwrap();
+            e
+        };
+        writer
+            .push_archive_entry::<&[u8]>(make_entry("bundle", true, 0o755, 1_700_000_000), None)
+            .unwrap();
+        let mut empty = make_entry("bundle/empty.txt", false, 0o644, 1_700_000_010);
+        empty.has_stream = false;
+        writer.push_archive_entry::<&[u8]>(empty, None).unwrap();
+        for b in 0..3 {
+            let data = format!("block-{b}-{}", "z".repeat(4096)).into_bytes();
+            let entries = vec![make_entry(
+                &format!("bundle/b{b}.txt"),
+                false,
+                if b == 1 { 0o755 } else { 0o640 },
+                1_700_000_100 + b as u64,
+            )];
+            let readers = vec![SourceReader::new(Cursor::new(data))];
+            let block = prepare_block(Arc::clone(&methods), entries, readers).unwrap();
+            writer.push_prepared_block(block).unwrap();
+        }
+        if include_hostile {
+            let entries = vec![make_entry("../escape.txt", false, 0o644, 1_700_000_200)];
+            let readers = vec![SourceReader::new(Cursor::new(b"evil".to_vec()))];
+            let block = prepare_block(Arc::clone(&methods), entries, readers).unwrap();
+            writer.push_prepared_block(block).unwrap();
+        }
+        writer.finish().unwrap();
+        out.into_inner()
+    };
+
+    let d = dirs();
+    let plain = d.src.join("multi.7z");
+    fs::write(&plain, build_7z(None, true)).unwrap();
+    let outcome = run(
+        &RealFs,
+        &NoTrash,
+        &NoForeignReader,
+        &extract(&plain, &d.dst, Layout::Here),
+        &mut Archivist::default(),
+    )
+    .unwrap();
+    assert!(outcome.completed);
+    assert_eq!(outcome.skipped.len(), 1);
+    assert_eq!(fs::read(d.dst.join("bundle/empty.txt")).unwrap(), b"");
+    assert_eq!(
+        fs::metadata(d.dst.join("bundle/b1.txt"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o755
+    );
+    assert_eq!(
+        std::os::unix::fs::MetadataExt::mtime(&fs::metadata(d.dst.join("bundle/b2.txt")).unwrap()),
+        1_700_000_102
+    );
+    for b in 0..3 {
+        assert_eq!(
+            read(d.dst.join(format!("bundle/b{b}.txt"))),
+            format!("block-{b}-{}", "z".repeat(4096))
+        );
+    }
+    assert!(!d.dst.join("escape.txt").exists());
+
+    let locked = d.src.join("locked.7z");
+    fs::write(&locked, build_7z(Some("open-sesame"), false)).unwrap();
+    let out_pw = d.dst.join("pw");
+    fs::create_dir(&out_pw).unwrap();
+    let mut archivist = Archivist {
+        passwords: [Some("nope".to_owned()), Some("open-sesame".to_owned())].into(),
+        ..Archivist::default()
+    };
+    let pw_outcome = run(
+        &RealFs,
+        &NoTrash,
+        &NoForeignReader,
+        &extract(&locked, &out_pw, Layout::Here),
+        &mut archivist,
+    )
+    .unwrap();
+    assert!(pw_outcome.completed);
+    assert_eq!(archivist.asked_passwords, [false, true]);
+    assert!(read(out_pw.join("bundle/b0.txt")).starts_with("block-0-"));
+}
+
+#[test]
+fn upgraded_streaming_pipeline_handles_large_files_and_conflicts() {
+    let d = dirs();
+    let mut tar_gz = Vec::new();
+    let large_sizes = [512 * 1024usize, 1024 * 1024, 2 * 1024 * 1024, 700 * 1024];
+    {
+        let enc = flate2::write::GzEncoder::new(&mut tar_gz, flate2::Compression::fast());
+        let mut tar = tar::Builder::new(enc);
+        // 24 pipelined small/medium files (<= 256 KiB) crossing PIPELINE_MIN_FILES (16).
+        for i in 0..24usize {
+            let sz = 64 * 1024 + (i % 4) * 32 * 1024;
+            let data = vec![b'0' + (i as u8 % 10); sz];
+            let mut h = tar::Header::new_gnu();
+            h.set_size(data.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            tar.append_data(&mut h, format!("pipe/small_{i:02}.bin"), &data[..])
+                .unwrap();
+        }
+        // Large files (> 256 KiB) interleaved after the writer pool starts.
+        for (i, &sz) in large_sizes.iter().enumerate() {
+            let data = vec![b'a' + (i as u8); sz];
+            let mut h = tar::Header::new_gnu();
+            h.set_size(data.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            tar.append_data(&mut h, format!("pipe/big_{i}.bin"), &data[..])
+                .unwrap();
+        }
+        // Duplicate overrides for both a pipelined file and a large file.
+        for name in ["pipe/small_20.bin", "pipe/big_0.bin"] {
+            let win = b"winner-bytes";
+            let mut h = tar::Header::new_gnu();
+            h.set_size(win.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            tar.append_data(&mut h, name, &win[..]).unwrap();
+        }
+
+        // File-over-dir conflict: `pipe/slot` starts as a directory, then a file.
+        let mut hd = tar::Header::new_gnu();
+        hd.set_entry_type(tar::EntryType::Directory);
+        hd.set_size(0);
+        hd.set_mode(0o755);
+        hd.set_cksum();
+        tar.append_data(&mut hd, "pipe/slot", std::io::empty())
+            .unwrap();
+        let mut hf = tar::Header::new_gnu();
+        hf.set_size(4);
+        hf.set_mode(0o644);
+        hf.set_cksum();
+        tar.append_data(&mut hf, "pipe/slot", &b"file"[..]).unwrap();
+
+        // Dir-over-file conflict: `pipe/filedir` starts as a file, then a dir.
+        let mut hf2 = tar::Header::new_gnu();
+        hf2.set_size(4);
+        hf2.set_mode(0o644);
+        hf2.set_cksum();
+        tar.append_data(&mut hf2, "pipe/filedir", &b"orig"[..])
+            .unwrap();
+        let mut hd2 = tar::Header::new_gnu();
+        hd2.set_entry_type(tar::EntryType::Directory);
+        hd2.set_size(0);
+        hd2.set_mode(0o755);
+        hd2.set_cksum();
+        tar.append_data(&mut hd2, "pipe/filedir", std::io::empty())
+            .unwrap();
+        tar.into_inner().unwrap().finish().unwrap();
+    }
+    fs::write(d.src.join("pipe.tar.gz"), tar_gz).unwrap();
+
+    let outcome = run(
+        &RealFs,
+        &NoTrash,
+        &NoForeignReader,
+        &extract(&d.src.join("pipe.tar.gz"), &d.dst, Layout::Here),
+        &mut Archivist::default(),
+    )
+    .unwrap();
+
+    assert!(outcome.completed);
+    // Both incompatible file/dir clashes are reported as skipped safely.
+    assert_eq!(outcome.skipped.len(), 2);
+    assert_eq!(read(d.dst.join("pipe/small_20.bin")), "winner-bytes");
+    assert_eq!(
+        fs::read(d.dst.join("pipe/small_23.bin")).unwrap(),
+        vec![b'3'; 64 * 1024 + 3 * 32 * 1024]
+    );
+    assert_eq!(read(d.dst.join("pipe/big_0.bin")), "winner-bytes");
+    assert_eq!(
+        fs::read(d.dst.join("pipe/big_1.bin")).unwrap().len(),
+        1024 * 1024
+    );
+    assert_eq!(
+        fs::read(d.dst.join("pipe/big_2.bin")).unwrap().len(),
+        2 * 1024 * 1024
+    );
+    assert_eq!(
+        fs::read(d.dst.join("pipe/big_3.bin")).unwrap(),
+        vec![b'd'; 700 * 1024]
+    );
+    assert!(d.dst.join("pipe/slot").is_dir());
+    assert_eq!(read(d.dst.join("pipe/filedir")), "orig");
+}

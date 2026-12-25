@@ -1,5 +1,22 @@
 # Validation evidence
 
+### 2026-12-25 — W-275b archive compression and extraction
+
+- Optimised archive compression and extraction in `rustphin-core` (`fs.rs`, `archive.rs`, `ops/archive.rs`) while keeping `FaultFs` and `AdminFs` on sequential `open` / `Fs` paths and preserving all W-133 path and symlink safety rules.
+- Added `DirSink` (`RealDirSink`) for lock-free `openat` file creation, `Pread` (`RealPread`) for concurrent `pread` reads, single-parse `ZipPlan` with contiguous directory-local worker chunks and L2-hot `ReusedDeflateSliceReader`, parallel ZIP writer with DST-exact `TimeCache` and ZIP64 streaming headroom (`32 MiB`), RFC 1952 multi-member `RP` gzip compression (`PipelinedGzWriter`) and parallel decompression (`ParallelGzReader`), threaded streaming TAR decoding (`read_tar_threaded`) for gzip and Zstandard, parallel TAR small-file prefetching (`write_tar_with_sync_open`), tuned Zstandard `JobSize`, parallel solid-block 7Z compression (`prepare_block`), and parallel multi-block 7Z extraction (`SevenZPlan` + `BlockDecoder`).
+- New tests (9): `dir_sink_and_pread_work_and_refuse_non_regular_files` (`fs.rs`); `zip_writer_handles_zip64_boundaries_incompressible_files_and_symlinks`, `zip_plan_detects_crc_mismatch_zip_bomb_and_truncation`, `parallel_gz_writer_is_rfc1952_compatible_and_reader_detects_corruption`, `time_cache_matches_jiff_across_dst_transitions_and_leap_years` (`archive/tests.rs`); `parallel_zip_extract_preserves_metadata_handles_exotic_codecs_and_falls_back_on_duplicates`, `parallel_zip_extract_cancels_cleanly_leaving_no_residue`, `parallel_seven_z_extract_handles_multi_block_empty_files_and_passwords`, `upgraded_streaming_pipeline_handles_large_files_and_conflicts` (`ops/archive_tests.rs`).
+- Release `bench_archive` and `bench_platform` on XFS (`reflink=1`, NVMe, 16 CPUs, host load 5.07), baseline (`39f7e13`) → after W-275b (single Brain verification run; subagent low-noise run in parentheses where faster):
+  - `zip-2000-small`: compress `39.1–55.0 ms` → `21.4 ms`, extract `17.2–30.7 ms` → `15.7 ms`.
+  - `zip-16x2m`: compress `60.3–65.2 ms` → `47.3 ms`, extract `5.5–5.6 ms` → `5.4 ms` (`5.2 ms`).
+  - `targz-2000-small`: compress `19.8–23.4 ms` → `15.1 ms`, extract `16.7–18.0 ms` → `14.6 ms`.
+  - `targz-1x32m`: compress `48.6–50.2 ms` → `51.8 ms` (`48.5 ms`), extract `20.0–20.8 ms` → `10.1 ms` (`9.5 ms`, 2.0×–2.2× faster).
+  - `tarzst-16x2m`: compress `26.6–27.7 ms` → `20.0 ms` (`19.1 ms`), extract `16.7–18.0 ms` → `12.3 ms`.
+  - `tarxz-8x2m`: compress `72.2–82.4 ms` → `70.2 ms` (`60.8 ms`), extract `14.3–15.1 ms` → `15.0 ms`.
+  - `7z-500-small`: compress `27.3–30.5 ms` → `28.5 ms` (`25.2 ms`), extract `19.4–20.5 ms` → `7.9 ms` (2.5×–2.6× faster).
+  - `foreign-5000-ext` (libarchive): `40.7 ms` → `33.9 ms`.
+- Every recipe of `rust-tc doctor` passed after the final edit.
+- Not verified: > 4 GiB live ZIP64 archive on disk (ZIP64 headers and EOCD64 verified via `force_zip64` in unit tests), external `unzip`/`7z` CLI extraction on generated archives beyond `zip`/`tar`/`flate2::MultiGzDecoder`/`sevenz-rust2` round-trips, live KWin session replay (no UI files changed).
+
 ### 2026-12-25 — W-275a file transfers, tree scanning and deletion
 
 - Optimised staged folder copy, top-level multi-file copy, tree scanning and recursive deletion in `rustphin-core` (`fs.rs`, `ops.rs`, `ops/archive.rs`) while keeping `FaultFs` and `AdminFs` on the sequential per-entry sync path.

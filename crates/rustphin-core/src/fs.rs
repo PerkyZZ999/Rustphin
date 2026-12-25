@@ -174,6 +174,20 @@ impl NewFile for fs::File {
     }
 }
 
+/// Lock-free handle for creating regular files directly inside one open
+/// directory descriptor without path traversal or cache locking.
+pub trait DirSink: Send + Sync {
+    /// Creates a new regular file `name` inside this directory, writes `data`,
+    /// and applies `modified` (seconds since Unix epoch) without forcing `fsync`.
+    fn write_new_file_unsynced(
+        &self,
+        name: &[u8],
+        mode: u32,
+        modified: Option<i64>,
+        data: &[u8],
+    ) -> io::Result<()>;
+}
+
 /// Fast relative file writer bound to a staged extraction root directory,
 /// caching open directory descriptors so parallel extraction threads issue
 /// single-component `openat` syscalls instead of walking deep absolute paths.
@@ -189,6 +203,52 @@ pub trait DirWriter: Send + Sync {
         modified: Option<i64>,
         data: &[u8],
     ) -> io::Result<()>;
+
+    /// Opens a lock-free handle for creating files directly inside `rel_parent`
+    /// (relative to the writer's root). Returns `Ok(None)` when the writer has no
+    /// direct sink or wants the caller to use [`Self::write_new_file_unsynced`].
+    fn open_dir_sink(&self, _rel_parent: &Path) -> io::Result<Option<Arc<dyn DirSink>>> {
+        Ok(None)
+    }
+}
+
+/// Positional reader for concurrent random-access reads of a regular file
+/// without sharing a seek cursor or reopening descriptors on every worker.
+pub trait Pread: Send + Sync {
+    /// Total byte length of the regular file.
+    fn len(&self) -> u64;
+
+    /// Whether the file is empty.
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Reads up to `buf.len()` bytes starting at `offset`, returning how many
+    /// bytes were read (`0` at or past EOF).
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize>;
+
+    /// Reads exactly `buf.len()` bytes starting at `offset`, retrying
+    /// [`io::ErrorKind::Interrupted`] and failing with
+    /// [`io::ErrorKind::UnexpectedEof`] on a short read.
+    fn read_exact_at(&self, mut offset: u64, mut buf: &mut [u8]) -> io::Result<()> {
+        while !buf.is_empty() {
+            match self.read_at(offset, buf) {
+                Ok(0) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "failed to fill whole buffer",
+                    ));
+                }
+                Ok(n) => {
+                    offset = offset.saturating_add(n as u64);
+                    buf = &mut buf[n..];
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Batch metadata reader bound to an open directory descriptor, so detail
@@ -478,6 +538,12 @@ pub trait Fs: Send + Sync + 'static {
     /// Opens the regular file `path` for reading, with seeking.
     fn open_read(&self, _path: &Path) -> io::Result<Box<dyn ReadSeek>> {
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// Optionally opens the regular file `path` for concurrent positional
+    /// reads (`pread`) without sharing a seek cursor.
+    fn open_pread(&self, _path: &Path) -> Option<io::Result<Arc<dyn Pread>>> {
+        None
     }
 
     /// Creates the new file `path` with permission bits `mode` (less the
@@ -844,6 +910,24 @@ impl Fs for RealFs {
             ));
         }
         Ok(Box::new(file))
+    }
+
+    fn open_pread(&self, path: &Path) -> Option<io::Result<Arc<dyn Pread>>> {
+        let open = || -> io::Result<Arc<dyn Pread>> {
+            let file = fs::File::open(path)?;
+            let meta = file.metadata()?;
+            if !meta.is_file() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "not a regular file",
+                ));
+            }
+            Ok(Arc::new(RealPread {
+                file,
+                len: meta.len(),
+            }))
+        };
+        Some(open())
     }
 
     fn create_new_file(&self, path: &Path, mode: u32) -> io::Result<Box<dyn NewFile>> {
@@ -1425,6 +1509,37 @@ fn remove_dir_all_fast_real(path: &Path) {
     remove_entry(path);
 }
 
+struct RealPread {
+    file: fs::File,
+    len: u64,
+}
+
+impl Pread for RealPread {
+    fn len(&self) -> u64 {
+        self.len
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        std::os::unix::fs::FileExt::read_at(&self.file, buf, offset)
+    }
+}
+
+struct RealDirSink(Arc<rustix::fd::OwnedFd>);
+
+impl DirSink for RealDirSink {
+    fn write_new_file_unsynced(
+        &self,
+        name: &[u8],
+        mode: u32,
+        modified: Option<i64>,
+        data: &[u8],
+    ) -> io::Result<()> {
+        with_cstr(name, |c_name| {
+            RealDirWriter::create_and_write(&self.0, c_name, mode, modified, data)
+        })
+    }
+}
+
 impl DirWriter for RealDirWriter {
     fn write_new_file_unsynced(
         &self,
@@ -1438,6 +1553,10 @@ impl DirWriter for RealDirWriter {
         with_cstr(name, |c_name| {
             Self::create_and_write(&dir_fd, c_name, mode, modified, data)
         })
+    }
+
+    fn open_dir_sink(&self, rel_parent: &Path) -> io::Result<Option<Arc<dyn DirSink>>> {
+        Ok(Some(Arc::new(RealDirSink(self.dir_fd(rel_parent)?))))
     }
 }
 
@@ -2064,5 +2183,42 @@ mod tests {
 
         assert!(RealFs.sync_filesystem(&dir.path().join("missing")).is_err());
         assert!(RealFs.sync_filesystem(&link).is_err());
+    }
+
+    #[test]
+    fn dir_sink_and_pread_work_and_refuse_non_regular_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("sub");
+        fs::create_dir(&sub).unwrap();
+        let writer = RealFs.open_dir_writer(dir.path()).unwrap();
+        let sink = writer.open_dir_sink(Path::new("sub")).unwrap().unwrap();
+        let payload = b"lock-free-dir-sink-0123456789";
+        sink.write_new_file_unsynced(b"created.bin", 0o640, Some(1_700_000_123), payload)
+            .unwrap();
+        let dup = sink
+            .write_new_file_unsynced(b"created.bin", 0o640, None, b"dup")
+            .unwrap_err();
+        assert_eq!(dup.kind(), io::ErrorKind::AlreadyExists);
+
+        let created = sub.join("created.bin");
+        assert_eq!(fs::read(&created).unwrap(), payload);
+        assert_eq!(
+            RealFs.info(&created).unwrap().modified_ns,
+            1_700_000_123_000_000_000
+        );
+
+        let pread = RealFs.open_pread(&created).unwrap().unwrap();
+        assert_eq!(pread.len(), payload.len() as u64);
+        assert!(!pread.is_empty());
+        let mut slice = [0u8; 8];
+        pread.read_exact_at(10, &mut slice).unwrap();
+        assert_eq!(&slice, &payload[10..18]);
+        let short = pread
+            .read_exact_at(payload.len() as u64 - 2, &mut slice)
+            .unwrap_err();
+        assert_eq!(short.kind(), io::ErrorKind::UnexpectedEof);
+
+        let dir_err = RealFs.open_pread(&sub).unwrap().err().unwrap();
+        assert_eq!(dir_err.kind(), io::ErrorKind::InvalidInput);
     }
 }

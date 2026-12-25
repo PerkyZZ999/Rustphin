@@ -16,15 +16,16 @@
 
 use std::{
     cell::Cell,
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     ffi::OsStr,
+    hash::{BuildHasher, BuildHasherDefault, Hasher},
     io::{self, BufWriter, Read, Write as _},
     ops::ControlFlow,
     os::unix::ffi::OsStrExt as _,
     path::{Path, PathBuf},
     sync::{
-        Condvar, Mutex,
-        atomic::{AtomicBool, Ordering},
+        Arc, Condvar, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -34,9 +35,86 @@ use super::{
     temp_name, validate_name,
 };
 use crate::{
-    EntryKind, FileInfo,
+    DirSink, EntryKind, FileInfo,
     archive::{self, EntryData, Format, Kind, Level, ReadError, Source},
+    fs::DirWriter,
 };
+
+/// Fast non-cryptographic hasher for internal extraction path sets/maps.
+#[derive(Default)]
+struct FxHasher(u64);
+
+const FX_SEED: u64 = 0x517cc1b727220a95;
+
+impl FxHasher {
+    #[inline]
+    fn add_word(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(FX_SEED);
+    }
+}
+
+impl Hasher for FxHasher {
+    #[inline]
+    fn write(&mut self, mut bytes: &[u8]) {
+        while bytes.len() >= 8 {
+            let word = u64::from_ne_bytes([
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            ]);
+            self.add_word(word);
+            bytes = &bytes[8..];
+        }
+        if bytes.len() >= 4 {
+            let word = u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            self.add_word(u64::from(word));
+            bytes = &bytes[4..];
+        }
+        if bytes.len() >= 2 {
+            let word = u16::from_ne_bytes([bytes[0], bytes[1]]);
+            self.add_word(u64::from(word));
+            bytes = &bytes[2..];
+        }
+        if let Some(&byte) = bytes.first() {
+            self.add_word(u64::from(byte));
+        }
+    }
+
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+type FxHashSet<T> = HashSet<T, BuildHasherDefault<FxHasher>>;
+type FxHashMap<K, V> = HashMap<K, V, BuildHasherDefault<FxHasher>>;
+
+/// Main-thread cache of lock-free [`DirSink`] handles, strictly bounded to
+/// [`DIR_SINK_CACHE_LIMIT`] open directory descriptors.
+struct DirSinkCache<'a> {
+    dir_writer: Option<&'a dyn DirWriter>,
+    cache: FxHashMap<PathBuf, Arc<dyn DirSink>>,
+}
+
+impl<'a> DirSinkCache<'a> {
+    fn new(dir_writer: Option<&'a dyn DirWriter>) -> Self {
+        Self {
+            dir_writer,
+            cache: FxHashMap::default(),
+        }
+    }
+
+    fn get(&mut self, rel_parent: &Path) -> Option<Arc<dyn DirSink>> {
+        if let Some(sink) = self.cache.get(rel_parent) {
+            return Some(Arc::clone(sink));
+        }
+        if self.cache.len() >= DIR_SINK_CACHE_LIMIT {
+            return None;
+        }
+        let sink = self.dir_writer?.open_dir_sink(rel_parent).ok().flatten()?;
+        self.cache
+            .insert(rel_parent.to_path_buf(), Arc::clone(&sink));
+        Some(sink)
+    }
+}
 
 /// How Extract lays out what it unpacks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,13 +196,14 @@ const IO_BUFFER: usize = 256 * 1024;
 /// worker threads.
 const PARALLEL_ZIP_MIN_ENTRIES: u64 = 16;
 const PARALLEL_ZIP_MIN_BYTES: u64 = 2 * 1024 * 1024;
-/// Streaming TAR/Foreign writer pipeline bounds (max ~32 MiB queued in RAM).
+/// Streaming TAR/Foreign writer pipeline bounds.
 const PIPELINE_MIN_FILES: usize = 16;
 const PIPELINE_FILE_MAX: usize = 256 * 1024;
 const PIPELINE_BATCH_FILES: usize = 32;
 const PIPELINE_BATCH_BYTES: usize = 512 * 1024;
 const PIPELINE_QUEUE: usize = 32;
 const PIPELINE_WRITERS: usize = 12;
+const DIR_SINK_CACHE_LIMIT: usize = 256;
 /// Errors that stop an extraction rather than leave one entry out: the
 /// disk or the quota is full.
 const FULL: [i32; 2] = [28, 122];
@@ -347,7 +426,22 @@ impl Engine<'_> {
                 return result;
             }
             // Re-open because `try_unpack_zip_parallel` inspected the archive
-            // and declined the parallel path (small, encrypted or duplicate).
+            // and declined the parallel path (small, encrypted, duplicate or non-pread).
+            let source = match self.fs.open_read(archive) {
+                Ok(source) => source,
+                Err(error) => return Unpacked::Failed(ReadError::Io(error)),
+            };
+            return self.unpack_sequential_or_pipelined(
+                archive, format, into, temp, source, password, free, selection,
+            );
+        }
+
+        if selection.is_none() && format == Format::SevenZ && archive::archive_threads() > 1 {
+            if let Some(result) =
+                self.try_unpack_seven_z_parallel(archive, temp, source, password, free)
+            {
+                return result;
+            }
             let source = match self.fs.open_read(archive) {
                 Ok(source) => source,
                 Err(error) => return Unpacked::Failed(ReadError::Io(error)),
@@ -362,9 +456,9 @@ impl Engine<'_> {
         )
     }
 
-    /// Parallel ZIP extraction fast path. Returns `None` without touching
-    /// `temp` if the archive is small, encrypted, or has colliding paths so
-    /// the caller falls back cleanly to the sequential path.
+    /// Single-parse lock-free parallel ZIP extraction fast path. Returns `None`
+    /// without touching `temp` if the archive is small, encrypted, unseekable,
+    /// or has colliding paths so the caller falls back cleanly.
     fn try_unpack_zip_parallel(
         &mut self,
         archive: &Path,
@@ -372,26 +466,22 @@ impl Engine<'_> {
         source: Box<dyn crate::ReadSeek>,
         free: Option<u64>,
     ) -> Option<Unpacked> {
-        let mut initial = match archive::ZipWorker::open(source) {
-            Ok(worker) => worker,
+        let fs = self.fs;
+        let plan = match archive::ZipPlan::open(source, || fs.open_pread(archive)) {
+            Ok(Some(plan)) => plan,
+            Ok(None) => return None,
             Err(error) => return Some(Unpacked::Failed(error)),
         };
-        let count = initial.len();
-        if count == 0 || initial.has_duplicate_names() {
+        let count = plan.entries.len();
+        if count == 0 || plan.has_duplicate_names {
             return None;
         }
-        let mut metas = Vec::with_capacity(count);
         let mut total_bytes = 0u64;
-        for index in 0..count {
-            let meta = match initial.entry_meta(index) {
-                Ok(meta) => meta,
-                Err(error) => return Some(Unpacked::Failed(error)),
-            };
+        for meta in &plan.entries {
             if meta.encrypted {
                 return None;
             }
             total_bytes = total_bytes.saturating_add(meta.size);
-            metas.push(meta);
         }
         if let Some(free) = free
             && total_bytes > free
@@ -408,9 +498,10 @@ impl Engine<'_> {
         // Pre-validate normalized paths for collisions before touching disk:
         // duplicate normalized paths (e.g. `./a` and `a`) or file/dir clashes
         // stay on the sequential "later entry wins" path.
-        let mut seen_paths: HashSet<PathBuf> = HashSet::with_capacity(count);
+        let mut seen_paths: FxHashSet<PathBuf> = FxHashSet::default();
+        seen_paths.reserve(count);
         let mut parsed: Vec<Result<PathBuf, &'static str>> = Vec::with_capacity(count);
-        for meta in &metas {
+        for meta in &plan.entries {
             let rel = archive::entry_path(&meta.name);
             if let Ok(ref relative) = rel {
                 if !meta.is_dir && !seen_paths.insert(relative.clone()) {
@@ -430,21 +521,30 @@ impl Engine<'_> {
         self.progress.bytes_total = total_bytes;
         self.controller.progress(&self.progress);
 
-        let mut made: HashSet<PathBuf> = HashSet::new();
+        let dir_writer = self.fs.open_dir_writer(temp);
+        let dir_writer_ref = dir_writer.as_deref();
+        let mut sink_cache = DirSinkCache::new(dir_writer_ref);
+        let mut made: FxHashSet<PathBuf> = FxHashSet::default();
         let mut last_parent = PathBuf::new();
         let mut tops: HashSet<Vec<u8>> = HashSet::new();
         let mut folders: Vec<(PathBuf, Option<u32>, Option<i64>)> = Vec::new();
+        let mut hdr_buf = Vec::new();
+        let mut comp_buf = Vec::new();
+        let mut sym_decompress = flate2::Decompress::new(false);
+        let mut sym_fallback = None;
+
         struct ZipJob {
             index: usize,
             shown: PathBuf,
             relative: PathBuf,
             path: PathBuf,
+            dir_sink: Option<Arc<dyn DirSink>>,
             mode: u32,
             size: u64,
         }
         let mut jobs: Vec<ZipJob> = Vec::with_capacity(count);
 
-        for (index, (meta, rel)) in metas.into_iter().zip(parsed).enumerate() {
+        for (index, (meta, rel)) in plan.entries.iter().zip(parsed).enumerate() {
             if self.controller.cancelled() {
                 return Some(Unpacked::Stopped);
             }
@@ -470,10 +570,10 @@ impl Engine<'_> {
             };
             let path = temp.join(&relative);
             if meta.is_dir {
-                let modified = initial
-                    .read_dir_modified(index)
+                let modified = plan
+                    .read_local_header(meta.header_start, &mut hdr_buf)
                     .ok()
-                    .flatten()
+                    .and_then(|(_, ut)| ut)
                     .or(meta.modified);
                 match self.make_folders(temp, &relative, &mut made, &mut last_parent) {
                     Ok(()) => folders.push((path, meta.mode, modified)),
@@ -493,7 +593,14 @@ impl Engine<'_> {
                 }
                 self.finished(1);
             } else if meta.is_symlink {
-                let target = match initial.read_symlink_target(index) {
+                let target = match plan.read_symlink_target(
+                    index,
+                    meta,
+                    &mut sym_fallback,
+                    &mut hdr_buf,
+                    &mut comp_buf,
+                    &mut sym_decompress,
+                ) {
                     Ok(target) => target,
                     Err(error) => return Some(Unpacked::Failed(error)),
                 };
@@ -535,12 +642,15 @@ impl Engine<'_> {
             } else {
                 match self.make_parents(temp, &relative, &mut made, &mut last_parent) {
                     Ok(()) => {
+                        let rel_parent = relative.parent().unwrap_or_else(|| Path::new(""));
+                        let dir_sink = sink_cache.get(rel_parent);
                         let mode = (meta.mode.unwrap_or(0o644) & 0o777) | 0o600;
                         jobs.push(ZipJob {
                             index,
                             shown,
                             relative,
                             path,
+                            dir_sink,
                             mode,
                             size: meta.size,
                         });
@@ -562,110 +672,64 @@ impl Engine<'_> {
                 }
             }
         }
+        drop(sink_cache);
 
         if !jobs.is_empty() {
             let worker_count = (archive::archive_threads() as usize).min(jobs.len());
+            // Partition contiguously so workers write disjoint subdirectories
+            // and avoid Linux VFS `i_rwsem` directory-mutex contention.
             let chunk_len = jobs.len().div_ceil(worker_count);
             let stop = AtomicBool::new(false);
             let fatal: Mutex<Option<ReadError>> = Mutex::new(None);
             let skipped: Mutex<Vec<Skipped>> = Mutex::new(Vec::new());
             let (prog_tx, prog_rx) = flume::bounded::<(u64, u64, Option<PathBuf>)>(128);
-            let fs = self.fs;
-            let dir_writer = self.fs.open_dir_writer(temp);
-            let dir_writer_ref = dir_writer.as_deref();
+            let plan_ref = &plan;
             let stop_ref = &stop;
             let fatal_ref = &fatal;
             let skipped_ref = &skipped;
-            let mut preopened_workers: Vec<Option<archive::ZipWorker>> =
-                (1..worker_count).map(|_| initial.try_clone()).collect();
-            preopened_workers.insert(0, Some(initial));
 
-            std::thread::scope(|scope| {
-                for (slice, preopened) in jobs.chunks(chunk_len).zip(preopened_workers) {
+            rayon::in_place_scope(|scope| {
+                for slice in jobs.chunks(chunk_len) {
                     let tx = prog_tx.clone();
-                    scope.spawn(move || {
-                        let mut worker = match preopened {
-                            Some(w) => w,
-                            None => match fs
-                                .open_read(archive)
-                                .map_err(ReadError::Io)
-                                .and_then(archive::ZipWorker::open)
-                            {
-                                Ok(w) => w,
-                                Err(error) => {
-                                    stop_ref.store(true, Ordering::Relaxed);
-                                    let mut guard =
-                                        fatal_ref.lock().unwrap_or_else(|e| e.into_inner());
-                                    if guard.is_none() {
-                                        *guard = Some(error);
-                                    }
-                                    return;
-                                }
-                            },
-                        };
-                        let mut buffer = vec![0u8; CHUNK];
-                        let mut small_buf = Vec::new();
+                    scope.spawn(move |_| {
+                        let mut decompress = flate2::Decompress::new(false);
+                        let mut hdr_buf = Vec::with_capacity(256);
+                        let mut comp_buf = Vec::new();
+                        let mut out_buf = Vec::new();
+                        let mut stream_buf = vec![0u8; CHUNK];
+                        let mut fallback = None;
                         let mut pending_bytes = 0u64;
                         let mut pending_items = 0u64;
                         let mut last_shown: Option<PathBuf> = None;
+
                         for job in slice {
                             if stop_ref.load(Ordering::Relaxed) {
                                 break;
                             }
-                            let mut entry_bytes = 0u64;
-                            let res = worker.read_file_entry(job.index, |modified, content| {
-                                if let Some(dw) = dir_writer_ref
-                                    && job.size <= PIPELINE_FILE_MAX as u64
-                                    && let Some(file_name) = job.relative.file_name()
-                                {
-                                    small_buf.clear();
-                                    small_buf.reserve(job.size as usize);
-                                    let mut overflowed = false;
-                                    loop {
-                                        if stop_ref.load(Ordering::Relaxed) {
-                                            return Err(io::Error::other(archive::Stopped));
-                                        }
-                                        let read = match content.read(&mut buffer) {
-                                            Ok(0) => break,
-                                            Ok(read) => read,
-                                            Err(error)
-                                                if error.kind() == io::ErrorKind::Interrupted =>
-                                            {
-                                                continue;
-                                            }
-                                            Err(error) => return Err(error),
-                                        };
-                                        entry_bytes += read as u64;
-                                        if small_buf.len() + read <= PIPELINE_FILE_MAX {
-                                            small_buf.extend_from_slice(&buffer[..read]);
-                                        } else {
-                                            overflowed = true;
-                                            let mut chained = io::Cursor::new(&small_buf[..])
-                                                .chain(
-                                                    io::Cursor::new(&buffer[..read])
-                                                        .chain(&mut *content),
-                                                );
-                                            let mut extra_buf = vec![0u8; CHUNK];
-                                            write_stream_to_file(
-                                                fs,
-                                                &job.path,
-                                                job.mode,
-                                                modified,
-                                                &mut chained,
-                                                &mut extra_buf,
-                                                stop_ref,
-                                                &mut |n| {
-                                                    entry_bytes += n;
-                                                    if entry_bytes >= CHUNK as u64 {
-                                                        let _ = tx.try_send((entry_bytes, 0, None));
-                                                        entry_bytes = 0;
-                                                    }
-                                                },
-                                            )?;
-                                            break;
-                                        }
-                                    }
-                                    if !overflowed {
+                            let meta = &plan_ref.entries[job.index];
+                            let entry_bytes = Cell::new(0u64);
+                            let res = plan_ref.extract_file_entry(
+                                job.index,
+                                meta,
+                                &mut hdr_buf,
+                                &mut comp_buf,
+                                &mut out_buf,
+                                &mut decompress,
+                                &mut fallback,
+                                |modified, data| {
+                                    entry_bytes.set(data.len() as u64);
+                                    if let Some(sink) = &job.dir_sink
+                                        && let Some(file_name) = job.relative.file_name()
+                                    {
+                                        sink.write_new_file_unsynced(
+                                            file_name.as_bytes(),
+                                            job.mode,
+                                            modified,
+                                            data,
+                                        )
+                                    } else if let Some(dw) = dir_writer_ref
+                                        && let Some(file_name) = job.relative.file_name()
+                                    {
                                         let rel_parent =
                                             job.relative.parent().unwrap_or_else(|| Path::new(""));
                                         dw.write_new_file_unsynced(
@@ -673,31 +737,37 @@ impl Engine<'_> {
                                             file_name.as_bytes(),
                                             job.mode,
                                             modified,
-                                            &small_buf,
-                                        )?;
+                                            data,
+                                        )
+                                    } else {
+                                        write_bytes_to_file(fs, &job.path, job.mode, modified, data)
                                     }
-                                    return Ok(());
-                                }
-                                write_stream_to_file(
-                                    fs,
-                                    &job.path,
-                                    job.mode,
-                                    modified,
-                                    content,
-                                    &mut buffer,
-                                    stop_ref,
-                                    &mut |n| {
-                                        entry_bytes += n;
-                                        if entry_bytes >= CHUNK as u64 {
-                                            let _ = tx.try_send((entry_bytes, 0, None));
-                                            entry_bytes = 0;
-                                        }
-                                    },
-                                )
-                            });
+                                },
+                                |modified, content| {
+                                    write_stream_to_file(
+                                        fs,
+                                        &job.path,
+                                        job.mode,
+                                        modified,
+                                        content,
+                                        &mut stream_buf,
+                                        stop_ref,
+                                        &mut |n| {
+                                            let next = entry_bytes.get() + n;
+                                            if next >= CHUNK as u64 {
+                                                let _ = tx.try_send((next, 0, None));
+                                                entry_bytes.set(0);
+                                            } else {
+                                                entry_bytes.set(next);
+                                            }
+                                        },
+                                    )
+                                },
+                            );
+                            let _ = job.size;
                             match res {
                                 Ok(()) => {
-                                    pending_bytes += entry_bytes;
+                                    pending_bytes += entry_bytes.get();
                                     pending_items += 1;
                                     if pending_items >= 16 || pending_bytes >= CHUNK as u64 {
                                         last_shown = Some(job.shown.clone());
@@ -793,6 +863,506 @@ impl Engine<'_> {
         Some(Unpacked::Done(tops))
     }
 
+    /// Parallel multi-block 7Z extraction fast path. Returns `None` without
+    /// touching `temp` when the archive has fewer than two blocks, lacks `Pread`
+    /// above the memory limit, or has colliding normalized paths.
+    fn try_unpack_seven_z_parallel(
+        &mut self,
+        archive: &Path,
+        temp: &Path,
+        source: Box<dyn crate::ReadSeek>,
+        password: Option<&str>,
+        free: Option<u64>,
+    ) -> Option<Unpacked> {
+        let fs = self.fs;
+        let plan = match archive::SevenZPlan::open(source, password, || fs.open_pread(archive)) {
+            Ok(Some(plan)) => plan,
+            Ok(None) => return None,
+            Err(error) => return Some(Unpacked::Failed(error)),
+        };
+        let files = plan.files();
+        let mut total_bytes = 0u64;
+        let mut seen_paths: FxHashSet<PathBuf> = FxHashSet::default();
+        seen_paths.reserve(files.len());
+        let mut parsed: Vec<Option<Result<PathBuf, &'static str>>> =
+            Vec::with_capacity(files.len());
+        for entry in files {
+            if entry.is_anti_item {
+                parsed.push(None);
+                continue;
+            }
+            total_bytes = total_bytes.saturating_add(entry.size);
+            let rel = archive::entry_path(entry.name.as_bytes());
+            if let Ok(ref relative) = rel {
+                if !entry.is_directory && !seen_paths.insert(relative.clone()) {
+                    return None;
+                }
+                if entry.is_directory && seen_paths.contains(relative) {
+                    return None;
+                }
+                if entry.is_directory {
+                    seen_paths.insert(relative.clone());
+                }
+            }
+            parsed.push(Some(rel));
+        }
+        if let Some(free) = free
+            && total_bytes > free
+        {
+            return Some(Unpacked::NoSpace {
+                needed: total_bytes,
+                free,
+            });
+        }
+
+        self.progress.items_total = files.len() as u64;
+        self.progress.bytes_total = total_bytes;
+        self.controller.progress(&self.progress);
+
+        let dir_writer = self.fs.open_dir_writer(temp);
+        let dir_writer_ref = dir_writer.as_deref();
+        let mut sink_cache = DirSinkCache::new(dir_writer_ref);
+        let mut made: FxHashSet<PathBuf> = FxHashSet::default();
+        let mut last_parent = PathBuf::new();
+        let mut tops: HashSet<Vec<u8>> = HashSet::new();
+        let mut folders: Vec<(PathBuf, Option<u32>, Option<i64>)> = Vec::new();
+        let mut valid_paths: FxHashMap<String, PathBuf> = FxHashMap::default();
+        let mut sinks: FxHashMap<PathBuf, Arc<dyn DirSink>> = FxHashMap::default();
+
+        for (index, (entry, rel_opt)) in files.iter().zip(parsed).enumerate() {
+            if self.controller.cancelled() {
+                return Some(Unpacked::Stopped);
+            }
+            let Some(rel) = rel_opt else {
+                continue;
+            };
+            let shown = archive.join(OsStr::from_bytes(entry.name.as_bytes()));
+            let relative = match rel {
+                Ok(relative) => {
+                    if let Some(top) = relative.components().next() {
+                        let bytes = top.as_os_str().as_bytes();
+                        if !tops.contains(bytes) {
+                            tops.insert(bytes.to_vec());
+                        }
+                    }
+                    relative
+                }
+                Err(reason) => {
+                    self.skipped.push(Skipped {
+                        path: shown,
+                        reason: format!("it was left out because {reason}"),
+                    });
+                    self.finished(1);
+                    continue;
+                }
+            };
+            let props = archive::seven_z_entry_props(entry);
+            let path = temp.join(&relative);
+            if entry.is_directory {
+                match self.make_folders(temp, &relative, &mut made, &mut last_parent) {
+                    Ok(()) => folders.push((path, props.unix_mode, props.modified)),
+                    Err(error)
+                        if error
+                            .raw_os_error()
+                            .is_some_and(|code| FULL.contains(&code)) =>
+                    {
+                        return Some(Unpacked::Failed(ReadError::Io(error)));
+                    }
+                    Err(error) => {
+                        self.skipped.push(Skipped {
+                            path: shown,
+                            reason: format!("it could not be written: {error}"),
+                        });
+                    }
+                }
+                self.finished(1);
+                continue;
+            }
+            match self.make_parents(temp, &relative, &mut made, &mut last_parent) {
+                Ok(()) => {}
+                Err(error)
+                    if error
+                        .raw_os_error()
+                        .is_some_and(|code| FULL.contains(&code)) =>
+                {
+                    return Some(Unpacked::Failed(ReadError::Io(error)));
+                }
+                Err(error) => {
+                    self.skipped.push(Skipped {
+                        path: shown,
+                        reason: format!("it could not be written: {error}"),
+                    });
+                    self.finished(1);
+                    continue;
+                }
+            }
+            let rel_parent = relative.parent().unwrap_or_else(|| Path::new(""));
+            if let Some(sink) = sink_cache.get(rel_parent) {
+                sinks.entry(rel_parent.to_path_buf()).or_insert(sink);
+            }
+            if plan.file_block_index(index).is_none() {
+                // Entries outside every block (empty files, etc.) are never
+                // visited by `BlockDecoder::for_each_entries`.
+                if props.is_special {
+                    self.skipped.push(Skipped {
+                        path: shown,
+                        reason: "it was left out because it is a device, a pipe or a hard link"
+                            .into(),
+                    });
+                } else if props.is_symlink {
+                    self.skipped.push(Skipped {
+                        path: shown,
+                        reason: "it was left out because its link points outside the folder".into(),
+                    });
+                } else {
+                    let mode = (props.unix_mode.unwrap_or(0o644) & 0o777) | 0o600;
+                    let res = if let Some(sink) = sinks.get(rel_parent)
+                        && let Some(file_name) = relative.file_name()
+                    {
+                        sink.write_new_file_unsynced(
+                            file_name.as_bytes(),
+                            mode,
+                            props.modified,
+                            &[],
+                        )
+                    } else if let Some(dw) = dir_writer_ref
+                        && let Some(file_name) = relative.file_name()
+                    {
+                        dw.write_new_file_unsynced(
+                            rel_parent,
+                            file_name.as_bytes(),
+                            mode,
+                            props.modified,
+                            &[],
+                        )
+                    } else {
+                        write_bytes_to_file(fs, &path, mode, props.modified, &[])
+                    };
+                    match res {
+                        Ok(()) => {}
+                        Err(error)
+                            if error
+                                .raw_os_error()
+                                .is_some_and(|code| FULL.contains(&code)) =>
+                        {
+                            return Some(Unpacked::Failed(ReadError::Io(error)));
+                        }
+                        Err(error) => {
+                            self.skipped.push(Skipped {
+                                path: shown,
+                                reason: format!("it could not be written: {error}"),
+                            });
+                        }
+                    }
+                }
+                self.finished(1);
+            } else {
+                valid_paths.insert(entry.name.clone(), relative);
+            }
+        }
+        drop(sink_cache);
+
+        let block_count = plan.block_count();
+        if !valid_paths.is_empty() && block_count > 0 {
+            let worker_count = (archive::archive_threads() as usize).min(block_count);
+            let next_block = AtomicUsize::new(0);
+            let stop = AtomicBool::new(false);
+            let fatal: Mutex<Option<ReadError>> = Mutex::new(None);
+            let skipped: Mutex<Vec<Skipped>> = Mutex::new(Vec::new());
+            let (prog_tx, prog_rx) = flume::bounded::<(u64, u64, Option<PathBuf>)>(128);
+            let plan_ref = &plan;
+            let valid_ref = &valid_paths;
+            let sinks_ref = &sinks;
+            let next_ref = &next_block;
+            let stop_ref = &stop;
+            let fatal_ref = &fatal;
+            let skipped_ref = &skipped;
+
+            rayon::in_place_scope(|scope| {
+                for _ in 0..worker_count {
+                    let tx = prog_tx.clone();
+                    scope.spawn(move |_| {
+                        let mut small_buf = Vec::new();
+                        let mut stream_buf = vec![0u8; CHUNK];
+                        let mut pending_bytes = 0u64;
+                        let mut pending_items = 0u64;
+                        let mut last_shown: Option<PathBuf> = None;
+
+                        loop {
+                            if stop_ref.load(Ordering::Relaxed) {
+                                break;
+                            }
+                            let block_idx = next_ref.fetch_add(1, Ordering::Relaxed);
+                            if block_idx >= block_count {
+                                break;
+                            }
+                            let res = plan_ref.decode_block(block_idx, |entry, content| {
+                                if stop_ref.load(Ordering::Relaxed) {
+                                    return Ok(ControlFlow::Break(()));
+                                }
+                                let Some(relative) = valid_ref.get(&entry.name) else {
+                                    return Ok(ControlFlow::Continue(()));
+                                };
+                                let shown =
+                                    archive.join(OsStr::from_bytes(entry.name.as_bytes()));
+                                let path = temp.join(relative);
+                                let props = archive::seven_z_entry_props(entry);
+                                if props.is_symlink {
+                                    let mut target = Vec::new();
+                                    content.take(4096).read_to_end(&mut target)?;
+                                    if archive::link_stays_inside(relative, &target) {
+                                        match fs.symlink(
+                                            Path::new(OsStr::from_bytes(&target)),
+                                            &path,
+                                        ) {
+                                            Ok(()) => {}
+                                            Err(error)
+                                                if error
+                                                    .raw_os_error()
+                                                    .is_some_and(|code| FULL.contains(&code)) =>
+                                            {
+                                                return Err(error);
+                                            }
+                                            Err(error) => {
+                                                skipped_ref
+                                                    .lock()
+                                                    .unwrap_or_else(|e| e.into_inner())
+                                                    .push(Skipped {
+                                                        path: shown,
+                                                        reason: format!(
+                                                            "it could not be written: {error}"
+                                                        ),
+                                                    });
+                                            }
+                                        }
+                                    } else {
+                                        skipped_ref
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner())
+                                            .push(Skipped {
+                                                path: shown,
+                                                reason: "it was left out because its link points outside the folder".into(),
+                                            });
+                                    }
+                                    pending_items += 1;
+                                    return Ok(ControlFlow::Continue(()));
+                                }
+                                if props.is_special {
+                                    skipped_ref
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push(Skipped {
+                                            path: shown,
+                                            reason: "it was left out because it is a device, a pipe or a hard link".into(),
+                                        });
+                                    pending_items += 1;
+                                    return Ok(ControlFlow::Continue(()));
+                                }
+                                let mode = (props.unix_mode.unwrap_or(0o644) & 0o777) | 0o600;
+                                let mut entry_bytes = 0u64;
+                                let write_res = if entry.size <= PIPELINE_FILE_MAX as u64
+                                    && let Some(file_name) = relative.file_name()
+                                {
+                                    let rel_parent =
+                                        relative.parent().unwrap_or_else(|| Path::new(""));
+                                    small_buf.clear();
+                                    small_buf.reserve(entry.size as usize);
+                                    let mut overflowed = false;
+                                    loop {
+                                        if stop_ref.load(Ordering::Relaxed) {
+                                            return Err(io::Error::other(archive::Stopped));
+                                        }
+                                        let n = match content.read(&mut stream_buf) {
+                                            Ok(0) => break,
+                                            Ok(n) => n,
+                                            Err(error)
+                                                if error.kind() == io::ErrorKind::Interrupted =>
+                                            {
+                                                continue;
+                                            }
+                                            Err(error) => return Err(error),
+                                        };
+                                        entry_bytes += n as u64;
+                                        if small_buf.len() + n <= PIPELINE_FILE_MAX {
+                                            small_buf.extend_from_slice(&stream_buf[..n]);
+                                        } else {
+                                            overflowed = true;
+                                            let mut chained = io::Cursor::new(&small_buf[..])
+                                                .chain(
+                                                    io::Cursor::new(&stream_buf[..n])
+                                                        .chain(&mut *content),
+                                                );
+                                            let mut extra_buf = vec![0u8; CHUNK];
+                                            write_stream_to_file(
+                                                fs,
+                                                &path,
+                                                mode,
+                                                props.modified,
+                                                &mut chained,
+                                                &mut extra_buf,
+                                                stop_ref,
+                                                &mut |b| {
+                                                    entry_bytes += b;
+                                                    if entry_bytes >= CHUNK as u64 {
+                                                        let _ = tx.try_send((entry_bytes, 0, None));
+                                                        entry_bytes = 0;
+                                                    }
+                                                },
+                                            )?;
+                                            break;
+                                        }
+                                    }
+                                    if !overflowed {
+                                        if let Some(sink) = sinks_ref.get(rel_parent) {
+                                            sink.write_new_file_unsynced(
+                                                file_name.as_bytes(),
+                                                mode,
+                                                props.modified,
+                                                &small_buf,
+                                            )
+                                        } else if let Some(dw) = dir_writer_ref {
+                                            dw.write_new_file_unsynced(
+                                                rel_parent,
+                                                file_name.as_bytes(),
+                                                mode,
+                                                props.modified,
+                                                &small_buf,
+                                            )
+                                        } else {
+                                            write_bytes_to_file(
+                                                fs,
+                                                &path,
+                                                mode,
+                                                props.modified,
+                                                &small_buf,
+                                            )
+                                        }
+                                    } else {
+                                        Ok(())
+                                    }
+                                } else {
+                                    write_stream_to_file(
+                                        fs,
+                                        &path,
+                                        mode,
+                                        props.modified,
+                                        content,
+                                        &mut stream_buf,
+                                        stop_ref,
+                                        &mut |b| {
+                                            entry_bytes += b;
+                                            if entry_bytes >= CHUNK as u64 {
+                                                let _ = tx.try_send((entry_bytes, 0, None));
+                                                entry_bytes = 0;
+                                            }
+                                        },
+                                    )
+                                };
+                                match write_res {
+                                    Ok(()) => {
+                                        pending_bytes += entry_bytes;
+                                        pending_items += 1;
+                                        if pending_items >= 16 || pending_bytes >= CHUNK as u64 {
+                                            last_shown = Some(shown);
+                                            let _ = tx.try_send((
+                                                pending_bytes,
+                                                pending_items,
+                                                last_shown.take(),
+                                            ));
+                                            pending_bytes = 0;
+                                            pending_items = 0;
+                                        }
+                                        Ok(ControlFlow::Continue(()))
+                                    }
+                                    Err(error) if archive::is_stopped(&error) => Err(error),
+                                    Err(error)
+                                        if error
+                                            .raw_os_error()
+                                            .is_some_and(|code| FULL.contains(&code)) =>
+                                    {
+                                        Err(error)
+                                    }
+                                    Err(error) => {
+                                        skipped_ref
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner())
+                                            .push(Skipped {
+                                                path: shown,
+                                                reason: format!("it could not be written: {error}"),
+                                            });
+                                        pending_items += 1;
+                                        Ok(ControlFlow::Continue(()))
+                                    }
+                                }
+                            });
+                            match res {
+                                Ok(()) => {}
+                                Err(ReadError::Io(error)) if archive::is_stopped(&error) => break,
+                                Err(error) => {
+                                    stop_ref.store(true, Ordering::Relaxed);
+                                    let mut guard =
+                                        fatal_ref.lock().unwrap_or_else(|e| e.into_inner());
+                                    if guard.is_none() {
+                                        *guard = Some(error);
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                        if pending_bytes > 0 || pending_items > 0 {
+                            let _ = tx.send((pending_bytes, pending_items, last_shown));
+                        }
+                    });
+                }
+                drop(prog_tx);
+
+                loop {
+                    match prog_rx.recv_timeout(Duration::from_millis(20)) {
+                        Ok((bytes, items, shown)) => {
+                            self.progress.bytes_done =
+                                self.progress.bytes_done.saturating_add(bytes);
+                            self.progress.bytes_total =
+                                self.progress.bytes_total.max(self.progress.bytes_done);
+                            self.progress.items_done =
+                                self.progress.items_done.saturating_add(items);
+                            if let Some(path) = shown {
+                                self.progress.current = path;
+                            }
+                            self.controller.progress(&self.progress);
+                            if self.controller.cancelled() {
+                                stop_ref.store(true, Ordering::Relaxed);
+                            }
+                        }
+                        Err(flume::RecvTimeoutError::Timeout) => {
+                            if self.controller.cancelled() {
+                                stop_ref.store(true, Ordering::Relaxed);
+                            }
+                        }
+                        Err(flume::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            });
+
+            self.skipped
+                .extend(skipped.into_inner().unwrap_or_else(|e| e.into_inner()));
+            if let Some(error) = fatal.into_inner().unwrap_or_else(|e| e.into_inner()) {
+                return Some(Unpacked::Failed(error));
+            }
+            if stop.load(Ordering::Relaxed) || self.controller.cancelled() {
+                return Some(Unpacked::Stopped);
+            }
+        }
+
+        for (path, mode, modified) in folders.into_iter().rev() {
+            let mode = (mode.unwrap_or(0o755) & 0o777) | 0o700;
+            let modified_ns = modified.map(|seconds| i128::from(seconds) * 1_000_000_000);
+            let _ = self
+                .fs
+                .set_dir_attributes_unsynced(&path, mode, modified_ns);
+        }
+        Some(Unpacked::Done(tops))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn unpack_sequential_or_pipelined(
         &mut self,
@@ -808,7 +1378,7 @@ impl Engine<'_> {
         let declared = Cell::new(None);
         let short = Cell::new(None);
         let stopped = Cell::new(false);
-        let mut made: HashSet<PathBuf> = HashSet::new();
+        let mut made: FxHashSet<PathBuf> = FxHashSet::default();
         let mut last_parent = PathBuf::new();
         let mut buffer = vec![0u8; CHUNK];
         let mut tops: HashSet<Vec<u8>> = HashSet::new();
@@ -828,6 +1398,7 @@ impl Engine<'_> {
         let use_pipeline = format != Format::Zip && archive::archive_threads() > 1;
         struct WriteItem {
             relative: PathBuf,
+            dir_sink: Option<Arc<dyn DirSink>>,
             mode: u32,
             modified: Option<i64>,
             data_start: usize,
@@ -844,8 +1415,8 @@ impl Engine<'_> {
         let worker_skipped: Mutex<Vec<Skipped>> = Mutex::new(Vec::new());
         let (job_tx, job_rx) = flume::bounded::<WriteBatch>(PIPELINE_QUEUE);
         let (buf_tx, buf_rx) = flume::bounded::<WriteBatch>(PIPELINE_QUEUE + writer_count);
-        let mut file_paths: HashSet<PathBuf> = HashSet::new();
-        let mut dir_paths: HashSet<PathBuf> = HashSet::new();
+        let mut file_paths: FxHashSet<PathBuf> = FxHashSet::default();
+        let mut dir_paths: FxHashSet<PathBuf> = FxHashSet::default();
         let mut regular_files_seen = 0usize;
         let mut workers_started = false;
         let mut pending_batch = WriteBatch {
@@ -856,6 +1427,7 @@ impl Engine<'_> {
 
         let dir_writer = self.fs.open_dir_writer(temp);
         let dir_writer_ref = dir_writer.as_deref();
+        let mut sink_cache = DirSinkCache::new(dir_writer_ref);
         let fs = self.fs;
         let stop_ref = &stop;
         let in_flight_ref = &in_flight;
@@ -886,7 +1458,16 @@ impl Engine<'_> {
                                         break;
                                     }
                                     let data = &batch.arena[item.data_start..item.data_end];
-                                    let res = if let Some(dw) = dir_writer_ref
+                                    let res = if let Some(sink) = &item.dir_sink
+                                        && let Some(file_name) = item.relative.file_name()
+                                    {
+                                        sink.write_new_file_unsynced(
+                                            file_name.as_bytes(),
+                                            item.mode,
+                                            item.modified,
+                                            data,
+                                        )
+                                    } else if let Some(dw) = dir_writer_ref
                                         && let Some(file_name) = item.relative.file_name()
                                     {
                                         let rel_parent =
@@ -1084,6 +1665,9 @@ impl Engine<'_> {
                                             }
                                         }
                                         let data_start = pending_batch.arena.len();
+                                        pending_batch
+                                            .arena
+                                            .reserve((header.size as usize).min(PIPELINE_FILE_MAX));
                                         let mut file_bytes = 0usize;
                                         let mut overflowed = false;
                                         let mut read_err = None;
@@ -1165,11 +1749,15 @@ impl Engine<'_> {
                                             });
                                         } else if !overflowed {
                                             let data_end = pending_batch.arena.len();
+                                            let rel_parent =
+                                                relative.parent().unwrap_or_else(|| Path::new(""));
+                                            let dir_sink = sink_cache.get(rel_parent);
                                             file_paths.insert(relative.clone());
                                             let mode =
                                                 (header.mode.unwrap_or(0o644) & 0o777) | 0o600;
                                             pending_batch.items.push(WriteItem {
                                                 relative,
+                                                dir_sink,
                                                 mode,
                                                 modified: header.modified,
                                                 data_start,
@@ -1341,7 +1929,7 @@ impl Engine<'_> {
         relative: &Path,
         header: &archive::Header,
         data: EntryData<'_>,
-        made: &mut HashSet<PathBuf>,
+        made: &mut FxHashSet<PathBuf>,
         last_parent: &mut PathBuf,
         buffer: &mut [u8],
         folders: &mut Vec<(PathBuf, Option<u32>, Option<i64>)>,
@@ -1408,7 +1996,7 @@ impl Engine<'_> {
         &self,
         temp: &Path,
         relative: &Path,
-        made: &mut HashSet<PathBuf>,
+        made: &mut FxHashSet<PathBuf>,
         last_parent: &mut PathBuf,
     ) -> io::Result<()> {
         if last_parent.as_path() == relative {
@@ -1446,7 +2034,7 @@ impl Engine<'_> {
         &self,
         temp: &Path,
         relative: &Path,
-        made: &mut HashSet<PathBuf>,
+        made: &mut FxHashSet<PathBuf>,
         last_parent: &mut PathBuf,
     ) -> io::Result<()> {
         match relative
@@ -1466,7 +2054,7 @@ impl Engine<'_> {
         path: &Path,
         header: &archive::Header,
         data: EntryData<'_>,
-        made: &mut HashSet<PathBuf>,
+        made: &mut FxHashSet<PathBuf>,
         last_parent: &mut PathBuf,
         buffer: &mut [u8],
     ) -> io::Result<()> {
@@ -1750,13 +2338,18 @@ impl Engine<'_> {
         let mut buffered = BufWriter::with_capacity(IO_BUFFER, out);
         let fs = self.fs;
         let open = |path: &Path| -> io::Result<Box<dyn Read>> { Ok(fs.open_read(path)?) };
+        let open_sync = |path: &Path| -> io::Result<Box<dyn Read>> { Ok(fs.open_read(path)?) };
+        let open_sync_opt = fs
+            .supports_parallel_copy()
+            .then_some(&open_sync as archive::SyncOpen<'_>);
         let mut left_out: Vec<(PathBuf, &'static str)> = Vec::new();
-        let written = archive::write_archive(
+        let written = archive::write_archive_with_sync_open(
             format,
             level,
             &mut buffered,
             &entries,
             &open,
+            open_sync_opt,
             &mut |bytes| {
                 self.progress.bytes_done = self.progress.bytes_done.saturating_add(bytes);
                 self.controller.progress(&self.progress);
@@ -1931,10 +2524,10 @@ fn write_stream_to_file(
 /// True when `relative` collides with any previously queued file or directory
 /// path in the pipelined writer pool (exact duplicate, file-over-dir, or
 /// child-under-file).
-fn has_path_conflict(
+fn has_path_conflict<S: BuildHasher>(
     relative: &Path,
-    file_paths: &HashSet<PathBuf>,
-    dir_paths: &HashSet<PathBuf>,
+    file_paths: &HashSet<PathBuf, S>,
+    dir_paths: &HashSet<PathBuf, S>,
 ) -> bool {
     file_paths.contains(relative)
         || dir_paths.contains(relative)
