@@ -72,6 +72,21 @@ impl Chunk {
     }
 
     #[inline]
+    pub(crate) fn name_at(&self, local: usize) -> &[u8] {
+        self.name(local)
+    }
+
+    #[inline]
+    pub(crate) fn is_container_at(&self, local: usize) -> bool {
+        self.containers[local]
+    }
+
+    #[inline]
+    pub(crate) fn container_count(&self) -> usize {
+        self.containers.iter().filter(|&&c| c).count()
+    }
+
+    #[inline]
     fn name(&self, index: usize) -> &[u8] {
         let start = if index == 0 {
             0
@@ -95,12 +110,23 @@ pub struct EntryStore {
 impl EntryStore {
     /// Appends a chunk. Every chunk before the last must hold [`CHUNK_LEN`] entries.
     pub fn push_chunk(&mut self, chunk: Chunk) {
+        self.push_chunk_arc(Arc::new(chunk));
+    }
+
+    /// Appends a shared immutable chunk. Every chunk before the last must hold
+    /// [`CHUNK_LEN`] entries.
+    pub(crate) fn push_chunk_arc(&mut self, chunk: Arc<Chunk>) {
         debug_assert!(
             self.len.is_multiple_of(CHUNK_LEN),
             "only the last chunk may be partial"
         );
         self.len += chunk.len();
-        self.chunks.push(Arc::new(chunk));
+        self.chunks.push(chunk);
+    }
+
+    /// All chunks stored so far, in listing order.
+    pub(crate) fn chunks(&self) -> &[Arc<Chunk>] {
+        &self.chunks
     }
 
     /// Number of entries.
@@ -245,5 +271,33 @@ mod tests {
             display_name("caf\u{e9} \u{65e5}\u{672c}".as_bytes()),
             "caf\u{e9} \u{65e5}\u{672c}"
         );
+    }
+
+    #[test]
+    fn chunk_helpers_and_shared_push_expose_exact_fields() {
+        let mut store = EntryStore::default();
+        let mut chunk = Chunk::with_capacity(CHUNK_LEN);
+        for n in 0..CHUNK_LEN {
+            let is_dir = n % 100 == 0;
+            let kind = if is_dir {
+                EntryKind::Directory
+            } else {
+                EntryKind::File
+            };
+            chunk.push(format!("entry-{n}").as_bytes(), kind, is_dir);
+        }
+        assert_eq!(chunk.container_count(), CHUNK_LEN.div_ceil(100));
+        assert_eq!(chunk.name_at(0), b"entry-0");
+        assert!(chunk.is_container_at(0));
+        assert!(!chunk.is_container_at(1));
+        store.push_chunk_arc(Arc::new(chunk));
+        let mut tail = Chunk::with_capacity(2);
+        tail.push(b".hidden", EntryKind::File, false);
+        tail.push(b"dir", EntryKind::Directory, true);
+        assert_eq!(tail.container_count(), 1);
+        store.push_chunk_arc(Arc::new(tail));
+        assert_eq!(store.chunks().len(), 2);
+        assert_eq!(store.len(), CHUNK_LEN + 2);
+        assert_eq!(store.name(CHUNK_LEN as u32), b".hidden");
     }
 }

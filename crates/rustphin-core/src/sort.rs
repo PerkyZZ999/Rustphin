@@ -4,7 +4,9 @@ use std::{cmp::Ordering, sync::Arc};
 
 use rayon::prelude::*;
 
-use crate::{EntryStore, FolderCount, FolderTotals, ViewOptions, details::Details};
+use crate::{
+    CHUNK_LEN, Chunk, EntryStore, FolderCount, FolderTotals, ViewOptions, details::Details,
+};
 
 /// What entries are ordered by. Ties always fall back to the name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -197,6 +199,268 @@ fn cmp_name_key(a: &NameKey, b: &NameKey, store: &EntryStore) -> Ordering {
         .then_with(|| natural_cmp(store.name(a.id), store.name(b.id)))
 }
 
+impl NameKey {
+    const ZERO: Self = Self {
+        hi: 0,
+        lo: 0,
+        id: 0,
+    };
+}
+
+/// Extracted and container-partitioned natural-sort keys for one [`Chunk`].
+pub(crate) struct ChunkKeys {
+    containers: Vec<NameKey>,
+    others: Vec<NameKey>,
+    has_hidden: bool,
+}
+
+/// Extracts natural-sort keys directly from an immutable [`Chunk`], avoiding
+/// per-entry `EntryStore` chunk-index division.
+pub(crate) fn extract_chunk_keys(chunk: &Chunk, base_id: u32) -> ChunkKeys {
+    extract_chunk_keys_from(chunk, base_id, 0)
+}
+
+fn extract_chunk_keys_from(chunk: &Chunk, base_id: u32, start: usize) -> ChunkKeys {
+    let len = chunk.len();
+    let remaining = len.saturating_sub(start);
+    let container_cap = if start == 0 {
+        chunk.container_count()
+    } else {
+        0
+    };
+    let mut containers = Vec::with_capacity(container_cap);
+    let mut others = Vec::with_capacity(if start == 0 {
+        remaining.saturating_sub(container_cap)
+    } else {
+        remaining
+    });
+    let mut has_hidden = false;
+    for local in start..len {
+        let name = chunk.name_at(local);
+        if !has_hidden && name.first() == Some(&b'.') {
+            has_hidden = true;
+        }
+        let (hi, lo) = natural_prefix_key(name);
+        let key = NameKey {
+            hi,
+            lo,
+            id: base_id + local as u32,
+        };
+        if chunk.is_container_at(local) {
+            containers.push(key);
+        } else {
+            others.push(key);
+        }
+    }
+    ChunkKeys {
+        containers,
+        others,
+        has_hidden,
+    }
+}
+
+/// Returns `(use_hi, shift)` for the most-significant byte where `diff_hi` or
+/// `diff_lo` is non-zero, skipping all common prefix bytes in O(1).
+#[inline]
+fn highest_diff_byte(diff_hi: u64, diff_lo: u64) -> Option<(bool, u32)> {
+    if diff_hi != 0 {
+        let byte_idx = diff_hi.leading_zeros() / 8;
+        Some((true, 56 - byte_idx * 8))
+    } else if diff_lo != 0 {
+        let byte_idx = diff_lo.leading_zeros() / 8;
+        Some((false, 56 - byte_idx * 8))
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn name_key_byte(key: &NameKey, use_hi: bool, shift: u32) -> usize {
+    let word = if use_hi { key.hi } else { key.lo };
+    ((word >> shift) & 0xFF) as usize
+}
+
+/// Splits `out` into `worker_counts.len()` × `num_buckets` disjoint mutable
+/// slices without `unsafe`. When `reverse` is true, buckets are laid out from
+/// `num_buckets - 1` down to `0` and workers within each bucket from last down
+/// to first, so bucket `b` sits at slot `num_buckets - 1 - b` of `per_worker[p]`.
+fn split_worker_slices<'a, T, const MAX_B: usize>(
+    out: &'a mut [T],
+    worker_counts: &[[usize; MAX_B]],
+    num_buckets: usize,
+    reverse: bool,
+) -> Vec<Vec<&'a mut [T]>> {
+    let p_count = worker_counts.len();
+    let mut per_worker: Vec<Vec<&'a mut [T]>> = (0..p_count)
+        .map(|_| Vec::with_capacity(num_buckets))
+        .collect();
+    let mut rest = out;
+    for slot in 0..num_buckets {
+        let b = if reverse {
+            num_buckets - 1 - slot
+        } else {
+            slot
+        };
+        if reverse {
+            for p in (0..p_count).rev() {
+                let (slice, tail) = rest.split_at_mut(worker_counts[p][b]);
+                rest = tail;
+                per_worker[p].push(slice);
+            }
+        } else {
+            for p in 0..p_count {
+                let (slice, tail) = rest.split_at_mut(worker_counts[p][b]);
+                rest = tail;
+                per_worker[p].push(slice);
+            }
+        }
+    }
+    per_worker
+}
+
+fn flatten_key_vecs(parts: Vec<Vec<NameKey>>, total: usize) -> Vec<NameKey> {
+    if total == 0 {
+        return Vec::new();
+    }
+    if total < 16_384 {
+        let mut out = Vec::with_capacity(total);
+        for part in parts {
+            out.extend_from_slice(&part);
+        }
+        return out;
+    }
+    let mut out = vec![NameKey::ZERO; total];
+    let mut slices: Vec<&mut [NameKey]> = Vec::with_capacity(parts.len());
+    let mut rest = out.as_mut_slice();
+    for part in &parts {
+        let (slice, tail) = rest.split_at_mut(part.len());
+        rest = tail;
+        slices.push(slice);
+    }
+    parts
+        .into_par_iter()
+        .zip(slices.into_par_iter())
+        .for_each(|(src, dst)| dst.copy_from_slice(&src));
+    out
+}
+
+/// Safe parallel common-prefix-skipping MSD radix sort into a fresh `Vec<NameKey>`.
+fn par_radix_scatter_sort(keys: &[NameKey], store: &EntryStore) -> Option<Vec<NameKey>> {
+    let (h0, l0) = (keys[0].hi, keys[0].lo);
+    let (diff_hi, diff_lo) = keys
+        .par_chunks(4096)
+        .map(|chunk| {
+            let mut d_hi = 0u64;
+            let mut d_lo = 0u64;
+            for key in chunk {
+                d_hi |= key.hi ^ h0;
+                d_lo |= key.lo ^ l0;
+            }
+            (d_hi, d_lo)
+        })
+        .reduce(|| (0u64, 0u64), |(a1, b1), (a2, b2)| (a1 | a2, b1 | b2));
+    let (use_hi, shift) = highest_diff_byte(diff_hi, diff_lo)?;
+    let max_threads = rayon::current_num_threads().clamp(1, 16);
+    let chunk_size = keys.len().div_ceil(max_threads).max(2048);
+    let worker_counts: Vec<[usize; 256]> = keys
+        .par_chunks(chunk_size)
+        .map(|chunk| {
+            let mut counts = [0usize; 256];
+            for key in chunk {
+                counts[name_key_byte(key, use_hi, shift)] += 1;
+            }
+            counts
+        })
+        .collect();
+    let mut bucket_totals = [0usize; 256];
+    for counts in &worker_counts {
+        for (total, &count) in bucket_totals.iter_mut().zip(counts) {
+            *total += count;
+        }
+    }
+    let mut out = vec![NameKey::ZERO; keys.len()];
+    let mut per_worker = split_worker_slices(&mut out, &worker_counts, 256, false);
+    keys.par_chunks(chunk_size)
+        .zip(per_worker.par_iter_mut())
+        .for_each(|(chunk, slices)| {
+            let mut cursors = [0usize; 256];
+            for &key in chunk {
+                let b = name_key_byte(&key, use_hi, shift);
+                slices[b][cursors[b]] = key;
+                cursors[b] += 1;
+            }
+        });
+    drop(per_worker);
+
+    let mut buckets: Vec<&mut [NameKey]> = Vec::with_capacity(256);
+    let mut rest = out.as_mut_slice();
+    for &count in &bucket_totals {
+        let (bucket, tail) = rest.split_at_mut(count);
+        rest = tail;
+        if bucket.len() > 1 {
+            buckets.push(bucket);
+        }
+    }
+    buckets.into_par_iter().for_each(|bucket| {
+        if bucket.len() <= 2048 {
+            bucket.sort_unstable_by(|a, b| cmp_name_key(a, b, store));
+        } else if bucket.len() <= 65_536 {
+            // Sort medium buckets in-place across the pool to avoid nested
+            // `mmap` allocations and copy-backs on multi-prefix directories.
+            bucket.par_sort_unstable_by(|a, b| cmp_name_key(a, b, store));
+        } else {
+            par_radix_sort_name_keys_slice(bucket, store);
+        }
+    });
+    Some(out)
+}
+
+fn par_radix_sort_name_keys_slice(keys: &mut [NameKey], store: &EntryStore) {
+    if keys.len() <= 1 {
+        return;
+    }
+    if keys.len() <= 1024 {
+        keys.sort_unstable_by(|a, b| cmp_name_key(a, b, store));
+        return;
+    }
+    if keys.len() < 4096 {
+        keys.par_sort_unstable_by(|a, b| cmp_name_key(a, b, store));
+        return;
+    }
+    match par_radix_scatter_sort(keys, store) {
+        Some(out) => {
+            keys.par_chunks_mut(16_384)
+                .zip(out.par_chunks(16_384))
+                .for_each(|(dst, src)| dst.copy_from_slice(src));
+        }
+        None => {
+            keys.par_sort_unstable_by(|a, b| natural_cmp(store.name(a.id), store.name(b.id)));
+        }
+    }
+}
+
+/// Top-level safe parallel MSD radix sort that swaps its output buffer into
+/// `keys` to avoid copying sorted keys back.
+fn par_radix_sort_name_keys(keys: &mut Vec<NameKey>, store: &EntryStore) {
+    if keys.len() <= 1 {
+        return;
+    }
+    if keys.len() <= 1024 {
+        keys.sort_unstable_by(|a, b| cmp_name_key(a, b, store));
+        return;
+    }
+    if keys.len() < 4096 {
+        keys.par_sort_unstable_by(|a, b| cmp_name_key(a, b, store));
+        return;
+    }
+    match par_radix_scatter_sort(keys, store) {
+        Some(mut out) => std::mem::swap(keys, &mut out),
+        None => {
+            keys.par_sort_unstable_by(|a, b| natural_cmp(store.name(a.id), store.name(b.id)));
+        }
+    }
+}
+
 /// Safe parallel merge of two sorted `NameKey` slices into `out`.
 fn par_merge_name_keys_into(a: &[NameKey], b: &[NameKey], out: &mut [NameKey], store: &EntryStore) {
     if a.len() + b.len() <= 8192 || a.is_empty() || b.is_empty() {
@@ -242,14 +506,7 @@ fn par_merge_name_keys(a: &[NameKey], b: &[NameKey], store: &EntryStore) -> Vec<
     if b.is_empty() {
         return a.to_vec();
     }
-    let mut out = vec![
-        NameKey {
-            hi: 0,
-            lo: 0,
-            id: 0
-        };
-        a.len() + b.len()
-    ];
+    let mut out = vec![NameKey::ZERO; a.len() + b.len()];
     par_merge_name_keys_into(a, b, &mut out, store);
     out
 }
@@ -266,55 +523,107 @@ pub(crate) struct IncrementalNameSorter {
 }
 
 impl IncrementalNameSorter {
+    /// Sorts pre-extracted chunk key batches and merges them into the running
+    /// sorted prefix. Must be invoked inside the CPU thread pool.
+    pub(crate) fn ingest_chunks(&mut self, store: &EntryStore, chunks: Vec<ChunkKeys>) {
+        if chunks.is_empty() {
+            return;
+        }
+        let mut total_c = 0usize;
+        let mut total_o = 0usize;
+        let mut added = 0usize;
+        for chunk in &chunks {
+            total_c += chunk.containers.len();
+            total_o += chunk.others.len();
+            added += chunk.containers.len() + chunk.others.len();
+            if chunk.has_hidden {
+                self.has_hidden = true;
+            }
+        }
+        let (mut new_containers, mut new_others) = if chunks.len() == 1 {
+            let mut iter = chunks.into_iter();
+            match iter.next() {
+                Some(single) => (single.containers, single.others),
+                None => return,
+            }
+        } else {
+            let mut container_parts = Vec::with_capacity(chunks.len());
+            let mut other_parts = Vec::with_capacity(chunks.len());
+            for chunk in chunks {
+                container_parts.push(chunk.containers);
+                other_parts.push(chunk.others);
+            }
+            (
+                flatten_key_vecs(container_parts, total_c),
+                flatten_key_vecs(other_parts, total_o),
+            )
+        };
+        if new_containers.len() > 1 {
+            par_radix_sort_name_keys(&mut new_containers, store);
+        }
+        if new_others.len() > 1 {
+            par_radix_sort_name_keys(&mut new_others, store);
+        }
+        if self.containers.is_empty() {
+            self.containers = new_containers;
+        } else if !new_containers.is_empty() {
+            self.containers = par_merge_name_keys(&self.containers, &new_containers, store);
+        }
+        if self.others.is_empty() {
+            self.others = new_others;
+        } else if !new_others.is_empty() {
+            self.others = par_merge_name_keys(&self.others, &new_others, store);
+        }
+        self.ingested += added;
+    }
+
     /// Extracts, sorts, and merges entries `self.ingested..store.len()` into
     /// the running sorted prefix. Must be invoked inside the CPU thread pool.
+    #[cfg(test)]
     pub(crate) fn ingest(&mut self, store: &EntryStore) {
         let total = store.len();
         if total <= self.ingested {
             return;
         }
-        let start = self.ingested as u32;
-        let end = total as u32;
-        let mut new_containers: Vec<NameKey> = Vec::new();
-        let mut new_others: Vec<NameKey> = Vec::new();
-        // Extract keys in parallel across the new slice, recording whether any
-        // newly ingested entry is hidden.
-        let extracted: Vec<(NameKey, bool, bool)> = (start..end)
-            .into_par_iter()
-            .map(|id| {
-                (
-                    make_name_key(store, id),
-                    store.is_container(id),
-                    store.is_hidden(id),
-                )
+        let start = self.ingested;
+        let first_chunk = start / CHUNK_LEN;
+        let chunks: Vec<ChunkKeys> = store.chunks()[first_chunk..]
+            .par_iter()
+            .enumerate()
+            .map(|(offset, chunk)| {
+                let chunk_idx = first_chunk + offset;
+                let base_id = (chunk_idx * CHUNK_LEN) as u32;
+                let skip = start.saturating_sub(chunk_idx * CHUNK_LEN);
+                extract_chunk_keys_from(chunk, base_id, skip)
             })
             .collect();
-        for (key, is_container, is_hidden) in extracted {
-            if is_hidden {
-                self.has_hidden = true;
-            }
-            if is_container {
-                new_containers.push(key);
-            } else {
-                new_others.push(key);
-            }
-        }
-        if new_containers.len() > 1 {
-            new_containers.par_sort_unstable_by(|a, b| cmp_name_key(a, b, store));
-        }
-        if new_others.len() > 1 {
-            new_others.par_sort_unstable_by(|a, b| cmp_name_key(a, b, store));
-        }
-        self.containers = par_merge_name_keys(&self.containers, &new_containers, store);
-        self.others = par_merge_name_keys(&self.others, &new_others, store);
-        self.ingested = total;
+        self.ingest_chunks(store, chunks);
     }
 
     /// Produces the current display order for a name-sorted partial snapshot.
     pub(crate) fn name_order(&self, store: &EntryStore, options: ViewOptions) -> Arc<[u32]> {
         let filter_slice = |src: &[NameKey], desc: bool| -> Vec<u32> {
             let need_filter = !options.show_hidden && self.has_hidden;
-            if desc {
+            if src.len() >= 16_384 {
+                if desc {
+                    if need_filter {
+                        src.par_iter()
+                            .rev()
+                            .filter(|k| !store.is_hidden(k.id))
+                            .map(|k| k.id)
+                            .collect()
+                    } else {
+                        src.par_iter().rev().map(|k| k.id).collect()
+                    }
+                } else if need_filter {
+                    src.par_iter()
+                        .filter(|k| !store.is_hidden(k.id))
+                        .map(|k| k.id)
+                        .collect()
+                } else {
+                    src.par_iter().map(|k| k.id).collect()
+                }
+            } else if desc {
                 if need_filter {
                     src.iter()
                         .rev()
@@ -376,7 +685,13 @@ impl NameIndex {
     /// Builds a [`NameIndex`] for `store`. Call inside the CPU thread pool.
     pub(crate) fn build(store: &EntryStore) -> Self {
         let mut sorter = IncrementalNameSorter::default();
-        sorter.ingest(store);
+        let chunks: Vec<ChunkKeys> = store
+            .chunks()
+            .par_iter()
+            .enumerate()
+            .map(|(chunk_idx, chunk)| extract_chunk_keys(chunk, (chunk_idx * CHUNK_LEN) as u32))
+            .collect();
+        sorter.ingest_chunks(store, chunks);
         sorter.into_index()
     }
 
@@ -523,6 +838,11 @@ fn sort_indexed_slice(
     match options.sort {
         SortKey::Name => oriented(asc, desc),
         SortKey::Type => {
+            if asc.len() >= 4096
+                && let Some(sorted) = try_counting_sort_type(asc, store, desc)
+            {
+                return sorted;
+            }
             let keyed: Vec<(u64, u32)> = asc
                 .par_iter()
                 .enumerate()
@@ -573,7 +893,7 @@ fn sort_indexed_slice(
                 && let Some(d) = details
                 && d.is_complete_all_present()
             {
-                return sort_by_primitive_key(asc, desc, |id| d.get_complete(id).size);
+                return sort_by_u64_key(asc, desc, |id| d.get_complete(id).size);
             }
             sort_by_primitive_key(asc, desc, |id| {
                 if !store.is_container(id) {
@@ -595,21 +915,26 @@ fn sort_indexed_slice(
                 return oriented(asc, desc);
             };
             if d.is_complete_all_present() {
+                const SIGN_FLIP: u64 = 1u64 << 63;
                 match options.sort {
-                    SortKey::Modified => {
-                        sort_by_primitive_key(asc, desc, |id| d.get_complete(id).modified)
-                    }
-                    SortKey::Created => {
-                        sort_by_primitive_key(asc, desc, |id| d.get_complete(id).created)
-                    }
-                    SortKey::Accessed => {
-                        sort_by_primitive_key(asc, desc, |id| d.get_complete(id).accessed)
-                    }
+                    SortKey::Modified => sort_by_u64_key(asc, desc, |id| {
+                        (d.get_complete(id).modified as u64) ^ SIGN_FLIP
+                    }),
+                    SortKey::Created => sort_by_u64_key(asc, desc, |id| {
+                        (d.get_complete(id).created as u64) ^ SIGN_FLIP
+                    }),
+                    SortKey::Accessed => sort_by_u64_key(asc, desc, |id| {
+                        (d.get_complete(id).accessed as u64) ^ SIGN_FLIP
+                    }),
                     SortKey::Permissions => {
-                        sort_by_primitive_key(asc, desc, |id| d.get_complete(id).mode)
+                        sort_by_u64_key(asc, desc, |id| u64::from(d.get_complete(id).mode))
                     }
-                    SortKey::Owner => sort_by_primitive_key(asc, desc, |id| d.get_complete(id).uid),
-                    SortKey::Group => sort_by_primitive_key(asc, desc, |id| d.get_complete(id).gid),
+                    SortKey::Owner => {
+                        sort_by_u64_key(asc, desc, |id| u64::from(d.get_complete(id).uid))
+                    }
+                    SortKey::Group => {
+                        sort_by_u64_key(asc, desc, |id| u64::from(d.get_complete(id).gid))
+                    }
                     _ => unreachable!(),
                 }
             } else {
@@ -639,6 +964,247 @@ fn sort_indexed_slice(
     }
 }
 
+const MAX_TYPE_BUCKETS: usize = 64;
+
+struct TypeChunk {
+    keys: [u64; MAX_TYPE_BUCKETS],
+    counts: [usize; MAX_TYPE_BUCKETS],
+    distinct: usize,
+    tags: Vec<u8>,
+}
+
+/// O(N) parallel stable counting sort for `SortKey::Type` when every extension
+/// fits in 7 non-NUL bytes and at most [`MAX_TYPE_BUCKETS`] distinct extensions
+/// appear in `asc`. Returns `None` to fall back to the general path.
+fn try_counting_sort_type(
+    asc: &Arc<[u32]>,
+    store: &EntryStore,
+    descending: bool,
+) -> Option<Arc<[u32]>> {
+    let max_threads = rayon::current_num_threads().clamp(1, 16);
+    let chunk_size = asc.len().div_ceil(max_threads);
+    let chunks: Vec<TypeChunk> = asc
+        .par_chunks(chunk_size)
+        .map(|ids| {
+            let mut keys = [0u64; MAX_TYPE_BUCKETS];
+            let mut counts = [0usize; MAX_TYPE_BUCKETS];
+            let mut distinct = 0usize;
+            let mut tags = Vec::with_capacity(ids.len());
+            for &id in ids {
+                let ext = extension_prefix(store.name(id));
+                if (ext & 0xFF) != 0 {
+                    return None;
+                }
+                let found = keys[..distinct].iter().position(|&k| k == ext);
+                let tag = match found {
+                    Some(idx) => {
+                        counts[idx] += 1;
+                        idx
+                    }
+                    None if distinct < MAX_TYPE_BUCKETS => {
+                        let idx = distinct;
+                        keys[idx] = ext;
+                        counts[idx] = 1;
+                        distinct += 1;
+                        idx
+                    }
+                    None => return None,
+                };
+                tags.push(tag as u8);
+            }
+            Some(TypeChunk {
+                keys,
+                counts,
+                distinct,
+                tags,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+
+    let mut global_keys = Vec::with_capacity(MAX_TYPE_BUCKETS);
+    for chunk in &chunks {
+        global_keys.extend_from_slice(&chunk.keys[..chunk.distinct]);
+    }
+    global_keys.sort_unstable();
+    global_keys.dedup();
+    let num_buckets = global_keys.len();
+    if num_buckets > MAX_TYPE_BUCKETS {
+        return None;
+    }
+    if num_buckets <= 1 {
+        return Some(oriented(asc, descending));
+    }
+
+    let mut remap = Vec::with_capacity(chunks.len());
+    let mut worker_counts = Vec::with_capacity(chunks.len());
+    for chunk in &chunks {
+        let mut local_map = [0u8; MAX_TYPE_BUCKETS];
+        let mut counts = [0usize; MAX_TYPE_BUCKETS];
+        for local_tag in 0..chunk.distinct {
+            let bucket = global_keys.binary_search(&chunk.keys[local_tag]).ok()?;
+            local_map[local_tag] = bucket as u8;
+            counts[bucket] = chunk.counts[local_tag];
+        }
+        remap.push(local_map);
+        worker_counts.push(counts);
+    }
+
+    let mut out = vec![0u32; asc.len()];
+    let mut per_worker = split_worker_slices(&mut out, &worker_counts, num_buckets, descending);
+    asc.par_chunks(chunk_size)
+        .zip(chunks.par_iter())
+        .zip(remap.par_iter())
+        .zip(per_worker.par_iter_mut())
+        .for_each(|(((ids, chunk), local_map), slices)| {
+            let mut cursors = [0usize; MAX_TYPE_BUCKETS];
+            for (&id, &local_tag) in ids.iter().zip(&chunk.tags) {
+                let bucket = local_map[local_tag as usize] as usize;
+                let slot = if descending {
+                    num_buckets - 1 - bucket
+                } else {
+                    bucket
+                };
+                let slice = &mut slices[slot];
+                let pos = cursors[bucket];
+                let dst = if descending {
+                    slice.len() - 1 - pos
+                } else {
+                    pos
+                };
+                slice[dst] = id;
+                cursors[bucket] = pos + 1;
+            }
+        });
+    Some(out.into())
+}
+
+/// Active-byte parallel stable LSD radix sort for order-preserving `u64` keys
+/// extracted from `asc` (already in ascending natural-name order).
+fn sort_by_u64_key(
+    asc: &Arc<[u32]>,
+    descending: bool,
+    extract: impl Fn(u32) -> u64 + Sync,
+) -> Arc<[u32]> {
+    let first_key = extract(asc[0]);
+    if asc.iter().take(64).all(|&id| extract(id) == first_key)
+        && asc.par_iter().all(|&id| extract(id) == first_key)
+    {
+        return oriented(asc, descending);
+    }
+    if asc.len() < 16_384 {
+        let mut keyed: Vec<(u64, u32)> = asc
+            .par_iter()
+            .enumerate()
+            .map(|(pos, &id)| (extract(id), pos as u32))
+            .collect();
+        if descending {
+            keyed.par_sort_unstable_by(|a, b| b.cmp(a));
+        } else {
+            keyed.par_sort_unstable();
+        }
+        return keyed
+            .into_par_iter()
+            .map(|(_, pos)| asc[pos as usize])
+            .collect::<Vec<u32>>()
+            .into();
+    }
+
+    let max_threads = rayon::current_num_threads().clamp(1, 16);
+    let chunk_size = asc.len().div_ceil(max_threads);
+    let mut keyed: Vec<(u64, u32)> = vec![(0, 0); asc.len()];
+    let diff_mask = asc
+        .par_chunks(chunk_size)
+        .zip(keyed.par_chunks_mut(chunk_size))
+        .map(|(ids, dst)| {
+            let mut mask = 0u64;
+            for (&id, slot) in ids.iter().zip(dst.iter_mut()) {
+                let key = extract(id);
+                mask |= key ^ first_key;
+                *slot = (key, id);
+            }
+            mask
+        })
+        .reduce(|| 0u64, |a, b| a | b);
+    if diff_mask == 0 {
+        return oriented(asc, descending);
+    }
+
+    let mut shifts = Vec::with_capacity(8);
+    for shift in [0u32, 8, 16, 24, 32, 40, 48, 56] {
+        if ((diff_mask >> shift) & 0xFF) != 0 {
+            shifts.push(shift);
+        }
+    }
+    let Some((&last_shift, init_shifts)) = shifts.split_last() else {
+        return oriented(asc, descending);
+    };
+
+    if !init_shifts.is_empty() {
+        let mut scratch = vec![(0u64, 0u32); keyed.len()];
+        for &shift in init_shifts {
+            let worker_counts: Vec<[usize; 256]> = keyed
+                .par_chunks(chunk_size)
+                .map(|chunk| {
+                    let mut counts = [0usize; 256];
+                    for &(key, _) in chunk {
+                        counts[((key >> shift) & 0xFF) as usize] += 1;
+                    }
+                    counts
+                })
+                .collect();
+            let mut per_worker = split_worker_slices(&mut scratch, &worker_counts, 256, false);
+            keyed
+                .par_chunks(chunk_size)
+                .zip(per_worker.par_iter_mut())
+                .for_each(|(chunk, slices)| {
+                    let mut cursors = [0usize; 256];
+                    for &pair in chunk {
+                        let b = ((pair.0 >> shift) & 0xFF) as usize;
+                        slices[b][cursors[b]] = pair;
+                        cursors[b] += 1;
+                    }
+                });
+            drop(per_worker);
+            std::mem::swap(&mut keyed, &mut scratch);
+        }
+    }
+
+    // Final active byte scatters `u32` ids straight into `out` (and reverses
+    // directly when `descending` is true), avoiding an extra unpack/reverse pass.
+    let worker_counts: Vec<[usize; 256]> = keyed
+        .par_chunks(chunk_size)
+        .map(|chunk| {
+            let mut counts = [0usize; 256];
+            for &(key, _) in chunk {
+                counts[((key >> last_shift) & 0xFF) as usize] += 1;
+            }
+            counts
+        })
+        .collect();
+    let mut out = vec![0u32; keyed.len()];
+    let mut per_worker = split_worker_slices(&mut out, &worker_counts, 256, descending);
+    keyed
+        .par_chunks(chunk_size)
+        .zip(per_worker.par_iter_mut())
+        .for_each(|(chunk, slices)| {
+            let mut cursors = [0usize; 256];
+            for &(key, id) in chunk {
+                let b = ((key >> last_shift) & 0xFF) as usize;
+                let slot = if descending { 255 - b } else { b };
+                let slice = &mut slices[slot];
+                let pos = cursors[b];
+                let dst = if descending {
+                    slice.len() - 1 - pos
+                } else {
+                    pos
+                };
+                slice[dst] = id;
+                cursors[b] = pos + 1;
+            }
+        });
+    out.into()
+}
+
 /// Extracts `(key, pos)` in parallel from `asc` (already in ascending natural
 /// name order). Short-circuits in O(N) when all keys are identical, otherwise
 /// sorts compact `(K, u32)` tuples without any string comparisons.
@@ -648,8 +1214,9 @@ fn sort_by_primitive_key<K: Ord + Copy + Send + Sync>(
     extract: impl Fn(u32) -> K + Sync,
 ) -> Arc<[u32]> {
     let first_key = extract(asc[0]);
-    let all_equal = asc.par_iter().all(|&id| extract(id) == first_key);
-    if all_equal {
+    if asc.iter().take(64).all(|&id| extract(id) == first_key)
+        && asc.par_iter().all(|&id| extract(id) == first_key)
+    {
         return oriented(asc, descending);
     }
     let mut keyed: Vec<(K, u32)> = asc
@@ -1170,6 +1737,323 @@ mod tests {
             }
         });
         order
+    }
+
+    #[test]
+    fn large_name_index_matches_reference_for_every_sort_key_and_edge_case() {
+        let count = 20_000usize;
+        let mut store = EntryStore::default();
+        let mut chunk = Chunk::with_capacity(CHUNK_LEN);
+        let mut meta_vec = Vec::with_capacity(count);
+        let mut totals = FolderTotals::of(1);
+        let mut seen = std::collections::HashSet::with_capacity(count);
+
+        let push_entry = |name: Vec<u8>,
+                          is_dir: bool,
+                          meta: Metadata,
+                          folder_bytes: Option<u64>,
+                          store: &mut EntryStore,
+                          chunk: &mut Chunk,
+                          meta_vec: &mut Vec<Option<Metadata>>,
+                          totals: &mut FolderTotals,
+                          seen: &mut std::collections::HashSet<Vec<u8>>| {
+            if !seen.insert(name.clone()) {
+                return;
+            }
+            let idx = meta_vec.len() as u32;
+            let kind = if is_dir {
+                EntryKind::Directory
+            } else {
+                EntryKind::File
+            };
+            chunk.push(&name, kind, is_dir);
+            meta_vec.push(Some(meta));
+            if is_dir && let Some(bytes) = folder_bytes {
+                totals.set(
+                    idx,
+                    FolderCount::Counted(crate::FolderTotal {
+                        bytes,
+                        ..crate::FolderTotal::default()
+                    }),
+                );
+            }
+            if chunk.len() == CHUNK_LEN {
+                store.push_chunk(std::mem::replace(chunk, Chunk::with_capacity(CHUNK_LEN)));
+            }
+        };
+
+        // Shared 16-byte prefixes, non-UTF-8 bytes, extreme timestamps and sizes,
+        // long (>7-byte) extensions, and NUL-byte extensions.
+        let special_cases: Vec<(Vec<u8>, bool, Metadata)> = vec![
+            (
+                b"shared_prefix_01_alpha.txt".to_vec(),
+                false,
+                Metadata {
+                    size: u64::MAX,
+                    modified: i64::MIN,
+                    created: i64::MIN,
+                    accessed: -100,
+                    mode: 0o7777,
+                    uid: u32::MAX,
+                    gid: 0,
+                },
+            ),
+            (
+                b"shared_prefix_01_beta.abcdefgh".to_vec(),
+                false,
+                Metadata {
+                    size: 0,
+                    modified: i64::MAX,
+                    created: -100,
+                    accessed: i64::MAX,
+                    mode: 0,
+                    uid: 0,
+                    gid: u32::MAX,
+                },
+            ),
+            (
+                b"shared_prefix_01_gamma.abcdefgi".to_vec(),
+                false,
+                Metadata {
+                    size: 1,
+                    modified: 0,
+                    created: 0,
+                    accessed: 0,
+                    mode: 0o644,
+                    uid: 1000,
+                    gid: 1000,
+                },
+            ),
+            (
+                b"shared_prefix_01_nul.a\0b".to_vec(),
+                false,
+                Metadata {
+                    size: 42,
+                    modified: -1,
+                    created: i64::MAX,
+                    accessed: i64::MIN,
+                    mode: 0o755,
+                    uid: 500,
+                    gid: 500,
+                },
+            ),
+            (
+                b".hidden\xff\xfe_raw.z".to_vec(),
+                true,
+                Metadata {
+                    size: 4096,
+                    modified: -50,
+                    created: 50,
+                    accessed: -1,
+                    mode: 0o700,
+                    uid: 10,
+                    gid: 20,
+                },
+            ),
+            (
+                b"shared_prefix_01_raw\xfe.txt".to_vec(),
+                false,
+                Metadata {
+                    size: u64::MAX - 1,
+                    modified: 123_456_789,
+                    created: 1,
+                    accessed: 2,
+                    mode: 0o600,
+                    uid: 1000,
+                    gid: 1000,
+                },
+            ),
+        ];
+        for (name, is_dir, meta) in special_cases {
+            push_entry(
+                name,
+                is_dir,
+                meta,
+                is_dir.then_some(777),
+                &mut store,
+                &mut chunk,
+                &mut meta_vec,
+                &mut totals,
+                &mut seen,
+            );
+        }
+
+        // Helper to build a 20k dataset with configurable extension cardinality.
+        let build_dataset = |ext_count: usize, include_long_or_nul: bool| {
+            let mut s = EntryStore::default();
+            let mut c = Chunk::with_capacity(CHUNK_LEN);
+            let mut m = Vec::with_capacity(count);
+            let mut t = FolderTotals::of(1);
+            let mut sn = std::collections::HashSet::with_capacity(count);
+            for i in 0..count {
+                let ext = if include_long_or_nul && i == 7 {
+                    "longextension".to_owned()
+                } else if include_long_or_nul && i == 11 {
+                    "a\0c".to_owned()
+                } else {
+                    format!("e{}", i % ext_count)
+                };
+                let prefix = match i % 5 {
+                    0 => "shared_prefix_01_",
+                    1 => ".shared_prefix_01_",
+                    2 => "IMG_",
+                    3 => "report-",
+                    _ => "alpha_",
+                };
+                let name = format!("{prefix}{}.{ext}", (i * 7919) % 100_000).into_bytes();
+                let is_dir = i % 17 == 0;
+                let meta = Metadata {
+                    size: match i % 6 {
+                        0 => u64::MAX,
+                        1 => 0,
+                        _ => (i as u64).wrapping_mul(2654435761) % 1_000_000,
+                    },
+                    modified: match i % 5 {
+                        0 => i64::MIN,
+                        1 => -100,
+                        2 => 0,
+                        3 => i64::MAX,
+                        _ => (i as i64) * 31 - 50_000,
+                    },
+                    created: match i % 4 {
+                        0 => i64::MIN,
+                        1 => -1,
+                        2 => i64::MAX,
+                        _ => (i as i64) - 10_000,
+                    },
+                    accessed: (i as i64) % 7 - 3,
+                    mode: [0o644, 0o755, 0o600, 0o777, 0o400][i % 5],
+                    uid: (i % 4) as u32 * 1000,
+                    gid: (i % 3) as u32 * 500,
+                };
+                push_entry(
+                    name,
+                    is_dir,
+                    meta,
+                    (is_dir && i % 34 == 0).then_some(i as u64 * 10),
+                    &mut s,
+                    &mut c,
+                    &mut m,
+                    &mut t,
+                    &mut sn,
+                );
+            }
+            if !c.is_empty() {
+                s.push_chunk(c);
+            }
+            (s, Details::new(m), t)
+        };
+
+        if !chunk.is_empty() {
+            store.push_chunk(chunk);
+        }
+        let edge_details = Details::new(meta_vec);
+
+        // Full parity across every SortKey, direction, folders_first and show_hidden
+        // on both a 10-extension dataset (hits Type counting sort + active-byte radix sort)
+        // and the shared-prefix / extreme-value dataset.
+        let (ds10, det10, tot10) = build_dataset(10, false);
+        let idx10 = NameIndex::build(&ds10);
+        // Also test IncrementalNameSorter::ingest across chunk boundaries.
+        let mut inc = IncrementalNameSorter::default();
+        inc.ingest(&ds10);
+        let inc_idx = inc.into_index();
+        assert_eq!(inc_idx.containers_asc, idx10.containers_asc);
+        assert_eq!(inc_idx.others_asc, idx10.others_asc);
+
+        for (s, d, t, idx) in [
+            (&ds10, &det10, &tot10, &idx10),
+            (&store, &edge_details, &totals, &NameIndex::build(&store)),
+        ] {
+            for sort in [
+                SortKey::Name,
+                SortKey::Size,
+                SortKey::Modified,
+                SortKey::Type,
+                SortKey::Created,
+                SortKey::Accessed,
+                SortKey::Permissions,
+                SortKey::Owner,
+                SortKey::Group,
+            ] {
+                for folders_first in [true, false] {
+                    for descending in [false, true] {
+                        for show_hidden in [true, false] {
+                            let options = ViewOptions {
+                                sort,
+                                descending,
+                                folders_first,
+                                show_hidden,
+                                ..ViewOptions::default()
+                            };
+                            let expected = reference_order(s, Some(d), Some(t), options);
+                            let actual = idx.build_order(s, Some(d), Some(t), options);
+                            assert_eq!(
+                                actual.as_ref(),
+                                expected.as_slice(),
+                                "mismatch for {options:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        // Type-sort cardinality and fallback branches: 1 ext, >64 exts, >7-byte / NUL ext.
+        for (ext_count, long_or_nul) in [(1, false), (80, false), (5, true)] {
+            let (s, d, _) = build_dataset(ext_count, long_or_nul);
+            let idx = NameIndex::build(&s);
+            for descending in [false, true] {
+                let options = ViewOptions {
+                    sort: SortKey::Type,
+                    descending,
+                    folders_first: true,
+                    show_hidden: true,
+                    ..ViewOptions::default()
+                };
+                let expected = reference_order(&s, Some(&d), None, options);
+                let actual = idx.build_order(&s, Some(&d), None, options);
+                assert_eq!(
+                    actual.as_ref(),
+                    expected.as_slice(),
+                    "Type mismatch for ext_count={ext_count} long_or_nul={long_or_nul} desc={descending}"
+                );
+            }
+        }
+
+        // All-equal primitive key fast path across 20k entries.
+        let mut eq_chunk = Chunk::with_capacity(CHUNK_LEN);
+        let mut eq_store = EntryStore::default();
+        let mut eq_meta = Vec::with_capacity(5000);
+        let same = Metadata {
+            size: 123,
+            modified: -5,
+            created: 10,
+            accessed: 0,
+            mode: 0o644,
+            uid: 1000,
+            gid: 1000,
+        };
+        for i in 0..5000 {
+            eq_chunk.push(format!("f{i}.txt").as_bytes(), EntryKind::File, false);
+            eq_meta.push(Some(same));
+        }
+        eq_store.push_chunk(eq_chunk);
+        let eq_details = Details::new(eq_meta);
+        let eq_idx = NameIndex::build(&eq_store);
+        for descending in [false, true] {
+            let options = ViewOptions {
+                sort: SortKey::Size,
+                descending,
+                ..ViewOptions::default()
+            };
+            assert_eq!(
+                eq_idx
+                    .build_order(&eq_store, Some(&eq_details), None, options)
+                    .as_ref(),
+                reference_order(&eq_store, Some(&eq_details), None, options).as_slice()
+            );
+        }
     }
 
     proptest::proptest! {

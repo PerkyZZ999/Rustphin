@@ -1,5 +1,22 @@
 # Validation evidence
 
+### 2026-12-25 — W-275c core listing, metadata loading and sorting
+
+- Optimised directory listing, metadata loading and re-sorting in `rustphin-core` (`entry.rs`, `model.rs`, `sort.rs`, `filter.rs`) using safe Rust only.
+- Overlapped `read_dir_chunks` with background per-chunk `NameKey` extraction (`extract_chunk_keys`), replaced single-threaded `IncrementalNameSorter` chunk merging with parallel chunk flattening (`flatten_key_vecs`) and common-prefix-skipping safe parallel MSD radix sort (`par_radix_sort_name_keys`), added O(N) parallel stable counting sort for `SortKey::Type` (`try_counting_sort_type`), added active-byte parallel stable LSD radix sort (`sort_by_u64_key`) with 64-entry all-equal pre-checks for all numeric and timestamp `SortKey`s, and replaced `MetadataWord` per-word allocations in `load_details` with single-scope direct in-place parallel batch population.
+- Empirical rejections recorded during development: 2-byte SWAR in `NameFilter::find_ascii_ignore_case` regressed Zen 3 filtering by 16–49% across all spans and was reverted to 1-byte SWAR; inode-sorting `statx` requests on NVMe gave no cold-cache win (`2,812.5 ms` vs `2,740.4 ms` baseline) while adding warm-cache sort and gather overhead, so it was dropped in favour of direct in-place parallel loading in display order.
+- New tests (5): `chunk_helpers_and_shared_push_expose_exact_fields` (`entry.rs`), `direct_in_place_details_fill_top_batch_first_with_exact_metadata_and_total` and `direct_in_place_details_aborts_cleanly_when_superseded_mid_load` (`model.rs`), `large_name_index_matches_reference_for_every_sort_key_and_edge_case` (20,000 entries covering every `SortKey`, direction, edge timestamp, shared prefix, non-UTF-8 byte and extension-bucket branch in `sort.rs`), and `swar_handles_double_borrow_pairs_across_all_spans` (`filter.rs`).
+- Release `rust-tc bench-listing` (500,000 entries, `target/bench/listing-500k`, host load 10.41) and `rust-tc bench-palette` (10,000 locations), baseline (`39f7e13`) → after W-275c:
+  - `first entries` (worst of 5): `2.4 ms` → `2.5 ms` (runs 2–5: `1.9–2.1 ms`).
+  - `sorted listing` (worst of 5): `81.3 ms` → `79.2 ms` (runs 2–5: `68.7–71.8 ms`).
+  - `sizes and dates at the top` (warm): `2.9 ms`; `load sizes and dates` (warm): `65.1 ms`.
+  - `re-sort by size`: `2.5 ms` → `1.8 ms`; `modified`: `7.7 ms` → `3.5 ms` (2.2× faster); `type`: `11.5 ms` → `4.1 ms` (2.8× faster); `accessed`: `6.2 ms` → `3.3 ms` (1.9× faster); `owner`: `1.9 ms` → `1.2 ms`; `name, descending`: `1.8 ms` → `1.2 ms`.
+  - Slowest re-sort: `11.5 ms` → `4.1 ms` (2.8× faster; R-101 limit 500 ms => PASS).
+  - `bench-palette`: `0.004–0.515 ms` → `0.004–0.403 ms` (limit 50 ms => PASS).
+  - `filter-500k-plain`: `17.6 ms` → `17.6 ms`; `filter-500k-glob`: `14.2 ms` → `14.7 ms`.
+- Every recipe of `rust-tc doctor` passed after the final edit.
+- Not verified: cold-cache `load sizes and dates` on a dropped page cache, live KWin session replay (no UI files changed).
+
 ### 2026-12-25 — W-275b archive compression and extraction
 
 - Optimised archive compression and extraction in `rustphin-core` (`fs.rs`, `archive.rs`, `ops/archive.rs`) while keeping `FaultFs` and `AdminFs` on sequential `open` / `Fs` paths and preserving all W-133 path and symlink safety rules.

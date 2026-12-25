@@ -565,86 +565,103 @@ impl Shared {
         let track_shown_size = request.filter.is_none();
         let mut running_shown_size: Option<u64> = None;
 
-        // Sweep in doubling publish windows so the first 4,096 entries publish
-        // immediately while every window (including the first 4,096!) fans out
-        // across all CPU threads at 64-entry word granularity.
+        // Sweep in doubling publish windows; inside one `pool.install` per
+        // window, each batch allocates its own `(present, entries)` vectors and
+        // fills them directly in parallel at 64-entry word granularity.
         let mut start = 0usize;
         let mut publish_at = DETAILS_BATCH;
         while start < total {
             let end = publish_at.min(total);
             let window = &reading_order[start..end];
-            // Process 64-entry words in parallel across the entire window:
-            // each word maps directly to one bitset u64 + 64 Metadata slots.
-            let word_results: Option<Vec<MetadataWord>> = self.pool.install(|| {
+            let cancelled = AtomicBool::new(false);
+            let batch_results: Vec<(DetailsBatch, Option<u64>)> = self.pool.install(|| {
                 window
-                    .par_chunks(64)
-                    .enumerate()
-                    .map(|(word_idx, word_slice)| {
-                        if word_idx.is_multiple_of(DETAILS_CANCEL_WORD_STRIDE)
-                            && !self.is_current(request.generation)
-                        {
-                            return None;
-                        }
-                        let mut mask = 0u64;
-                        let mut all_present = true;
-                        let mut word_entries = Vec::with_capacity(word_slice.len());
-                        let mut word_size: Option<u64> = None;
-                        for (bit, &index) in word_slice.iter().enumerate() {
-                            let meta = match dir_meta.as_deref() {
-                                Some(dm) => {
-                                    dm.metadata_of(store.name(index), store.kind(index)).ok()
+                    .par_chunks(DETAILS_BATCH)
+                    .map(|batch_slice| {
+                        let words = batch_slice.len().div_ceil(64);
+                        let mut present = vec![0u64; words];
+                        let mut entries = vec![Metadata::default(); batch_slice.len()];
+                        let (all_present, batch_size) = present
+                            .par_iter_mut()
+                            .zip(entries.par_chunks_mut(64))
+                            .zip(batch_slice.par_chunks(64))
+                            .enumerate()
+                            .map(|(word_idx, ((mask_slot, entry_slot), id_slice))| {
+                                if cancelled.load(Ordering::Relaxed) {
+                                    return (false, None);
                                 }
-                                None => {
-                                    let path =
-                                        request.path.join(OsStr::from_bytes(store.name(index)));
-                                    self.fs.metadata(&path).ok()
-                                }
-                            };
-                            if let Some(meta) = meta {
-                                mask |= 1u64 << bit;
-                                word_entries.push(meta);
-                                if track_shown_size
-                                    && !store.is_container(index)
-                                    && (show_hidden || !store.is_hidden(index))
+                                if word_idx.is_multiple_of(DETAILS_CANCEL_WORD_STRIDE)
+                                    && !self.is_current(request.generation)
                                 {
-                                    word_size =
-                                        Some(word_size.unwrap_or(0).saturating_add(meta.size));
+                                    cancelled.store(true, Ordering::Relaxed);
+                                    return (false, None);
                                 }
-                            } else {
-                                all_present = false;
-                                word_entries.push(Metadata::default());
-                            }
-                        }
-                        Some(MetadataWord {
-                            mask,
-                            entries: word_entries,
-                            all_present,
-                            shown_size: word_size,
-                        })
+                                let mut mask = 0u64;
+                                let mut word_all_present = true;
+                                let mut word_size: Option<u64> = None;
+                                for (bit, (&index, dst)) in
+                                    id_slice.iter().zip(entry_slot.iter_mut()).enumerate()
+                                {
+                                    let meta = match dir_meta.as_deref() {
+                                        Some(dm) => dm
+                                            .metadata_of(store.name(index), store.kind(index))
+                                            .ok(),
+                                        None => {
+                                            let path = request
+                                                .path
+                                                .join(OsStr::from_bytes(store.name(index)));
+                                            self.fs.metadata(&path).ok()
+                                        }
+                                    };
+                                    if let Some(meta) = meta {
+                                        mask |= 1u64 << bit;
+                                        *dst = meta;
+                                        if track_shown_size
+                                            && !store.is_container(index)
+                                            && (show_hidden || !store.is_hidden(index))
+                                        {
+                                            word_size = Some(
+                                                word_size.unwrap_or(0).saturating_add(meta.size),
+                                            );
+                                        }
+                                    } else {
+                                        word_all_present = false;
+                                    }
+                                }
+                                *mask_slot = mask;
+                                (word_all_present, word_size)
+                            })
+                            .reduce(
+                                || (true, None),
+                                |(ap1, s1), (ap2, s2)| {
+                                    let size = match (s1, s2) {
+                                        (Some(a), Some(b)) => Some(a.saturating_add(b)),
+                                        (Some(a), None) | (None, Some(a)) => Some(a),
+                                        (None, None) => None,
+                                    };
+                                    (ap1 & ap2, size)
+                                },
+                            );
+                        (
+                            DetailsBatch::from_parts(
+                                present.into_boxed_slice(),
+                                entries.into_boxed_slice(),
+                                all_present,
+                            ),
+                            batch_size,
+                        )
                     })
                     .collect()
             });
-            let word_results = word_results?;
-            const WORDS_PER_BATCH: usize = DETAILS_BATCH / 64;
-            for batch_words in word_results.chunks(WORDS_PER_BATCH) {
-                let mut present = Vec::with_capacity(batch_words.len());
-                let entry_count: usize = batch_words.iter().map(|w| w.entries.len()).sum();
-                let mut entries = Vec::with_capacity(entry_count);
-                let mut all_present = true;
-                for word in batch_words {
-                    present.push(word.mask);
-                    entries.extend_from_slice(&word.entries);
-                    all_present &= word.all_present;
-                    if let Some(bytes) = word.shown_size {
-                        running_shown_size =
-                            Some(running_shown_size.unwrap_or(0).saturating_add(bytes));
-                    }
+            if cancelled.load(Ordering::Relaxed) || !self.is_current(request.generation) {
+                return None;
+            }
+            for (batch, batch_size) in batch_results {
+                if let Some(bytes) = batch_size {
+                    running_shown_size =
+                        Some(running_shown_size.unwrap_or(0).saturating_add(bytes));
                 }
-                details.push_batch(DetailsBatch::from_parts(
-                    present.into_boxed_slice(),
-                    entries.into_boxed_slice(),
-                    all_present,
-                ));
+                details.push_batch(batch);
             }
             start = end;
             if start < total && !request.quiet {
@@ -866,13 +883,30 @@ impl Shared {
         let mut publish_at = CHUNK_LEN;
         let use_incremental_name = request.options.sort != SortKey::Type;
         let mut sorter = sort::IncrementalNameSorter::default();
+        let mut pending_keys: Vec<flume::Receiver<sort::ChunkKeys>> = Vec::new();
+        let mut next_base_id = 0u32;
         let read_result = self.fs.read_dir_chunks(
             &request.path,
             &|| !self.is_current(request.generation),
             &mut |chunk| {
-                store.push_chunk(chunk);
+                let chunk_arc = Arc::new(chunk);
+                let base_id = next_base_id;
+                next_base_id = next_base_id.saturating_add(chunk_arc.len() as u32);
+                store.push_chunk_arc(Arc::clone(&chunk_arc));
+                if use_incremental_name {
+                    // Overlap NameKey extraction with getdents64 for later chunks.
+                    let (tx, rx) = flume::bounded(1);
+                    self.pool.spawn(move || {
+                        let keys = sort::extract_chunk_keys(&chunk_arc, base_id);
+                        let _ = tx.send(keys);
+                    });
+                    pending_keys.push(rx);
+                }
                 // Publish at doubling sizes so the total sorting work stays linear.
-                if store.len() >= publish_at && !request.quiet {
+                if store.len() >= publish_at
+                    && !request.quiet
+                    && self.is_current(request.generation)
+                {
                     let partial = Listing {
                         id: request.generation,
                         store: store.clone(),
@@ -880,8 +914,9 @@ impl Shared {
                         name_index: None,
                     };
                     if use_incremental_name {
+                        let drained = drain_chunk_keys(&mut pending_keys);
                         let order = self.pool.install(|| {
-                            sorter.ingest(&partial.store);
+                            sorter.ingest_chunks(&partial.store, drained);
                             sorter.name_order(&partial.store, request.options)
                         });
                         self.publish_rows(&request, &partial, None, true, order, None);
@@ -908,8 +943,9 @@ impl Shared {
             tracing::warn!(path = %request.path.display(), skipped, "unreadable directory entries");
         }
         let name_index = if use_incremental_name {
+            let drained = drain_chunk_keys(&mut pending_keys);
             Some(Arc::new(self.pool.install(|| {
-                sorter.ingest(&store);
+                sorter.ingest_chunks(&store, drained);
                 sorter.into_index()
             })))
         } else {
@@ -1000,11 +1036,14 @@ struct LoadedDetails {
     shown_size: Option<u64>,
 }
 
-struct MetadataWord {
-    mask: u64,
-    entries: Vec<Metadata>,
-    all_present: bool,
-    shown_size: Option<u64>,
+fn drain_chunk_keys(pending: &mut Vec<flume::Receiver<sort::ChunkKeys>>) -> Vec<sort::ChunkKeys> {
+    let mut out = Vec::with_capacity(pending.len());
+    for rx in pending.drain(..) {
+        if let Ok(keys) = rx.recv() {
+            out.push(keys);
+        }
+    }
+    out
 }
 
 struct Request {
@@ -2415,5 +2454,208 @@ mod tests {
 
         assert_eq!(selected_names(&selection, &resorted), ["item4"]);
         assert_eq!(selection.focus_row(&resorted), Some(0));
+    }
+
+    struct DirectDetailsFs {
+        entries: usize,
+    }
+
+    impl Fs for DirectDetailsFs {
+        fn read_dir(
+            &self,
+            _: &Path,
+        ) -> io::Result<Box<dyn Iterator<Item = io::Result<RawEntry>> + '_>> {
+            Ok(Box::new(std::iter::empty()))
+        }
+
+        fn read_dir_chunks(
+            &self,
+            _: &Path,
+            should_stop: &dyn Fn() -> bool,
+            on_chunk: &mut dyn FnMut(crate::Chunk),
+        ) -> io::Result<usize> {
+            let mut chunk = crate::Chunk::with_capacity(CHUNK_LEN);
+            for n in 0..self.entries {
+                if n.is_multiple_of(512) && should_stop() {
+                    return Ok(0);
+                }
+                chunk.push(format!("item{n:05}").as_bytes(), EntryKind::File, false);
+                if chunk.len() == CHUNK_LEN {
+                    on_chunk(std::mem::replace(
+                        &mut chunk,
+                        crate::Chunk::with_capacity(CHUNK_LEN),
+                    ));
+                }
+            }
+            if !chunk.is_empty() && !should_stop() {
+                on_chunk(chunk);
+            }
+            Ok(0)
+        }
+
+        fn is_dir(&self, _: &Path) -> bool {
+            false
+        }
+
+        fn metadata(&self, path: &Path) -> io::Result<Metadata> {
+            let n: u64 = path
+                .file_name()
+                .and_then(|name| name.to_str()?.strip_prefix("item")?.parse().ok())
+                .ok_or(io::ErrorKind::NotFound)?;
+            if n % 113 == 17 {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            Ok(Metadata {
+                size: n + 1,
+                modified: -(n as i64),
+                ..Metadata::default()
+            })
+        }
+
+        fn watch(&self, _: &Path, _: Box<dyn Fn() + Send + Sync>) -> io::Result<WatchGuard> {
+            Ok(Box::new(()))
+        }
+    }
+
+    #[test]
+    fn direct_in_place_details_fill_top_batch_first_with_exact_metadata_and_total() {
+        let entries = DETAILS_BATCH * 2 + 137;
+        let fs = Arc::new(DirectDetailsFs { entries });
+        let (mut model, events) = DirectoryModel::new(fs).unwrap();
+        snapshot(&events, model.open("/direct"));
+        let detailed = ViewOptions {
+            details: true,
+            ..ViewOptions::default()
+        };
+        let seen = all_snapshots(&events, model.set_options(detailed).unwrap());
+        let first_with_details = seen
+            .iter()
+            .find(|s| s.is_loading() && s.metadata(0).is_some())
+            .expect("partial snapshot with top batch");
+        for row in 0..DETAILS_BATCH {
+            let expected = if (row as u64) % 113 == 17 {
+                None
+            } else {
+                Some(Metadata {
+                    size: row as u64 + 1,
+                    modified: -(row as i64),
+                    ..Metadata::default()
+                })
+            };
+            assert_eq!(
+                first_with_details.metadata(row),
+                expected,
+                "row {row} missing or wrong in top batch"
+            );
+        }
+        assert_eq!(
+            first_with_details.metadata(DETAILS_BATCH),
+            None,
+            "second batch should not be populated in first partial snapshot"
+        );
+
+        let done = seen.last().unwrap();
+        let mut expected_total = 0u64;
+        for row in 0..entries {
+            let expected = if (row as u64) % 113 == 17 {
+                None
+            } else {
+                expected_total += row as u64 + 1;
+                Some(Metadata {
+                    size: row as u64 + 1,
+                    modified: -(row as i64),
+                    ..Metadata::default()
+                })
+            };
+            assert_eq!(done.metadata(row), expected, "final mismatch at row {row}");
+        }
+        assert_eq!(done.shown_size(), Some(expected_total));
+    }
+
+    #[test]
+    fn direct_in_place_details_aborts_cleanly_when_superseded_mid_load() {
+        struct CancelSharedFs {
+            shared: Weak<Shared>,
+            calls: std::sync::atomic::AtomicUsize,
+        }
+        impl Fs for CancelSharedFs {
+            fn read_dir(
+                &self,
+                _: &Path,
+            ) -> io::Result<Box<dyn Iterator<Item = io::Result<RawEntry>> + '_>> {
+                Ok(Box::new(std::iter::empty()))
+            }
+            fn is_dir(&self, _: &Path) -> bool {
+                false
+            }
+            fn metadata(&self, _: &Path) -> io::Result<Metadata> {
+                let n = self.calls.fetch_add(1, Ordering::Relaxed);
+                if n == DETAILS_BATCH / 2
+                    && let Some(shared) = self.shared.upgrade()
+                {
+                    shared.generation.store(2, Ordering::Release);
+                }
+                Ok(Metadata {
+                    size: n as u64,
+                    ..Metadata::default()
+                })
+            }
+            fn watch(&self, _: &Path, _: Box<dyn Fn() + Send + Sync>) -> io::Result<WatchGuard> {
+                Ok(Box::new(()))
+            }
+        }
+        let entries = DETAILS_BATCH * 3;
+        let (tx, _rx) = flume::unbounded();
+        let (chg, _chgs) = flume::bounded(1);
+        let target = Arc::new_cyclic(|weak| Shared {
+            fs: Arc::new(CancelSharedFs {
+                shared: weak.clone(),
+                calls: std::sync::atomic::AtomicUsize::new(0),
+            }),
+            events: tx,
+            pool: cpu_pool().unwrap(),
+            generation: AtomicU64::new(1),
+            history: Mutex::default(),
+            complete: Mutex::default(),
+            options: Mutex::new(ViewOptions::default()),
+            filter: Mutex::new(None),
+            watch: Mutex::default(),
+            changed: chg,
+            dirty: AtomicBool::new(false),
+            counting: Counting::default(),
+        });
+        let request = Request {
+            path: PathBuf::from("/cancel"),
+            generation: 1,
+            options: ViewOptions {
+                details: true,
+                ..ViewOptions::default()
+            },
+            filter: None,
+            quiet: false,
+            background: false,
+        };
+        let mut cancel_store = EntryStore::default();
+        let mut chunk = crate::Chunk::with_capacity(CHUNK_LEN);
+        for n in 0..entries {
+            chunk.push(format!("f{n:05}").as_bytes(), EntryKind::File, false);
+            if chunk.len() == CHUNK_LEN {
+                cancel_store.push_chunk(std::mem::replace(
+                    &mut chunk,
+                    crate::Chunk::with_capacity(CHUNK_LEN),
+                ));
+            }
+        }
+        if !chunk.is_empty() {
+            cancel_store.push_chunk(chunk);
+        }
+        let mut cancel_listing = Listing {
+            id: 1,
+            store: cancel_store,
+            details: None,
+            name_index: None,
+        };
+        assert!(target.load_details(&request, &mut cancel_listing).is_none());
+        assert!(cancel_listing.details.is_none());
     }
 }
