@@ -33,8 +33,8 @@ use crate::{EntryKind, FileInfo, Fs, archive::ForeignReader};
 /// What a file created from a template starts with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Template {
-    /// These bytes: one of the built-in templates.
-    Contents(Vec<u8>),
+    /// These bytes: a built-in template, or a picture that was pasted.
+    Contents(std::sync::Arc<[u8]>),
     /// A copy of this file: one of the user's or the system's templates.
     File(PathBuf),
 }
@@ -103,6 +103,15 @@ pub enum Request {
     Duplicate {
         /// Entries to duplicate, each in its own folder.
         sources: Vec<PathBuf>,
+    },
+    /// Make a symbolic link to each of `sources` in the directory `into`,
+    /// under its own name, or the first free "Link to name" where that is
+    /// taken ([`free_link_name`]). Nothing is ever replaced.
+    Link {
+        /// What the links lead to, as absolute paths. It need not exist.
+        sources: Vec<PathBuf>,
+        /// Existing directory to make the links in.
+        into: PathBuf,
     },
     /// Move each of `sources` into the directory `into`.
     Move {
@@ -592,6 +601,7 @@ pub fn run(
             engine.controller.progress(&engine.progress);
             engine.duplicate(plans.into_iter().flatten()).is_ok()
         }
+        Request::Link { sources, into } => engine.link_all(sources, into)?.is_ok(),
         Request::Move { sources, into } => {
             let plan = engine.plan_transfer(sources, into, true)?;
             engine.controller.progress(&engine.progress);
@@ -784,6 +794,23 @@ pub fn free_duplicate_name(name: &OsStr, is_taken: impl Fn(&OsStr) -> bool) -> O
         .unwrap_or(first)
 }
 
+/// The name of a link to an entry named `name` in a folder: the same, or where
+/// `is_taken` says that exists, "Link to a.txt", then "Link to a (1).txt"…
+pub fn free_link_name(name: &OsStr, is_taken: impl Fn(&OsStr) -> bool) -> OsString {
+    if !is_taken(name) {
+        return name.to_owned();
+    }
+    let mut link = OsString::from("Link to ");
+    link.push(name);
+    if !is_taken(&link) {
+        return link;
+    }
+    (1..=u32::MAX)
+        .map(|n| numbered(&link, n))
+        .find(|candidate| !is_taken(candidate))
+        .unwrap_or(link)
+}
+
 /// `name` with `suffix` inserted before its extension; a compound `.tar.*`
 /// extension stays whole and a leading dot is not an extension.
 fn with_suffix(bytes: &[u8], suffix: &[u8]) -> OsString {
@@ -880,6 +907,46 @@ impl Engine<'_> {
         let info = self.fs.info(&path).map_err(io_error(&path))?;
         self.changes.push(Change::Created { path, info });
         Ok(())
+    }
+
+    /// Makes a link to each of `sources` in `into`.
+    fn link_all(&mut self, sources: &[PathBuf], into: &Path) -> Result<Result<(), Stop>, OpError> {
+        let into_info = self.fs.info(into).map_err(io_error(into))?;
+        if into_info.kind != EntryKind::Directory && !self.fs.is_dir(into) {
+            return Err(OpError::NotADirectory(into.to_owned()));
+        }
+        for source in sources {
+            file_name(source)?;
+        }
+        self.progress.items_total = sources.len() as u64;
+        self.controller.progress(&self.progress);
+        Ok(sources.iter().try_for_each(|source| {
+            self.checkpoint(source)?;
+            let made = self.attempt(source, |engine| Ok(engine.link(source, into)))?;
+            match made {
+                Ok(change) => self.changes.push(change),
+                Err(reason) => self.skipped.push(Skipped {
+                    path: source.clone(),
+                    reason,
+                }),
+            }
+            self.finished(1);
+            Ok(())
+        }))
+    }
+
+    fn link(&self, source: &Path, into: &Path) -> io::Result<Change> {
+        let name = source.file_name().unwrap_or_default();
+        // Anything but "not found" counts as taken: never risk a clash.
+        let path = into.join(free_link_name(name, |candidate| {
+            !matches!(
+                self.fs.info(&into.join(candidate)),
+                Err(error) if error.kind() == io::ErrorKind::NotFound
+            )
+        }));
+        self.fs.symlink(source, &path)?;
+        let info = self.fs.info(&path)?;
+        Ok(Change::Created { path, info })
     }
 
     /// Sets permission bits. A mode that is already in place changes nothing.

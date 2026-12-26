@@ -91,11 +91,15 @@ the current folder. Settings uses its own page search.
 | Move to trash | Delete | Delete | F3 |
 | Delete permanently | Shift+Delete | Shift+Delete (confirmed) | Q8 |
 | Cut / Copy / Paste | Ctrl+X / Ctrl+C / Ctrl+V | same | C1 |
+| Paste as link | (none) | Menu of empty space, command palette: a symbolic link to each file copied (W-284) | LK1 |
 | Undo | Ctrl+Z | Ctrl+Z | — |
 | Redo | Ctrl+Shift+Z | Ctrl+Shift+Z: what the last undo took back, until another operation changes something | — |
 | Properties | Alt+Enter | Alt+Enter (nothing selected: the folder shown, as in Dolphin) | I5 |
 | Duplicate here | Ctrl+D | Ctrl+D, context menu, palette: "name copy.ext", then "name copy (1).ext"; the copies are selected (D-021) | K18 |
 | Copy location | Ctrl+Alt+C | Ctrl+Alt+C, context menu (remote folders give their address) | K12 |
+
+Ctrl+V with a copied picture, such as a screenshot, writes it as "Pasted image" with its format's extension (W-282).
+If the clipboard also holds files, Ctrl+V pastes the files.
 
 ## Tabs, split view and panels
 
@@ -117,7 +121,7 @@ the current folder. Settings uses its own page search.
 | Add folder to Places | (none) | Ctrl+Shift+D (Ctrl+D until D-021), button, drag | K2, K18 |
 | Focus places panel | Ctrl+P | Ctrl+P | K9 |
 | Quit | Ctrl+Q | Ctrl+Q: ends Rustphin and closes all its windows, also when it keeps running in the background (D-031) | K9, BG5 |
-| New window | Ctrl+N | not offered (one window) | — |
+| New window | Ctrl+N | Ctrl+N: on the folder shown, as Dolphin | NW1 |
 | Command palette | KDE command bar (from KXmlGui, not Dolphin source) | Ctrl+Shift+P | Q1 |
 | Settings | Ctrl+Shift+, (Configure Dolphin) | Ctrl+Shift+, | ST1 |
 
@@ -148,8 +152,6 @@ Change icon… is in the places menu. In its dialog, the arrow keys choose, Ente
 
 ## Not offered yet
 
-- A new window (Ctrl+N): new windows open only for launches and other
-  applications (Settings, General).
 - Changing keys: Settings, Shortcuts lists them read-only.
 - These commands have no key. Use the menus, the toolbar or the palette:
   - Folders first, Show in groups, and sort by each of the 9 columns.

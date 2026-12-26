@@ -33,7 +33,7 @@ The maintainer decides:
 
 ## Work queue
 
-First the v0.4.0 scope (D-055), in this order: W-278 (done), W-205 (open on RUNE), W-210 (done), W-280 and W-281 (done), W-282 to W-289. Then the list below.
+First the v0.4.0 scope (D-055), in this order: W-278 (done), W-205 (open on RUNE), W-210 (done), W-280 to W-284 (done), W-285 to W-289. Then the list below.
 
 The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole comparison in [history/plans.md](history/plans.md#luciole-and-rustphin-feature-comparison). Do them in order. Give each item a new W number when you start it.
 
@@ -43,7 +43,7 @@ The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole 
 4. Done: Miller columns as a fourth view (W-245).
 5. Done: reports of finished operations (W-272) and redo (W-273). Open: study pause and resume for local copy and move.
 6. Done: Disk Usage for a local folder, as a list and a map (W-276).
-7. Done: Select by Pattern, adjacent rename, Duplicate Tab, Move Tab to New Window (W-277). Open: tab tear-out, link creation and an archive action on drop, when the platform allows them.
+7. Done: Select by Pattern, adjacent rename, Duplicate Tab, Move Tab to New Window (W-277). Link creation is done (W-284). Open: tab tear-out and an archive action on drop.
 8. LUKS unlock through UDisks2 and the system authorization agent.
 9. Shortcut overrides, reload of settings that change on disk, icon-theme invalidation, translation infrastructure.
 10. Documentation of runtime dependencies by capability, and verification of local release artifacts.

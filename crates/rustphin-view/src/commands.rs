@@ -89,6 +89,8 @@ pub enum PaneCommand {
     Cut,
     /// Paste into the folder.
     Paste,
+    /// Make links to the clipboard's files in the folder shown.
+    PasteLink,
     /// Put the selection's location on the clipboard as text.
     CopyLocation,
     /// Copy the selection beside itself (D-021).
@@ -190,6 +192,8 @@ pub enum WindowCommand {
     TrashActions,
     /// Open a tab.
     NewTab,
+    /// Open a window on the folder shown.
+    NewWindow,
     /// Open the active tab's folders in a second tab.
     DuplicateTab,
     /// Move the active tab to a window of its own.
@@ -802,6 +806,12 @@ pub const COMMANDS: &[Command] = &[
         keys: &[list("Ctrl+V")],
     },
     Command {
+        id: "paste-link",
+        label: "Files: Paste as link",
+        action: Action::Pane(PaneCommand::PasteLink),
+        keys: &[],
+    },
+    Command {
         id: "copy-location",
         label: "Files: Copy location",
         action: Action::Pane(PaneCommand::CopyLocation),
@@ -1124,6 +1134,12 @@ pub const COMMANDS: &[Command] = &[
         label: "Workspace: New tab",
         action: Action::Window(WindowCommand::NewTab),
         keys: &[window("Ctrl+T")],
+    },
+    Command {
+        id: "new-window",
+        label: "Workspace: New window",
+        action: Action::Window(WindowCommand::NewWindow),
+        keys: &[window("Ctrl+N")],
     },
     Command {
         id: "duplicate-tab",
@@ -1743,6 +1759,7 @@ mod tests {
             as_administrator: false,
             read_only: false,
             can_paste: true,
+            can_link: true,
             applications: Vec::new(),
             types_ready: true,
             all_archives: false,
@@ -1819,6 +1836,8 @@ mod tests {
         ("Duplicate here", &["duplicate"]),
         ("Copy location", &["copy-location"]),
         ("New tab", &["new-tab"]),
+        ("New window", &["new-window"]),
+        ("Paste as link", &["paste-link"]),
         ("Close tab", &["close-tab"]),
         ("Next / previous tab", &["next-tab", "previous-tab"]),
         (

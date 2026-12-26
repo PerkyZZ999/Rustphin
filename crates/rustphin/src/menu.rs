@@ -56,7 +56,7 @@ pub struct Dropping {
 /// Asks at the window point (`x`, `y`) whether to move or copy `dropping`.
 pub fn open_drop(s: &mut Ui, x: f32, y: f32, dropping: Dropping) {
     let mut open = OpenMenu::default();
-    if open.open(drop_menu(), dropping) {
+    if open.open(drop_menu(!dropping.admin), dropping) {
         let rows = open.rows().unwrap_or_default();
         s.menu = Some(Menu::new(rows, (x, y), Owner::Drop(open)));
     }
@@ -366,6 +366,7 @@ fn facts(s: &Ui, pane: At, on_selection: bool) -> MenuFacts {
         as_administrator: s.admin(),
         read_only: shown.read_only(),
         can_paste: crate::hub::with(|hub| hub.board.can_paste()),
+        can_link: !s.admin() && crate::hub::with(|hub| hub.board.can_link()),
         applications,
         types_ready: types.is_some(),
         all_archives,
@@ -418,7 +419,8 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                 if let Some(drag) = drag {
                     let done = match choice {
                         DropChoice::Move => Some(rune::DragOperation::Move),
-                        DropChoice::Copy => Some(rune::DragOperation::Copy),
+                        // For the source a link is a copy: its files stay.
+                        DropChoice::Copy | DropChoice::Link => Some(rune::DragOperation::Copy),
                         DropChoice::Cancel => None,
                     };
                     tx.finish_drop(drag, done);
@@ -426,6 +428,12 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                 match choice {
                     DropChoice::Move => crate::hub::drop_files(sources, into, false, admin),
                     DropChoice::Copy => crate::hub::drop_files(sources, into, true, admin),
+                    DropChoice::Link => {
+                        crate::hub::start(
+                            rustphin_core::ops::Request::Link { sources, into },
+                            false,
+                        );
+                    }
                     DropChoice::Cancel => {}
                 }
             }

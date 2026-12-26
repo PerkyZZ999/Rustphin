@@ -118,15 +118,19 @@ pub fn with<R>(look: impl FnOnce(&mut Hub) -> R) -> R {
 /// the test's own), for this thread's tests.
 #[cfg(test)]
 pub fn install_for_tests(trash: PathBuf) {
+    let clipboard = rustphin_platform::clipboard::LocalClipboard::default();
+    install_with(trash, Arc::new(clipboard));
+}
+
+/// [`install_for_tests`], over `clipboard`.
+#[cfg(test)]
+pub fn install_with(trash: PathBuf, clipboard: Arc<dyn FileClipboard>) {
     use std::os::unix::fs::MetadataExt as _;
     let uid = std::fs::metadata(trash.parent().unwrap_or(&trash)).map_or(0, |m| m.uid());
     let fs = Arc::new(RealFs);
     let trash = Arc::new(FreedesktopTrash::new(fs, trash, uid));
     HUB.with(|hub| {
-        *hub.borrow_mut() = Some(Hub::new(
-            Some(trash),
-            Arc::new(rustphin_platform::clipboard::LocalClipboard::default()),
-        ));
+        *hub.borrow_mut() = Some(Hub::new(Some(trash), clipboard));
     });
 }
 
@@ -230,6 +234,12 @@ impl Hub {
         }
     }
 
+    /// [`Self::launch`], and views select what it made.
+    fn launch_shown(&mut self, launch: Launch) {
+        let id = self.runner(launch.admin).start(launch.request);
+        self.board.reveal_made(id);
+    }
+
     /// The desktop trash, when there is one.
     pub fn trash(&self) -> Option<Arc<FreedesktopTrash>> {
         self.trash.clone()
@@ -255,9 +265,13 @@ impl Hub {
         let clipboard = Arc::clone(&self.clipboard);
         // An unreadable clipboard holds nothing for us.
         self.spawn(
-            move || clipboard.read().ok().flatten(),
-            |hub, clip| {
-                hub.board.clip_read(clip);
+            move || {
+                let clip = clipboard.read().ok().flatten();
+                let image = clip.is_none() && clipboard.has_image();
+                (clip, image)
+            },
+            |hub, (clip, image)| {
+                hub.board.clip_read(clip, image);
             },
         );
     }
@@ -610,7 +624,65 @@ pub fn pick_up(paths: Vec<PathBuf>, cut: bool) {
     });
 }
 
-/// Copies or moves the files on the clipboard into `into`.
+/// Makes a link in `into` to each file on the clipboard.
+pub fn paste_links(into: PathBuf) {
+    with(|hub| {
+        let clipboard = Arc::clone(&hub.clipboard);
+        hub.spawn(
+            move || clipboard.read(),
+            move |hub, read| match read {
+                Ok(Some(clip)) => hub.launch(OperationBoard::paste_links(clip, into)),
+                Ok(None) => nothing_to_paste(hub),
+                Err(error) => unreadable(hub, &error),
+            },
+        );
+    });
+}
+
+fn nothing_to_paste(hub: &mut Hub) {
+    let expiry = hub.board.say(
+        "The clipboard holds no files and no picture.".to_owned(),
+        false,
+    );
+    hub.schedule(expiry);
+}
+
+fn unreadable(hub: &mut Hub, error: &clipboard::ClipboardError) {
+    let expiry = hub
+        .board
+        .say(format!("The clipboard could not be read: {error}."), true);
+    hub.schedule(expiry);
+}
+
+/// Writes the picture on the clipboard into `into`, under a free name.
+fn paste_image(hub: &Hub, into: PathBuf, admin: bool) {
+    let clipboard = Arc::clone(&hub.clipboard);
+    hub.spawn(
+        move || {
+            clipboard.image().map(|image| {
+                image.map(|image| {
+                    let name = format!("Pasted image.{}", image.extension);
+                    let name = rustphin_platform::templates::free_file_name(&name, |name| {
+                        into.join(name).symlink_metadata().is_ok()
+                    });
+                    (into.join(name), image.bytes)
+                })
+            })
+        },
+        move |hub, read| match read {
+            Ok(Some((path, bytes))) => {
+                if let Some(launch) = OperationBoard::paste_image(&path, bytes, admin) {
+                    hub.launch_shown(launch);
+                }
+            }
+            Ok(None) => nothing_to_paste(hub),
+            Err(error) => unreadable(hub, &error),
+        },
+    );
+}
+
+/// Copies or moves the files on the clipboard into `into`, or writes the
+/// picture on it there.
 pub fn paste(into: PathBuf, admin: bool) {
     with(|hub| {
         let clipboard = Arc::clone(&hub.clipboard);
@@ -631,18 +703,8 @@ pub fn paste(into: PathBuf, admin: bool) {
                     let launch = hub.board.paste(clip, into, admin);
                     hub.launch(launch);
                 }
-                Ok(None) => {
-                    let expiry = hub
-                        .board
-                        .say("The clipboard holds no files.".to_owned(), false);
-                    hub.schedule(expiry);
-                }
-                Err(error) => {
-                    let expiry = hub
-                        .board
-                        .say(format!("The clipboard could not be read: {error}."), true);
-                    hub.schedule(expiry);
-                }
+                Ok(None) => paste_image(hub, into, admin),
+                Err(error) => unreadable(hub, &error),
             },
         );
     });

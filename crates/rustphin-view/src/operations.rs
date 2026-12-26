@@ -165,6 +165,9 @@ pub fn activity(request: &Request, undo: bool) -> String {
             format!("Moving {} to {}", what(sources), folder_name(into))
         }
         Request::Duplicate { sources } => format!("Duplicating {}", what(sources)),
+        Request::Link { sources, into } => {
+            format!("Linking {} in {}", what(sources), folder_name(into))
+        }
         Request::Trash { paths } => format!("Moving {} to the trash", what(paths)),
         Request::Restore { items } => format!("Restoring {}", what(&originals(items))),
         Request::Delete { paths } => format!("Deleting {}", what(paths)),
@@ -214,6 +217,9 @@ pub fn past(request: &Request) -> String {
             format!("moved {} to {}", what(sources), folder_name(into))
         }
         Request::Duplicate { sources } => format!("duplicated {}", what(sources)),
+        Request::Link { sources, into } => {
+            format!("linked {} in {}", what(sources), folder_name(into))
+        }
         Request::Trash { paths } => format!("moved {} to the trash", what(paths)),
         Request::Restore { items } => {
             format!("restored {} from the trash", what(&originals(items)))
@@ -292,6 +298,7 @@ pub fn activity_verb(request: &Request) -> &'static str {
     match request {
         Request::Copy { .. } | Request::Duplicate { .. } => "copy",
         Request::Move { .. } => "move",
+        Request::Link { .. } => "link",
         Request::Trash { .. } => "move to the trash",
         Request::Delete { .. } => "delete",
         Request::Restore { .. } => "restore",
@@ -310,6 +317,7 @@ pub fn activity_icon(request: &Request) -> crate::icons::Icon {
     match request {
         Request::Copy { .. } | Request::Duplicate { .. } => I::Copy,
         Request::Move { .. } => I::Move,
+        Request::Link { .. } => I::Link,
         Request::Trash { .. } | Request::Delete { .. } => I::Trash,
         Request::Restore { .. } => I::Undo2,
         Request::Rename { .. }

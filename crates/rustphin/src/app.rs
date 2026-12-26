@@ -5255,7 +5255,7 @@ mod tests {
             drop_files(&mut rt, paths, at, action, offered);
             assert_eq!(
                 rt.state.menu.as_ref().map(|m| m.labels()),
-                Some(vec!["Move here", "Copy here", "", "Cancel"]),
+                Some(vec!["Move here", "Copy here", "Link here", "", "Cancel"]),
                 "{action:?}"
             );
             if round < 2 {
@@ -6326,6 +6326,111 @@ mod tests {
             },
         });
         rt.frame(1.0 / 60.0);
+    }
+
+    /// A clipboard that holds a screenshot.
+    struct Screenshot;
+
+    impl rustphin_platform::clipboard::FileClipboard for Screenshot {
+        fn write(
+            &self,
+            _: &rustphin_platform::clipboard::FileClip,
+        ) -> Result<(), rustphin_platform::clipboard::ClipboardError> {
+            Ok(())
+        }
+        fn read(
+            &self,
+        ) -> Result<
+            Option<rustphin_platform::clipboard::FileClip>,
+            rustphin_platform::clipboard::ClipboardError,
+        > {
+            Ok(None)
+        }
+        fn has_image(&self) -> bool {
+            true
+        }
+        fn image(
+            &self,
+        ) -> Result<
+            Option<rustphin_platform::clipboard::Image>,
+            rustphin_platform::clipboard::ClipboardError,
+        > {
+            Ok(Some(rustphin_platform::clipboard::Image {
+                extension: "png",
+                bytes: b"pixels".to_vec(),
+            }))
+        }
+        fn clear(&self) -> Result<(), rustphin_platform::clipboard::ClipboardError> {
+            Ok(())
+        }
+        fn watch(
+            &self,
+            _: Box<dyn Fn() + Send>,
+        ) -> Option<rustphin_platform::clipboard::WatchGuard> {
+            None
+        }
+        fn is_shared(&self) -> bool {
+            true
+        }
+    }
+
+    /// W-282: a picture on the clipboard is pasted as a file, under a free
+    /// name, and selected.
+    #[test]
+    fn a_screenshot_is_pasted_as_a_file_and_selected() {
+        let (dir, mut rt) = window();
+        let trash = dir.path().join(".trash");
+        crate::hub::install_with(trash, std::sync::Arc::new(Screenshot));
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        until(&mut rt, |_| {
+            crate::hub::with(|hub| hub.board.can_paste() && !hub.board.can_link())
+        });
+        for name in ["Pasted image.png", "Pasted image 2.png"] {
+            key(&mut rt, Key::Command('v'), ctrl());
+            until(&mut rt, |s| {
+                s.pane().selected_paths() == [dir.path().join(name)]
+            });
+            assert_eq!(fs::read(dir.path().join(name)).unwrap(), b"pixels");
+        }
+    }
+
+    /// W-284: links to the copied files, from the menu of empty space.
+    #[test]
+    fn copied_files_are_pasted_as_links_and_selected() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Command('c'), ctrl());
+        until(&mut rt, |_| crate::hub::with(|hub| hub.board.can_link()));
+        rt.update(|s, tx| {
+            let action = rustphin_view::commands::parse("paste-link").unwrap();
+            crate::commands::run(s, action, tx);
+        });
+        let link = dir.path().join("Link to notes.txt");
+        until(&mut rt, |s| s.pane().selected_paths() == [link.clone()]);
+        assert_eq!(fs::read_link(&link).unwrap(), dir.path().join("notes.txt"));
+        assert!(crate::hub::with(|hub| hub.board.can_link()), "still copied");
+    }
+
+    /// W-283: Ctrl+N opens a window on the folder shown, as Dolphin does.
+    #[test]
+    fn ctrl_n_opens_a_window_on_the_folder_shown() {
+        use rustphin_view::{location::Location, workspace::PaneStart};
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        run_window(&mut rt, WindowCommand::ToggleSplit);
+        let pictures = dir.path().join("Pictures");
+        rt.update(|s, _| s.pane_mut().open(pictures.clone()));
+        until(&mut rt, |s| s.pane().location() == Some(pictures.clone()));
+        key(&mut rt, Key::Command('n'), ctrl());
+        let [crate::launch::Launch::Window(tab)] = rt.state.launched.as_slice() else {
+            panic!("{:?}", rt.state.launched);
+        };
+        assert_eq!(tab.panes, [PaneStart::At(Location::Folder(pictures))]);
+        assert!(
+            rt.state.tabs.workspace().active().is_split(),
+            "this one stays"
+        );
     }
 
     #[test]

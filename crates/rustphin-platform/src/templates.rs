@@ -51,25 +51,25 @@ pub fn built_in() -> Vec<NewFile> {
         NewFile {
             label: "Text File".into(),
             file_name: "Text File.txt".into(),
-            template: Template::Contents(Vec::new()),
+            template: Template::Contents(Default::default()),
             built_in: Some(BuiltIn::Text),
         },
         NewFile {
             label: "Markdown File".into(),
             file_name: "Markdown File.md".into(),
-            template: Template::Contents(Vec::new()),
+            template: Template::Contents(Default::default()),
             built_in: Some(BuiltIn::Markdown),
         },
         NewFile {
             label: "Empty File".into(),
             file_name: "Empty File".into(),
-            template: Template::Contents(Vec::new()),
+            template: Template::Contents(Default::default()),
             built_in: Some(BuiltIn::Empty),
         },
         NewFile {
             label: "HTML File".into(),
             file_name: "HTML File.html".into(),
-            template: Template::Contents(HTML.as_bytes().to_vec()),
+            template: Template::Contents(HTML.as_bytes().into()),
             built_in: Some(BuiltIn::Html),
         },
     ]
@@ -235,7 +235,7 @@ mod tests {
         assert_eq!(entries[0].file_name, "Text File.txt");
         // W-172: a Markdown document, empty, named to open as Markdown.
         assert_eq!(entries[1].file_name, "Markdown File.md");
-        assert_eq!(entries[1].template, Template::Contents(Vec::new()));
+        assert_eq!(entries[1].template, Template::Contents(Default::default()));
         let Template::Contents(html) = &entries[3].template else {
             panic!("built in");
         };

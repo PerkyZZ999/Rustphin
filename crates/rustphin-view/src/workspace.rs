@@ -491,6 +491,14 @@ impl Workspace {
         true
     }
 
+    /// The folder of the active pane, to open in a window of its own.
+    pub fn here(&self) -> TabStart {
+        TabStart {
+            panes: vec![self.active().active().resumed()],
+            active_pane: 0,
+        }
+    }
+
     /// Takes the tab at `row` out, to open it in another window. It does not
     /// count as closed. The window's only tab stays.
     pub fn take(&mut self, row: usize) -> Option<TabStart> {

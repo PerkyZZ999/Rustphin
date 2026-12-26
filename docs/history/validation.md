@@ -1,5 +1,20 @@
 # Validation evidence
 
+### 2026-12-26 — W-284 Symbolic links
+
+- Replayed Paste as link (LK1): the link got the name `Link to Pasted image.png` beside its file, was selected, and the notice offered Undo. Link here has a menu test, but no session replayed it.
+- The engine has a new request, `Link`. Tests cover free names, undo, a failure that is skipped, and a destination that is no folder. Administrator mode offers no links: KDE's helper cannot make them.
+- 5 mutations failed the tests of W-282 to W-284.
+
+### 2026-12-26 — W-283 New window
+
+- Replayed NW1: a second window opened on the same folder.
+
+### 2026-12-26 — W-282 Paste a picture
+
+- Replayed PI1 in an isolated KWin session, debug build: a PNG offered by `wl-copy` was pasted as `Pasted image.png`, byte for byte, and selected.
+- The formats are PNG, WebP, JPEG, GIF and BMP, up to 128 MiB. Files on the clipboard win over a picture.
+
 ### 2026-12-26 — W-281 Search inside files
 
 - Replayed CS1 in an isolated KWin session, debug build: Names listed the 3 files, Contents the 2 texts with their line, and the Videos filter left the video. The menu worked by keyboard.

@@ -235,7 +235,7 @@ fn a_file_is_created_from_built_in_contents_or_a_template_file() {
     let d = dirs();
     let html = b"<!DOCTYPE html>\n".to_vec();
     let outcome = go(
-        &from_template(&d.src, "page.html", Template::Contents(html)),
+        &from_template(&d.src, "page.html", Template::Contents(html.into())),
         &mut Script::default(),
     );
     let template = d.dst.join("Letter.odt");
@@ -256,6 +256,73 @@ fn a_file_is_created_from_built_in_contents_or_a_template_file() {
 }
 
 #[test]
+fn links_lead_to_their_sources_under_a_free_name_and_undo_removes_only_them() {
+    let d = dirs();
+    let (a, folder) = (d.src.join("a.txt"), d.src.join("folder"));
+    file(&a, "a");
+    fs::create_dir(&folder).unwrap();
+    file(d.dst.join("a.txt"), "precious");
+    let link = |into: &Path| Request::Link {
+        sources: vec![a.clone(), folder.clone()],
+        into: into.to_owned(),
+    };
+
+    let outcome = go(&link(&d.dst), &mut Script::default());
+    go(&link(&d.dst), &mut Script::default());
+
+    assert_eq!(
+        names(&d.dst),
+        [
+            "Link to a (1).txt",
+            "Link to a.txt",
+            "Link to folder",
+            "a.txt",
+            "folder"
+        ]
+    );
+    assert_eq!(read(d.dst.join("a.txt")), "precious");
+    assert_eq!(fs::read_link(d.dst.join("Link to a.txt")).unwrap(), a);
+    assert_eq!(fs::read_link(d.dst.join("folder")).unwrap(), folder);
+    undo(&RealFs, &NoTrash, &outcome.changes, &mut Script::default()).unwrap();
+    assert_eq!(
+        names(&d.dst),
+        ["Link to a (1).txt", "Link to folder", "a.txt"]
+    );
+    assert_eq!(names(&d.src), ["a.txt", "folder"]);
+}
+
+#[test]
+fn a_link_that_cannot_be_made_can_be_skipped_and_the_rest_are_made() {
+    let d = dirs();
+    let request = |into: &Path| Request::Link {
+        sources: vec![d.src.join("a"), d.src.join("b")],
+        into: into.to_owned(),
+    };
+    let fs = FaultFs::failing_at(0, faults::Fault::Error);
+    let mut script = Script::failures(&[Recovery::Skip]);
+    let outcome = run(
+        &fs,
+        &NoTrash,
+        &NoForeignReader,
+        &request(&d.dst),
+        &mut script,
+    )
+    .unwrap();
+    assert_eq!(names(&d.dst), ["b"]);
+    assert_eq!(script.failed, [d.src.join("a")]);
+    assert_eq!((outcome.skipped.len(), outcome.completed), (1, true));
+    file(d.src.join("a"), "no folder");
+    let refused = run(
+        &RealFs,
+        &NoTrash,
+        &NoForeignReader,
+        &request(&d.src.join("a")),
+        &mut Script::default(),
+    );
+    assert!(matches!(refused, Err(OpError::NotADirectory(_))));
+}
+
+#[test]
 fn a_template_never_replaces_an_existing_entry() {
     let d = dirs();
     file(d.src.join("taken.txt"), "precious");
@@ -264,7 +331,7 @@ fn a_template_never_replaces_an_existing_entry() {
         &RealFs,
         &NoTrash,
         &NoForeignReader,
-        &from_template(&d.src, "taken.txt", Template::Contents(b"new".to_vec())),
+        &from_template(&d.src, "taken.txt", Template::Contents((*b"new").into())),
         &mut Script::default(),
     )
     .unwrap_err();
@@ -315,7 +382,7 @@ fn a_template_copy_that_reports_success_but_came_out_short_is_refused() {
 fn contents_that_fail_to_be_written_leave_nothing_behind() {
     let d = dirs();
 
-    let error = make_with_fault(&d, Template::Contents(b"x".to_vec()), Fault::Error);
+    let error = make_with_fault(&d, Template::Contents((*b"x").into()), Fault::Error);
 
     assert!(error.to_string().contains("injected fault"), "{error:?}");
     assert!(names(&d.src).is_empty(), "{:?}", names(&d.src));
@@ -325,7 +392,7 @@ fn contents_that_fail_to_be_written_leave_nothing_behind() {
 fn undoing_a_file_made_from_a_template_removes_it() {
     let d = dirs();
     let outcome = go(
-        &from_template(&d.src, "notes.txt", Template::Contents(b"hello".to_vec())),
+        &from_template(&d.src, "notes.txt", Template::Contents((*b"hello").into())),
         &mut Script::default(),
     );
     undo(&RealFs, &NoTrash, &outcome.changes, &mut Script::default()).unwrap();

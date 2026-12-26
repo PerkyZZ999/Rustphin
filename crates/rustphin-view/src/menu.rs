@@ -35,6 +35,8 @@ pub enum DropChoice {
     Move,
     /// Copy them here.
     Copy,
+    /// Make links to them here.
+    Link,
     /// Leave them where they are.
     Cancel,
 }
@@ -42,20 +44,21 @@ pub enum DropChoice {
 impl Command for DropChoice {
     fn shortcut(&self) -> Option<String> {
         // The key that does it while dropping, as Dolphin's menu shows.
-        Some(
-            match self {
-                Self::Move => "Shift",
-                Self::Copy => "Ctrl",
-                Self::Cancel => "Esc",
-            }
-            .to_owned(),
-        )
+        let key = match self {
+            Self::Move => "Shift",
+            Self::Copy => "Ctrl",
+            // Wayland has no key for a link.
+            Self::Link => return None,
+            Self::Cancel => "Esc",
+        };
+        Some(key.to_owned())
     }
 
     fn row_icon(&self) -> RowIcon {
         RowIcon::Symbol(match self {
             Self::Move => crate::icons::Icon::FolderInput,
             Self::Copy => crate::icons::Icon::Copy,
+            Self::Link => crate::icons::Icon::Link,
             Self::Cancel => crate::icons::Icon::X,
         })
     }
@@ -106,16 +109,18 @@ pub fn tab_menu(only: bool) -> Vec<MenuEntry<TabChoice>> {
     ]
 }
 
-/// The menu a drop without Shift or Ctrl opens where it landed.
-pub fn drop_menu() -> Vec<MenuEntry<DropChoice>> {
+/// The menu a drop without Shift or Ctrl opens where it landed. KDE's
+/// administrator helper makes no links (`links`).
+pub fn drop_menu(links: bool) -> Vec<MenuEntry<DropChoice>> {
     let item = |label: &str, command| MenuEntry::Item {
         label: label.to_owned(),
+        enabled: links || command != DropChoice::Link,
         command,
-        enabled: true,
     };
     vec![
         item("Move here", DropChoice::Move),
         item("Copy here", DropChoice::Copy),
+        item("Link here", DropChoice::Link),
         MenuEntry::Separator,
         item("Cancel", DropChoice::Cancel),
     ]
@@ -141,6 +146,8 @@ pub enum MenuCommand {
     Cut,
     /// Paste the clipboard into the folder being shown.
     Paste,
+    /// Make links to the clipboard's files in the folder shown.
+    PasteLink,
     /// Paste the clipboard into the one selected folder (Dolphin's "Paste
     /// Into Folder").
     PasteInto,
@@ -286,6 +293,7 @@ impl MenuCommand {
             Self::Cut => P::Cut,
             Self::Copy => P::Copy,
             Self::Paste => P::Paste,
+            Self::PasteLink => P::PasteLink,
             Self::CopyLocation => P::CopyLocation,
             Self::Duplicate => P::Duplicate,
             Self::Rename => P::Rename,
@@ -346,7 +354,7 @@ impl MenuCommand {
             Self::Copy => I::Copy,
             Self::Paste | Self::PasteInto => I::ClipboardPaste,
             Self::AddToPlaces => I::BookmarkPlus,
-            Self::CopyLocation => I::Link,
+            Self::CopyLocation | Self::PasteLink => I::Link,
             Self::Duplicate => I::CopyPlus,
             Self::Rename => I::Pencil,
             Self::MoveToTrash | Self::EmptyTrash | Self::OpenTrash(_) => I::Trash,
@@ -589,6 +597,8 @@ pub struct MenuFacts {
     pub read_only: bool,
     /// The clipboard holds files that can be pasted here.
     pub can_paste: bool,
+    /// Files are on the clipboard, and links to them can be made here.
+    pub can_link: bool,
     /// Applications registered for the one selected file.
     pub applications: Vec<AppChoice>,
     /// The type database has been read.
@@ -858,6 +868,11 @@ fn background_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
             MenuCommand::Paste,
             facts.can_paste && !facts.in_trash,
         ),
+        item(
+            "Paste as link",
+            MenuCommand::PasteLink,
+            facts.can_link && !facts.in_trash,
+        ),
         MenuEntry::Separator,
         item("New folder", MenuCommand::NewFolder, !facts.in_trash),
         item("New file", MenuCommand::NewFile, !facts.in_trash),
@@ -1103,6 +1118,7 @@ pub(crate) mod tests {
             as_administrator: false,
             read_only: false,
             can_paste: true,
+            can_link: true,
             applications: vec![AppChoice {
                 id: "org.kde.kate.desktop".into(),
                 name: "Kate".into(),
@@ -1653,6 +1669,7 @@ pub(crate) mod tests {
             labels(&entries),
             [
                 "Paste",
+                "Paste as link",
                 "",
                 "New folder",
                 "New file",

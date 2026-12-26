@@ -71,6 +71,8 @@ Filename search (W-226) reads the folder names below the active local folder. It
 
 The W-077d traces recorded five runs of the application and 60 socket calls, all AF_UNIX. These traces used the GPUI build. Nobody has repeated them on the Qt or RUNE builds, so it is not verified that their sockets are all local.
 
+Paste of a picture (W-282) reads the picture from the clipboard only when the user pastes, and writes it to the folder shown. Before that, Rustphin asks only which formats the clipboard offers. The picture stays in memory for undo and redo until Rustphin exits or forgets the operation.
+
 ## Data inventory and clearing
 
 An absolute XDG variable overrides the default. Rustphin ignores a relative or empty value. The defaults below are relative to the home folder (`~`).

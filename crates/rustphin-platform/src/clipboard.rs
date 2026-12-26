@@ -42,6 +42,27 @@ pub struct FileClip {
     pub cut: bool,
 }
 
+/// A picture on the clipboard, such as a screenshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    /// The extension of its format, without the dot.
+    pub extension: &'static str,
+    /// The file's bytes.
+    pub bytes: Vec<u8>,
+}
+
+/// The picture formats taken from the clipboard, the best first: PNG loses
+/// nothing and every application that copies a picture offers it.
+const IMAGES: [(&str, &str); 5] = [
+    ("image/png", "png"),
+    ("image/webp", "webp"),
+    ("image/jpeg", "jpg"),
+    ("image/gif", "gif"),
+    ("image/bmp", "bmp"),
+];
+/// The largest picture taken from the clipboard.
+const IMAGE_LIMIT: u64 = 128 * 1024 * 1024;
+
 /// Why the clipboard could not be used.
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
@@ -57,6 +78,16 @@ pub trait FileClipboard: Send + Sync {
 
     /// The files on the clipboard, or `None` when it holds none.
     fn read(&self) -> Result<Option<FileClip>, ClipboardError>;
+
+    /// Whether the clipboard holds a picture and no files.
+    fn has_image(&self) -> bool {
+        false
+    }
+
+    /// The picture on the clipboard, or `None` when it holds none.
+    fn image(&self) -> Result<Option<Image>, ClipboardError> {
+        Ok(None)
+    }
 
     /// Empties the clipboard.
     fn clear(&self) -> Result<(), ClipboardError>;
@@ -149,6 +180,34 @@ impl WaylandClipboard {
     }
 }
 
+/// The best picture format among those `offered`.
+fn image_format(offered: impl Fn(&str) -> bool) -> Option<(&'static str, &'static str)> {
+    IMAGES.into_iter().find(|(mime, _)| offered(mime))
+}
+
+/// The formats that the clipboard offers now; none when it is empty.
+fn offered() -> Result<std::collections::HashSet<String>, ClipboardError> {
+    match paste::get_mime_types(ClipboardType::Regular, Seat::Unspecified) {
+        Ok(offered) => Ok(offered),
+        Err(paste::Error::ClipboardEmpty | paste::Error::NoSeats) => Ok(Default::default()),
+        Err(error) => Err(ClipboardError(error.to_string())),
+    }
+}
+
+/// The body of `mime`, of at most `limit` bytes: another application writes
+/// it, and one that streams without end must not fill memory.
+fn contents(mime: &str, limit: u64) -> Option<Vec<u8>> {
+    let (pipe, _) = paste::get_contents(
+        ClipboardType::Regular,
+        Seat::Unspecified,
+        PasteMime::Specific(mime),
+    )
+    .ok()?;
+    let mut body = Vec::new();
+    pipe.take(limit).read_to_end(&mut body).ok()?;
+    Some(body)
+}
+
 impl FileClipboard for WaylandClipboard {
     fn write(&self, clip: &FileClip) -> Result<(), ClipboardError> {
         let sources = offers(clip)
@@ -165,28 +224,33 @@ impl FileClipboard for WaylandClipboard {
     }
 
     fn read(&self) -> Result<Option<FileClip>, ClipboardError> {
-        let offered = match paste::get_mime_types(ClipboardType::Regular, Seat::Unspecified) {
-            Ok(offered) => offered,
-            Err(paste::Error::ClipboardEmpty | paste::Error::NoSeats) => return Ok(None),
-            Err(error) => return Err(ClipboardError(error.to_string())),
-        };
+        let offered = offered()?;
         let mut fetch = |mime: &str| {
-            if !offered.contains(mime) {
-                return None;
-            }
-            let (pipe, _) = paste::get_contents(
-                ClipboardType::Regular,
-                Seat::Unspecified,
-                PasteMime::Specific(mime),
-            )
-            .ok()?;
-            let mut body = Vec::new();
-            // Another application writes this: bounded, so one that streams
-            // without end cannot fill memory.
-            pipe.take(OFFER_LIMIT).read_to_end(&mut body).ok()?;
-            Some(body)
+            offered
+                .contains(mime)
+                .then(|| contents(mime, OFFER_LIMIT))
+                .flatten()
         };
         Ok(clip_from(&mut fetch))
+    }
+
+    fn has_image(&self) -> bool {
+        offered().is_ok_and(|offered| image_format(|mime| offered.contains(mime)).is_some())
+    }
+
+    fn image(&self) -> Result<Option<Image>, ClipboardError> {
+        let offered = offered()?;
+        let Some((mime, extension)) = image_format(|mime| offered.contains(mime)) else {
+            return Ok(None);
+        };
+        // One byte more than is allowed tells a picture that was cut short.
+        let bytes = contents(mime, IMAGE_LIMIT + 1)
+            .filter(|bytes| !bytes.is_empty())
+            .ok_or_else(|| ClipboardError("the picture could not be read".to_owned()))?;
+        if bytes.len() as u64 > IMAGE_LIMIT {
+            return Err(ClipboardError("the picture is over 128 MiB".to_owned()));
+        }
+        Ok(Some(Image { extension, bytes }))
     }
 
     fn clear(&self) -> Result<(), ClipboardError> {
@@ -285,6 +349,14 @@ mod tests {
             .filter(|(mime, _)| formats.contains(mime))
             .collect();
         clip_from(&mut |mime| offered.get(mime).cloned())
+    }
+
+    #[test]
+    fn the_picture_format_that_loses_nothing_is_taken_first() {
+        let of = |offered: &[&str]| image_format(|mime| offered.contains(&mime)).map(|(_, e)| e);
+        assert_eq!(of(&["image/jpeg", "text/html", "image/png"]), Some("png"));
+        assert_eq!(of(&["image/bmp", "image/jpeg"]), Some("jpg"));
+        assert_eq!(of(&["text/plain", "image/svg+xml"]), None);
     }
 
     #[test]

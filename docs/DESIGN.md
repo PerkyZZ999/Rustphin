@@ -1592,7 +1592,7 @@ During place reordering, keep the name under the pointer.
 
 If the source supports Ask, Ctrl copies and Shift moves.
 For an unspecified action, open a menu at the drop point (W-213).
-Offer Move here (`folder-input`, Shift), Copy here (`copy`, Ctrl), a separator and Cancel (`x`, Esc).
+Offer Move here (`folder-input`, Shift), Copy here (`copy`, Ctrl), Link here (`link`), a separator and Cancel (`x`, Esc).
 Escape or a click outside cancels the operation.
 For sources such as Dolphin that cannot request Ask, KWin reports Copy with or without Ctrl.
 Show the menu in both cases (W-221a).

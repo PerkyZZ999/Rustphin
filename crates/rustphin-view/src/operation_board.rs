@@ -167,6 +167,8 @@ pub struct OperationBoard {
     admin_changes: u64,
     changes: u64,
     clip: Option<FileClip>,
+    /// The clipboard holds a picture, not files.
+    clip_image: bool,
     cut_paths: HashSet<PathBuf>,
     cut_folders: HashSet<PathBuf>,
     clip_serial: u64,
@@ -189,6 +191,7 @@ impl OperationBoard {
                         Request::Extract { .. }
                             | Request::ExtractMembers { .. }
                             | Request::Compress { .. }
+                            | Request::Link { .. }
                     )
                 {
                     self.reveal.insert(id);
@@ -252,7 +255,9 @@ impl OperationBoard {
                 .changes
                 .iter()
                 .filter_map(|change| match change {
-                    Change::Copied { to, .. } => Some(to.clone()),
+                    Change::Copied { to: path, .. } | Change::Created { path, .. } => {
+                        Some(path.clone())
+                    }
                     _ => None,
                 })
                 .collect();
@@ -535,11 +540,14 @@ impl OperationBoard {
         })
     }
 
-    /// Takes what the clipboard holds now; `true` when that changed.
-    pub fn clip_read(&mut self, clip: Option<FileClip>) -> bool {
+    /// Takes what the clipboard holds now, files or a picture (`image`);
+    /// `true` when that changed.
+    pub fn clip_read(&mut self, clip: Option<FileClip>, image: bool) -> bool {
+        let image = image && clip.is_none();
         if self.clip == clip {
-            return false;
+            return std::mem::replace(&mut self.clip_image, image) != image;
         }
+        self.clip_image = image;
         self.set_clip(clip);
         true
     }
@@ -549,6 +557,7 @@ impl OperationBoard {
     pub fn picked_up(&mut self, clip: FileClip, shared: bool) -> Option<Expiry> {
         let text = pick_up_notice(&clip, shared, self.told_unshared);
         self.told_unshared = true;
+        self.clip_image = false;
         self.set_clip(Some(clip));
         self.say(text, false)
     }
@@ -584,8 +593,40 @@ impl OperationBoard {
             && self.cut_paths.contains(path)
     }
 
-    /// Whether anything is on the clipboard to paste.
+    /// Views select what the operation `id`, just started, makes.
+    pub fn reveal_made(&mut self, id: OpId) {
+        self.reveal.insert(id);
+    }
+
+    /// What pasting links to the files of `clip` into `into` starts. The
+    /// files stay on the clipboard, also when they were cut.
+    pub fn paste_links(clip: FileClip, into: PathBuf) -> Launch {
+        Launch::plain(
+            Request::Link {
+                sources: clip.paths,
+                into,
+            },
+            false,
+        )
+    }
+
+    /// What pasting a picture of these `bytes` as `path` starts.
+    pub fn paste_image(path: &Path, bytes: Vec<u8>, admin: bool) -> Option<Launch> {
+        let request = Request::CreateFromTemplate {
+            parent: path.parent()?.to_owned(),
+            name: path.file_name()?.to_owned(),
+            template: rustphin_core::ops::Template::Contents(bytes.into()),
+        };
+        Some(Launch::plain(request, admin))
+    }
+
+    /// Whether anything is on the clipboard to paste: files or a picture.
     pub fn can_paste(&self) -> bool {
+        self.clip.is_some() || self.clip_image
+    }
+
+    /// Whether files are on the clipboard, to make links to.
+    pub fn can_link(&self) -> bool {
         self.clip.is_some()
     }
 
@@ -1662,22 +1703,29 @@ mod tests {
             cut: true,
         };
         let serial = board.clip_serial();
-        assert!(!board.clip_read(None), "nothing, as before");
+        assert!(!board.clip_read(None, false), "nothing, as before");
         assert_eq!(board.clip_serial(), serial);
-        assert!(board.clip_read(Some(clip.clone())));
+        assert!(board.clip_read(Some(clip.clone()), false));
         assert!(board.is_cut(Path::new("/a/report.pdf")));
-        assert!(!board.clip_read(Some(clip)), "the same clip again");
-        assert!(board.clip_read(None));
+        assert!(!board.clip_read(Some(clip), false), "the same clip again");
+        assert!(board.clip_read(None, false));
         assert!(!board.can_paste());
+        // A picture can be pasted, but no link leads to it.
+        assert!(board.clip_read(None, true));
+        assert!(!board.clip_read(None, true));
+        assert!(board.can_paste() && !board.can_link());
     }
 
     #[test]
     fn only_the_cut_entries_themselves_are_cut() {
         let mut board = OperationBoard::new();
-        let _ = board.clip_read(Some(FileClip {
-            paths: vec!["/a/report.pdf".into()],
-            cut: true,
-        }));
+        let _ = board.clip_read(
+            Some(FileClip {
+                paths: vec!["/a/report.pdf".into()],
+                cut: true,
+            }),
+            false,
+        );
         assert!(board.is_cut(Path::new("/a/report.pdf")));
         // Same folder, another name; same name, another folder.
         assert!(!board.is_cut(Path::new("/a/other.pdf")));

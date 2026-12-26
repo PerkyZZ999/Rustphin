@@ -265,6 +265,16 @@ pub fn paste(s: &mut Ui) {
     }
 }
 
+/// Makes links to the clipboard's files in the folder shown.
+pub fn paste_links(s: &mut Ui) {
+    if s.pane().trash_dir().is_some() || s.admin() {
+        return;
+    }
+    if let Some(folder) = s.pane().location() {
+        hub::paste_links(folder);
+    }
+}
+
 /// Copy (or move) the selection to the other view: into the folder the
 /// other side of a split view shows, or why not.
 pub fn to_other_view(s: &mut Ui, moving: bool) {

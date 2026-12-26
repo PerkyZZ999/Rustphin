@@ -128,6 +128,7 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
         P::Copy => pane_ops::pick_up(s, false),
         P::Cut => pane_ops::pick_up(s, true),
         P::Paste => pane_ops::paste(s),
+        P::PasteLink => pane_ops::paste_links(s),
         P::CopyLocation => pane_ops::copy_location(s),
         P::Properties => pane_ops::properties(s),
         P::RecoverRenames => {
@@ -173,6 +174,10 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
         W::CloseTab => {
             let row = s.tabs.workspace().active_index();
             crate::tabs_view::close_tab(s, row, tx);
+        }
+        W::NewWindow => {
+            let here = s.tabs.workspace().here();
+            crate::launch::launch(s, crate::launch::Launch::Window(here));
         }
         W::DuplicateTab => {
             let row = s.tabs.workspace().active_index();
