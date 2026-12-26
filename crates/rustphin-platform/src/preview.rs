@@ -195,7 +195,7 @@ pub struct Video {
     pub details: Option<MediaDetails>,
 }
 
-/// Reads the first picture of a local video through FFmpeg in the preview sandbox.
+/// Reads the first picture of a local video, with its facts.
 pub fn video(
     file: &Path,
     limit: u64,
@@ -203,6 +203,19 @@ pub fn video(
     cancelled: &AtomicBool,
 ) -> Result<Video, RenderError> {
     let started = Instant::now();
+    let picture = video_still(file, limit, room, cancelled)?;
+    let remaining = crate::preview_process::WALL_TIME.saturating_sub(started.elapsed());
+    let details = probe_media(file, limit, Stream::Video, remaining, cancelled);
+    Ok(Video { picture, details })
+}
+
+/// Reads the first picture of a local video through FFmpeg in the preview sandbox.
+pub fn video_still(
+    file: &Path,
+    limit: u64,
+    room: (u32, u32),
+    cancelled: &AtomicBool,
+) -> Result<Picture, RenderError> {
     const FFMPEG: &str = "/usr/bin/ffmpeg";
     let edge = render_edge(room);
     let mut command = renderer(file, limit, FFMPEG)?;
@@ -242,10 +255,7 @@ pub fn video(
             "scale=w='min(iw,{edge})':h='min(ih,{edge})':force_original_aspect_ratio=decrease"
         ))
         .args(["-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"]);
-    let picture = rendered_picture(command, edge, cancelled)?;
-    let remaining = crate::preview_process::WALL_TIME.saturating_sub(started.elapsed());
-    let details = probe_media(file, limit, Stream::Video, remaining, cancelled);
-    Ok(Video { picture, details })
+    rendered_picture(command, edge, cancelled)
 }
 
 // Containers that store their own media. Playlist and network protocols cannot open other files.

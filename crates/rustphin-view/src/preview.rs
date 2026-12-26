@@ -207,6 +207,7 @@ pub fn picture_failed(error: &ThumbError) -> String {
             "This picture could not be read: {}. It may be damaged.",
             reason.trim_end_matches('.')
         ),
+        ThumbError::Unfinished => TOO_SLOW.to_owned(),
         ThumbError::Io(error) => format!("This picture could not be read: {error}."),
     }
 }

@@ -1057,7 +1057,7 @@ Use the [shared interaction states](#shared-interaction-states).
 | --- | --- |
 | General | Starting offers the last tabs, home or a chosen folder with “Use the folder shown”. External folders open in a new tab or window. Desktop covers the default file manager, terminal and KDE, single or double click. Background shows memory, keep running and start at login. |
 | Appearance | Window offers Glass or Opaque and Rustphin or KDE decorations for new windows. Explain blur availability. Text and files offers Smaller, Normal and Larger and 60% to 100% hidden opacity. See [Motion](#motion) for animation settings. |
-| Views | Default view sets mode, size and per-folder memory. Order sets key, direction, folders first and hidden entries. Details offers column switches, 28 px move controls for visible columns, folder counting, dates and binary or decimal sizes. Move rows on `reflow`. Previews sets thumbnails and the picture size limit. |
+| Views | Default view sets mode, size and per-folder memory. Order sets key, direction, folders first and hidden entries. Details offers column switches, 28 px move controls for visible columns, folder counting, dates and binary or decimal sizes. Move rows on `reflow`. Previews sets thumbnails and the file size limit. |
 | Toolbar | Preview with 28 px buttons and a location box. Choosing a button selects its row. Use 224 px lists for Available and On the toolbar. Search built-ins, separators and palette commands. Offer add, remove, move left and move right. Double click adds or removes. Keep Location and Command palette fixed. Offer “Show its words”. |
 | Places | Show Devices, Remote and hidden places. Offer Bars, Compact and Rings. Give each group its name, place count, move buttons and Delete. Outline names on hover or edit. Explain that deletion keeps places. When empty, suggest New group. Offer the width slider and edge drag from 200 to 360 px. |
 | Context menu | Show each service action, its source and its switch. |
@@ -1302,7 +1302,7 @@ During either operation replace both actions with “Working…”.
 
   Use the chosen opacity for hidden entries, 60% by default. Restore full opacity on selection.
   Show cut entries at half opacity. Pair an italic link name with a 12 px `link` badge in the icon corner.
-- **Thumbnails:** a picture's content replaces its icon, fitted in the icon's
+- **Thumbnails:** a picture, a PDF's first page or a video's first frame replaces its icon, fitted in the icon's
   square without cropping (a 3:2 picture is 24 × 16 px in a row and
   96 × 64 px in an icon cell and in Properties). Until ready, or if it cannot
   be made, the type icon stays. Settings, Views turns them off or limits the

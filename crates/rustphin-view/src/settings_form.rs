@@ -925,12 +925,12 @@ fn views(settings: &Settings) -> Vec<Group> {
             vec![
                 row(
                     "thumbnails",
-                    "Show pictures\u{2019} thumbnails",
+                    "Show thumbnails of pictures, PDFs and videos",
                     toggle(previews.shown),
                 ),
                 row(
                     "thumbnail-limit",
-                    "Largest picture previewed",
+                    "Largest file previewed",
                     Control::Choice {
                         value: previews.limit_mb.to_string(),
                         options: limit_words,

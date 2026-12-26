@@ -13,7 +13,7 @@ use std::{
     io::{self, BufWriter},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 use md5::{Digest, Md5};
@@ -28,6 +28,17 @@ const MAX_IMAGE_EDGE: u32 = 16_384;
 const MAX_DECODE_BYTES: u64 = 512 * 1024 * 1024;
 /// Marks our "could not be thumbnailed" records, as the specification asks.
 const FAIL_DIR: &str = concat!("fail/rustphin-", env!("CARGO_PKG_VERSION"));
+
+/// What a thumbnail is made from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Original {
+    /// A picture, decoded here.
+    Picture,
+    /// A PDF: its first page, from the sandboxed renderer (D-050).
+    Pdf,
+    /// A video: its first frame, from the sandboxed renderer (D-051).
+    Video,
+}
 
 /// A thumbnail size class of the cache.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -127,6 +138,10 @@ pub enum ThumbError {
     /// The file or the image is larger than the limits allow.
     #[error("the image is too large to preview")]
     TooLarge,
+    /// The renderer is not installed, ran out of time or was not needed any
+    /// more. Another try can work, so no failure is recorded.
+    #[error("the renderer did not finish")]
+    Unfinished,
     /// The file or the cache could not be accessed.
     #[error(transparent)]
     Io(#[from] io::Error),
@@ -458,6 +473,37 @@ impl ThumbnailCache {
         written
     }
 
+    /// Renders the first page or frame of `file` to fit `size`.
+    fn render_other(
+        file: &Path,
+        original: Original,
+        size: ThumbSize,
+        max_bytes: u64,
+        cancelled: &AtomicBool,
+    ) -> Result<RenderedThumb, ThumbError> {
+        use crate::preview::{self, RenderError};
+        let room = (size.pixels(), size.pixels());
+        let picture = match original {
+            Original::Picture => return Self::render(file, size),
+            Original::Pdf => preview::pdf(file, max_bytes, room, cancelled),
+            Original::Video => preview::video_still(file, max_bytes, room, cancelled),
+        }
+        .map_err(|error| match error {
+            RenderError::Unavailable | RenderError::Deadline | RenderError::Cancelled => {
+                ThumbError::Unfinished
+            }
+            RenderError::TooLarge => ThumbError::TooLarge,
+            RenderError::Unreadable => ThumbError::Unreadable("nothing was rendered".to_owned()),
+        })?;
+        Ok(RenderedThumb {
+            width: picture.width,
+            height: picture.height,
+            color: png::ColorType::Rgba,
+            pixels: picture.pixels,
+            original: None,
+        })
+    }
+
     /// Decodes `file` within the limits and scales it down to fit `size`,
     /// preserving RGB8 without alpha expansion when the source is opaque RGB8.
     fn render(file: &Path, size: ThumbSize) -> Result<RenderedThumb, ThumbError> {
@@ -478,7 +524,7 @@ impl ThumbnailCache {
                     height,
                     color: png::ColorType::Rgb,
                     pixels,
-                    original,
+                    original: Some(original),
                 })
             }
             image::DynamicImage::ImageRgba8(rgba) => {
@@ -492,7 +538,7 @@ impl ThumbnailCache {
                     height,
                     color: png::ColorType::Rgba,
                     pixels,
-                    original,
+                    original: Some(original),
                 })
             }
             other => {
@@ -507,7 +553,7 @@ impl ThumbnailCache {
                     height,
                     color: png::ColorType::Rgba,
                     pixels,
-                    original,
+                    original: Some(original),
                 })
             }
         }
@@ -526,7 +572,8 @@ impl ThumbnailCache {
         let revision = Revision::read(file)
             .ok()
             .filter(|rev| rev.modified.0 == mtime);
-        self.generate_with_key(file, &uri, &name, Stamp { mtime, revision }, size)
+        let render = || Self::render(file, size);
+        self.generate_with_key(file, &uri, &name, Stamp { mtime, revision }, size, render)
             .map(|(path, _)| path)
     }
 
@@ -537,6 +584,7 @@ impl ThumbnailCache {
         name: &str,
         stamp: Stamp,
         size: ThumbSize,
+        render: impl FnOnce() -> Result<RenderedThumb, ThumbError>,
     ) -> Result<(PathBuf, RenderedThumb), ThumbError> {
         // Thumbnails of thumbnails would fill the cache with itself.
         if file.starts_with(&self.root) {
@@ -544,7 +592,7 @@ impl ThumbnailCache {
         }
         // Decoders are large and parse hostile data; a panic in one must not
         // take the application down.
-        let rendered = std::panic::catch_unwind(|| Self::render(file, size))
+        let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(render))
             .unwrap_or_else(|_| Err(ThumbError::Unreadable("the decoder failed".to_owned())));
         if stamp
             .revision
@@ -566,10 +614,11 @@ impl ThumbnailCache {
                     (thumb.width, thumb.height),
                     thumb.color,
                     &thumb.pixels,
-                    Some(thumb.original),
+                    thumb.original,
                 )?;
                 Ok((target, thumb))
             }
+            Err(ThumbError::Unfinished) => Err(ThumbError::Unfinished),
             Err(error) => {
                 // A 1 × 1 marker; only its text chunks matter.
                 let fail = self.root.join(FAIL_DIR).join(name);
@@ -623,20 +672,24 @@ impl ThumbnailCache {
         if Self::is_current(&fail, stamp) {
             return None;
         }
-        self.generate_with_key(file, &uri, &name, stamp, size)
+        self.generate_with_key(file, &uri, &name, stamp, size, || Self::render(file, size))
             .ok()
             .map(|(path, _)| path)
     }
 
     /// Gets or generates a thumbnail and returns RGBA pixels ready to draw
     /// directly, avoiding a redundant PNG re-decode from disk on cache misses.
+    /// A renderer stops when `cancelled` turns true.
+    #[allow(clippy::too_many_arguments)]
     pub fn get_picture_revision(
         &self,
         file: &Path,
+        original: Original,
         size: ThumbSize,
         edge: u32,
         max_bytes: u64,
         revision: Revision,
+        cancelled: &AtomicBool,
     ) -> Option<crate::preview::Picture> {
         if revision.bytes > max_bytes {
             return None;
@@ -653,8 +706,9 @@ impl ThumbnailCache {
         if Self::is_current(&fail, stamp) {
             return None;
         }
+        let render = || Self::render_other(file, original, size, max_bytes, cancelled);
         let (_, rendered) = self
-            .generate_with_key(file, &uri, &name, stamp, size)
+            .generate_with_key(file, &uri, &name, stamp, size, render)
             .ok()?;
         Some(rendered.into_picture(edge))
     }
@@ -680,7 +734,8 @@ struct RenderedThumb {
     height: u32,
     color: png::ColorType,
     pixels: Vec<u8>,
-    original: (u32, u32),
+    /// The picture's own size; not known of a rendered page or frame.
+    original: Option<(u32, u32)>,
 }
 
 impl RenderedThumb {
@@ -709,7 +764,7 @@ impl RenderedThumb {
             width,
             height,
             pixels: rgba,
-            original: self.original,
+            original: self.original.unwrap_or((self.width, self.height)),
         }
     }
 }
@@ -1132,6 +1187,47 @@ mod tests {
         assert!(f.cache.has_failed(&bomb, mtime));
     }
 
+    /// A PDF of one empty page, as small as Poppler takes.
+    const PDF: &[u8] = b"%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n\
+        2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n\
+        3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\n\
+        trailer<</Root 1 0 R>>\n";
+
+    #[test]
+    fn a_pdf_gets_its_first_page_and_a_stopped_renderer_is_no_failure() {
+        let f = fixture();
+        let file = f.dir.join("page.pdf");
+        fs::write(&file, PDF).unwrap();
+        let revision = Revision::read(&file).unwrap();
+        let get = |cancelled: bool| {
+            f.cache.get_picture_revision(
+                &file,
+                Original::Pdf,
+                ThumbSize::Normal,
+                64,
+                u64::MAX,
+                revision,
+                &AtomicBool::new(cancelled),
+            )
+        };
+        assert!(get(true).is_none());
+        assert!(!f.cache.has_failed(&file, revision.modified.0));
+        // The renderer is optional: without it there is no thumbnail, and
+        // the file is tried again once it is installed.
+        let tools = ["/usr/bin/bwrap", "/usr/bin/prlimit", "/usr/bin/pdftoppm"];
+        if tools.iter().all(|tool| Path::new(tool).is_file()) {
+            let made = get(false).unwrap();
+            assert_eq!((made.width, made.height), (64, 32));
+            assert!(
+                f.cache.get(&file, ThumbSize::Normal).is_some(),
+                "kept in the shared cache"
+            );
+        } else {
+            assert!(get(false).is_none());
+            assert!(!f.cache.has_failed(&file, revision.modified.0));
+        }
+    }
+
     #[test]
     fn thumbnails_are_not_made_of_the_cache_itself() {
         let f = fixture();
@@ -1193,14 +1289,30 @@ mod tests {
         let rev = Revision::read(&file).unwrap();
         let first = f
             .cache
-            .get_picture_revision(&file, ThumbSize::Large, 128, u64::MAX, rev)
+            .get_picture_revision(
+                &file,
+                Original::Picture,
+                ThumbSize::Large,
+                128,
+                u64::MAX,
+                rev,
+                &AtomicBool::new(false),
+            )
             .unwrap();
         let thumb = f.cache.path_for(&file, ThumbSize::Large);
         let inode = fs::metadata(&thumb).unwrap().ino();
 
         let second = f
             .cache
-            .get_picture_revision(&file, ThumbSize::Large, 128, u64::MAX, rev)
+            .get_picture_revision(
+                &file,
+                Original::Picture,
+                ThumbSize::Large,
+                128,
+                u64::MAX,
+                rev,
+                &AtomicBool::new(false),
+            )
             .unwrap();
         assert_eq!(fs::metadata(&thumb).unwrap().ino(), inode);
         assert_eq!(second, first);
@@ -1233,8 +1345,15 @@ mod tests {
         fs::write(&thumb, raw).unwrap();
 
         assert_eq!(
-            f.cache
-                .get_picture_revision(&file, ThumbSize::Normal, 32, u64::MAX, rev),
+            f.cache.get_picture_revision(
+                &file,
+                Original::Picture,
+                ThumbSize::Normal,
+                32,
+                u64::MAX,
+                rev,
+                &AtomicBool::new(false)
+            ),
             None
         );
     }
@@ -1263,7 +1382,15 @@ mod tests {
         }
         let pal_pic = f
             .cache
-            .get_picture_revision(&palette_src, ThumbSize::Normal, 64, u64::MAX, pal_rev)
+            .get_picture_revision(
+                &palette_src,
+                Original::Picture,
+                ThumbSize::Normal,
+                64,
+                u64::MAX,
+                pal_rev,
+                &AtomicBool::new(false),
+            )
             .unwrap();
         assert_eq!((pal_pic.width, pal_pic.height), (4, 4));
         assert_eq!(&pal_pic.pixels[..4], &[10, 200, 30, 255]);
@@ -1287,7 +1414,15 @@ mod tests {
         }
         let gray_pic = f
             .cache
-            .get_picture_revision(&gray_src, ThumbSize::Normal, 64, u64::MAX, gray_rev)
+            .get_picture_revision(
+                &gray_src,
+                Original::Picture,
+                ThumbSize::Normal,
+                64,
+                u64::MAX,
+                gray_rev,
+                &AtomicBool::new(false),
+            )
             .unwrap();
         assert_eq!((gray_pic.width, gray_pic.height), (4, 4));
         assert_eq!(&gray_pic.pixels[..4], &[77, 77, 77, 255]);

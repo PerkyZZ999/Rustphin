@@ -28,7 +28,7 @@ use rustphin_platform::{
     filename_search, icons,
     mime::MimeDb,
     preview,
-    thumbnails::{Revision, ThumbSize, ThumbnailCache},
+    thumbnails::{Original, Revision, ThumbSize, ThumbnailCache},
     tree_size::TreeWalker,
     xdg,
 };
@@ -153,7 +153,15 @@ fn bench_thumbnails(work: &Path) -> Result<(), Box<dyn Error>> {
     let mut pic_hit = 0usize;
     for (path, &rev) in paths.iter().zip(&revisions) {
         if cache
-            .get_picture_revision(path, ThumbSize::Large, 128, u64::MAX, rev)
+            .get_picture_revision(
+                path,
+                Original::Picture,
+                ThumbSize::Large,
+                128,
+                u64::MAX,
+                rev,
+                &AtomicBool::new(false),
+            )
             .is_some()
         {
             pic_hit += 1;

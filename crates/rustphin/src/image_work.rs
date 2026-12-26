@@ -12,7 +12,7 @@ use std::{
 use rune::{Image, ImageCache, Waker};
 use rustphin_platform::{
     preview as reads,
-    thumbnails::{Revision, ThumbSize, ThumbnailCache},
+    thumbnails::{Original, Revision, ThumbSize, ThumbnailCache},
 };
 use rustphin_view::preview::{self as rules, Kind};
 
@@ -23,7 +23,7 @@ const CACHE_ENTRIES: usize = 512;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Output {
-    Thumbnail(u32),
+    Thumbnail(Original, u32),
     Preview(Kind, (u32, u32)),
 }
 
@@ -42,7 +42,7 @@ impl Request {
     fn cacheable(&self) -> bool {
         matches!(
             self.output,
-            Output::Thumbnail(_) | Output::Preview(Kind::Picture | Kind::Pdf | Kind::Video, _)
+            Output::Thumbnail(..) | Output::Preview(Kind::Picture | Kind::Pdf | Kind::Video, _)
         )
     }
 }
@@ -515,14 +515,22 @@ impl Pool {
         } = &job.request;
         let (kind, room) = match *output {
             Output::Preview(kind, room) => (kind, room),
-            Output::Thumbnail(edge) => {
+            Output::Thumbnail(original, edge) => {
                 let size = ThumbSize::for_edge(edge);
                 return self
                     .disk
                     .as_ref()
                     .zip(revision)
                     .and_then(|(cache, revision)| {
-                        cache.get_picture_revision(path, size, edge, *limit, revision)
+                        cache.get_picture_revision(
+                            path,
+                            original,
+                            size,
+                            edge,
+                            *limit,
+                            revision,
+                            &job.cancelled,
+                        )
                     })
                     .and_then(|picture| self.picture(picture, PictureSource::Thumbnail))
                     .unwrap_or(Answer::NoThumbnail);
@@ -639,7 +647,7 @@ mod tests {
     fn space_uses_a_reserved_worker_and_takes_the_newest_request_first() {
         let wake: Waker = Arc::new(|| {});
         let mut queue = Queue::default();
-        let thumbnail = Output::Thumbnail(48);
+        let thumbnail = Output::Thumbnail(Original::Picture, 48);
         let preview = Output::Preview(Kind::Picture, (640, 480));
         let first = request("first.png", thumbnail);
         let queued = request("queued.png", thumbnail);
@@ -668,7 +676,7 @@ mod tests {
     fn side_preview_shares_the_space_request_without_taking_its_reserved_slot() {
         let wake: Waker = Arc::new(|| {});
         let mut queue = Queue::default();
-        let thumbnail = request("thumb.png", Output::Thumbnail(48));
+        let thumbnail = request("thumb.png", Output::Thumbnail(Original::Picture, 48));
         let picture = request("picture.png", Output::Preview(Kind::Picture, (640, 480)));
         let _thumbnail = queue.submit(thumbnail, &wake, false).unwrap();
         queue.next(2).unwrap();
@@ -690,7 +698,7 @@ mod tests {
     #[test]
     fn one_job_serves_all_viewers_and_waits_only_while_someone_needs_it() {
         let wake: Waker = Arc::new(|| {});
-        let request = request("shared.png", Output::Thumbnail(48));
+        let request = request("shared.png", Output::Thumbnail(Original::Picture, 48));
         let mut queue = Queue::default();
         let first = queue.submit(request.clone(), &wake, false).unwrap();
         let second = queue.submit(request.clone(), &wake, false).unwrap();
@@ -774,14 +782,17 @@ mod tests {
         let mut cache = Cache::default();
         let mut reqs = Vec::with_capacity(CACHE_ENTRIES + 1);
         for i in 0..CACHE_ENTRIES {
-            let r = request(&format!("item-{i}.png"), Output::Thumbnail(48));
+            let r = request(
+                &format!("item-{i}.png"),
+                Output::Thumbnail(Original::Picture, 48),
+            );
             cache.keep(r.clone(), rev, make(1, (i & 0xff) as u8));
             reqs.push(r);
         }
         assert_eq!(cache.len, CACHE_ENTRIES);
         // Promote item-0 so item-1 becomes the least recently used.
         assert!(cache.get(&reqs[0], rev).is_some());
-        let extra = request("extra.png", Output::Thumbnail(48));
+        let extra = request("extra.png", Output::Thumbnail(Original::Picture, 48));
         cache.keep(extra.clone(), rev, make(1, 255));
         assert_eq!(cache.len, CACHE_ENTRIES);
         assert!(cache.get(&reqs[0], rev).is_some(), "promoted entry kept");
@@ -790,7 +801,7 @@ mod tests {
 
         // Update-in-place replaces tracked byte count cleanly without drifting.
         let mut small = Cache::default();
-        let target = request("replace.png", Output::Thumbnail(128));
+        let target = request("replace.png", Output::Thumbnail(Original::Picture, 128));
         let first = make(10, 1);
         let second = make(20, 2);
         let Answer::Picture(first_pic) = &*first else {

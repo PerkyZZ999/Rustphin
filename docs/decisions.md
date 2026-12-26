@@ -569,3 +569,13 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Consequences:** L-004 moves into the release. Content search reads files directly and does not use Baloo. The release itself, its push and its tag still need the maintainer's word (D-037).
 - **Confirmed by / date:** the maintainer, 2026-12-26
 - **Supersedes / superseded by:** —
+
+## D-056 — Thumbnails of PDFs and videos in the file list
+
+- **Status:** locked
+- **Date:** 2026-12-26
+- **Context:** D-050 and D-051 let the sandboxed renderers draw a PDF's first page and a video's first frame for Space and the Preview panel, and wrote nothing to disk. The maintainer chose video and PDF thumbnails for v0.4.0 (D-055).
+- **Decision:** the file list uses the same renderers, sandbox and limits. The picture goes into the shared freedesktop thumbnail cache, like a picture's thumbnail. A renderer that is missing, stopped or out of time records no failure.
+- **Consequences:** Dolphin and Rustphin share these thumbnails. The largest file previewed (Settings, Views) applies to them, and never more than 128 MiB. A video that starts with a black frame has a black thumbnail.
+- **Confirmed by / date:** the maintainer's choice of the feature, 2026-12-26
+- **Supersedes / superseded by:** extends D-050 and D-051 to the file list; their previews still write nothing

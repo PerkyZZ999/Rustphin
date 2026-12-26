@@ -11,6 +11,7 @@ use std::{
 };
 
 use rune::{Image, Waker};
+use rustphin_platform::thumbnails::Original;
 
 use crate::image_work::{self, Answer, Lease, Output, Request};
 
@@ -85,6 +86,7 @@ impl Thumbs {
         generation: u64,
         row: usize,
         id: u32,
+        original: Original,
         edge: u32,
         path: impl FnOnce() -> PathBuf,
     ) -> Option<Image> {
@@ -105,7 +107,7 @@ impl Thumbs {
         let lease = image_work::request(
             Request {
                 path: path(),
-                output: Output::Thumbnail(edge),
+                output: Output::Thumbnail(original, edge),
                 limit: self.limit,
             },
             self.wake.as_ref()?,

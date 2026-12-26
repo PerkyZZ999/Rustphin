@@ -977,6 +977,7 @@ text file. Record the panel width from the rendered layout or the settings file.
 | PP1 | With fresh settings, press F11. Select one file, move quickly to a different file, then open and dismiss Space | The panel starts off. The empty prompt gives way to the last selection. Space opens its regular card and Escape returns to browsing with the Preview panel present |
 | PP2 | Drag the divider. Focus it and press Left or Right. Narrow the window, then widen it again and restart | The divider changes the width. The panel folds away to leave room for the file views, comes back at its saved width, and keeps that preference across restart |
 | PP3 | Select a text file and page through the preview with its text focused. Open a split, select a picture in the other pane, then switch between tabs on the two folders | Preview text scrolls without changing the file selection. The panel follows the active pane and tab and shows the current picture or text |
+| TH1 | Open a folder with 2 or more videos, a PDF, a picture, a text and a damaged video (`echo x > broken.mp4`). Press Ctrl+1 | The videos show their first frame and the PDF its first page. The damaged video and the text keep their type's icon |
 
 ## First-page PDF preview (W-229, D-050)
 

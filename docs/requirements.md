@@ -140,6 +140,7 @@ Conventions:
 - **Acceptance:**
   - [x] File-type icons come from the system icon theme by MIME type.
   - [x] Images show thumbnails, generated off the UI thread and only for visible entries. Scrolling away releases pending work once no other view needs it (W-227).
+  - [x] PDFs show their first page and videos their first frame, when the optional renderers are installed (D-056, W-280).
   - [x] Thumbnails are read from and written to the shared freedesktop thumbnail cache, so they are reused by and from Dolphin.
   - [x] A corrupt or oversized image never crashes or stalls the application.
 - **Validation:** test (cache format, malformed inputs), manual

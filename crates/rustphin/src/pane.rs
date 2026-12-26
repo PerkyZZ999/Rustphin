@@ -28,7 +28,6 @@ use rustphin_view::{
     },
     pane_state::PaneState,
     sections::{Line, RowFacts, Sections},
-    thumbs::has_thumbnail,
 };
 
 use crate::{app::Ui, icons, pane_thumbs::Thumbs, tabs::At, theme::Theme};
@@ -2721,15 +2720,19 @@ fn thumbnail(s: &Ui, at: At, i: usize, mime: Option<&str>, side: f32) -> Option<
         in_trash: pane.trash_dir().is_some(),
         as_admin: false,
     };
-    if !place.may_preview() || !has_thumbnail(mime?) {
+    if !place.may_preview() {
         return None;
     }
+    let original = rustphin_view::thumbs::original(mime?)?;
     let edge = (side * s.scale.get()).ceil() as u32;
-    pane.thumbs
-        .borrow_mut()
-        .get(snapshot.generation(), i, snapshot.entry_id(i), edge, || {
-            snapshot.entry_path(i)
-        })
+    pane.thumbs.borrow_mut().get(
+        snapshot.generation(),
+        i,
+        snapshot.entry_id(i),
+        original,
+        edge,
+        || snapshot.entry_path(i),
+    )
 }
 
 /// Line `line` of the icons view: its entries side by side.

@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-26 — W-280 Thumbnails of PDFs and videos
+
+- Replayed TH1 in an isolated KWin session, debug build: 3 MP4 files and an MKV show their first frame, a PDF its first page, a damaged MP4 and a text keep their icon. The shared cache got 6 thumbnails and 1 failure record.
+- A renderer that was stopped or is not installed leaves no failure record, so the file is tried again.
+- 3 mutations failed the new tests (the failure record, the wrong renderer, the video types).
+- Not checked: a folder of many videos on a loaded machine. Each renderer has 1.5 s, and at most 3 run at once.
+
 ### 2026-12-26 — W-210 Drag and drop on RUNE
 
 - `rustphin-platform::wayland::dnd` and its tests are gone (about 1,400 lines). The window is one RUNE drop target; entries use RUNE's `drag_out`.

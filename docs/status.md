@@ -33,7 +33,7 @@ The maintainer decides:
 
 ## Work queue
 
-First the v0.4.0 scope (D-055), in this order: W-278 (done), W-205 (open on RUNE), W-210 (done), W-280 to W-289. Then the list below.
+First the v0.4.0 scope (D-055), in this order: W-278 (done), W-205 (open on RUNE), W-210 (done), W-280 (done), W-281 to W-289. Then the list below.
 
 The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole comparison in [history/plans.md](history/plans.md#luciole-and-rustphin-feature-comparison). Do them in order. Give each item a new W number when you start it.
 
