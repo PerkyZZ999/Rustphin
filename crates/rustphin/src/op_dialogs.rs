@@ -229,7 +229,7 @@ fn field(s: &Ui, field: Field, label: &str, editing: &TextEdit) -> El {
 
 /// A row of segments, one chosen: its words on the selection fill with the
 /// accent edge under it (D-038), not colour alone.
-fn segments(
+pub fn segments(
     s: &Ui,
     key: &str,
     label: &str,

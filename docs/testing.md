@@ -850,6 +850,18 @@ with an empty folder, and a damaged file with an archive suffix.
 | AB6 | Open a text member in a folder of the archive with Enter, then Backspace. | Its lines show in the card with Contents and Copy excerpt; Backspace returns to its folder; nothing is written beside the archive. |
 | AB7 | Make a ZIP that holds `bundles/inner.tar`, and put a text file in the TAR. Browse the ZIP. Open `inner.tar` with Enter, then open the text file. Press Backspace twice. | The inner archive shows the archive icon. Its list shows the text file, the path line `bundles/inner.tar`, no checkboxes and the footer sentence about inner archives. The text shows. Backspace returns to the list, then to `inner.tar` in the ZIP. Nothing is written beside the archive (W-239). |
 
+## Disk Usage (W-276)
+
+Use an isolated home with a folder of generated files: two large folders, a hidden folder, a few files and many small ones.
+
+| ID | Steps | Expected |
+|---|---|---|
+| DU1 | Right-click the empty space of the folder and choose Disk Usage. Compare the total with `du -s`. | The entries are listed by their space on the disk, the largest first and selected. The total equals `du`, less the blocks of the folder itself. |
+| DU2 | Press Down to a folder, Enter, then Backspace. | Its entries show. Backspace returns with that folder selected. |
+| DU3 | Choose Map. Use the arrow keys, then double-click a folder's area. | The areas fill the card. The outline moves to the area beside. The folder's own map shows. |
+| DU4 | Select the hidden folder and choose Show in Folder. | The dialog closes. Hidden files show, and the folder is selected and in view. |
+| DU5 | Open Disk Usage on a tree of several hundred thousand files. Choose Stop while it measures. | The largest entry stays at the top as sizes come in. After Stop, the line says how many folders are done and that the sizes are partial. |
+
 ## Show in groups (W-240)
 
 Use an isolated home with files modified today, yesterday, last month and in an older year (`touch -d`).

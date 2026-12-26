@@ -178,6 +178,8 @@ pub enum Effect {
     /// Measure the volume's filesystem and show its Properties (W-153,
     /// [`crate::drive_properties::drive_sheet`]).
     DriveProperties(Device),
+    /// Show what takes the space in this folder (a place's or a drive's).
+    DiskUsage(PathBuf),
     /// Show the Properties of this folder (a place's).
     Properties(PathBuf),
     /// Empty the home trash, the one the Trash place opens, asking first as
@@ -857,6 +859,12 @@ impl PlacesPanel {
                 Some(path) => vec![Effect::Properties(path)],
                 None => Vec::new(),
             },
+            PlaceCommand::DiskUsage => device
+                .and_then(|device| device.mount_point)
+                .or_else(|| self.place(&place?)?.path.clone())
+                .map(Effect::DiskUsage)
+                .into_iter()
+                .collect(),
             PlaceCommand::EmptyTrash => vec![Effect::EmptyTrash],
             PlaceCommand::ChangeIcon => row
                 .as_ref()
@@ -2478,7 +2486,14 @@ mod tests {
         );
         assert_eq!(
             menu_labels(&mut world, &d("root")),
-            ["Open", "Open in new tab", "", "Copy location", "Properties"]
+            [
+                "Open",
+                "Open in new tab",
+                "",
+                "Copy location",
+                "Disk Usage",
+                "Properties"
+            ]
         );
         assert_eq!(
             menu_labels(&mut world, &d("data")),
@@ -2489,6 +2504,7 @@ mod tests {
                 "Unmount",
                 "",
                 "Copy location",
+                "Disk Usage",
                 "Properties"
             ]
         );
@@ -2502,6 +2518,17 @@ mod tests {
         let stick = world.panel.device("stick").cloned().unwrap();
         let effects = choose(&mut world, &d("stick"), "Properties");
         assert_eq!(effects.last(), Some(&Effect::DriveProperties(stick)));
+    }
+
+    #[test]
+    fn disk_usage_in_a_menu_asks_for_the_drive_s_mount_point_or_the_place_s_folder() {
+        let mut world = with_devices();
+        let mount = world.panel.device("data").unwrap().mount_point.clone();
+        let effects = choose(&mut world, &d("data"), "Disk Usage");
+        assert_eq!(effects.last(), mount.map(Effect::DiskUsage).as_ref());
+        let effects = choose(&mut world, &p("a"), "Disk Usage");
+        let folder = world.panel.place("a").unwrap().path.clone().unwrap();
+        assert_eq!(effects.last(), Some(&Effect::DiskUsage(folder)));
     }
 
     #[test]

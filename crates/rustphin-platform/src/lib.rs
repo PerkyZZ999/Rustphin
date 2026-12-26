@@ -15,6 +15,7 @@ pub mod clipboard;
 pub mod config;
 pub mod devices;
 pub mod directory_completion;
+pub mod disk_usage;
 pub mod file_manager;
 mod file_read;
 pub mod filename_search;

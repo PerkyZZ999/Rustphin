@@ -433,7 +433,10 @@ pub fn reveal_in(s: &mut Ui, folder: PathBuf, name: Vec<u8>) {
         .cloned();
     match shown {
         Some(snapshot) => {
-            rustphin_view::pane::select_names(pane.state_mut().selection_mut(), &snapshot, &[name]);
+            let names = [name];
+            rustphin_view::pane::select_names(pane.state_mut().selection_mut(), &snapshot, &names);
+            let [name] = names;
+            pane.scroll_to(name);
         }
         None => {
             pane.open(folder);

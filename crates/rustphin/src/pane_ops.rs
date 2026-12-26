@@ -529,6 +529,31 @@ pub fn folder_properties(s: &mut Ui) {
     }
 }
 
+/// Disk Usage of the one folder selected, else of the folder shown.
+pub fn disk_usage(s: &mut Ui) {
+    let folder = match s.pane().selected_rows().as_slice() {
+        &[row] => s
+            .pane()
+            .snapshot()
+            .filter(|snapshot| snapshot.is_container(row))
+            .map(|snapshot| snapshot.entry_path(row)),
+        _ => None,
+    };
+    match folder {
+        Some(folder) if s.pane().trash_dir().is_none() => crate::disk_usage::open(s, folder),
+        _ => folder_disk_usage(s),
+    }
+}
+
+/// Disk Usage of the folder the active pane shows; a trash has none.
+pub fn folder_disk_usage(s: &mut Ui) {
+    let pane = s.pane();
+    match pane.location() {
+        Some(folder) if pane.trash_dir().is_none() => crate::disk_usage::open(s, folder),
+        _ => s.say("Disk Usage measures local folders only.".to_owned(), false),
+    }
+}
+
 /// Copy location: the first selected entry's path (or remote address) as
 /// text on the clipboard.
 pub fn copy_location(s: &mut Ui) {

@@ -93,6 +93,8 @@ pub enum PaneCommand {
     CopyLocation,
     /// Copy the selection beside itself (D-021).
     Duplicate,
+    /// What takes the space in the selected folder, or in the folder shown.
+    DiskUsage,
     /// Browse the selected archive's members.
     BrowseArchive,
     /// Extract the selected archives.
@@ -804,6 +806,12 @@ pub const COMMANDS: &[Command] = &[
         label: "Files: Duplicate here",
         action: Action::Pane(PaneCommand::Duplicate),
         keys: &[list("Ctrl+D")],
+    },
+    Command {
+        id: "disk-usage",
+        label: "Files: Disk Usage",
+        action: Action::Pane(PaneCommand::DiskUsage),
+        keys: &[],
     },
     Command {
         id: "browse-archive",

@@ -106,6 +106,8 @@ pub struct Ui {
     pub dialogs: crate::op_dialogs::Dialogs,
     /// Read-only archive browser for the selected file.
     pub archive_browser: Option<crate::archive_browser::Browser>,
+    /// What takes the space in a folder, while Disk Usage is open.
+    pub disk_usage: Option<crate::disk_usage::Usage>,
     /// A drive's Properties, while they are open.
     pub drive: Option<rustphin_view::drive_properties::DriveSheet>,
     /// Where the toolbar's New button is, for its menu.
@@ -244,6 +246,7 @@ impl Ui {
             drive: None,
             dialogs: crate::op_dialogs::Dialogs::default(),
             archive_browser: None,
+            disk_usage: None,
             launching: None,
             launch_queue: std::collections::VecDeque::new(),
             chooser: None,
@@ -595,6 +598,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed |= crate::toolbar::follow_editing(s, tx);
     changed |= crate::pane_ops::follow_renames(s) | crate::places::follow_rename(s);
     changed |= crate::place_icon_view::poll(s, tx);
+    changed |= crate::disk_usage::take_scroll(s, tx);
     let mut moved = false;
     let searching = crate::search::active(s).then(|| s.pane().serial());
     for (pane, shown) in s.tabs.all_mut_shown() {
@@ -784,6 +788,7 @@ pub(crate) fn dialog_open(s: &Ui) -> bool {
         || s.place_icon.is_some()
         || s.dialogs.open.is_some()
         || s.archive_browser.is_some()
+        || s.disk_usage.is_some()
         || s.drive.is_some()
         || crate::ops_view::asking(s)
 }
@@ -972,6 +977,9 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         window = window.child(dialog);
     }
     if let Some(dialog) = crate::archive_browser::view(s, size) {
+        window = window.child(dialog);
+    }
+    if let Some(dialog) = crate::disk_usage::view(s, size, cx.layout_size(crate::disk_usage::MAP)) {
         window = window.child(dialog);
     }
     if let Some(dialog) = crate::place_icon_view::view(s, size) {
@@ -3892,6 +3900,33 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_shown_in_its_folder_is_scrolled_to() {
+        let (dir, mut rt) = window();
+        let many = dir.path().join("Documents");
+        for n in 0..300 {
+            fs::write(many.join(format!("f{n:03}")), "x").unwrap();
+        }
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(3));
+        // From another folder, then with its folder already open.
+        for name in ["f290", "f004"] {
+            rt.update(|s, _| {
+                crate::properties::reveal_in(s, many.clone(), name.as_bytes().to_vec());
+            });
+            until(&mut rt, |s| s.pane().selected_paths() == [many.join(name)]);
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            assert!(
+                row_names(&rt).contains(&name.to_owned()),
+                "{name} not in {:?}",
+                row_names(&rt)
+            );
+        }
+    }
+
+    #[test]
     fn filename_search_escape_restores_the_original_listing_and_selection() {
         let (dir, mut rt) = window();
         until(&mut rt, |s| s.pane().loaded_rows() == Some(3));
@@ -6084,6 +6119,163 @@ mod tests {
             .unwrap();
         writer.finish().unwrap();
         bytes
+    }
+
+    /// The words of the Disk Usage dialog's rows or areas, in their order.
+    fn usage_entries(rt: &Runtime<Ui>) -> Vec<String> {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.role == "option" && !e.exiting)
+            .filter_map(|e| e.label)
+            .collect()
+    }
+
+    /// A window with Disk Usage measured, over: `film` (300 kB) and, in
+    /// folders, `music/album/song` (200 kB) and the hidden `.cache/big` (1 MB).
+    fn usage_window() -> (tempfile::TempDir, Runtime<Ui>) {
+        use rustphin_view::commands::{Action, PaneCommand};
+
+        let (dir, mut rt) = preview_window(&[("film", &[7; 300_000])], (900.0, 600.0));
+        fs::create_dir_all(dir.path().join("music/album")).unwrap();
+        fs::write(dir.path().join("music/album/song"), [7; 200_000]).unwrap();
+        fs::create_dir(dir.path().join(".cache")).unwrap();
+        fs::write(dir.path().join(".cache/big"), vec![7; 1_000_000]).unwrap();
+        // Some filesystems give files their blocks only then.
+        for file in ["film", "music/album/song", ".cache/big"] {
+            fs::File::open(dir.path().join(file))
+                .unwrap()
+                .sync_all()
+                .unwrap();
+        }
+        rt.update(|s, tx| {
+            s.pane_mut().clear_selection();
+            crate::commands::run(s, Action::Pane(PaneCommand::DiskUsage), tx);
+        });
+        until(&mut rt, |s| {
+            s.disk_usage
+                .as_ref()
+                .is_some_and(crate::disk_usage::Usage::complete)
+        });
+        (dir, rt)
+    }
+
+    #[test]
+    fn disk_usage_ranks_a_folder_and_goes_in_and_out_by_keyboard() {
+        let (_dir, mut rt) = usage_window();
+        assert_eq!(usage_entries(&rt), [".cache", "film", "music"]);
+        press_key(&mut rt, Key::End);
+        press_key(&mut rt, Key::Enter);
+        until_said(&mut rt, "album: ");
+        assert_eq!(usage_entries(&rt), ["album"]);
+        press_key(&mut rt, Key::Backspace);
+        until_said(&mut rt, "music: ");
+        assert_eq!(
+            usage_entries(&rt),
+            [".cache", "film", "music"],
+            "the folder it came from is selected again"
+        );
+        // Enter on a file does nothing.
+        press_key(&mut rt, Key::Up);
+        press_key(&mut rt, Key::Enter);
+        until_said(&mut rt, "film: ");
+        press_key(&mut rt, Key::Escape);
+        assert!(rt.state.disk_usage.is_none());
+    }
+
+    #[test]
+    fn disk_usage_shows_a_hidden_entry_selected_in_its_folder() {
+        let (dir, mut rt) = usage_window();
+        press_key(&mut rt, Key::Enter);
+        until_said(&mut rt, "big: ");
+        press_button(&mut rt, "Up");
+        until_said(&mut rt, ".cache: ");
+        press_button(&mut rt, "Show in Folder");
+        assert!(rt.state.disk_usage.is_none());
+        until(&mut rt, |s| {
+            crate::pane_ops::selected_paths(s) == [dir.path().join(".cache")]
+        });
+    }
+
+    #[test]
+    fn disk_usage_stays_at_the_largest_entry_while_folders_grow() {
+        use rustphin_core::{FolderCount, FolderTotal};
+        use rustphin_platform::disk_usage::{Part, PartKind};
+        use rustphin_view::disk_usage::Tally;
+
+        let (_dir, mut rt) = usage_window();
+        let parts = (0..100)
+            .map(|n| Part {
+                name: format!("d{n:02}").into_bytes(),
+                kind: PartKind::Folder,
+                bytes: 0,
+            })
+            .collect();
+        let mut tally = Tally::new(parts, 0);
+        for id in [None, Some(60), Some(80), Some(99)] {
+            if let Some(id) = id {
+                let total = FolderTotal {
+                    bytes: 1000 * u64::from(id),
+                    ..FolderTotal::default()
+                };
+                tally.count(&[(id, FolderCount::Counted(total))]);
+            }
+            let ranking = tally.ranking(false);
+            rt.update(|s, tx| {
+                s.disk_usage.as_mut().unwrap().show(Ok(ranking));
+                poll(s, 0.0, tx);
+            });
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+        }
+        let [_, top, ..] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "listbox" && !e.exiting)
+            .unwrap()
+            .rect;
+        let first = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "option" && e.label.as_deref() == Some("d99"))
+            .unwrap();
+        assert!((first.rect[1] - top).abs() < 1.0, "{:?} {top}", first.rect);
+    }
+
+    #[test]
+    fn disk_usage_draws_a_map_that_the_arrows_and_a_double_press_use() {
+        let (_dir, mut rt) = usage_window();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "radio" && e.label.as_deref() == Some("Map"))
+            .unwrap()
+            .rect;
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        until(&mut rt, |s| {
+            s.disk_usage
+                .as_ref()
+                .is_some_and(|usage| usage.areas() == 3)
+        });
+        assert_eq!(usage_entries(&rt), [".cache", "film", "music"]);
+        let [x, y, _, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "option" && e.label.as_deref() == Some(".cache"))
+            .unwrap()
+            .rect;
+        press_key(&mut rt, Key::Right);
+        assert!(!words_shown(&rt).iter().any(|w| w.starts_with(".cache: ")));
+        press_key(&mut rt, Key::Left);
+        until_said(&mut rt, ".cache: ");
+        for _ in 0..2 {
+            rt.pointer_move(x + 20.0, y + h / 2.0);
+            rt.pointer_down(x + 20.0, y + h / 2.0);
+            rt.pointer_up(x + 20.0, y + h / 2.0);
+        }
+        until_said(&mut rt, "big: ");
     }
 
     #[test]

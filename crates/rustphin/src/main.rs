@@ -11,6 +11,7 @@ mod chooser;
 mod chrome;
 mod commands;
 mod desktop;
+mod disk_usage;
 mod drive_view;
 mod folders;
 mod graph;

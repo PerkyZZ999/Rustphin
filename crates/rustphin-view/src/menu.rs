@@ -118,6 +118,10 @@ pub enum MenuCommand {
     Properties,
     /// The Properties of the folder shown (empty space), whatever is selected.
     FolderProperties,
+    /// Disk Usage of the one selected folder.
+    DiskUsage,
+    /// Disk Usage of the folder shown (empty space), whatever is selected.
+    FolderDiskUsage,
     /// Browse the contents of one archive.
     BrowseArchive,
     /// Extract the selected archives (W-111).
@@ -243,6 +247,7 @@ impl MenuCommand {
             Self::MoveToTrash => P::MoveToTrash,
             Self::Delete => P::DeletePermanently,
             Self::Properties => P::Properties,
+            Self::DiskUsage => P::DiskUsage,
             Self::NewFolder => P::NewFolder,
             Self::NewFile => P::NewFile,
             Self::BrowseArchive => P::BrowseArchive,
@@ -258,6 +263,7 @@ impl MenuCommand {
             | Self::NewFromTemplate { .. }
             | Self::PasteInto
             | Self::AddToPlaces
+            | Self::FolderDiskUsage
             | Self::FolderProperties => return None,
         })
     }
@@ -301,6 +307,7 @@ impl MenuCommand {
             Self::MoveToTrash | Self::EmptyTrash | Self::OpenTrash(_) => I::Trash,
             Self::Delete => I::CircleX,
             Self::Properties | Self::FolderProperties => I::Info,
+            Self::DiskUsage | Self::FolderDiskUsage => I::ChartColumn,
             Self::BrowseArchive => I::Archive,
             Self::Extract(ExtractHow::Here) => I::PackageOpen,
             Self::Extract(ExtractHow::NewFolder) => I::FolderArchive,
@@ -677,6 +684,9 @@ fn selection_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
             entries.push(MenuEntry::Separator);
         }
     }
+    if one && facts.single_container && !facts.in_trash && !facts.remote {
+        entries.push(item("Disk Usage", MenuCommand::DiskUsage, true));
+    }
     entries.push(item("Properties", MenuCommand::Properties, one));
     entries
 }
@@ -808,6 +818,9 @@ fn background_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
     ];
     if !facts.in_trash {
         entries.push(MenuEntry::Separator);
+        if !facts.remote {
+            entries.push(item("Disk Usage", MenuCommand::FolderDiskUsage, true));
+        }
         entries.push(item("Properties", MenuCommand::FolderProperties, true));
     }
     entries
@@ -1592,7 +1605,15 @@ pub(crate) mod tests {
         let entries = context_menu(&facts(|facts| facts.on_selection = false));
         assert_eq!(
             labels(&entries),
-            ["Paste", "", "New folder", "New file", "", "Properties"]
+            [
+                "Paste",
+                "",
+                "New folder",
+                "New file",
+                "",
+                "Disk Usage",
+                "Properties"
+            ]
         );
         // A trash is no folder to show the Properties of.
         let trash = context_menu(&facts(|facts| {
@@ -1600,6 +1621,22 @@ pub(crate) mod tests {
             facts.in_trash = true;
         }));
         assert!(!labels(&trash).contains(&"Properties"));
+    }
+
+    #[test]
+    fn disk_usage_is_offered_for_one_local_folder() {
+        let offered = |set: fn(&mut MenuFacts)| {
+            let entries = context_menu(&facts(|facts| {
+                facts.single_container = true;
+                set(facts);
+            }));
+            labels(&entries).contains(&"Disk Usage")
+        };
+        assert!(offered(|_| {}));
+        assert!(!offered(|facts| facts.single_container = false));
+        assert!(!offered(|facts| facts.count = 2));
+        assert!(!offered(|facts| facts.in_trash = true));
+        assert!(!offered(|facts| facts.remote = true));
     }
 
     #[test]

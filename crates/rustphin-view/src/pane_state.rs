@@ -54,6 +54,8 @@ pub struct Arrival {
     pub reread: bool,
     /// The entry whose name field opens now.
     pub rename: Option<Vec<u8>>,
+    /// The entry that something asked to select, seen now: it is scrolled to.
+    pub reveal: Option<Vec<u8>>,
     /// The failure shown no longer applies and was cleared.
     pub failure_cleared: bool,
     /// The folder is listed in full for the first time since it was
@@ -244,14 +246,19 @@ impl PaneState {
             self.select_when_seen = None;
             self.select_all_when_seen.clear();
         }
+        let mut reveal = None;
         if let Some(names) = self.select_on_arrival.take_if(|_| !snapshot.is_loading()) {
             select_names(&mut self.selection, &snapshot, &names);
+            reveal = names
+                .into_iter()
+                .find(|name| snapshot.row_of(name).is_some());
         }
         let mut rename = None;
         if let Some((name, rename_it)) = self.select_when_seen.take() {
             match snapshot.row_of(&name) {
                 Some(row) => {
                     self.selection.select_only(&snapshot, row);
+                    reveal = Some(name.clone());
                     rename = rename_it.then_some(name);
                 }
                 None => self.select_when_seen = Some((name, rename_it)),
@@ -287,6 +294,7 @@ impl PaneState {
             new_folder,
             reread,
             rename,
+            reveal,
             failure_cleared: failure_cleared.is_some(),
             visited,
             reloaded,

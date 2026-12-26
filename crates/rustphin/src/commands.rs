@@ -111,6 +111,7 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
         P::Duplicate => return pane_ops::act(s, SelectionAction::Duplicate),
         P::MoveToTrash => return pane_ops::act(s, SelectionAction::MoveToTrash),
         P::DeletePermanently => return pane_ops::act(s, SelectionAction::DeletePermanently),
+        P::DiskUsage => pane_ops::disk_usage(s),
         P::BrowseArchive => crate::archive_browser::open(s),
         P::Extract(how) => return pane_ops::act(s, SelectionAction::Extract(how)),
         P::Compress(how) => return pane_ops::act(s, SelectionAction::Compress(how)),

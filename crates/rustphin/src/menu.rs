@@ -408,6 +408,10 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                         run_service(s, choice.id);
                         true
                     }
+                    MenuCommand::FolderDiskUsage => {
+                        crate::pane_ops::folder_disk_usage(s);
+                        true
+                    }
                     MenuCommand::FolderProperties => {
                         crate::pane_ops::folder_properties(s);
                         true

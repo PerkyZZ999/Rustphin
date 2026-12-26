@@ -39,6 +39,8 @@ const AT_ONCE: usize = 32;
 const THREADS: usize = 8;
 /// The buffer a listing is read into.
 const LISTING: usize = 64 * 1024;
+/// What `stx_blocks` counts in, whatever the filesystem's own block size.
+pub(crate) const BLOCK: u64 = 512;
 /// A path no longer than this is opened in one step (`PATH_MAX` is 4,096).
 const STEP: usize = 3072;
 /// How often the caller is asked whether to stop.
@@ -81,6 +83,9 @@ pub struct TreeWalker {
     idle: bool,
     /// Leaves the filesystems of [`LEFT_ALONE`] uncounted.
     local_only: bool,
+    /// Adds up the blocks on the disk, those of folders too, in place of the
+    /// sizes, and counts a file with several links once in the whole walk.
+    allocated: bool,
 }
 
 impl TreeWalker {
@@ -89,6 +94,7 @@ impl TreeWalker {
         Self {
             idle: true,
             local_only: true,
+            allocated: false,
         }
     }
 
@@ -97,6 +103,16 @@ impl TreeWalker {
         Self {
             idle: false,
             local_only: false,
+            allocated: false,
+        }
+    }
+
+    /// For Disk Usage (W-276), which someone waits on: space on local disks.
+    pub(crate) fn for_disk_usage() -> Self {
+        Self {
+            idle: false,
+            local_only: true,
+            allocated: true,
         }
     }
 }
@@ -114,8 +130,11 @@ struct Root {
     /// It could not be listed itself.
     refused: AtomicBool,
     /// The files with several links met so far.
-    linked: Mutex<HashSet<(u32, u32, u64)>>,
+    linked: Mutex<Linked>,
 }
+
+/// Files with several links, by device and inode.
+pub(crate) type Linked = HashSet<(u32, u32, u64)>;
 
 impl Root {
     fn total(&self) -> FolderTotal {
@@ -162,6 +181,9 @@ struct Walk<'a> {
     queue: Mutex<Queue>,
     work: Condvar,
     stop: AtomicBool,
+    /// The files with several links that the whole walk has met, when it
+    /// counts them once ([`TreeWalker::allocated`]).
+    linked: Mutex<Linked>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -176,6 +198,19 @@ impl FolderWalker for TreeWalker {
         cancelled: &dyn Fn() -> bool,
         found: &mut Found<'_>,
     ) {
+        self.walk(Linked::new(), next, cancelled, found);
+    }
+}
+
+impl TreeWalker {
+    /// [`FolderWalker::count`], where the files `linked` have been counted.
+    pub(crate) fn walk(
+        &self,
+        linked: Linked,
+        next: &(dyn Fn() -> Option<(u32, PathBuf)> + Sync),
+        cancelled: &dyn Fn() -> bool,
+        found: &mut Found<'_>,
+    ) {
         let (finished, results) = flume::unbounded();
         let walk = Walk {
             how: *self,
@@ -183,6 +218,7 @@ impl FolderWalker for TreeWalker {
             queue: Mutex::default(),
             work: Condvar::new(),
             stop: AtomicBool::new(false),
+            linked: Mutex::new(linked),
         };
         let threads = thread::available_parallelism()
             .map_or(1, usize::from)
@@ -385,6 +421,12 @@ impl Walk<'_> {
                 return;
             }
         };
+        if self.how.allocated
+            && let Ok(stat) = rustix::fs::statx(&dir, c"", AtFlags::EMPTY_PATH, StatxFlags::BLOCKS)
+        {
+            root.bytes
+                .fetch_add(stat.stx_blocks * BLOCK, Ordering::Relaxed);
+        }
         let path: Arc<[u8]> = path.into();
         let mut folders = Vec::new();
         let mut names = Vec::new();
@@ -442,7 +484,17 @@ impl Walk<'_> {
 
     /// Adds up the files `names` of the folder at `path`.
     fn files(&self, root: &Arc<Root>, dir: BorrowedFd<'_>, path: &[u8], names: &[u8]) {
-        let wanted = StatxFlags::TYPE | StatxFlags::SIZE | StatxFlags::NLINK | StatxFlags::INO;
+        let measure = if self.how.allocated {
+            StatxFlags::BLOCKS
+        } else {
+            StatxFlags::SIZE
+        };
+        let wanted = StatxFlags::TYPE | measure | StatxFlags::NLINK | StatxFlags::INO;
+        let linked = if self.how.allocated {
+            &self.linked
+        } else {
+            &root.linked
+        };
         let how = AtFlags::SYMLINK_NOFOLLOW | AtFlags::STATX_DONT_SYNC | AtFlags::NO_AUTOMOUNT;
         let mut bytes = 0;
         let mut rest = names;
@@ -467,13 +519,17 @@ impl Walk<'_> {
                 }
                 FileType::RegularFile | FileType::Symlink => {
                     let counts = stat.stx_nlink < 2
-                        || lock(&root.linked).insert((
+                        || lock(linked).insert((
                             stat.stx_dev_major,
                             stat.stx_dev_minor,
                             stat.stx_ino,
                         ));
                     if counts {
-                        bytes += stat.stx_size;
+                        bytes += if self.how.allocated {
+                            stat.stx_blocks * BLOCK
+                        } else {
+                            stat.stx_size
+                        };
                     }
                 }
                 _ => {}

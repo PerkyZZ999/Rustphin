@@ -24,6 +24,7 @@ macro_rules! for_each_icon {
             BookmarkMinus,
             BookmarkPlus,
             CalendarClock,
+            ChartColumn,
             Check,
             ChevronDown,
             ChevronRight,

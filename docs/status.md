@@ -12,7 +12,7 @@ Read this file before you start work. Update it when you finish a task.
 | Next release | Not planned yet; the maintainer chooses its scope. |
 | Phase | Implement. Slices S1 to S12, S15 and S16 are done. S13 (fixes and hardening) and S14 (the Arch package) are open. |
 | Interface | RUNE (D-042), pinned to `dev` at `fe9b5cfd` (W-271). |
-| Trial build | `main` after v0.3.0 (W-275d), not yet installed. The maintainer uses the W-274 build as the default file manager. |
+| Trial build | `main` after v0.3.0 (W-276). The maintainer uses it as the default file manager. |
 | Pushed | `main` and the tags `v0.2.0`, `v0.2.1` and `v0.3.0`, 2026-12-14. The maintainer asks for each push (D-037). |
 | Success signal | The maintainer uses Rustphin in place of Dolphin for 2 weeks. A 500,000-entry folder opens, sorts and scrolls without a visible stall. |
 
@@ -40,7 +40,7 @@ The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole 
 3. Done: the Folders panel (W-242) and the places drawer (W-243).
 4. Done: Miller columns as a fourth view (W-245).
 5. Done: reports of finished operations (W-272) and redo (W-273). Open: study pause and resume for local copy and move.
-6. Disk Usage for a local folder, then a treemap.
+6. Done: Disk Usage for a local folder, as a list and a map (W-276).
 7. Select by Pattern, adjacent rename, Duplicate Tab, Move Tab to New Window. Then tab tear-out, link creation and an archive action on drop, when the platform allows them.
 8. LUKS unlock through UDisks2 and the system authorization agent.
 9. Shortcut overrides, reload of settings that change on disk, icon-theme invalidation, translation infrastructure.

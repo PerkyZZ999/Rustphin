@@ -197,9 +197,9 @@ pub struct Pane {
     pub rename: Option<TextEdit>,
     /// What the name field edits in the frame it closes in.
     rename_spare: TextEdit,
-    /// A name field opened on an entry that just appeared (a new folder or
-    /// file): its row is to be scrolled into view.
-    reveal_rename: bool,
+    /// An entry just selected for the user (a new folder, a search result):
+    /// its row is to be scrolled into view.
+    reveal_name: Option<Vec<u8>>,
     /// The folder shown cannot be written to (checked off the UI thread).
     read_only: Arc<Learnt<bool>>,
     /// The trash directory whose contents the folder shown is, if it is
@@ -329,7 +329,7 @@ impl Pane {
             filter_spare: TextEdit::new(String::new()),
             rename: None,
             rename_spare: TextEdit::new(String::new()),
-            reveal_rename: false,
+            reveal_name: None,
             read_only: Arc::default(),
             trash_dir: Arc::default(),
             keys: Keys::default(),
@@ -578,17 +578,22 @@ impl Pane {
         snapshot.folder_count(row, newest.map(|totals| &**totals))
     }
 
-    /// Scrolls to the entry whose name field just opened on its arrival: a
-    /// new entry can sort far from the rows shown, where its field would not
-    /// be drawn to take the keyboard.
+    /// Scrolls to `name` in the next frame, when it is listed.
+    pub fn scroll_to(&mut self, name: Vec<u8>) {
+        self.reveal_name = Some(name);
+    }
+
+    /// Scrolls to the entry selected on its arrival, or since by
+    /// [`Self::scroll_to`]: it can sort far from the rows shown, where a new
+    /// entry's name field would not be drawn to take the keyboard.
     pub fn take_scroll(&mut self, tx: &mut Tx) -> bool {
-        if !std::mem::take(&mut self.reveal_rename) {
+        let Some(name) = self.reveal_name.take() else {
             return false;
-        }
-        let row = self.state.snapshot().and_then(|snapshot| {
-            let name = self.state.renaming()?;
-            snapshot.row_of(name)
-        });
+        };
+        let row = self
+            .state
+            .snapshot()
+            .and_then(|snapshot| snapshot.row_of(&name));
         let Some(row) = row else {
             return false;
         };
@@ -726,9 +731,11 @@ impl Pane {
         let Some(arrival) = self.state.arrive(snapshot, carried) else {
             return false;
         };
+        if arrival.reveal.is_some() {
+            self.reveal_name = arrival.reveal;
+        }
         if let Some(name) = arrival.rename {
             self.begin_renaming(name);
-            self.reveal_rename = true;
         } else if self.state.renaming().is_none() {
             self.rename = None;
         }
@@ -1051,6 +1058,29 @@ impl Pane {
         };
         let folder = self.location().unwrap_or_default();
         crate::prefs::with(|store| store.save_view(&folder, view));
+    }
+
+    /// Turns hidden files on in the view that `folder` has or will open with,
+    /// and keeps it, as Ctrl+H there does. True when the pane lists its folder
+    /// again for it.
+    pub fn show_hidden_in(&mut self, folder: &std::path::Path) -> bool {
+        let own = crate::prefs::with(|store| store.view_for(folder));
+        let mut view = own.unwrap_or(FolderView {
+            mode: self.mode,
+            zoom: self.zoom,
+            options: self.options,
+        });
+        if view.options.show_hidden {
+            return false;
+        }
+        view.options.show_hidden = true;
+        crate::prefs::with(|store| store.save_view(folder, view));
+        // A folder with its own view takes it on arrival.
+        let now = own.is_none() || self.location_path() == Some(folder);
+        if now {
+            self.take_view(view);
+        }
+        now
     }
 
     /// Sorts by `key`; the same key again turns the order round.

@@ -157,6 +157,18 @@ the depth-first walk. The window receives batches capped at 1,000 matches
 per query, rejects old generations and keeps navigation and selection in the
 regular pane while search displays its own results.
 
+#### Disk Usage (W-276)
+
+`rustphin-platform::disk_usage` lists one folder and measures its files, then
+gives its folders to the walk of the folder sizes (`tree_size`). That walk adds
+up blocks in place of sizes and keeps one set of hard links for all folders. A
+folder with another mount on it is found with `openat2` and `RESOLVE_NO_XDEV`,
+and nothing is mounted for it. A worker keeps the tally
+(`rustphin_view::disk_usage`) and posts a new ranking at most every 200 ms: the
+1,000 largest entries, and one line for the rest. A dialog measures one folder
+at a time. Extents that files share (reflinks) and compressed data count as the
+filesystem reports their blocks, as `du` counts them.
+
 #### Archive catalogue (W-233)
 
 `rustphin-platform::archive_browser` hands a seekable, read-only regular file

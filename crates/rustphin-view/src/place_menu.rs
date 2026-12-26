@@ -70,6 +70,8 @@ pub enum PlaceCommand {
     RemoveSeparator,
     /// Show the drive's Properties (W-153).
     DriveProperties,
+    /// Show what takes the space in the place's folder or on the drive.
+    DiskUsage,
     /// Show the Properties of the place's folder (W-193).
     Properties,
     /// Empty the trash the Trash place opens, asking first (W-196).
@@ -104,6 +106,7 @@ impl PlaceCommand {
             | Self::CopyLocation
             | Self::AddSeparator
             | Self::DriveProperties
+            | Self::DiskUsage
             | Self::Properties
             | Self::EmptyTrash
             | Self::AddNetworkFolder
@@ -145,6 +148,7 @@ impl Command for PlaceCommand {
             Self::AddSeparator => IconName::SeparatorHorizontal,
             Self::RemoveSeparator => IconName::CircleX,
             Self::DriveProperties | Self::Properties => IconName::Info,
+            Self::DiskUsage => IconName::ChartColumn,
             Self::EmptyTrash => IconName::Trash,
             Self::ChangeIcon => IconName::Palette,
         })
@@ -290,6 +294,7 @@ pub fn place_menu(target: Target<'_>) -> Vec<MenuEntry<PlaceCommand>> {
             }
             if folder {
                 entries.push(MenuEntry::Separator);
+                entries.push(item("Disk Usage", PlaceCommand::DiskUsage, true));
                 entries.push(item("Properties", PlaceCommand::Properties, true));
             }
             entries
@@ -343,6 +348,9 @@ pub fn place_menu(target: Target<'_>) -> Vec<MenuEntry<PlaceCommand>> {
             }
             if can_change_icon {
                 entries.push(item(CHANGE_ICON, PlaceCommand::ChangeIcon, true));
+            }
+            if mounted {
+                entries.push(item("Disk Usage", PlaceCommand::DiskUsage, true));
             }
             entries.push(item("Properties", PlaceCommand::DriveProperties, true));
             entries
@@ -574,6 +582,7 @@ mod tests {
                 "Safely remove",
                 "",
                 "Copy location",
+                "Disk Usage",
                 "Properties"
             ]
         );
@@ -603,7 +612,14 @@ mod tests {
     fn the_systems_own_volume_is_only_opened_or_its_location_copied() {
         assert_eq!(
             labels(&drive(true, false, false)),
-            ["Open", "Open in new tab", "", "Copy location", "Properties"]
+            [
+                "Open",
+                "Open in new tab",
+                "",
+                "Copy location",
+                "Disk Usage",
+                "Properties"
+            ]
         );
         // A fixed data disk unmounts but is not removed.
         assert_eq!(
@@ -615,6 +631,7 @@ mod tests {
                 "Unmount",
                 "",
                 "Copy location",
+                "Disk Usage",
                 "Properties"
             ]
         );

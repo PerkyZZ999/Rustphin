@@ -1728,6 +1728,20 @@ W-236 adds Preview Text in the footer. Enter on a text member also opens its fir
 Rustphin reads the excerpt without unpacking the member. Select text and use Copy excerpt.
 Contents or Backspace returns to the listing.
 
+Disk Usage (W-276) uses a solid modal card of 800 × 560 px or less, with a
+`chart-column` heading, the List and Map segments, an Up button and the path.
+Below the list or the map, one line gives the selected entry in full. The next
+line gives the total and says how complete it is.
+
+| Part | Rule |
+| --- | --- |
+| List | Rows of 36 px, the largest first: icon, name, a bar of 120 × 4 px in `activity` on `track`, the percentage and the size. Leave the bars out in a window narrower than 560 px. The cursor uses the file selection colours and bar. |
+| Map | One area for each entry, as large as its space, with 2 px between areas and corners of 4 px. Folders use `selection` and files use `panel`. The icon and the label name the kind too. The selected area has an outline of 2 px in `accent`. An area shows its name and size when they fit. A tooltip always gives them. Entries smaller than 24 × 24 px share the last area. |
+| Footer | Stop while the folders are measured, then Measure Again. Show in Folder, Open (primary, for a folder) and Close. |
+| Partial sizes | “…” while a folder is measured, “+” where something is missing, “—” for what is not measured. The line below gives the reason. |
+
+An entry that a command shows in its folder is scrolled into view (W-276).
+
 Show in groups (W-240) places headings above Details groups.
 Group by initial letter for Name, extension for Type or one of 4 ranges for Size.
 Dates use Today, Yesterday, Earlier this week, Earlier this month, Earlier this year and individual older years.

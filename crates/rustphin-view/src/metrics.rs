@@ -180,6 +180,16 @@ pub mod size {
     pub const ICON_PICKER_GRID: f32 = 384.;
     /// Width of the Compress to… dialog.
     pub const COMPRESS_DIALOG: f32 = 560.;
+    /// Width of Disk Usage, which holds a map (W-276).
+    pub const USAGE_DIALOG: f32 = 800.;
+    /// Height of Disk Usage.
+    pub const USAGE_DIALOG_HEIGHT: f32 = 560.;
+    /// Width of the bar that shows an entry's part of the space.
+    pub const USAGE_BAR: f32 = 120.;
+    /// Below this dialog width the ranking leaves those bars out.
+    pub const USAGE_BAR_FROM: f32 = 560.;
+    /// Width of a percentage in the ranking.
+    pub const USAGE_PERCENT: f32 = 48.;
     /// Width of the batch-rename dialog, which has a two-column preview.
     pub const RENAME_DIALOG: f32 = 640.;
     /// Maximum width of the command palette.

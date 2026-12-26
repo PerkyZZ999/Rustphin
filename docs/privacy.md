@@ -53,6 +53,8 @@ To browse an archive inside the archive (W-239), Rustphin reads that member into
 
 Extract Selected To… (W-234) asks the FileChooser portal of the desktop, over the session D-Bus, for an existing destination. The request includes the parent folder of the archive as the start location. The operation engine gets the selected destination, and Undo records it as for Extract.
 
+Disk Usage (W-276) reads the names, the kinds and the block counts of everything below one local folder. The result stays in memory until the dialog closes. Disk Usage writes nothing. Show in Folder on a hidden entry turns hidden files on in the view of that folder, as Ctrl+H does.
+
 Remote folders (W-080):
 
 - Rustphin asks kio-fuse to mount an address that the user types in the location bar, or a network bookmark (`org.kde.KIOFuse.VFS.mountUrl` on the session bus).

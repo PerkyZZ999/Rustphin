@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-25 — W-276 Disk Usage as a list and a map
+
+- New: `rustphin-platform::disk_usage`, `rustphin-view::disk_usage` and the dialog in `rustphin`. The scan reuses `tree_size` with blocks in place of sizes and one set of hard links for the whole folder.
+- New tests (19): 4 of the scan, 8 of the ranking and the map, 2 of the menus and 5 of the window. Seven mutations of the scan, the scrolling and the reveal each made a test fail. The folder's own blocks needed a run with `TMPDIR` on XFS, because folders on tmpfs take none.
+- Isolated session (DU1 to DU4): the generated folder gave 162.4 MiB. `/usr` gave 55.2 GiB, with `share` at 23.6 GiB. `du` gave 59,241,811,968 and 25,353,342,976 bytes, which are the same values.
+- The session showed 2 faults, both fixed with a test. The list left its top while sizes came in. Show in Folder selected an entry without scrolling to it, which filename search and Properties did too.
+- Not verified: Stop on a tree that takes long to measure (DU5) in a session. The words of a stopped result have a test.
+
 ### 2026-12-25 — W-275d platform search, media, checksums, archive browser and image LRU
 
 - Optimised platform and image-cache hot paths in `rustphin-platform` (`filename_search.rs`, `thumbnails.rs`, `preview.rs`, `checksum.rs`, `archive_browser.rs`, `icons.rs`), `rustphin-view` (`preview.rs`), and `rustphin` (`image_work.rs`) with zero new `unsafe` blocks.

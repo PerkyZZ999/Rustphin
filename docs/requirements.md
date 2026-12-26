@@ -285,6 +285,19 @@ Conventions:
   headless window tests, isolated-session scenarios (docs/testing.md,
   FS1–FS4), the scroll benchmark while counting.
 
+#### R-026 — Disk Usage (W-276)
+- **Priority:** should (queue item 6, approved 2026-12-08).
+- **Acceptance:**
+  - [x] The entries of a local folder rank by the space that they have on the
+    disk. Totals equal `du`, less the blocks of the folder itself.
+  - [x] A file with several links counts once. No other mount and no link is
+    entered. Remote filesystems are refused with a reason.
+  - [x] A result that is stopped or cannot read everything says so.
+  - [x] The list and the map work with the keyboard alone.
+  - [x] Disk Usage changes no file.
+- **Validation:** scan tests on fixture trees, ranking and map tests, headless
+  window tests, isolated-session scenarios (docs/testing.md, DU1–DU5).
+
 ### MVP — non-functional
 
 #### R-101 — Responsiveness at scale

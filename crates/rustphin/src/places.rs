@@ -468,6 +468,7 @@ pub fn apply(ui: &mut Ui, effects: Vec<Effect>) {
                 ));
             }
             Effect::DriveProperties(device) => crate::drive_view::open(ui, device),
+            Effect::DiskUsage(path) => crate::disk_usage::open(ui, path),
             Effect::Properties(path) => crate::properties::open(ui, path),
             Effect::EmptyTrash => {
                 if let Some(trash) = crate::hub::with(|hub| hub.trash()) {

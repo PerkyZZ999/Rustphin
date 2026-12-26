@@ -21,6 +21,8 @@ python3 ~/.agents/skills/documentation/agent-ste/scripts/agent_ste_lint.py --glo
 | quick preview | popup, overlay | The card that Space opens over the window. |
 | Preview panel | side preview, inspector | The optional panel on the right side that follows the selected entry. |
 | Browse Archive | archive viewer | The read-only dialog that lists the members of an archive. |
+| Disk Usage | disk analyser, treemap (for the dialog) | The dialog that ranks the entries of a folder by their space on the disk. |
+| map | treemap (in the interface) | The view of Disk Usage that draws each entry as an area. |
 | member | archive entry, file (alone) | One entry inside an archive. |
 | operation | job | A copy, move, trash, delete, rename, compress or extract that the operation engine runs. |
 | operation engine | file manager core | The code in `rustphin-core` (`ops`) that runs every change to files (D-011). |
