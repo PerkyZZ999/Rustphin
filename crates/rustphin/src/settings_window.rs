@@ -14,6 +14,7 @@ use rune::{
     AppHandle, El, Key, KeyEvent, TextEdit, Tx, Waker, col, el, icon, row, text, text_input,
 };
 use rustphin_view::{
+    commands::{self, Command},
     location::Location,
     metrics::{size, space},
     questions::Style,
@@ -65,6 +66,10 @@ pub struct SettingsUi {
     pub actions: TextEdit,
     /// Shortcuts: the search.
     pub keys: TextEdit,
+    /// Shortcuts: the command whose new key is pressed next.
+    pub capturing: Option<&'static Command>,
+    /// Shortcuts: why the last change to this command was refused.
+    pub refused: Option<(&'static Command, String)>,
     /// Places: the panel's groups, as the window that opened Settings has
     /// them, and the names being edited.
     pub groups: Vec<GroupLine>,
@@ -119,6 +124,8 @@ impl SettingsUi {
             available_cursor: None,
             actions: TextEdit::default(),
             keys: TextEdit::default(),
+            capturing: None,
+            refused: None,
             groups: Vec::new(),
             group_names: HashMap::new(),
             edit_groups: None,
@@ -169,6 +176,8 @@ impl SettingsUi {
         self.page = page;
         self.licence = false;
         self.choosing = None;
+        self.capturing = None;
+        self.refused = None;
         if page == Page::ContextMenu {
             self.read_services();
         }
@@ -218,6 +227,59 @@ impl SettingsUi {
             login(on);
         }
         self.texts.clear();
+        self.refused = None;
+    }
+
+    /// Waits for the new key of `command`.
+    pub fn capture(&mut self, command: &'static Command, tx: &mut Tx) {
+        self.capturing = Some(command);
+        self.refused = None;
+        tx.focus(CAPTURE, true);
+    }
+
+    /// The key pressed for the command waited for: Escape leaves it as it
+    /// is, Backspace alone takes its keys away, and a key it cannot have is
+    /// refused with the reason, to press another.
+    pub fn captured(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let Some(command) = self.capturing else {
+            return false;
+        };
+        let Some(sequence) = crate::keys::sequence(ev) else {
+            return true;
+        };
+        match sequence.as_str() {
+            "Escape" => {
+                self.capturing = None;
+                self.refused = None;
+            }
+            "Backspace" => self.set_shortcut(command, Some(String::new())),
+            _ => match commands::check(command, &sequence) {
+                Ok(()) => self.set_shortcut(command, Some(sequence)),
+                Err(refusal) => self.refused = Some((command, refusal.words(&sequence))),
+            },
+        }
+        // The keyboard goes back to the button that asked.
+        if self.capturing.is_none() {
+            tx.focus(change_key(command), true);
+        }
+        true
+    }
+
+    /// Puts the keys that `command` came with back, unless another has one.
+    pub fn restore_shortcut(&mut self, command: &'static Command) {
+        match commands::check_default(command) {
+            Ok(()) => self.set_shortcut(command, None),
+            Err((refusal, key)) => {
+                self.capturing = None;
+                self.refused = Some((command, refusal.words(key)));
+            }
+        }
+    }
+
+    fn set_shortcut(&mut self, command: &'static Command, sequence: Option<String>) {
+        self.capturing = None;
+        self.refused = None;
+        settings::set_shortcut(command.id, sequence, self.service.as_ref());
     }
 
     fn make_default(&mut self) {
@@ -389,6 +451,13 @@ fn is_find(ev: &KeyEvent) -> bool {
 
 /// The search field's key.
 pub const SEARCH: &str = "settings/search";
+/// The key of the button that changes the shortcut of `command`.
+pub fn change_key(command: &Command) -> String {
+    format!("settings/keys/{}/change", command.id)
+}
+
+/// The key of the field that waits for a shortcut.
+pub const CAPTURE: &str = "settings/keys/capture";
 /// The page list's key.
 pub const NAV: &str = "settings/pages";
 

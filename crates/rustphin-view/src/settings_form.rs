@@ -81,7 +81,7 @@ impl Page {
                 "What the menu on a file or folder offers besides Rustphin\u{2019}s own actions."
             }
             Page::Confirmations => "Which actions ask before they act.",
-            Page::Shortcuts => "The keys Rustphin understands. Changing them comes later.",
+            Page::Shortcuts => "Use the pencil to give an action another key.",
             Page::Appearance => {
                 "How the window looks. The colours are Rustphin\u{2019}s dark design."
             }
@@ -163,7 +163,7 @@ impl Page {
 
     /// Whether it holds settings, and so a "Reset to defaults".
     pub fn resettable(self) -> bool {
-        !matches!(self, Page::Shortcuts | Page::About)
+        self != Page::About
     }
 }
 
@@ -1365,7 +1365,8 @@ pub fn reset(settings: &mut Settings, page: Page) -> Applied {
         Page::Places => settings.reset_places(),
         Page::ContextMenu => settings.reset_context_menu(),
         Page::Confirmations => settings.reset_confirmations(),
-        Page::Shortcuts | Page::About => {}
+        Page::Shortcuts => settings.reset_shortcuts(),
+        Page::About => {}
     }
     if *settings == before {
         Applied::Nothing
@@ -1381,22 +1382,21 @@ pub fn reset(settings: &mut Settings, page: Page) -> Applied {
 /// One shortcut of the Shortcuts page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shortcut {
+    /// The command.
+    pub command: &'static crate::commands::Command,
     /// The action's name without its category: "Back".
     pub name: String,
     /// Its keys: "Alt+Left".
     pub keys: Vec<String>,
 }
 
-/// The Shortcuts page: each category with its shortcuts, those matching
-/// `search` (in the name or the keys).
+/// The Shortcuts page: each category with its commands, those matching
+/// `search` (in the name or the keys). A command without a key can get one.
 pub fn shortcut_groups(search: &str) -> Vec<(String, Vec<Shortcut>)> {
     let search = search.trim().to_lowercase();
     let mut groups: Vec<(String, Vec<Shortcut>)> = Vec::new();
     for command in crate::commands::COMMANDS {
         let keys = command.shown_keys();
-        if keys.is_empty() {
-            continue;
-        }
         let (category, name) = command
             .label
             .split_once(": ")
@@ -1408,6 +1408,7 @@ pub fn shortcut_groups(search: &str) -> Vec<(String, Vec<Shortcut>)> {
             continue;
         }
         let shortcut = Shortcut {
+            command,
             name: name.to_owned(),
             keys,
         };

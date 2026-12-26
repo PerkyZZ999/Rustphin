@@ -2,12 +2,19 @@
 //! that run it and what it acts on, with its typed form. The palette, the
 //! Settings shortcuts page, menu rows, toolbar tooltips and the window's
 //! shortcuts all read this table, so a key is written once (docs/keyboard.md).
+//! The user's own keys stand in for those of the table ([`set_custom`], W-285).
 //!
 //! Each key says which part of the interface catches it ([`Catcher`]):
 //! window shortcuts work wherever the focus is, so they may not share a
 //! sequence with any other key; keys that also edit text (arrows, Enter,
 //! Backspace, Home, End, Tab, Escape) are caught by the pane's or the places
 //! panel's own key handler instead (AGENTS.md, "Known gotchas").
+
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    sync::{PoisonError, RwLock, RwLockReadGuard},
+};
 
 use rustphin_core::SortKey;
 
@@ -339,13 +346,54 @@ impl Command {
         self.action.target()
     }
 
+    /// Its keys now: the user's own (W-285), else those of the table.
+    fn keys_now(&self) -> Vec<(Cow<'static, str>, Catcher)> {
+        match custom().get(self.id) {
+            Some(own) => own
+                .iter()
+                .map(|key| (Cow::Owned(key.clone()), self.catcher_of(key)))
+                .collect(),
+            None => self
+                .keys
+                .iter()
+                .map(|key| (Cow::Borrowed(key.sequence), key.catcher))
+                .collect(),
+        }
+    }
+
+    /// What catches `sequence` as the user's own key of this command. A key
+    /// that a text field needs is caught in the file list only.
+    fn catcher_of(&self, sequence: &str) -> Catcher {
+        match self.target() {
+            Target::Places if self.keys.iter().any(|key| key.catcher != Catcher::Window) => {
+                Catcher::PlacesFirst
+            }
+            _ if edits_text(sequence) => Catcher::List,
+            _ => self.keys.first().map_or(
+                match self.target() {
+                    Target::Pane => Catcher::List,
+                    _ => Catcher::Window,
+                },
+                |key| match key.catcher {
+                    Catcher::Pane => Catcher::List,
+                    other => other,
+                },
+            ),
+        }
+    }
+
+    /// Whether the user gave it a key, or took its keys away.
+    pub fn is_custom(&self) -> bool {
+        custom().contains_key(self.id)
+    }
+
     /// Its keys as people read them, each once, the main one first.
     pub fn shown_keys(&self) -> Vec<String> {
         let mut seen: Vec<String> = Vec::new();
         let mut shown: Vec<String> = Vec::new();
-        for key in self.keys {
-            let same = canonical(key.sequence);
-            let words = display(key.sequence);
+        for (key, _) in self.keys_now() {
+            let same = canonical(&key);
+            let words = display(&key);
             if seen.contains(&same) || shown.contains(&words) {
                 continue;
             }
@@ -357,7 +405,139 @@ impl Command {
 
     /// The key menus, tooltips and the palette show.
     pub fn shown_key(&self) -> Option<String> {
-        self.keys.first().map(|key| display(key.sequence))
+        self.keys_now().first().map(|(key, _)| display(key))
+    }
+}
+
+/// The user's own keys by command id; `None` for a command left without one.
+type Custom = BTreeMap<&'static str, Option<String>>;
+
+static CUSTOM: RwLock<Custom> = RwLock::new(BTreeMap::new());
+
+fn custom() -> RwLockReadGuard<'static, Custom> {
+    CUSTOM.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Uses the user's own keys from now on: `saved` holds a sequence for a
+/// command id, empty for no key. An id or a key that this build does not
+/// know leaves the command its keys of the table.
+pub fn set_custom(saved: &BTreeMap<String, String>) {
+    let keys = saved
+        .iter()
+        .filter_map(|(id, key)| {
+            let own = (!key.is_empty()).then(|| key.clone());
+            let usable = own.as_deref().is_none_or(usable);
+            usable.then_some((find(id)?.id, own))
+        })
+        .collect();
+    *CUSTOM.write().unwrap_or_else(PoisonError::into_inner) = keys;
+}
+
+/// Why a key cannot be a command's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// Pressed without Ctrl, Alt or Meta it types, or moves the keyboard on.
+    Types,
+    /// This command has it.
+    Taken(&'static Command),
+}
+
+impl Refusal {
+    /// What to tell the user about `sequence`.
+    pub fn words(self, sequence: &str) -> String {
+        let key = display(sequence);
+        match self {
+            Self::Types => format!("{key} needs Ctrl, Alt or Meta with it. Press another key."),
+            Self::Taken(command) => {
+                let name = command
+                    .label
+                    .split_once(": ")
+                    .map_or(command.label, |(_, name)| name);
+                format!(
+                    "{key} belongs to \u{201c}{name}\u{201d}. Change that shortcut first, or press another key."
+                )
+            }
+        }
+    }
+}
+
+/// Whether `sequence` can be the key of `command`, as the keys are now.
+pub fn check(command: &'static Command, sequence: &str) -> Result<(), Refusal> {
+    if !usable(sequence) {
+        return Err(Refusal::Types);
+    }
+    free(command, sequence, command.catcher_of(sequence))
+}
+
+/// Whether `command` can have its keys of the table again: another command
+/// can have got one of them.
+pub fn check_default(command: &'static Command) -> Result<(), (Refusal, &'static str)> {
+    command.keys.iter().try_for_each(|key| {
+        free(command, key.sequence, key.catcher).map_err(|refusal| (refusal, key.sequence))
+    })
+}
+
+fn free(command: &Command, sequence: &str, catcher: Catcher) -> Result<(), Refusal> {
+    let form = canonical(sequence);
+    COMMANDS
+        .iter()
+        .filter(|other| other.id != command.id)
+        .find(|other| {
+            other
+                .keys_now()
+                .iter()
+                .any(|(key, caught)| can_meet(catcher, *caught) && canonical(key) == form)
+        })
+        .map_or(Ok(()), |other| Err(Refusal::Taken(other)))
+}
+
+/// Whether a key can be given to a command: not one that types a character
+/// or that the window itself needs.
+fn usable(sequence: &str) -> bool {
+    let (modifiers, key) = split(sequence);
+    let strong = modifiers.iter().any(|modifier| *modifier != "Shift");
+    let types = key.chars().count() == 1;
+    !key.is_empty()
+        && (strong
+            || !(types
+                || matches!(
+                    key,
+                    "Space" | "Tab" | "Escape" | "Return" | "Enter" | "Menu"
+                )))
+}
+
+/// Whether a text field uses `sequence` itself.
+fn edits_text(sequence: &str) -> bool {
+    let (modifiers, key) = split(sequence);
+    let strong = modifiers.iter().any(|modifier| *modifier != "Shift");
+    let function = key.len() > 1
+        && key
+            .strip_prefix('F')
+            .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()));
+    let edits = matches!(
+        key,
+        "A" | "C"
+            | "V"
+            | "X"
+            | "Y"
+            | "Z"
+            | "Left"
+            | "Right"
+            | "Up"
+            | "Down"
+            | "Home"
+            | "End"
+            | "Backspace"
+            | "Delete"
+            | "Insert"
+    );
+    if strong {
+        edits
+            && !modifiers
+                .iter()
+                .any(|modifier| matches!(*modifier, "Alt" | "Meta"))
+    } else {
+        !function
     }
 }
 
@@ -536,9 +716,9 @@ pub fn pressed(sequence: &str, focus: Focus) -> Option<Action> {
     catchers.iter().find_map(|catcher| {
         COMMANDS.iter().find_map(|command| {
             command
-                .keys
+                .keys_now()
                 .iter()
-                .any(|key| key.catcher == *catcher && canonical(key.sequence) == form)
+                .any(|(key, caught)| caught == catcher && canonical(key) == form)
                 .then_some(command.action)
         })
     })
@@ -1500,6 +1680,77 @@ mod tests {
             "Action \u{b7} selected place or group"
         );
         assert_eq!(Target::Window.detail(), "Action \u{b7} window");
+    }
+
+    fn own(keys: &[(&str, &str)]) {
+        set_custom(
+            &keys
+                .iter()
+                .map(|(id, key)| ((*id).to_owned(), (*key).to_owned()))
+                .collect(),
+        );
+    }
+
+    #[test]
+    fn the_user_s_own_key_replaces_a_command_s_keys_wherever_they_are_read() {
+        let back = Some(Action::Pane(PaneCommand::Back));
+        own(&[("go-back", "Ctrl+J"), ("no-such", "Ctrl+K"), ("quit", "")]);
+        assert_eq!(pressed("Ctrl+J", Focus::List), back);
+        assert_eq!(pressed("Ctrl+J", Focus::Field), back, "as Alt+Left was");
+        assert_eq!(pressed("Alt+Left", Focus::List), None);
+        let shown = |id: &str| find(id).unwrap().shown_keys();
+        assert_eq!(shown("go-back"), ["Ctrl+J"]);
+        assert_eq!(key_of(Action::Pane(PaneCommand::Back)).unwrap(), "Ctrl+J");
+        assert!(shown("quit").is_empty(), "it was taken away");
+        assert_eq!(pressed("Ctrl+Q", Focus::List), None);
+        assert!(!find("new-tab").unwrap().is_custom());
+        // A key edited into the file by hand that cannot work is not used.
+        own(&[("go-back", "J")]);
+        assert_eq!(pressed("Alt+Left", Focus::List), back);
+        own(&[]);
+        assert_eq!(pressed("Alt+Left", Focus::List), back);
+    }
+
+    #[test]
+    fn a_key_that_types_or_that_another_command_has_is_refused() {
+        let command = |id: &str| find(id).unwrap();
+        let split_view = command("toggle-split");
+        for typing in ["J", "Shift+J", "Space", "Tab", "Return", "Escape"] {
+            assert_eq!(check(split_view, typing), Err(Refusal::Types), "{typing}");
+        }
+        assert_eq!(
+            check(split_view, "Ctrl+T"),
+            Err(Refusal::Taken(command("new-tab")))
+        );
+        for free in ["Ctrl+J", "Meta+J", "F4", "F3"] {
+            assert_eq!(check(split_view, free), Ok(()), "{free}");
+        }
+        // Its old key is free for another command, which then keeps it.
+        own(&[("toggle-split", "Ctrl+J")]);
+        assert_eq!(check(command("new-tab"), "F3"), Ok(()));
+        own(&[("toggle-split", "Ctrl+J"), ("new-tab", "F3")]);
+        assert_eq!(
+            check_default(split_view),
+            Err((Refusal::Taken(command("new-tab")), "F3"))
+        );
+        assert_eq!(check_default(command("new-tab")), Ok(()));
+        assert!(
+            Refusal::Taken(command("new-tab"))
+                .words("F3")
+                .starts_with("F3 belongs to \u{201c}New tab\u{201d}")
+        );
+        // The panel and the list never have the keyboard together.
+        assert_eq!(check(command("rename-row"), "Ctrl+C"), Ok(()));
+    }
+
+    #[test]
+    fn a_text_field_keeps_the_keys_it_edits_with() {
+        own(&[("new-tab", ""), ("copy", ""), ("toggle-split", "Ctrl+C")]);
+        let split_view = Some(Action::Window(WindowCommand::ToggleSplit));
+        assert_eq!(pressed("Ctrl+C", Focus::List), split_view);
+        assert_eq!(pressed("Ctrl+C", Focus::Field), None);
+        own(&[("toggle-split", "F4")]);
+        assert_eq!(pressed("F4", Focus::Field), split_view);
     }
 
     #[test]

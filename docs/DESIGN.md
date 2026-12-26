@@ -1062,7 +1062,7 @@ Use the [shared interaction states](#shared-interaction-states).
 | Places | Show Devices, Remote and hidden places. Offer Bars, Compact and Rings. Give each group its name, place count, move buttons and Delete. Outline names on hover or edit. Explain that deletion keeps places. When empty, suggest New group. Offer the width slider and edge drag from 200 to 360 px. |
 | Context menu | Show each service action, its source and its switch. |
 | Confirmations | Trash and closing multiple tabs default to off. Empty trash defaults to on. Permanent deletion always requires confirmation. Executables offer Ask each time, Open it or Run it. |
-| Shortcuts | Search the read-only list. Group commands with keys by purpose. Separate alternative 20 px key caps with “or”. Show “No shortcut matches. Try another word.” on a miss. |
+| Shortcuts | Search the list. Group the commands by purpose, those without a key too (“No key”). Separate alternative 20 px key caps with “or”. A `pencil` button waits for the new key in a 28 px field in the row. A refused key shows a `triangle-alert` line under the row with the reason. A changed command also has a `rotate-ccw` button that puts its first keys back (W-285). Show “No shortcut matches. Try another word.” on a miss. |
 | About | Show the 64 px logo (`assets/rustphin.svg`), name, version, licence with Back, privacy statement, credits, settings path and Open the settings folder. Include the licence, behaviour, toolkit, icons and fonts in credits. |
 
 ## Elevation & Depth

@@ -403,6 +403,61 @@ fn the_groups_are_listed_and_their_edits_go_to_the_window_that_opened_settings()
     );
 }
 
+/// W-285: a key is changed by pressing it, a taken one is refused with the
+/// command that has it, and the first keys can be put back.
+#[test]
+fn a_shortcut_is_changed_by_pressing_it_and_put_back() {
+    use rustphin_view::commands::{Focus, find, pressed};
+    let (mut rt, _) = window();
+    let split = find("toggle-split").unwrap();
+    let press = |rt: &mut Runtime<SettingsUi>, key: Key, ctrl: bool| {
+        rt.key(KeyEvent {
+            key,
+            mods: Mods {
+                ctrl,
+                cmd: ctrl,
+                ..Mods::default()
+            },
+        });
+        frame(rt);
+    };
+    rt.update(|s, _| {
+        s.choose(Page::Shortcuts);
+        s.keys = TextEdit::new("split");
+    });
+    frame(&mut rt);
+    click(&mut rt, "settings/keys/toggle-split/change");
+    frame(&mut rt);
+    press(&mut rt, Key::Command('t'), true);
+    assert!(
+        texts(&rt)
+            .iter()
+            .any(|words| words.contains("Ctrl+T belongs to")),
+        "{:?}",
+        texts(&rt)
+    );
+    assert_eq!(split.shown_keys(), ["F3"], "refused");
+    press(&mut rt, Key::Command('j'), true);
+    assert_eq!(pressed("Ctrl+J", Focus::List), Some(split.action));
+    assert!(texts(&rt).contains(&"Ctrl+J".to_owned()));
+    assert!(!texts(&rt).iter().any(|words| words.contains("belongs to")));
+    let focused = rt.elements().into_iter().find(|e| e.focused);
+    assert_eq!(
+        focused.and_then(|e| e.key).as_deref(),
+        Some("settings/keys/toggle-split/change"),
+        "the keyboard is back at the button"
+    );
+    // Backspace takes the key away, Escape leaves it.
+    click(&mut rt, "settings/keys/toggle-split/change");
+    press(&mut rt, Key::Escape, false);
+    assert_eq!(split.shown_keys(), ["Ctrl+J"]);
+    click(&mut rt, "settings/keys/toggle-split/change");
+    press(&mut rt, Key::Backspace, false);
+    assert!(split.shown_keys().is_empty());
+    click(&mut rt, "settings/keys/toggle-split/restore");
+    assert_eq!(split.shown_keys(), ["F3"]);
+}
+
 #[test]
 fn shortcuts_are_searched_and_about_shows_the_licence() {
     let (mut rt, _) = window();

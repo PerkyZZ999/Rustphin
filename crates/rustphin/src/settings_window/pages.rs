@@ -647,31 +647,109 @@ pub fn shortcuts(s: &SettingsUi) -> El {
             .into_iter()
             .enumerate()
             .map(|(at, shortcut)| {
-                let mut line = row()
-                    .w_full()
-                    .h(size::LINE - space::XS - size::HAIRLINE)
-                    .px(space::LG)
-                    .gap(space::XS)
-                    .center_y()
-                    .role("group")
-                    .label(format!("{}: {}", shortcut.name, shortcut.keys.join(" or ")))
-                    .child(text(shortcut.name).font(t.body()).color(t.text).grow(1.0));
-                for (part, keys) in shortcut.keys.iter().enumerate() {
-                    if part > 0 {
-                        line = line.child(text("or").font(t.small()).color(t.text_muted));
-                    }
-                    line = line.child(key_cap(t, keys));
-                }
                 let mut out = col().w_full();
                 if at > 0 {
                     out = out.child(widgets::divider(t));
                 }
-                out.child(line)
+                let command = shortcut.command;
+                out = out.child(shortcut_line(s, shortcut));
+                match &s.refused {
+                    Some((refused, why)) if refused.id == command.id => out.child(
+                        row()
+                            .w_full()
+                            .px(space::LG)
+                            .pb(space::SM)
+                            .gap(space::SM)
+                            .role("alert")
+                            .label(why.clone())
+                            .child(icon(&icons::TRIANGLE_ALERT, size::ICON).color(t.danger))
+                            .child(
+                                text(why.clone())
+                                    .font(t.small())
+                                    .color(t.text)
+                                    .wrap()
+                                    .grow(1.0)
+                                    .shrink(),
+                            ),
+                    ),
+                    _ => out,
+                }
             })
             .collect();
         page = page.child(widgets::section(t, &category, "", true, lines));
     }
     page
+}
+
+/// One command: its name, its keys and how to change them.
+fn shortcut_line(s: &SettingsUi, shortcut: settings_form::Shortcut) -> El {
+    let t = &s.theme;
+    let settings_form::Shortcut {
+        command,
+        name,
+        keys,
+    } = shortcut;
+    let said = if keys.is_empty() {
+        "no key".to_owned()
+    } else {
+        keys.join(" or ")
+    };
+    let mut line = row()
+        .w_full()
+        .min_h(size::LINE - space::XS - size::HAIRLINE)
+        .px(space::LG)
+        .gap(space::XS)
+        .center_y()
+        .role("group")
+        .label(format!("{name}: {said}"))
+        .child(text(name.clone()).font(t.body()).color(t.text).grow(1.0));
+    if s.capturing.is_some_and(|waiting| waiting.id == command.id) {
+        let words = "Press the new key. Backspace: no key. Escape: cancel";
+        return line.child(
+            row()
+                .key(super::CAPTURE)
+                .h(size::FILTER_FIELD)
+                .px(space::SM)
+                .center_y()
+                .squircle(size::RADIUS)
+                .fill(t.content)
+                .border(size::HAIRLINE, t.border_strong)
+                .role("textbox")
+                .label(format!("New key for {name}. {words}"))
+                .focusable(true)
+                .on_key(|s: &mut SettingsUi, ev, tx: &mut rune::Tx| s.captured(ev, tx))
+                .child(text(words).font(t.small()).color(t.text)),
+        );
+    }
+    if keys.is_empty() {
+        line = line.child(text("No key").font(t.small()).color(t.text_muted));
+    }
+    for (part, key) in keys.iter().enumerate() {
+        if part > 0 {
+            line = line.child(text("or").font(t.small()).color(t.text_muted));
+        }
+        line = line.child(key_cap(t, key));
+    }
+    if command.is_custom() {
+        let words = format!("Put back the first keys of {name}");
+        line = line.child(widgets::icon_button(
+            t,
+            format!("settings/keys/{}/restore", command.id),
+            &icons::ROTATE_CCW,
+            &words,
+            &words,
+            move |s: &mut SettingsUi, _| s.restore_shortcut(command),
+        ));
+    }
+    let words = format!("Change the key of {name}");
+    line.child(widgets::icon_button(
+        t,
+        super::change_key(command),
+        &icons::PENCIL,
+        &words,
+        &words,
+        move |s: &mut SettingsUi, tx| s.capture(command, tx),
+    ))
 }
 
 /// About: Rustphin, its licence and credits, privacy, the settings file.

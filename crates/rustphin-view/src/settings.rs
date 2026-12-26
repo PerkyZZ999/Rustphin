@@ -5,6 +5,8 @@
 //! defaults for whatever could not be understood, and [`Settings::read`]
 //! says when the file must be kept rather than replaced.
 
+use std::collections::BTreeMap;
+
 use rustphin_core::{SortKey, ViewOptions};
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +36,12 @@ pub struct Settings {
     places: Places,
     toolbar: ToolbarSaved,
     context_menu: ContextMenuSaved,
+    /// The user's own keys by command id, empty for none (W-285).
+    #[serde(
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "lenient"
+    )]
+    shortcuts: BTreeMap<String, String>,
     view: View,
 }
 
@@ -599,6 +607,7 @@ impl Settings {
             places: Places::default(),
             toolbar: ToolbarSaved::default(),
             context_menu: ContextMenuSaved::default(),
+            shortcuts: BTreeMap::new(),
             view: View {
                 mode: match mode {
                     ViewMode::Icons => Mode::Icons,
@@ -915,6 +924,27 @@ impl Settings {
     /// Every service menu's action on again.
     pub fn reset_context_menu(&mut self) {
         self.context_menu = ContextMenuSaved::default();
+        self.version = VERSION;
+    }
+
+    /// The user's own keys by command id, empty for no key.
+    pub fn shortcuts(&self) -> &BTreeMap<String, String> {
+        &self.shortcuts
+    }
+
+    /// Gives the command `id` the key `sequence`, empty for none, or with
+    /// `None` its keys of the table again.
+    pub fn set_shortcut(&mut self, id: &str, sequence: Option<String>) {
+        match sequence {
+            Some(sequence) => self.shortcuts.insert(id.to_owned(), sequence),
+            None => self.shortcuts.remove(id),
+        };
+        self.version = VERSION;
+    }
+
+    /// Every command's keys of the table again.
+    pub fn reset_shortcuts(&mut self) {
+        self.shortcuts.clear();
         self.version = VERSION;
     }
 

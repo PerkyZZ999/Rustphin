@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-26 — W-285 Changeable shortcuts
+
+- Replayed the change on the Shortcuts page in an isolated KWin session, debug build: Ctrl+T was refused with the command that has it, Ctrl+J was taken, shown and saved in `settings.toml`. The replay found a double ring on the field and the focus on the next row after a change. Both are fixed, with a test for the focus. The new key in the main window has tests, but no session replayed it.
+- Overrides live beside the static command table (`commands::set_custom`). Menus, tooltips, the palette and the key lookup read them.
+- 5 mutations failed the tests.
+
 ### 2026-12-26 — W-284 Symbolic links
 
 - Replayed Paste as link (LK1): the link got the name `Link to Pasted image.png` beside its file, was selected, and the notice offered Undo. Link here has a menu test, but no session replayed it.

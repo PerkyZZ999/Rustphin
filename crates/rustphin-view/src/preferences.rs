@@ -182,6 +182,7 @@ impl Store {
     fn apply_globals(&self) {
         let (dates, units) = self.settings.formats();
         crate::format::set_style(units, dates);
+        crate::commands::set_custom(self.settings.shortcuts());
     }
 
     /// The settings.

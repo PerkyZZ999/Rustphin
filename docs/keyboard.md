@@ -11,6 +11,7 @@ Last reviewed: 2026-11-08 (W-076o to W-076r), Dolphin source at `master`;
 Rustphin's column checked against `commands.rs` on 2026-11-14.
 Since W-123 (2026-11-14), `crates/rustphin-view/src/commands.rs` defines every key that Rustphin binds, once.
 Menus, tooltips and the palette show the first key of a command. Settings, Shortcuts lists all keys.
+The user can give a command another key there, or none (W-285). This file lists the keys that Rustphin comes with. The user's key takes the place of all keys of its command. A key needs Ctrl, Alt or Meta, or must be a function or navigation key. Rustphin refuses a key that another command has. A key that edits text, such as Ctrl+C, works only in the file list. The keys of the menus, the context menu and type-to-jump do not change.
 The test `keyboard_md_lists_the_table_s_keys` fails when a row in this file and the table disagree.
 The test does not check the selection-movement, type-to-jump and context-menu rows, or the prose about the places panel.
 
@@ -152,7 +153,6 @@ Change icon… is in the places menu. In its dialog, the arrow keys choose, Ente
 
 ## Not offered yet
 
-- Changing keys: Settings, Shortcuts lists them read-only.
 - These commands have no key. Use the menus, the toolbar or the palette:
   - Folders first, Show in groups, and sort by each of the 9 columns.
   - Extract, Compress, and Recover original names.

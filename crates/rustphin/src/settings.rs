@@ -83,6 +83,25 @@ pub fn show_service(id: &str, shown: bool, service: Option<&rune::AppHandle<Serv
     );
 }
 
+/// Gives the command `id` the key `sequence`, empty for none; `None` puts
+/// its own keys back.
+pub fn set_shortcut(
+    id: &str,
+    sequence: Option<String>,
+    service: Option<&rune::AppHandle<Service>>,
+) {
+    let changed =
+        crate::prefs::with(|store| store.update(|settings| settings.set_shortcut(id, sequence)));
+    settled(
+        if changed.any {
+            Applied::Changed
+        } else {
+            Applied::Nothing
+        },
+        service,
+    );
+}
+
 /// Changes the toolbar's items with `edit` and saves them.
 pub fn change_toolbar(
     edit: impl FnOnce(&mut rustphin_view::toolbar_items::Toolbar),
