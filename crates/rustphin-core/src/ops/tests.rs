@@ -1955,6 +1955,7 @@ fn permissions_change_and_come_back_and_a_failure_changes_nothing() {
         &Request::SetMode {
             path: path.clone(),
             mode: 0o755,
+            inside: false,
         },
         &mut Script::default(),
     );
@@ -1970,12 +1971,126 @@ fn permissions_change_and_come_back_and_a_failure_changes_nothing() {
         &Request::SetMode {
             path: path.clone(),
             mode: 0o707,
+            inside: false,
         },
         &mut Script::default(),
     );
     assert!(failed.is_err());
     assert!(fs.hit());
     assert_eq!(mode_of(&path), 0o644);
+}
+
+/// A folder with a note, a program, a link out of it, and a folder that its
+/// owner cannot look into, which holds a file.
+fn shared(d: &Dirs) -> (PathBuf, Vec<PathBuf>) {
+    let root = d.src.join("shared");
+    let all: Vec<PathBuf> = ["note", "run", "shut/deep", "shut", "sub/a", "sub", ""]
+        .iter()
+        .map(|name| root.join(name))
+        .collect();
+    for (path, mode) in all
+        .iter()
+        .zip([0o600, 0o700, 0o600, 0o000, 0o640, 0o700, 0o700])
+    {
+        if mode == 0o700 && !path.ends_with("run") || path.ends_with("shut") {
+            fs::create_dir_all(path).unwrap();
+        } else {
+            file(path, "x");
+        }
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+    file(d.src.join("outside"), "x");
+    fs::set_permissions(d.src.join("outside"), fs::Permissions::from_mode(0o600)).unwrap();
+    std::os::unix::fs::symlink(d.src.join("outside"), root.join("link")).unwrap();
+    (root, all)
+}
+
+fn set_inside(path: &Path, mode: u32) -> Request {
+    Request::SetMode {
+        path: path.to_owned(),
+        mode,
+        inside: true,
+    }
+}
+
+/// W-289: the change opens a folder before it goes in, one that closes the
+/// folders does so on its way out, and undo goes through both.
+#[test]
+fn a_folder_s_permissions_reach_everything_in_it_and_come_back() {
+    let d = dirs();
+    let (root, all) = shared(&d);
+    let modes = || {
+        // `shut` is opened to look and closed again.
+        let shut = mode_of(&root.join("shut"));
+        fs::set_permissions(root.join("shut"), fs::Permissions::from_mode(0o700)).unwrap();
+        let found: Vec<u32> = all
+            .iter()
+            .map(|path| {
+                if path.ends_with("shut") {
+                    shut
+                } else {
+                    mode_of(path)
+                }
+            })
+            .collect();
+        fs::set_permissions(root.join("shut"), fs::Permissions::from_mode(shut)).unwrap();
+        found
+    };
+    let before = modes();
+    assert_eq!(before, [0o600, 0o700, 0o600, 0o000, 0o640, 0o700, 0o700]);
+
+    let mut script = Script::default();
+    let opened = go(&set_inside(&root, 0o755), &mut script);
+    assert!(opened.completed && opened.skipped.is_empty());
+    assert_eq!(modes(), [0o644, 0o755, 0o644, 0o755, 0o644, 0o755, 0o755]);
+    assert_eq!(mode_of(&d.src.join("outside")), 0o600, "past the link");
+    let last = script.reports.last().unwrap();
+    assert_eq!((last.items_done, last.items_total), (8, 8));
+
+    let closed = go(&set_inside(&root, 0o000), &mut Script::default());
+    assert!(closed.completed && closed.skipped.is_empty());
+    assert_eq!(mode_of(&root), 0o000);
+    super::undo::undo(&RealFs, &NoTrash, &closed.changes, &mut Script::default()).unwrap();
+    assert_eq!(modes(), [0o644, 0o755, 0o644, 0o755, 0o644, 0o755, 0o755]);
+    super::undo::undo(&RealFs, &NoTrash, &opened.changes, &mut Script::default()).unwrap();
+    assert_eq!(modes(), before);
+}
+
+/// Whichever change fails, the entry is left out and named, the others are
+/// made, and undo brings all back.
+#[test]
+fn one_entry_that_keeps_its_permissions_stops_no_other() {
+    let mut step = 0;
+    loop {
+        let d = dirs();
+        let root = d.src.join("shared");
+        let files: Vec<PathBuf> = (0..3).map(|n| root.join(format!("f{n}"))).collect();
+        for path in &files {
+            file(path, "x");
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        let faulty = FaultFs::failing_at(step, faults::Fault::Error);
+        let mut script = Script::failures(&[Recovery::Skip]);
+        let request = set_inside(&root, 0o755);
+        let outcome = run(&faulty, &NoTrash, &NoForeignReader, &request, &mut script).unwrap();
+        if !faulty.hit() {
+            assert_eq!(step, 4, "a step for each entry");
+            break;
+        }
+        assert!(outcome.completed);
+        assert_eq!(outcome.changes.len(), 3);
+        let left: Vec<&PathBuf> = outcome
+            .skipped
+            .iter()
+            .map(|skipped| &skipped.path)
+            .collect();
+        assert_eq!(left, script.failed.iter().collect::<Vec<_>>());
+        super::undo::undo(&RealFs, &NoTrash, &outcome.changes, &mut Script::default()).unwrap();
+        assert!(files.iter().all(|path| mode_of(path) == 0o600));
+        assert_eq!(mode_of(&root), 0o700);
+        step += 1;
+    }
 }
 
 /// A link's permissions and group are not changed through it: the change
@@ -1993,10 +2108,12 @@ fn a_link_s_permissions_and_group_are_refused() {
         Request::SetMode {
             path: link.clone(),
             mode: 0o600,
+            inside: false,
         },
         Request::SetGroup {
             path: link.clone(),
             group: 0,
+            inside: false,
         },
     ] {
         let refused = run(
@@ -2028,6 +2145,7 @@ fn the_group_changes_and_comes_back_and_a_failure_changes_nothing() {
         &Request::SetGroup {
             path: path.clone(),
             group: before,
+            inside: false,
         },
         &mut Script::default(),
     );
@@ -2039,6 +2157,7 @@ fn the_group_changes_and_comes_back_and_a_failure_changes_nothing() {
         &Request::SetGroup {
             path: path.clone(),
             group: other,
+            inside: false,
         },
         &mut Script::default(),
     );
@@ -2054,6 +2173,7 @@ fn the_group_changes_and_comes_back_and_a_failure_changes_nothing() {
         &Request::SetGroup {
             path: path.clone(),
             group: other,
+            inside: false,
         },
         &mut Script::default(),
     );

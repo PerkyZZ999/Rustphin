@@ -179,6 +179,9 @@ pub enum Request {
         path: PathBuf,
         /// Permission bits, including any special bits that should remain.
         mode: u32,
+        /// Also everything in the folder `path` gets them (W-289), as
+        /// [`crate::mode_inside`] says. Links are left alone.
+        inside: bool,
     },
     /// Give `path` to another group (W-170); the owner stays.
     SetGroup {
@@ -186,6 +189,8 @@ pub enum Request {
         path: PathBuf,
         /// The group's id.
         group: u32,
+        /// Also everything in the folder `path` gets it. Links are left alone.
+        inside: bool,
     },
 }
 
@@ -627,14 +632,14 @@ pub fn run(
             engine.controller.progress(&engine.progress);
             engine.delete_all(plan).is_ok()
         }
-        Request::SetMode { path, mode } => {
-            engine.set_mode(path, *mode)?;
-            true
+        Request::SetMode { path, mode, inside } => {
+            engine.set_attribute(path, Attribute::Mode(*mode), *inside)?
         }
-        Request::SetGroup { path, group } => {
-            engine.set_group(path, *group)?;
-            true
-        }
+        Request::SetGroup {
+            path,
+            group,
+            inside,
+        } => engine.set_attribute(path, Attribute::Group(*group), *inside)?,
         Request::Extract {
             archive,
             into,
@@ -735,6 +740,13 @@ impl Node {
                 (items + i, bytes + b)
             })
     }
+}
+
+/// What [`Engine::set_attribute`] changes.
+#[derive(Clone, Copy)]
+enum Attribute {
+    Mode(u32),
+    Group(u32),
 }
 
 struct Engine<'a> {
@@ -954,17 +966,101 @@ impl Engine<'_> {
         Ok(Change::Created { path, info })
     }
 
-    /// Sets permission bits. A mode that is already in place changes nothing.
-    fn set_mode(&mut self, path: &Path, mode: u32) -> Result<(), OpError> {
-        let mode = mode & 0o7777;
-        let before = self.fs.info(path).map_err(io_error(path))?;
-        if before.kind == EntryKind::Symlink {
+    /// Gives `path`, and everything in it when `inside`, its permission bits
+    /// or its group; false when it was stopped.
+    fn set_attribute(
+        &mut self,
+        path: &Path,
+        attribute: Attribute,
+        inside: bool,
+    ) -> Result<bool, OpError> {
+        let info = self.fs.info(path).map_err(io_error(path))?;
+        if info.kind == EntryKind::Symlink {
             return Err(OpError::IsALink(path.to_owned()));
         }
+        if !inside {
+            self.set_one(path, attribute).map_err(io_error(path))?;
+            return Ok(true);
+        }
+        let root = self.scan(path.to_owned()).map_err(io_error(path))?;
+        self.progress.items_total = root.count().0;
+        self.controller.progress(&self.progress);
+        Ok(self.set_tree(root, attribute, attribute).is_ok())
+    }
+
+    /// Gives `node` the attribute `own`, and everything in it what follows
+    /// from `given`.
+    fn set_tree(&mut self, mut node: Node, own: Attribute, given: Attribute) -> Result<(), Stop> {
+        self.checkpoint(&node.path)?;
+        let folder = node.info.kind == EntryKind::Directory;
+        // A folder that the change closes to its owner gets it after its
+        // contents, which could not be reached any more. Any other gets it
+        // before them: the change can be what opens it.
+        let closes = folder && matches!(own, Attribute::Mode(mode) if mode & 0o500 != 0o500);
+        if !closes {
+            self.set_node(&node, own)?;
+            if node.unreadable.is_some()
+                && let Ok(opened) = self.scan(node.path.clone())
+            {
+                self.progress.items_total += opened.count().0.saturating_sub(1);
+                node = opened;
+            }
+        }
+        if let Some(kind) = node.unreadable {
+            self.skipped.push(Skipped {
+                path: node.path.clone(),
+                reason: format!("what is in it could not be read: {}", io::Error::from(kind)),
+            });
+        }
+        for child in std::mem::take(&mut node.children) {
+            let own = match given {
+                Attribute::Mode(mode) => Attribute::Mode(crate::mode_inside(
+                    mode,
+                    child.info.kind == EntryKind::Directory,
+                    child.info.mode,
+                )),
+                group => group,
+            };
+            self.set_tree(child, own, given)?;
+        }
+        if closes {
+            self.set_node(&node, own)?;
+        }
+        Ok(())
+    }
+
+    /// Gives the one entry `node` its attribute, asking after a failure.
+    fn set_node(&mut self, node: &Node, attribute: Attribute) -> Result<(), Stop> {
+        if node.info.kind != EntryKind::Symlink
+            && let Err(reason) = self.attempt(&node.path, |engine| {
+                Ok(engine.set_one(&node.path, attribute))
+            })?
+        {
+            self.skipped.push(Skipped {
+                path: node.path.clone(),
+                reason,
+            });
+        }
+        self.finished(1);
+        Ok(())
+    }
+
+    /// Changes one attribute of `path`, which is no link.
+    fn set_one(&mut self, path: &Path, attribute: Attribute) -> io::Result<()> {
+        match attribute {
+            Attribute::Mode(mode) => self.set_mode(path, mode),
+            Attribute::Group(group) => self.set_group(path, group),
+        }
+    }
+
+    /// Sets permission bits. A mode that is already in place changes nothing.
+    fn set_mode(&mut self, path: &Path, mode: u32) -> io::Result<()> {
+        let mode = mode & 0o7777;
+        let before = self.unlinked(path)?;
         if before.mode == mode {
             return Ok(());
         }
-        self.fs.set_mode(path, mode).map_err(io_error(path))?;
+        self.fs.set_mode(path, mode)?;
         let info = self.fs.info(path).unwrap_or(FileInfo { mode, ..before });
         self.changes.push(Change::ModeSet {
             path: path.to_owned(),
@@ -974,17 +1070,24 @@ impl Engine<'_> {
         Ok(())
     }
 
-    /// Gives `path` to group `group`. The group it already has changes nothing.
-    fn set_group(&mut self, path: &Path, group: u32) -> Result<(), OpError> {
-        if self.fs.info(path).map_err(io_error(path))?.kind == EntryKind::Symlink {
-            return Err(OpError::IsALink(path.to_owned()));
+    /// The facts of `path`, refused when it is a link by now: a change would
+    /// land on what it points to.
+    fn unlinked(&self, path: &Path) -> io::Result<FileInfo> {
+        let info = self.fs.info(path)?;
+        if info.kind == EntryKind::Symlink {
+            return Err(io::Error::other("it is a link"));
         }
-        let previous = self.fs.group(path).map_err(io_error(path))?;
+        Ok(info)
+    }
+
+    /// Gives `path` to group `group`. The group it already has changes nothing.
+    fn set_group(&mut self, path: &Path, group: u32) -> io::Result<()> {
+        let before = self.unlinked(path)?;
+        let previous = self.fs.group(path)?;
         if previous == group {
             return Ok(());
         }
-        let before = self.fs.info(path).map_err(io_error(path))?;
-        self.fs.set_group(path, group).map_err(io_error(path))?;
+        self.fs.set_group(path, group)?;
         let info = self.fs.info(path).unwrap_or(before);
         self.changes.push(Change::GroupSet {
             path: path.to_owned(),

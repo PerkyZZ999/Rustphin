@@ -224,6 +224,7 @@ Use the mockup scene (`tests/ui/make-mockup-home.sh`) in an isolated session; th
 | PR7 | Close; Properties of the folder `Screenshots` | Only General and Permissions; the section is "Location"; size measured; the choices say "content" |
 | PR8 | Properties of `notes.txt`, Change…, type `kate`, Down, Enter | The chooser is titled "Open “Plain text document” files with", has no box and a Use button; afterwards Opens with says Kate, `mimeapps.list` has `text/plain=org.kde.kate.desktop;`, and no Kate was started |
 | PR9 | The `folder-open` button beside Location | A new tab shows the folder with the file selected |
+| PR11 | A folder with a file (0600), a program (0700) and a sub-folder: Properties, Permissions, Others "Can only view content", tick "Give everything in this folder the same permissions", Apply. Then Ctrl+Z in the main window | The folders and the program get 0705, the file 0604. The notice says "and everything in it". Undo gives each entry its own old mode |
 
 ## Batch rename (S9)
 

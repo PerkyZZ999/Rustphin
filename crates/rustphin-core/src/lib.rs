@@ -27,8 +27,8 @@ pub use fs::{
     RawEntry, ReadSeek, RealFs, RemovedLeaves, StagedCopier, UNKNOWN_ID, UNKNOWN_TIME, WatchGuard,
 };
 pub use mode::{
-    combine_mode, execute_bit, has_bit, has_special, octal_mode, permission_bits, read_bit,
-    symbolic_mode, with_bit, write_bit,
+    combine_mode, execute_bit, has_bit, has_special, mode_inside, octal_mode, permission_bits,
+    read_bit, symbolic_mode, with_bit, write_bit,
 };
 pub use model::{DirectoryModel, LoadError, ModelEvent, Snapshot, ViewOptions};
 pub use recent::{RECENT_LOCATION_LIMIT, RecentKey, RecentLocations};

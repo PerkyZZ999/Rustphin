@@ -19,6 +19,14 @@ pub fn combine_mode(edited: u32, original: u32) -> u32 {
     (edited & ORDINARY) | (original & SPECIAL)
 }
 
+/// The mode of an entry inside a folder whose contents all get the
+/// permissions `given`: a folder gets them as they are, a file without the
+/// execute bits unless it can be run already. The entry's special bits stay.
+pub fn mode_inside(given: u32, folder: bool, original: u32) -> u32 {
+    let runs = folder || original & 0o111 != 0;
+    combine_mode(if runs { given } else { given & !0o111 }, original)
+}
+
 /// Whether `mode` has `bit` set. `bit` is one permission bit, such as `0o400`.
 pub fn has_bit(mode: u32, bit: u32) -> bool {
     mode & bit != 0
@@ -86,6 +94,14 @@ mod tests {
         assert_eq!(symbolic_mode(0o4755), "rwsr-xr-x");
         assert_eq!(symbolic_mode(0o4644), "rwSr--r--");
         assert_eq!(symbolic_mode(0o1755), "rwxr-xr-t");
+    }
+
+    #[test]
+    fn contents_take_a_folder_s_mode_but_only_programs_run() {
+        assert_eq!(mode_inside(0o750, true, 0o700), 0o750);
+        assert_eq!(mode_inside(0o755, false, 0o600), 0o644);
+        assert_eq!(mode_inside(0o750, false, 0o744), 0o750, "a program");
+        assert_eq!(mode_inside(0o1755, true, 0o2700), 0o2755, "its own bits");
     }
 
     #[test]

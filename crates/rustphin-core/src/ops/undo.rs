@@ -229,7 +229,12 @@ fn check(fs: &dyn Fs, change: &Change) -> Result<(), UndoError> {
             expect_free(fs, &item.original)
         }
         Change::ModeSet { path, info, .. } | Change::GroupSet { path, info, .. } => {
-            expect_unchanged(fs, path, info)
+            match fs.info(path) {
+                // The change closed the folder it is in, which is undone
+                // first; [`revert`] looks at this one again after that.
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => Ok(()),
+                _ => expect_unchanged(fs, path, info),
+            }
         }
         Change::RemovedEmptyDir { path, .. } => expect_free(fs, path),
         Change::Restored { original } => match fs.info(original) {

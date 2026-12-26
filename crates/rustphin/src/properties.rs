@@ -1193,6 +1193,35 @@ fn permissions_page(s: &Props, view: &View, page: El) -> El {
         }
         lines.push(col().w_full().child(widgets::divider(t)).child(grid));
     }
+    if let Some(inside) = access.inside {
+        let label = "Give everything in this folder the same permissions";
+        lines.push(line(
+            t,
+            false,
+            "",
+            "",
+            vec![
+                check(
+                    t,
+                    "properties/inside".to_owned(),
+                    label,
+                    inside,
+                    access.editable,
+                    |s, on| {
+                        s.change(|entry| entry.set_inside(on));
+                    },
+                )
+                .child(
+                    col().child(words(t, label)).child(
+                        text("Files that cannot be run stay that way. Links do not change.")
+                            .font(t.small())
+                            .color(t.text_muted)
+                            .wrap(),
+                    ),
+                ),
+            ],
+        ));
+    }
     let group_shown = view
         .groups
         .get(usize::try_from(view.group_index).unwrap_or(0))
@@ -1595,6 +1624,25 @@ mod tests {
             fs::metadata(&path).unwrap().permissions().mode() & 0o777 == 0o640
         });
         assert!(!rt.state.entry().unwrap().dirty());
+    }
+
+    #[test]
+    fn a_folder_gives_its_permissions_to_everything_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("shared");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("page"), "x").unwrap();
+        let mode =
+            |path: &std::path::Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o750)).unwrap();
+        fs::set_permissions(folder.join("page"), fs::Permissions::from_mode(0o600)).unwrap();
+        let (mut rt, _) = window(folder.clone());
+        rt.update(|s, _| s.tab = 1);
+        click(&mut rt, "properties/inside");
+        assert!(rt.state.entry().unwrap().dirty());
+        key(&mut rt, Key::Enter, Mods::default());
+        until(&mut rt, |_| mode(&folder.join("page")) == 0o640);
+        assert_eq!(mode(&folder), 0o750);
     }
 
     #[test]

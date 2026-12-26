@@ -97,6 +97,8 @@ pub struct EntryProperties {
     original: u32,
     group: u32,
     original_group: u32,
+    /// The change is for everything in the folder too (W-289).
+    inside: bool,
     sums: [Sum; 4],
     pasted: String,
     /// The calculation the pasted text started, stopped if the text turns
@@ -116,6 +118,7 @@ impl EntryProperties {
             original: read.facts.mode,
             group: read.facts.group_id,
             original_group: read.facts.group_id,
+            inside: false,
             read,
             sums: Default::default(),
             pasted: String::new(),
@@ -200,10 +203,19 @@ impl EntryProperties {
         }
     }
 
+    /// Everything in the folder gets the same permissions, or not.
+    pub fn set_inside(&mut self, on: bool) {
+        self.inside = on && self.read.facts.kind == Kind::Directory;
+    }
+
     /// Whether changes wait for Apply.
     pub fn dirty(&self) -> bool {
+        self.mode_waits() || self.group != self.original_group
+    }
+
+    fn mode_waits(&self) -> bool {
         let editable = permissions(&self.read.facts, self.mode).editable;
-        (editable && self.mode != self.original) || self.group != self.original_group
+        editable && (self.inside || self.mode != self.original)
     }
 
     /// Apply: the requests that make the changes, for the operation engine
@@ -213,11 +225,13 @@ impl EntryProperties {
             return Vec::new();
         }
         let mut requests = Vec::new();
-        if self.mode != self.original {
+        let inside = std::mem::take(&mut self.inside);
+        if inside || self.mode != self.original {
             let mode = combine_mode(self.mode, self.original);
             requests.push(Request::SetMode {
                 path: self.path.clone(),
                 mode,
+                inside,
             });
             self.original = mode;
             self.mode = mode;
@@ -226,6 +240,7 @@ impl EntryProperties {
             requests.push(Request::SetGroup {
                 path: self.path.clone(),
                 group: self.group,
+                inside,
             });
             self.original_group = self.group;
         }
@@ -420,7 +435,7 @@ impl EntryProperties {
             &time_text(facts.modified, zone),
             target.as_deref(),
         );
-        let mode_changed = shown.editable && self.mode != self.original;
+        let mode_changed = self.mode_waits();
         let group_changed = self.group != self.original_group;
         View {
             tabs,
@@ -444,6 +459,7 @@ impl EntryProperties {
                     .collect(),
                 runs: runs(self.mode),
                 runs_shown: facts.kind == Kind::File,
+                inside: (facts.kind == Kind::Directory).then_some(self.inside),
                 runs_changed: runs(self.mode) != runs(self.original),
                 words: shown.words,
                 editable: shown.editable,
@@ -547,6 +563,8 @@ pub struct AccessView {
     pub runs: bool,
     /// Whether that box is offered (files only).
     pub runs_shown: bool,
+    /// Whether everything in the folder gets the same; `None` for no folder.
+    pub inside: Option<bool>,
     /// Whether that box changed since Apply.
     pub runs_changed: bool,
     /// The permissions in words.
@@ -663,15 +681,54 @@ mod tests {
                 Request::SetMode {
                     path: PathBuf::from("/home/alex/notes.txt"),
                     mode: 0o640,
+                    inside: false,
                 },
                 Request::SetGroup {
                     path: PathBuf::from("/home/alex/notes.txt"),
                     group: 998,
+                    inside: false,
                 },
             ]
         );
         assert!(!props.dirty(), "applied changes no longer wait");
         assert!(props.apply().is_empty());
+    }
+
+    /// W-289: ticked, it waits for Apply though the folder itself keeps its
+    /// permissions, and goes for one Apply only.
+    #[test]
+    fn a_folder_s_permissions_can_be_given_to_everything_in_it() {
+        let mut props = entry(Kind::Directory, 0o040_750);
+        assert_eq!(props.view(None, &TimeZone::UTC).access.inside, Some(false));
+        props.set_inside(true);
+        let view = props.view(None, &TimeZone::UTC);
+        assert_eq!(view.access.inside, Some(true));
+        assert_eq!(view.pending, pending_note(true, false));
+        props.choose_group(1);
+        let requests = props.apply();
+        assert!(
+            matches!(
+                requests[..],
+                [
+                    Request::SetMode {
+                        mode: 0o750,
+                        inside: true,
+                        ..
+                    },
+                    Request::SetGroup {
+                        group: 998,
+                        inside: true,
+                        ..
+                    },
+                ]
+            ),
+            "{requests:?}"
+        );
+        assert!(!props.dirty());
+        let mut file = entry(Kind::File, 0o100_640);
+        file.set_inside(true);
+        assert_eq!(file.view(None, &TimeZone::UTC).access.inside, None);
+        assert!(!file.dirty());
     }
 
     #[test]

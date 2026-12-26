@@ -111,6 +111,11 @@ pub fn quoted(name: &std::ffi::OsStr) -> String {
     format!("“{}”", display_name(name.as_encoded_bytes()))
 }
 
+/// What follows the name of a folder whose contents change with it.
+fn and_inside(inside: bool) -> &'static str {
+    if inside { " and everything in it" } else { "" }
+}
+
 /// The quoted last component of `path`, or the whole path when it has none.
 pub fn folder_name(path: &Path) -> String {
     match path.file_name() {
@@ -171,8 +176,20 @@ pub fn activity(request: &Request, undo: bool) -> String {
         Request::Trash { paths } => format!("Moving {} to the trash", what(paths)),
         Request::Restore { items } => format!("Restoring {}", what(&originals(items))),
         Request::Delete { paths } => format!("Deleting {}", what(paths)),
-        Request::SetMode { path, .. } => format!("Changing permissions of {}", folder_name(path)),
-        Request::SetGroup { path, .. } => format!("Changing the group of {}", folder_name(path)),
+        Request::SetMode { path, inside, .. } => {
+            format!(
+                "Changing permissions of {}{}",
+                folder_name(path),
+                and_inside(*inside)
+            )
+        }
+        Request::SetGroup { path, inside, .. } => {
+            format!(
+                "Changing the group of {}{}",
+                folder_name(path),
+                and_inside(*inside)
+            )
+        }
         Request::Extract { archive, .. } => format!("Extracting {}", folder_name(archive)),
         Request::ExtractMembers { archive, .. } => {
             format!("Extracting selected members of {}", folder_name(archive))
@@ -225,8 +242,20 @@ pub fn past(request: &Request) -> String {
             format!("restored {} from the trash", what(&originals(items)))
         }
         Request::Delete { paths } => format!("deleted {}", what(paths)),
-        Request::SetMode { path, .. } => format!("changed permissions of {}", folder_name(path)),
-        Request::SetGroup { path, .. } => format!("changed the group of {}", folder_name(path)),
+        Request::SetMode { path, inside, .. } => {
+            format!(
+                "changed permissions of {}{}",
+                folder_name(path),
+                and_inside(*inside)
+            )
+        }
+        Request::SetGroup { path, inside, .. } => {
+            format!(
+                "changed the group of {}{}",
+                folder_name(path),
+                and_inside(*inside)
+            )
+        }
         Request::Extract {
             archive,
             trash_archive: true,

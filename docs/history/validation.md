@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-26 — W-289 Permissions of a folder's contents
+
+- Isolated KWin session, debug build: with the box ticked and Others set to view, the folders and the program got 0705 and the file 0604. Ctrl+Z gave each entry its own old mode.
+- Tests: a sub-folder that nobody could enter is opened and its content reached, a change to 0000 closes the folders last and can be undone, a link's target keeps its mode, and a fault at each step leaves out one entry only.
+- 5 mutations failed the tests.
+- Not verified: the same in administrator mode, on the fake helper.
+- `rust-tc verify` did not run: the Anneal toolchain is no longer in the cache, and `cargo anneal setup` downloads it. `mode.rs` changed by additions only, `combine_mode` is as it was proved.
+
 ### 2026-12-26 — W-288 Git status marks
 
 - Isolated KWin session, debug build: a repository with each of the 4 states showed its marks in Details and Icons. After a commit made outside, the marks went when the window got the keyboard back, without a click.
