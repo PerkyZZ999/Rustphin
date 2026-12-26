@@ -1,14 +1,16 @@
 //! What each RUNE window asks of the Wayland desktop as it is created (D-042):
-//! blur behind it with a watch on whether KWin keeps offering it, and drag and
-//! drop with other applications, all through `rustphin_platform::wayland`.
+//! blur behind it with a watch on whether KWin keeps offering it, through
+//! `rustphin_platform::wayland`. And drag and drop with other applications,
+//! which RUNE carries (W-210).
 
-use std::{path::PathBuf, sync::Arc};
+use std::path::PathBuf;
 
-use rune::{AppHandle, WindowHandle};
+use rune::{
+    AppHandle, DragItem, DragOperation, DragOperations, DropFeedback, El, FileDragId, WindowHandle,
+};
 use rustphin_platform::wayland::{
     WindowSurface,
     blur::{BackgroundBlur, BlurError, BlurWatch, WaylandBlur},
-    dnd::{Dnd, DndEvent},
 };
 
 use crate::app::Ui;
@@ -18,8 +20,6 @@ use crate::app::Ui;
 pub struct Desktop {
     blur_watch: Option<BlurWatch>,
     blur_changes: Option<flume::Receiver<Result<bool, BlurError>>>,
-    dnd: Option<Dnd>,
-    dnd_events: Option<flume::Receiver<DndEvent>>,
     /// KWin offers blur behind the window now; until it says so the window
     /// is solid (R-109).
     pub blur_offered: bool,
@@ -41,24 +41,25 @@ pub struct Dropped {
     /// The files.
     pub paths: Vec<PathBuf>,
     /// What the drop should do; `None` asks.
-    pub action: Option<rustphin_platform::wayland::dnd::DropAction>,
+    pub action: Option<DragOperation>,
+    /// The drag, to tell its source what an asked drop did.
+    pub drag: Option<FileDragId>,
 }
 
 /// Services found for a new window, handed to its state.
 struct Found {
     blur_watch: Option<BlurWatch>,
     blur_changes: Option<flume::Receiver<Result<bool, BlurError>>>,
-    dnd: Option<(Dnd, flume::Receiver<DndEvent>)>,
 }
 
-/// Called for every window RUNE creates: asks for blur and starts drag and
-/// drop on its surface, then gives them to the window's state.
+/// Called for every window RUNE creates: asks for blur on its surface, then
+/// gives the watch on it to the window's state.
 pub fn on_window(handle: &AppHandle<Ui>, window: &WindowHandle) {
     // The surface is only used while the handle is lent.
     let found = window.with_raw_handle(|raw| match WindowSurface::of(&raw) {
         Ok(surface) => Some(services(handle, &surface)),
         Err(error) => {
-            eprintln!("rustphin: {error}; no blur or drag and drop");
+            eprintln!("rustphin: {error}; no blur");
             None
         }
     });
@@ -69,7 +70,7 @@ pub fn on_window(handle: &AppHandle<Ui>, window: &WindowHandle) {
     }
 }
 
-/// Asks for blur and starts drag and drop on `surface`.
+/// Asks for blur on `surface`.
 fn services(handle: &AppHandle<Ui>, surface: &WindowSurface<'_>) -> Found {
     if let Err(error) = WaylandBlur.enable(surface) {
         eprintln!("rustphin: {error}");
@@ -78,21 +79,75 @@ fn services(handle: &AppHandle<Ui>, surface: &WindowSurface<'_>) -> Found {
         .watch(surface)
         .map_err(|error| eprintln!("rustphin: {error}"))
         .ok();
-    let wake_handle = handle.clone();
     let blur_changes = blur_watch.as_ref().and_then(|watch| {
         let wake_handle = handle.clone();
         waking(watch.changes(), move || wake_handle.wake())
             .map_err(|error| eprintln!("rustphin: blur will not be followed: {error}"))
             .ok()
     });
-    let dnd = Dnd::start(surface, Arc::new(move || wake_handle.wake()))
-        .map_err(|error| eprintln!("rustphin: {error}"))
-        .ok();
     Found {
         blur_watch,
         blur_changes,
-        dnd,
     }
+}
+
+/// `window` as the target of files dragged over it, from another application
+/// or from Rustphin itself: a move, a copy, or a question when no key says
+/// which (W-213).
+pub fn takes_files(window: El) -> El {
+    window
+        .on_drop_files(|s: &mut Ui, paths, tx| {
+            if let Some(point) = tx.drop_point() {
+                s.desktop.dropped = Some(Dropped {
+                    at: (point.window_x, point.window_y),
+                    paths: paths.to_vec(),
+                    action: settled(
+                        tx.drop_operation(),
+                        tx.drag_operations(),
+                        tx.drag_mods().ctrl,
+                    ),
+                    drag: tx.drag_id(),
+                });
+            }
+        })
+        .drop_feedback(|_: &Ui, _| {
+            DropFeedback::ask()
+                .accepts(DragOperations::COPY | DragOperations::MOVE | DragOperations::ASK)
+        })
+        .on_drop_move(|s: &mut Ui, point, _| {
+            s.desktop.drag_over = Some((point.window_x.into(), point.window_y.into()));
+        })
+        .on_drop_hover(|s: &mut Ui, over, tx| {
+            s.desktop.drag_over = tx
+                .drop_point()
+                .filter(|_| over)
+                .map(|point| (point.window_x.into(), point.window_y.into()));
+        })
+}
+
+/// The action of a drop, given what its source `offered`. A source that
+/// offers Copy and Move but not Ask (Qt's, so Dolphin's) makes KWin fall back
+/// to Copy when no key is held: that Copy is a question too (W-221a), unless
+/// Ctrl asked for it.
+fn settled(
+    action: Option<DragOperation>,
+    offered: DragOperations,
+    ctrl: bool,
+) -> Option<DragOperation> {
+    let cannot_ask = offered.contains(DragOperation::Move) && !offered.contains(DragOperation::Ask);
+    action.filter(|&action| action != DragOperation::Copy || ctrl || !cannot_ask)
+}
+
+/// What a drag of `paths` out of a window carries; `None` for no files.
+pub fn drag_of(paths: Vec<PathBuf>) -> Option<DragItem> {
+    (!paths.is_empty()).then(|| {
+        paths
+            .into_iter()
+            .fold(DragItem::new(), DragItem::file)
+            .allow_move()
+            .allow(DragOperation::Ask)
+            .within_app()
+    })
 }
 
 /// Passes `news` on, waking the window for each: it draws only when woken,
@@ -120,10 +175,6 @@ impl Desktop {
     fn attach(&mut self, found: Found) {
         self.blur_changes = found.blur_changes;
         self.blur_watch = found.blur_watch;
-        if let Some((dnd, events)) = found.dnd {
-            self.dnd = Some(dnd);
-            self.dnd_events = Some(events);
-        }
     }
 
     /// Takes what the desktop said since the last frame; true when the view
@@ -137,45 +188,7 @@ impl Desktop {
                 self.blur_offered = offered;
             }
         }
-        if let Some(events) = &self.dnd_events {
-            for event in events.try_iter() {
-                changed = true;
-                match event {
-                    DndEvent::Entered { x, y } | DndEvent::Moved { x, y } => {
-                        self.drag_over = Some((x, y));
-                    }
-                    DndEvent::Left => self.drag_over = None,
-                    DndEvent::Dropped {
-                        x,
-                        y,
-                        paths,
-                        action,
-                    } => {
-                        self.drag_over = None;
-                        self.dropped = Some(Dropped {
-                            at: (x as f32, y as f32),
-                            paths,
-                            action,
-                        });
-                    }
-                    DndEvent::DragFinished { .. } | DndEvent::DragCancelled => {}
-                }
-            }
-        }
         changed
-    }
-
-    /// Drags `paths` out of the window from the press held now.
-    pub fn drag_out(&self, paths: &[PathBuf]) {
-        use rustphin_platform::wayland::dnd::DropAction;
-        if let Some(dnd) = &self.dnd
-            && let Err(error) = dnd.drag_out(
-                paths,
-                &[DropAction::Copy, DropAction::Move, DropAction::Ask],
-            )
-        {
-            eprintln!("rustphin: {error}");
-        }
     }
 }
 

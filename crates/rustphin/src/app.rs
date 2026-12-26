@@ -1009,6 +1009,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if let Some(menu) = crate::menu::view(s, size) {
         window = window.child(menu);
     }
+    let window = crate::desktop::takes_files(window);
     if s.own_title_bar() {
         chrome::resize_edges(window)
     } else {
@@ -4874,6 +4875,41 @@ mod tests {
         until(&mut rt, |s| s.title == "Documents");
     }
 
+    /// A selected entry pulled past the threshold carries the whole
+    /// selection; one that is not selected carries itself. The target may
+    /// copy, move or ask.
+    #[test]
+    fn an_entry_dragged_out_carries_the_selection() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let mut pull = |name: &str| {
+            let [x, y, w, h] = rect_of(&rt, name);
+            let (x, y) = (x + w / 4.0, y + h / 2.0);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_move(x + 20.0, y);
+            let item = rt.take_drag_out().unwrap().item;
+            rt.pointer_up(x + 20.0, y);
+            rt.frame(1.0 / 60.0);
+            rt.update(|s, _| s.pane_mut().select_all());
+            item
+        };
+        let one = pull("notes.txt");
+        assert_eq!(one.paths(), [dir.path().join("notes.txt")]);
+        let all = pull("notes.txt");
+        assert_eq!(all.paths().len(), 3);
+        for operation in [
+            rune::DragOperation::Copy,
+            rune::DragOperation::Move,
+            rune::DragOperation::Ask,
+        ] {
+            assert!(all.offers(operation), "{operation:?}");
+        }
+        assert!(all.drops_within_app(), "Rustphin's own windows take it");
+    }
+
     /// A stand-in for KDE's helper: lists as the user does (counting its
     /// listings in `HELPER_LISTED`), makes folders, and, as the helper,
     /// cannot watch a folder.
@@ -5085,9 +5121,30 @@ mod tests {
         until(&mut rt, |s| s.pane().rename.is_some());
     }
 
+    /// Another application drags `paths` in and drops them at `at`, with the
+    /// action the compositor chose.
+    fn drop_files(
+        rt: &mut Runtime<Ui>,
+        paths: Vec<PathBuf>,
+        at: (f32, f32),
+        action: Option<rune::DragOperation>,
+        all: rune::DragOperations,
+    ) {
+        rt.drag_files_with(paths.clone(), Some(at), Mods::default(), all);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.desktop.drag_over.is_some(), "the drag is followed");
+        rt.drop_files_with(paths, Some(at), Mods::default(), all, action);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.desktop.drag_over.is_none(), "and over");
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+        rt.frame(1.0 / 60.0);
+    }
+
     #[test]
     fn files_dropped_go_into_the_folder_they_land_on() {
-        use rustphin_platform::wayland::dnd::DropAction;
+        use rune::{DragOperation, DragOperations as Ops};
         let (dir, mut rt) = window();
         let outside = tempfile::tempdir().unwrap();
         fs::write(outside.path().join("a.txt"), "a").unwrap();
@@ -5097,13 +5154,8 @@ mod tests {
         rt.frame(1.0 / 60.0);
         let drop_at = |rt: &mut Runtime<Ui>, at: (f32, f32), name: &str, action| {
             let paths = vec![outside.path().join(name)];
-            rt.update(move |s, _| {
-                s.desktop.dropped = Some(crate::desktop::Dropped { at, paths, action });
-            });
-            rt.update(|s, tx| {
-                poll(s, 0.0, tx);
-            });
-            rt.frame(1.0 / 60.0);
+            let all = Ops::COPY | Ops::MOVE | Ops::ASK;
+            drop_files(rt, paths, at, action, all);
         };
         // On a folder's row: into it.
         let [x, y, w, h] = rect_of(&rt, "Documents");
@@ -5111,7 +5163,7 @@ mod tests {
             &mut rt,
             (x + w / 4.0, y + h / 2.0),
             "a.txt",
-            Some(DropAction::Copy),
+            Some(DragOperation::Copy),
         );
         until(&mut rt, |_| dir.path().join("Documents/a.txt").exists());
         assert!(outside.path().join("a.txt").exists(), "copied, not moved");
@@ -5126,7 +5178,7 @@ mod tests {
             &mut rt,
             (lx + lw / 2.0, ly + lh - 10.0),
             "b.txt",
-            Some(DropAction::Move),
+            Some(DragOperation::Move),
         );
         until(&mut rt, |_| dir.path().join("b.txt").exists());
         assert!(!outside.path().join("b.txt").exists(), "moved");
@@ -5136,7 +5188,7 @@ mod tests {
     /// menu at the drop asks, as in Dolphin; Escape leaves all as it was.
     #[test]
     fn a_drop_without_a_key_asks_move_or_copy_in_a_menu() {
-        use rustphin_platform::wayland::dnd::DropAction;
+        use rune::{DragOperation, DragOperations as Ops};
         let (dir, mut rt) = window();
         let outside = tempfile::tempdir().unwrap();
         fs::write(outside.path().join("a.txt"), "a").unwrap();
@@ -5145,21 +5197,21 @@ mod tests {
         rt.frame(1.0 / 60.0);
         let [x, y, w, h] = rect_of(&rt, "Documents");
         let at = (x + w / 4.0, y + h / 2.0);
-        for action in [Some(DropAction::Ask), None, Some(DropAction::Ask)] {
+        let drops = [
+            // Dolphin offers no Ask, so KWin falls back to Copy (W-221a).
+            (Some(DragOperation::Copy), Ops::COPY | Ops::MOVE),
+            (None, Ops::COPY | Ops::MOVE | Ops::ASK),
+            (Some(DragOperation::Ask), Ops::COPY | Ops::MOVE | Ops::ASK),
+        ];
+        for (round, (action, offered)) in drops.into_iter().enumerate() {
             let paths = vec![outside.path().join("a.txt")];
-            rt.update(move |s, _| {
-                s.desktop.dropped = Some(crate::desktop::Dropped { at, paths, action });
-            });
-            rt.update(|s, tx| {
-                poll(s, 0.0, tx);
-            });
-            rt.frame(1.0 / 60.0);
+            drop_files(&mut rt, paths, at, action, offered);
             assert_eq!(
                 rt.state.menu.as_ref().map(|m| m.labels()),
                 Some(vec!["Move here", "Copy here", "", "Cancel"]),
                 "{action:?}"
             );
-            if action.is_none() {
+            if round < 2 {
                 press_key(&mut rt, Key::Escape);
                 assert!(rt.state.menu.is_none(), "Escape cancels");
             }

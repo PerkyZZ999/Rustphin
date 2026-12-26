@@ -1669,6 +1669,7 @@ places = ["2/0"]
                 paths: vec![art.clone()],
                 at: (x, y),
                 action: None,
+                drag: None,
             };
             crate::pane_ops::drop_at(s, Some(&picked), dropped);
         });

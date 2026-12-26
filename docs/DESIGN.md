@@ -1585,7 +1585,7 @@ With KDE decorations, KWin supplies the title bar and resize edges. Omit Rustphi
 
 ### Drag and scroll
 
-Start a system drag with entry URIs and the first type icon at 32 px.
+Start a system drag with entry URIs and a picture of the entry pressed.
 Show `hover` on a target folder. Use a 2 px `primary-bright` outline on a pane target.
 The rubber band uses a 1 px `primary-bright` outline over `hover`.
 During place reordering, keep the name under the pointer.

@@ -565,9 +565,10 @@ impl<C: Command + Clone, Ctx> OpenMenu<C, Ctx> {
         Some((command, context))
     }
 
-    /// Closes the menu without running anything.
-    pub fn close(&mut self) {
-        self.shown = None;
+    /// Closes the menu without running anything; gives back what it was
+    /// opened for.
+    pub fn close(&mut self) -> Option<Ctx> {
+        self.shown.take().map(|(.., context)| context)
     }
 }
 

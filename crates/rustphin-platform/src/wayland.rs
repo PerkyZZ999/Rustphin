@@ -1,7 +1,6 @@
 //! Wayland services the interface toolkit does not offer, done on the
 //! toolkit's own connection through a window's raw `wl_surface` (D-010,
-//! D-042): blur behind the window ([`blur`]) and drag and drop with other
-//! applications ([`dnd`]).
+//! D-042): blur behind the window ([`blur`]).
 //!
 //! RUNE hands out a window's `wl_surface` but not its `wl_display`;
 //! [`WindowSurface::of`] recovers the display from the surface through
@@ -15,7 +14,6 @@ use wayland_backend::client::{Backend, ObjectId};
 use wayland_client::{Connection, Proxy, protocol::wl_surface::WlSurface};
 
 pub mod blur;
-pub mod dnd;
 
 /// Why a window's Wayland surface could not be used.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

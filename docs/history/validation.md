@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-12-26 — W-210 Drag and drop on RUNE
+
+- `rustphin-platform::wayland::dnd` and its tests are gone (about 1,400 lines). The window is one RUNE drop target; entries use RUNE's `drag_out`.
+- Replayed in an isolated KWin session with Dolphin, debug build (G1, G1b, G4, G5): a file dragged out of Rustphin gets Dolphin's own menu and Copy Here copies it; a file from Dolphin asks Move here or Copy here where it lands, and Move here moves it; a drag inside the window asks the same, and Escape leaves the file; a folder under the drag takes the outline and opens after a rest. A second window was opened and closed, and the next drop from Dolphin still worked (W-206).
+- Found by the replay: a drop from Dolphin copied without the question. Dolphin does not offer Ask, so KWin falls back to Copy (W-221a). The rule is back, now in `desktop::settled`, with a test that uses Dolphin's offer. Ctrl held now copies without the question.
+- Dolphin refuses a file whose name is not valid UTF-8 ("does not exist"). That is Dolphin's limit: the drag carried the name's bytes.
+- The drop tests now go through RUNE's own drag route. 3 mutations failed them (the Dolphin rule, the drop on Rustphin's own windows, the double press). A fourth survived and showed a needless line, now removed.
+- Not checked: a drag with Ctrl or Shift held (kwin-mcp refuses it), and the maintainer's desktop.
+
 ### 2026-12-26 — W-279 Row keys of a 500,000-entry folder
 
 - Method: the installed build and the new one took turns in one isolated KWin session, 6 openings each of the 500,000-entry folder, with `RUNE_COMMIT_BUDGET_MS`. RUNE prints one line a second, so these are samples, not every commit.

@@ -2620,32 +2620,16 @@ fn entry_handlers(entry: El, at: At, id: u32) -> El {
         .on_press(move |s: &mut Ui, tx: &mut Tx| {
             s.focus_pane(at);
             s.tabs.at_mut(at).press(id, tx.mods());
-        })
-        .on_drag(move |s: &mut Ui, drag, tx| {
-            // The first move past the desktop's threshold hands the drag to
-            // it. RUNE reports every move, and a hand moves a point or two
-            // while it clicks twice: that is no drag, and must still open.
-            if drag.phase == rune::Phase::Move
-                && drag.data == 0.0
-                && drag.dx.hypot(drag.dy) >= rune::drag_out::DRAG_THRESHOLD
-            {
-                drag.data = 1.0;
-                let paths = dragged_paths(s.tabs.at(at), id);
-                s.desktop.drag_out(&paths);
-            }
-            // A double click opens, or one click when Settings or KDE say
-            // so; never the release that ends a drag.
-            if drag.phase == rune::Phase::Up
-                && drag.data == 0.0
-                && !drag.cancelled()
-                && tx.mods() == rune::Mods::default()
-                && (one_click() || drag.clicks == 2)
-            {
-                s.focus_pane(at);
-                s.tabs.at_mut(at).press(id, rune::Mods::default());
+            if one_click() && tx.mods() == rune::Mods::default() {
                 crate::pane_ops::activate(s);
             }
         })
+        .on_double_press(move |s: &mut Ui, tx: &mut Tx| {
+            if !one_click() && tx.mods() == rune::Mods::default() {
+                crate::pane_ops::activate(s);
+            }
+        })
+        .drag_out(move |s: &Ui| crate::desktop::drag_of(dragged_paths(s.tabs.at(at), id)))
         .on_secondary_press(move |s: &mut Ui, p: rune::PointerPress, _| {
             s.focus_pane(at);
             s.tabs.at_mut(at).press_for_menu(id);

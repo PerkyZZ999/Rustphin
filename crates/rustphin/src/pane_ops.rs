@@ -330,12 +330,12 @@ pub fn drop_at(s: &mut Ui, picked: Option<&str>, dropped: crate::desktop::Droppe
     if sources.is_empty() {
         return;
     }
-    use rustphin_platform::wayland::dnd::DropAction;
+    use rune::DragOperation;
     match dropped.action {
-        Some(DropAction::Copy) => hub::drop_files(sources, into, true, admin),
-        Some(DropAction::Move) => hub::drop_files(sources, into, false, admin),
+        Some(DragOperation::Copy) => hub::drop_files(sources, into, true, admin),
+        Some(DragOperation::Move) => hub::drop_files(sources, into, false, admin),
         // No key said which: ask where it landed, as Dolphin does (W-213).
-        Some(DropAction::Ask) | None => {
+        _ => {
             let (x, y) = dropped.at;
             crate::menu::open_drop(
                 s,
@@ -345,6 +345,7 @@ pub fn drop_at(s: &mut Ui, picked: Option<&str>, dropped: crate::desktop::Droppe
                     sources,
                     into,
                     admin,
+                    drag: dropped.drag,
                 },
             );
         }

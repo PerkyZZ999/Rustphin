@@ -47,6 +47,8 @@ pub struct Dropping {
     pub into: std::path::PathBuf,
     /// Dropped in a window acting as administrator.
     pub admin: bool,
+    /// The drag, whose source waits to hear what was chosen.
+    pub drag: Option<rune::FileDragId>,
 }
 
 /// Asks at the window point (`x`, `y`) whether to move or copy `dropping`.
@@ -358,12 +360,18 @@ fn facts(s: &Ui, pane: At, on_selection: bool) -> MenuFacts {
 }
 
 /// Closes the menu without running anything.
-fn close(s: &mut Ui) {
-    if let Some(menu) = s.menu.take()
-        && menu.is_places()
-    {
-        let effects = s.places.panel.run_menu("");
-        crate::places::apply(s, effects);
+fn close(s: &mut Ui, tx: &mut Tx) {
+    match s.menu.take().map(|menu| menu.owner) {
+        Some(Owner::Places) => {
+            let effects = s.places.panel.run_menu("");
+            crate::places::apply(s, effects);
+        }
+        Some(Owner::Drop(mut open)) => {
+            if let Some(drag) = open.close().and_then(|dropping| dropping.drag) {
+                tx.finish_drop(drag, None);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -387,7 +395,16 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                     sources,
                     into,
                     admin,
+                    drag,
                 } = dropping;
+                if let Some(drag) = drag {
+                    let done = match choice {
+                        DropChoice::Move => Some(rune::DragOperation::Move),
+                        DropChoice::Copy => Some(rune::DragOperation::Copy),
+                        DropChoice::Cancel => None,
+                    };
+                    tx.finish_drop(drag, done);
+                }
                 match choice {
                     DropChoice::Move => crate::hub::drop_files(sources, into, false, admin),
                     DropChoice::Copy => crate::hub::drop_files(sources, into, true, admin),
@@ -538,7 +555,7 @@ fn key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 }
             }
         }
-        MenuEffect::Close => close(s),
+        MenuEffect::Close => close(s, tx),
         MenuEffect::Run(path) => run(s, &path, tx),
     }
     true
@@ -586,7 +603,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         .key("menu/layer")
         .absolute(left, top)
         .w(size::MENU + 2.0 * HALO)
-        .modal(true, close)
+        .modal_tx(true, close)
         .child(card);
     // The open submenu, beside its row.
     if let Some(state) = state.filter(|state| state.submenu)
