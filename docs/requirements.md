@@ -73,6 +73,9 @@ Conventions:
 - **Acceptance:**
   - [x] Each operation works on single and multiple selections, including nested folders, symlinks (not followed on copy of the link itself) and names that are not valid UTF-8.
   - [x] Operations run in the background with progress, speed, remaining count and a cancel control; the UI stays responsive.
+  - [x] A copy or a move can be paused and resumed. While it is paused, nothing is written and folders still open (W-286).
+  - [x] A long or failed operation tells the user through the desktop when no Rustphin window has the keyboard (W-287).
+  - [x] Links are made with Paste as link and with Link here on a drop (W-284).
   - [x] A name conflict offers skip, overwrite, rename and "apply to all"; nothing is overwritten without that choice.
   - [x] A cancelled or failed copy leaves no partial file under the final name.
   - [x] A move across filesystems removes the source only after the copy is complete and verified by size.
@@ -109,6 +112,7 @@ Conventions:
 - **Acceptance:**
   - [x] Copy and cut in Rustphin paste correctly in Dolphin; copy and cut in Dolphin paste correctly in Rustphin, with cut resulting in a move.
   - [x] Cut items are shown dimmed until pasted or the clipboard changes.
+  - [x] A copied picture pastes as a new file (W-282).
   - [x] Names with spaces and non-ASCII characters survive the round trip.
   - [x] Where the compositor lacks a data-control protocol, copy and paste still work inside Rustphin and the limitation is reported once. (W-076i on the GPUI interface: isolated KWin connection with both data-control interfaces hidden; copy/cut/paste and the one-time notice verified. The fallback is in the platform (`clipboard::for_session`, `LocalClipboard`) and the notice in `OperationBoard::picked_up`, both unchanged by the Qt switch; not replayed on Qt.)
 - **Validation:** ui-test (with Dolphin), test (URI encoding)
@@ -176,6 +180,7 @@ Conventions:
 - **Acceptance:**
   - [x] Right-click offers the operations of R-007 to R-011 relevant to the selection, plus "Open with" listing applications registered for the MIME type.
   - [x] A properties view shows name, type, size (computed in the background for folders), times and permissions, and can change permissions.
+  - [x] A folder can give its permissions and group to everything in it, and undo gives each entry its old ones (W-289).
 - **Validation:** isolated desktop scenarios I2–I9, I11 and I13; observed in W-068 (2026-10-19), with limits in docs/history/validation.md; replayed on the Qt interface in W-114h and W-116b (I2–I9, I13); Properties as a window with tabs, the group and checksums, W-170 (PR1–PR9).
 
 #### R-019 — Settings window (after the MVP, D-029)
@@ -185,6 +190,7 @@ Conventions:
   - [ ] Every change applies at once in every window and survives a restart; each page can be reset to its defaults; a damaged or newer settings file never stops Rustphin starting and is never overwritten. (Applies at once and survives restarts on screen, Reset seen on every page with settings (GPUI); a damaged, unreadable or newer settings file is kept, saving is turned off and the user told, unit-tested and seen on screen on Qt (W-140, `saved_file`). Open: a second window following a change was not seen.)
   - [x] The Toolbar page adds, removes and reorders toolbar actions and separators, chooses icon only or icon and words per action, and restores the default toolbar; the responsive rules still apply. (W-106f: TB10–TB15 on screen; the narrowing rule unit-tested.)
   - [ ] Each page's settings do what docs/history/plans.md describes, with today's behaviour as the default. (Built W-106c–g on GPUI with today's defaults. Three differences from the plan accepted by the maintainer, D-030: no "system format" for dates; hidden files fade from 60 %, not 30 % (AA); toolbar items move by buttons, not by dragging. Unticked 2026-11-14: the Qt interface stores but ignores two Appearance choices: Look (glass or opaque; only `RUSTPHIN_OPAQUE` turns the glass off) and Title bar (Rustphin's or KDE's; the window is always frameless with Rustphin's title bar).)
+  - [x] The Shortcuts page changes the key of any command, refuses one that another command has, and puts the first keys back (W-285).
   - [x] About shows the version, the licence text, credits and where Rustphin keeps its files; nothing is fetched from the network. (W-106b, ST2–ST4.)
 - **Validation:** unit tests of the settings model (defaults, parsing, migration from version 2); isolated desktop scenarios per page; mockups approved by the maintainer first (W-106a).
 
@@ -376,11 +382,11 @@ Conventions:
 
 - L-001 — Search. W-226 implements cancellable recursive filename search in visible local folders, with a 1,000-result limit and a reveal action. W-281 adds search inside files and filters for type, size and date. Baloo integration remains open.
 - L-002 — Embedded terminal panel
-- L-003 — KDE service menus in the context menu
+- L-003 — KDE service menus in the context menu. Done as slice S15 (W-180).
 - L-004 — Version-control status overlays. W-288 marks new, changed, ignored and conflicted entries of a Git repository. See docs/testing.md, GM1.
 - L-005 — Preview panel. W-228 adds the optional, resizable, selection-driven panel using the same reads as Space. The panel saves its width and folds away on narrow windows. See docs/testing.md, PP1–PP3.
-- L-006 — Miller columns view
-- L-007 — Quick preview (Space)
+- L-006 — Miller columns view. Done as the Columns view (W-245).
+- L-007 — Quick preview (Space). Done as slice S16 (W-181, R-023).
 - L-008 — Native network protocols (beyond kio-fuse paths)
 - L-009 — Light theme and following the system colour scheme
 - L-010 — Tags, ratings and comments
@@ -782,6 +788,26 @@ by name then by content through Baloo and the information panel (v0.3.0; tags,
 ratings and comments are not wanted, D-041); translations, the light theme, browsing inside archives, native
 network protocols (v0.4.0); the embedded terminal, Miller columns and
 version-control overlays after that.
+
+### v0.3.0 and v0.4.0
+
+v0.3.0 (2026-12-14) held the new logo, the toolbar separators and the pass of
+speed and fixes from a code review (W-266 to W-268).
+
+v0.4.0 (2026-12-26) holds the maintainer's choice of 2026-12-26 (D-055) and the
+work since v0.3.0:
+
+- Redo and the reports of finished operations (W-272, W-273), Disk Usage
+  (W-276), select by pattern and the tab actions (W-277).
+- Thumbnails of PDFs and videos (W-280), contents search with filters (W-281),
+  pasted pictures, new windows and links (W-282 to W-284), own keys (W-285).
+- Pause and resume (W-286), notifications (W-287), Git status marks (W-288) and
+  permissions for the contents of a folder (W-289).
+- Drag and drop on RUNE (W-210), updated dependencies and a gate without
+  warnings (W-270, W-271, W-278).
+
+Open from its scope: the last commit of a 500,000-entry folder, which needs a
+change in RUNE (W-205).
 
 ### Traceability
 

@@ -811,7 +811,7 @@ Isolated home with `~/.config/rustphin/place-groups.toml` holding two empty grou
 
 | ID | Steps | Expected |
 |---|---|---|
-| SC1 | Settings, Shortcuts | "Use the pencil to give an action another key.", a search field, then the categories of `commands.rs` in its order (Navigation, View, Files, Trash, Selection, Workspace, Places), each command with its keys in key caps, the main one first: Navigation starts "Back: Alt+Left, Backspace, Back key", "Forward: Alt+Right, Forward key" and ends "Open terminal here: Shift+F4", "Open selected folder: Enter"; commands without a key are left out; no Reset to defaults |
+| SC1 | Settings, Shortcuts | "Use the pencil to give an action another key.", a search field, then the categories of `commands.rs` in its order (Navigation, View, Files, Trash, Selection, Workspace, Places), each command with its keys in key caps, the main one first: Navigation starts "Back: Alt+Left, Backspace, Back key", "Forward: Alt+Right, Forward key" and ends "Open terminal here: Shift+F4", "Open selected folder: Enter"; a command without a key says "No key"; each has a pencil button; Reset Shortcuts to defaults is at the foot (W-285) |
 | SC2 | Type `f2` | Files: Rename selection F2; Places: Rename selected place or group F2 |
 | SC3 | Type `zzz` after it | "No shortcut matches. Try another word." |
 | SC9 | On the Shortcuts page, press the pencil of Forward, press Ctrl+T, then Ctrl+J. In the main window press Ctrl+J after going back. Then press the round arrow of Forward | Ctrl+T is refused: it belongs to New tab. Ctrl+J is taken, shown in the row and saved under `[shortcuts]` in `settings.toml`. It goes forward. The arrow puts Alt+Right back |

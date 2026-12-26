@@ -8,9 +8,9 @@
 **A fast, keyboard-friendly file manager for KDE Plasma on Wayland, written in Rust.**
 
 Dolphin's habits, a dark frosted-glass look, a command palette,<br>
-quick preview, place groups and safe batch rename.
+quick preview, search inside files, place groups and safe batch rename.
 
-![Version 0.3.0](https://img.shields.io/badge/version-0.3.0-305cde)
+![Version 0.4.0](https://img.shields.io/badge/version-0.4.0-305cde)
 ![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-305cde)
 ![Rust 1.100+](https://img.shields.io/badge/rust-1.100%2B-305cde)
 ![KDE Plasma 6 · Wayland](https://img.shields.io/badge/KDE%20Plasma%206-Wayland-305cde)
@@ -21,10 +21,10 @@ quick preview, place groups and safe batch rename.
 
 <br>
 
-![Rustphin showing a Pictures folder in the Icons view with photo thumbnails and two photos selected; the places panel on the left lists the usual folders and the drives with their free space](docs/screenshots/rustphin.png)
+![Rustphin showing a Pictures folder in the Icons view with thumbnails of photos, a video and a PDF, and two photos selected; the places panel on the left lists the usual folders and the drives with their free space](docs/screenshots/rustphin.png)
 
 > [!NOTE]
-> **0.3.0 is released** ([release notes](docs/releases/v0.3.0.md)): a new logo, faster folders and archives, and fixes from a code review.
+> **0.4.0 is released** ([release notes](docs/releases/v0.4.0.md)): search inside files, Disk Usage, Git status marks, pause and resume, redo and your own shortcuts.
 > The maintainer uses Rustphin as their only file manager. Read the
 > [roadmap](#roadmap) for what is still open before you trust it with important work.
 
@@ -61,7 +61,8 @@ thumbnails and file operations never run on the interface thread.
 
 One operation engine makes every change. It writes each copy under a
 temporary name, then renames it into place. It overwrites nothing unless you
-say so. *Delete* moves to the trash, and you can undo most operations.
+say so. *Delete* moves to the trash. You can undo and redo most operations,
+and pause a copy or a move.
 
 </td>
 </tr>
@@ -72,7 +73,8 @@ say so. *Delete* moves to the trash, and you can undo most operations.
 
 Dolphin's shortcuts where Dolphin has them. The command palette
 (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) finds every action, place,
-tab and recent folder from 2 or 3 letters.
+tab and recent folder from 2 or 3 letters. You can give any command a key of
+your own.
 
 </td>
 <td width="50%" valign="top">
@@ -106,15 +108,25 @@ desktop behind its window.
 <br><sub><b>Batch rename.</b> Rustphin shows every new name before it changes one.</sub>
 </td>
 <td width="50%" align="center">
-<img src="docs/screenshots/details.png" alt="The Details view of a Documents folder with the Preview panel on the right showing the source code of hello.rs">
-<br><sub><b>Details view and Preview panel.</b> Columns you choose, and a panel that follows the selection.</sub>
+<img src="docs/screenshots/details.png" alt="The Details view of a Git project with marks for changed, new, ignored and conflicted files, and the Preview panel on the right showing the source code of main.rs">
+<br><sub><b>Details view, Git marks and Preview panel.</b> Columns you choose, the state of each file in its repository, and a panel that follows the selection.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center">
+<img src="docs/screenshots/search.png" alt="A search for the word tripod inside the files of a Documents folder: four files match, each with the line that holds the word">
+<br><sub><b>Search inside files.</b> Each match shows its line. Filter by type, size and date.</sub>
+</td>
+<td width="50%" align="center">
+<img src="docs/screenshots/disk-usage.png" alt="Disk Usage of a home folder drawn as a map: Videos is the largest area, then Downloads and Music">
+<br><sub><b>Disk Usage.</b> What fills a folder, as a map or a ranked list.</sub>
 </td>
 </tr>
 </table>
 
 <p align="center">
-<img src="docs/screenshots/settings.png" alt="The Settings window on its Appearance page: the Glass and Opaque looks, the title bar choice, the text size and how faint hidden files are drawn" width="80%">
-<br><sub><b>Settings.</b> Every page is searchable, and every change applies at once.</sub>
+<img src="docs/screenshots/settings.png" alt="The Settings window on its Shortcuts page: each action with its keys and a pencil button to change them" width="80%">
+<br><sub><b>Settings.</b> Change any shortcut. Every page is searchable, and every change applies at once.</sub>
 </p>
 
 <sub>The screenshots show the opaque theme in a test session, with sample files and made-up drives.
@@ -128,10 +140,12 @@ On a Plasma desktop, the window's background is frosted glass.</sub>
 - Icons, Compact, Details and Columns views, with zoom and sorting by any column.
 - Show in groups by date, name, size or type, in the Details and Icons views.
 - Details columns that you choose: Items, Created, Accessed, Permissions, Owner and Group, and the total size of each folder.
-- Tabs and a split view. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens a closed tab.
+- Tabs, a split view and more windows (<kbd>Ctrl</kbd>+<kbd>N</kbd>). <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens a closed tab. The menu of a tab duplicates it or moves it to a new window.
 - Live updates, a filter bar, hidden files on demand and type-to-jump.
 - Breadcrumbs that turn into a location field, which completes folder names.
-- Filename search through the folders below the one shown (<kbd>Ctrl</kbd>+<kbd>F</kbd>).
+- Search through the folders below the one shown (<kbd>Ctrl</kbd>+<kbd>F</kbd>), by name or by contents, with filters for type, size and date.
+- **Git status marks** on changed, new, ignored and conflicted files. Git runs in a sandbox, so that a program from a downloaded repository cannot change your files or reach the network.
+- Select by pattern (<kbd>Ctrl</kbd>+<kbd>S</kbd>), such as `*.jpg`.
 
 </details>
 
@@ -140,7 +154,8 @@ On a Plasma desktop, the window's background is frosted glass.</sub>
 
 - **Quick preview** (<kbd>Space</kbd>): pictures, text and source code you can select and copy, the first page of a PDF, a still of a video, and facts about video and audio.
 - An optional **Preview panel** (<kbd>F11</kbd>) that follows the selected item.
-- Thumbnails from the freedesktop cache that Dolphin and other applications share.
+- Thumbnails of pictures, PDFs and videos, in the freedesktop cache that Dolphin and other applications share.
+- **Disk Usage**: what fills a folder or a drive, as a ranked list or a map.
 
 </details>
 
@@ -160,12 +175,14 @@ On a Plasma desktop, the window's background is frosted glass.</sub>
 <summary><b>Working with files</b></summary>
 
 - Copy, move, rename, duplicate and new files from templates, through the clipboard or drag and drop, also with other applications.
+- Paste a copied picture as a file, and make links with Paste as link or Link here.
 - Name conflicts answered one by one or for all. Failures can be retried or skipped.
-- Trash with restore, and undo (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) for most operations.
+- Pause and resume for copies and moves.
+- Trash with restore, undo (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) and redo (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>) for most operations.
 - **Batch rename** with find and replace (regular expressions too), patterns with counters, or a change of case. If a batch is interrupted, Rustphin can put every name back.
 - **Compress and extract**: ZIP, TAR (gzip, bzip2, xz, zstd) and 7Z built in. RAR, ISO, CAB, CPIO, DEB, RPM and the other libarchive formats through libarchive, with 7-Zip or unrar as the fallback for encrypted archives.
 - **Browse Archive**: look inside an archive, and an archive inside it, preview a text file and extract only the files you mark.
-- Properties with Dolphin's tabs: General, Permissions, Checksums and Details.
+- Properties with Dolphin's tabs: General, Permissions, Checksums and Details. A folder can give its permissions to everything in it.
 - Administrator mode for system folders, through KDE's kio-admin helper.
 - KDE's **service menus**: the actions that other applications add to Dolphin's context menu.
 
@@ -176,8 +193,9 @@ On a Plasma desktop, the window's background is frosted glass.</sub>
 
 - Set Rustphin as the default file manager. Other applications' "Show in folder" opens it with the file selected.
 - Rustphin keeps running after its last window closes, so the next window opens at once (you can turn this off).
-- A Settings window that you can search: start-up, appearance, views, a toolbar that you arrange, places, the context menu, confirmations and shortcuts.
-- A transfer line with speed and time left, and a card with a speed graph for each copy or move.
+- A Settings window that you can search: start-up, appearance, views, a toolbar that you arrange, places, the context menu, confirmations and your own shortcuts.
+- A transfer line with speed and time left, and a card with a speed graph for each copy or move. The last 50 finished operations stay listed, with a report to copy and a retry for what was left out.
+- A desktop notification when a long operation ends while you use another application.
 - Motion that follows KDE's animation speed, and none when animations are off.
 
 </details>
@@ -192,7 +210,7 @@ X11, other desktops, macOS or Windows.
 | | Packages (Arch Linux names) |
 |---|---|
 | **Required** | `wayland` 1.23 or later, a Vulkan driver (`vulkan-icd-loader` and your GPU's driver, such as `vulkan-intel` or `vulkan-radeon`), `libarchive` |
-| **Optional** | `kio-fuse` for network folders, `kio-admin` for administrator mode, `7zip` or `unrar` for encrypted RAR and 7Z, `poppler` for PDF previews and `ffmpeg` for video previews (both with `bubblewrap` and `util-linux`), `git` with `bubblewrap` for status marks |
+| **Optional** | `kio-fuse` for network folders, `kio-admin` for administrator mode, `7zip` or `unrar` for encrypted RAR and 7Z, `poppler` for PDF previews and thumbnails, `ffmpeg` for those of videos (both with `bubblewrap` and `util-linux`), `git` with `bubblewrap` for status marks |
 | **To build** | Rust 1.100 or newer ([rustup](https://rustup.rs)) and the development files of the packages above |
 
 ### Arch Linux
@@ -245,7 +263,7 @@ makepkg -si
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | Command palette: actions, places, tabs and recent folders |
 | <kbd>Space</kbd> | Quick preview of the focused file |
-| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Search filenames below this folder |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Search by name or contents below this folder |
 | <kbd>Ctrl</kbd>+<kbd>L</kbd> | Type a location |
 | <kbd>Ctrl</kbd>+<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> | Icons, Compact, Details or Columns view |
 | <kbd>F2</kbd> | Rename. With several files selected: batch rename |
@@ -253,9 +271,12 @@ makepkg -si
 | <kbd>F7</kbd> · <kbd>F11</kbd> | Folders panel · Preview panel |
 | <kbd>Ctrl</kbd>+<kbd>H</kbd> | Show hidden files |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Redo |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Select by pattern |
+| <kbd>Ctrl</kbd>+<kbd>N</kbd> | New window |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd> | Settings |
 
-[`docs/keyboard.md`](docs/keyboard.md) lists every key and compares it with Dolphin.
+[`docs/keyboard.md`](docs/keyboard.md) lists every key and compares it with Dolphin. *Settings › Shortcuts* changes them.
 
 <details>
 <summary><b>Command line and environment</b></summary>
@@ -297,10 +318,11 @@ and how to clear it.
 |---|---|---|
 | **0.1.0** | Released 2026-11-15 | Browsing, tabs, split view, places and place groups, drives, file operations with undo, trash, drag and drop, thumbnails, the command palette, batch rename, compress and extract, Properties, Settings, administrator mode |
 | **0.2.0** "Daily driver" | Released 2026-12-14 | The RUNE interface, quick preview and the Preview panel, KDE service menus, filename search, Browse Archive, groups, the Columns view, the Folders panel, network folders, squircle corners, an Arch `PKGBUILD` |
-| **0.3.0** | Released 2026-12-14 | The origami crab logo, accent toolbar separators, faster listing, sorting and archives, fixes from a full code review |
 | **0.2.1** | Released 2026-12-14 | A toolbar that fits the window, one look for tabs and places, a quieter palette and preview, Obsidian greys with royal blue `#305CDE` |
-| **Next** | Planned | Reports of finished operations, Disk Usage, LUKS unlock, your own shortcuts |
-| **Later** | Ideas | Content search through Baloo, tags and ratings, translations, a light theme |
+| **0.3.0** | Released 2026-12-14 | The origami crab logo, accent toolbar separators, faster listing, sorting and archives, fixes from a full code review |
+| **0.4.0** | Released 2026-12-26 | Search inside files, Disk Usage, Git status marks, PDF and video thumbnails, pause and resume, redo, notifications, your own shortcuts, links, pasted pictures, permissions for a folder's contents, half the dependencies |
+| **Next** | Planned | Unlock of encrypted drives, drag a tab out into its own window, extract on drop |
+| **Later** | Ideas | Translations, a light theme, an embedded terminal |
 
 Still open: checks on real hardware (USB drives, the frosted glass on a real
 desktop, a real sftp or smb server). The full plan is in
@@ -326,7 +348,7 @@ rustphin            the application, drawn with RUNE
 | `rustphin-view` | Interface logic without a toolkit: commands and keys, menus, panes, tabs, the places panel, settings, the design tokens. |
 | `rustphin` | The application, drawn with [RUNE](https://github.com/anomalyco/rune), a GPU-rendered Rust interface toolkit. |
 
-The project has about 1,500 tests. The tests of the first three crates run
+The project has about 1,650 tests. The tests of the first three crates run
 without a display. They include fault injection for every file operation,
 property tests, fuzzing of the parsers and mutation testing.
 

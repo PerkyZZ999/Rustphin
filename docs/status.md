@@ -8,12 +8,11 @@ Read this file before you start work. Update it when you finish a task.
 
 | Item | Value |
 | --- | --- |
-| Version | 0.3.0, released 2026-12-14 (tag `v0.3.0`, notes in `docs/releases/v0.3.0.md`): accent toolbar separators (W-266), the code-review hardening and performance pass (W-267) and the origami crab logo (W-268). 0.2.1 and 0.2.0 were released earlier the same day; 0.1.0 on 2026-11-15. |
-| Next release | v0.4.0. D-055 sets its scope: W-278 to W-289, W-205 and W-210. |
+| Version | 0.4.0, released 2026-12-26 (tag `v0.4.0`, notes in `docs/releases/v0.4.0.md`): W-270 to W-290. 0.3.0, 0.2.1 and 0.2.0 were released on 2026-12-14; 0.1.0 on 2026-11-15. |
 | Phase | Implement. Slices S1 to S12, S15 and S16 are done. S13 (fixes and hardening) and S14 (the Arch package) are open. |
 | Interface | RUNE (D-042), pinned to `dev` at `fe9b5cfd` (W-271). |
-| Trial build | `main` after v0.3.0 (W-277). The maintainer uses it as the default file manager. |
-| Pushed | `main` up to W-277, 2026-12-26. The tags `v0.2.0`, `v0.2.1` and `v0.3.0`, 2026-12-14. The maintainer asks for each push (D-037). |
+| Trial build | v0.4.0. The maintainer uses it as the default file manager. |
+| Pushed | `main` up to W-290, 2026-12-26, with the tag `v0.4.0`. The tags `v0.2.0`, `v0.2.1` and `v0.3.0`, 2026-12-14. The maintainer asks for each push (D-037). |
 | Success signal | The maintainer uses Rustphin in place of Dolphin for 2 weeks. A 500,000-entry folder opens, sorts and scrolls without a visible stall. |
 
 ## Authority
@@ -33,7 +32,7 @@ The maintainer decides:
 
 ## Work queue
 
-First the v0.4.0 scope (D-055), in this order: W-278 (done), W-205 (open on RUNE), W-210 (done), W-280 to W-289 (done). The release needs the maintainer's word. Then the list below.
+The v0.4.0 scope (D-055) is released, but for W-205, which is open on RUNE. The list below comes next.
 
 The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole comparison in [history/plans.md](history/plans.md#luciole-and-rustphin-feature-comparison). Do them in order. Give each item a new W number when you start it.
 

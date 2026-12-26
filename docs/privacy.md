@@ -24,6 +24,7 @@ Rustphin needs these local connections:
 - The session D-Bus, for:
   - the single-instance service (`org.rustphin.Rustphin`) and FileManager1;
   - kio-fuse;
+  - the desktop's notifications (`org.freedesktop.Notifications`, W-287);
   - KWin's global shortcuts (`org.kde.kglobalaccel`), only for the window menu, a resize from the window edge and the Minimise button;
   - accessibility.
 - The system D-Bus, for UDisks2, and for KDE's kio-admin helper in administrator mode.
@@ -36,6 +37,7 @@ Rustphin starts other programs in these cases:
 - "Open Terminal Here" starts the configured terminal in the folder.
 - Programs and shortcuts that the user approved can run.
 - A service-menu action, chosen in the context menu or the palette, starts its program on the selected files. Rustphin never uses a shell for it. Rustphin never runs an action from a file that is not executable and not owned by root.
+- For the preview or the thumbnail of a PDF or a video, Rustphin starts the installed poppler or ffmpeg program in a bubblewrap sandbox with no network (D-050, D-051, D-056). For the marks of a Git repository, it starts Git in the same sandbox (W-288).
 - Rustphin gives an archive that libarchive cannot read to an installed 7-Zip or unrar, by path.
 
 The connections and history of those programs are outside the connection contract of Rustphin. So is file access on a remote filesystem that is already mounted.

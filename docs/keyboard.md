@@ -7,8 +7,8 @@ Rustphin's binding. Rustphin follows Dolphin wherever it has the same
 action. "Replayed" names the scenario in docs/testing.md that exercised it
 by keyboard in an isolated session; "—" means bound but not replayed yet.
 
-Last reviewed: 2026-11-08 (W-076o to W-076r), Dolphin source at `master`;
-Rustphin's column checked against `commands.rs` on 2026-11-14.
+Last reviewed: 2026-11-08 (W-076o to W-076r), Dolphin source at `master`.
+A test checks Rustphin's column against `commands.rs` in every run of the gate.
 Since W-123 (2026-11-14), `crates/rustphin-view/src/commands.rs` defines every key that Rustphin binds, once.
 Menus, tooltips and the palette show the first key of a command. Settings, Shortcuts lists all keys.
 The user can give a command another key there, or none (W-285). This file lists the keys that Rustphin comes with. The user's key takes the place of all keys of its command. A key needs Ctrl, Alt or Meta, or must be a function or navigation key. Rustphin refuses a key that another command has. A key that edits text, such as Ctrl+C, works only in the file list. The keys of the menus, the context menu and type-to-jump do not change.

@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-26 — W-290 Release v0.4.0
+
+- The maintainer asked for the release and for an update of all documents on 2026-12-26.
+- The version went from 0.3.0 to 0.4.0 in `Cargo.toml`, both lock files and the PKGBUILD's placeholder.
+- The README's 6 pictures were taken again, and pictures of the contents search and Disk Usage were added. The 0.4.0 release build ran in an isolated KWin session with a sample home shown as `/home/alex` and the stand-in UDisks2. The red-blue swap of the session was turned back.
+- A script compared the modules of the 4 crates with AGENTS.md and architecture.md. The missing ones that matter to a reader were added.
+- Not verified: how GitHub renders the page.
+
 ### 2026-12-26 — W-289 Permissions of a folder's contents
 
 - Isolated KWin session, debug build: with the box ticked and Others set to view, the folders and the program got 0705 and the file 0604. Ctrl+Z gave each entry its own old mode.

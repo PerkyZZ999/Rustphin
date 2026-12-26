@@ -2,6 +2,8 @@
 
 **Handoff for the implementation agent · 2026-12-14 · Based on 0.2.0 (`d3f1420`)**
 
+**Status, 2026-12-26:** all 5 stages are built (W-259 to W-263) and released since 0.2.1. The text below is the plan as it was written. [status.md](status.md) lists the two checks that are still open.
+
 Start with the toolbar and the places panel. In Pictures, put the files first.
 Keep the active folder visible across two panes and a preview.
 Use Apple's approach to spacing, continuity and immediate feedback within Rustphin's KDE conventions.
