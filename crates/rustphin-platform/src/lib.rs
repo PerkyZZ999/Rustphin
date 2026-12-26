@@ -26,6 +26,7 @@ pub mod kdeglobals;
 pub mod libarchive;
 pub mod memory;
 pub mod mime;
+pub mod notify;
 pub mod places;
 pub mod preview;
 mod preview_process;

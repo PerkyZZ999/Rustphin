@@ -59,6 +59,7 @@ Select by pattern (W-277) keeps no pattern after its dialog closes.
 
 Remote folders (W-080):
 
+- Rustphin asks the desktop to show a notification when an operation of 10 seconds or more ends, or when one goes wrong, while no Rustphin window has the keyboard (`org.freedesktop.Notifications.Notify` on the session bus, W-287). It holds the sentence of the notice, with file names. The desktop can keep it in its notification history.
 - Rustphin asks kio-fuse to mount an address that the user types in the location bar, or a network bookmark (`org.kde.KIOFuse.VFS.mountUrl` on the session bus).
 - kio-fuse and its KIO worker connect and show any password prompt.
 - If an address contains a password, Rustphin gives it to kio-fuse only. Rustphin never shows, logs or saves it.

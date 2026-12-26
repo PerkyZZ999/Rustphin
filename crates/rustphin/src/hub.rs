@@ -250,6 +250,7 @@ impl Hub {
             redraw_after,
             expiry,
         } = self.board.on_event(event, Instant::now());
+        tell_news(self);
         if let Some(delay) = redraw_after {
             self.timers.push((Instant::now() + delay, Timer::Redraw));
         }
@@ -485,6 +486,64 @@ pub fn cancel(id: Option<OpId>) {
             hub.runner_of(id).cancel(id);
         }
     });
+}
+
+/// Pauses the operation `id` or lets it go on; without one, all copies and
+/// moves.
+pub fn toggle_pause(id: Option<OpId>) {
+    with(|hub| {
+        let ids = id.map_or_else(|| hub.board.to_toggle(), |id| vec![id]);
+        for id in ids {
+            if let Some(paused) = hub.board.toggle_pause(id, Instant::now()) {
+                hub.runner_of(id).pause(id, paused);
+            }
+        }
+        changed(hub);
+    });
+}
+
+thread_local! {
+    /// The file window that has the keyboard now.
+    static FOCUSED: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// The file window `key` got the keyboard or lost it.
+pub fn window_focus(key: u64, focused: bool) {
+    FOCUSED.with(|now| {
+        if focused {
+            now.set(Some(key));
+        } else if now.get() == Some(key) {
+            now.set(None);
+        }
+    });
+}
+
+/// Tells the user about a long operation that ended, unless they look at a
+/// window of Rustphin, which says so itself.
+fn tell_news(hub: &mut Hub) {
+    let Some(news) = hub.board.take_news() else {
+        return;
+    };
+    if FOCUSED.with(std::cell::Cell::get).is_some() {
+        return;
+    }
+    #[cfg(test)]
+    TOLD.with(|told| told.borrow_mut().push(news));
+    #[cfg(not(test))]
+    hub.spawn(
+        move || rustphin_platform::notify::show(&news, ""),
+        |_, shown| {
+            if let Err(error) = shown {
+                tracing::info!(%error, "no notification");
+            }
+        },
+    );
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The notifications that tests would have shown.
+    pub static TOLD: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Moves `paths` to the trash, asking first when Settings says so; as
@@ -747,4 +806,46 @@ pub fn withdraw(ticket: u64) {
 /// How long until `at`, from now; none once it has passed.
 pub fn until(at: Instant) -> Duration {
     at.saturating_duration_since(Instant::now())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use rustphin_core::ops::Finished;
+
+    use super::*;
+
+    /// W-287: the desktop tells of an operation that went wrong while the
+    /// user looks elsewhere; a window of Rustphin says it by itself.
+    #[test]
+    fn the_desktop_is_told_only_while_no_window_of_rustphin_has_the_keyboard() {
+        let dir = tempfile::tempdir().unwrap();
+        install_for_tests(dir.path().join("trash"));
+        let refused = || {
+            with(|hub| {
+                let id = OpId::from_u64(7);
+                let request = Request::Copy {
+                    sources: vec!["/a/x".into()],
+                    into: "/b".into(),
+                };
+                hub.on_event(OpEvent::Started {
+                    id,
+                    request,
+                    undo: false,
+                });
+                hub.on_event(OpEvent::Finished {
+                    id,
+                    result: Finished::Refused("the disk is full".to_owned()),
+                });
+            });
+            TOLD.with(|told| std::mem::take(&mut *told.borrow_mut()).len())
+        };
+        window_focus(1, true);
+        window_focus(2, true);
+        // The window left behind tells of its loss last.
+        window_focus(1, false);
+        assert_eq!(refused(), 0);
+        window_focus(2, false);
+        assert_eq!(refused(), 1);
+    }
 }

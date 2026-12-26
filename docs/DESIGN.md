@@ -1513,7 +1513,7 @@ Put the sentence above the muted `data-sm` figures.
 Give the 6 px progress bar one fifth of the width and at least 80 px.
 Use `progress` on `track`. For unknown totals, sweep only when motion permits.
 
-Offer Details (“Show every running operation”) and `circle-stop` (“Stop this operation”).
+Offer Details (“Show every running operation”) and `circle-stop` (“Stop this operation”). A copy or a move also has `pause` (“Pause this operation”) before Stop. While it is paused, the button is `play` (“Resume this operation”) and “Paused” takes the place of the speed and the time remaining (W-286).
 
 - Show speed after the first whole second. Use `transfer::Meter` with weight 0.3 for the latest second.
   Show bytes per second for transfers and entries per second for trash or deletion.
@@ -1529,7 +1529,7 @@ Give each card a `border-strong` outline and 12 px padding.
 
 | Card element | Treatment |
 | --- | --- |
-| Heading | Muted operation icon, `body-md` sentence and `circle-stop` with “Stop this operation”. |
+| Heading | Muted operation icon, `body-md` sentence, `pause` or `play` for a copy or a move, and `circle-stop` with “Stop this operation”. |
 | Progress | Full-width 6 px bar and muted `data-sm` counts such as “4 of 12 items · 51.2 MiB of 150.4 MiB”. |
 | Current entry | Show “Preparing…” before the first entry. Elide the middle of the path in muted `data-sm`. |
 | Speed | Start with “Measuring the speed…”. Show the speed and estimate together. Keep the peak on the right in muted text. |

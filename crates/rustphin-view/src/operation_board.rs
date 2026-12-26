@@ -34,6 +34,8 @@ use crate::{
 /// How long an operation may run before its progress is shown. Most finish
 /// sooner and would only flash on screen.
 pub const QUIET_PERIOD: Duration = Duration::from_millis(300);
+/// How long an operation runs before its end is worth a notification.
+pub const LONG: Duration = Duration::from_secs(10);
 /// How long a message about a finished operation stays.
 pub const NOTICE_TIME: Duration = Duration::from_secs(6);
 /// Where administrator runners number their operations from.
@@ -63,11 +65,19 @@ struct Running {
     icon: String,
     verb: &'static str,
     meter: Meter,
+    /// Since when it is paused.
+    paused: Option<Instant>,
 }
 
 impl Running {
     fn shown(&self, now: Instant) -> bool {
         now.saturating_duration_since(self.started) >= QUIET_PERIOD
+    }
+
+    /// Whether it is paused; `None` when it cannot be.
+    fn pause_state(&self) -> Option<bool> {
+        (!self.undo && rustphin_core::ops::can_pause(&self.request))
+            .then_some(self.paused.is_some())
     }
 }
 
@@ -82,6 +92,10 @@ pub struct ProgressLine {
     pub icon: String,
     /// How far it is, when that is known.
     pub fraction: Option<f32>,
+    /// The operation.
+    pub id: OpId,
+    /// Whether it is paused; `None` when it cannot be.
+    pub paused: Option<bool>,
 }
 
 /// Words for an operation's progress line and final notice, given when it
@@ -164,6 +178,7 @@ pub struct OperationBoard {
     words: HashMap<OpId, Words>,
     reveal: HashSet<OpId>,
     created: (u64, Vec<PathBuf>),
+    news: Option<String>,
     admin_changes: u64,
     changes: u64,
     clip: Option<FileClip>,
@@ -211,6 +226,7 @@ impl OperationBoard {
                     icon: activity_icon(&request).lucide_name(),
                     verb: activity_verb(&request),
                     meter: Meter::new(),
+                    paused: None,
                 });
                 FollowUp {
                     redraw_after: Some(QUIET_PERIOD),
@@ -219,7 +235,10 @@ impl OperationBoard {
             }
             OpEvent::Progress { id, progress } => {
                 if let Some(running) = self.running.iter_mut().find(|running| running.id == id) {
-                    running.meter.observe(&progress, now);
+                    // The last steps before it stands still are reported late.
+                    running
+                        .meter
+                        .observe(&progress, running.paused.unwrap_or(now));
                     running.progress = progress;
                 }
                 FollowUp::default()
@@ -282,8 +301,13 @@ impl OperationBoard {
             .map_or(("", false), |running| (running.done.as_str(), running.undo));
         let notice = result_notice(done, undo, result);
         if let Some(running) = &finished {
-            self.reports
-                .push(report(running, notice.as_ref(), result, now, self.wall));
+            let report = report(running, notice.as_ref(), result, now, self.wall);
+            // Stopping it was the user's own doing: that is no news.
+            let stopped = matches!(result, Finished::Done(outcome) if !outcome.completed);
+            if (report.took >= LONG || report.is_error) && !stopped {
+                self.news = Some(report.text.clone());
+            }
+            self.reports.push(report);
         }
         let Some(notice) = notice else {
             // Undo and Redo on an earlier notice would now act on this one.
@@ -416,6 +440,42 @@ impl OperationBoard {
     /// Says that there is nothing to undo.
     pub fn nothing_to_undo(&mut self) -> Option<Expiry> {
         self.say("There is nothing to undo.".to_owned(), false)
+    }
+
+    /// Pauses the operation `id` at `now`, or lets it go on when it is
+    /// paused. Gives what to tell its runner; `None` for one that is over or
+    /// cannot be paused.
+    pub fn toggle_pause(&mut self, id: OpId, now: Instant) -> Option<bool> {
+        let running = self.running.iter_mut().find(|running| running.id == id)?;
+        running.pause_state()?;
+        if let Some(since) = running.paused.take() {
+            running.meter.skip(now.saturating_duration_since(since));
+            return Some(false);
+        }
+        running.meter.advance(now);
+        running.paused = Some(now);
+        Some(true)
+    }
+
+    /// The operations that "Pause or resume" is for: those running, or when
+    /// all that can be are paused, those paused.
+    pub fn to_toggle(&self) -> Vec<OpId> {
+        let any_runs = self
+            .running
+            .iter()
+            .any(|running| running.pause_state() == Some(false));
+        self.running
+            .iter()
+            .filter(|running| running.pause_state() == Some(!any_runs))
+            .map(|running| running.id)
+            .collect()
+    }
+
+    /// The latest finished operation, to tell the user about while they look
+    /// at another window: one that ran for [`LONG`] or longer, or went wrong
+    /// (W-287). Asked once for each.
+    pub fn take_news(&mut self) -> Option<String> {
+        self.news.take()
     }
 
     /// The operation to stop: `id`, or else the oldest running.
@@ -657,7 +717,7 @@ impl OperationBoard {
     /// Speeds and times remaining change only here and with progress.
     pub fn tick(&mut self, now: Instant) -> Option<Duration> {
         for running in &mut self.running {
-            running.meter.advance(now);
+            running.meter.advance(running.paused.unwrap_or(now));
         }
         (!self.running.is_empty()).then_some(transfer::SAMPLE)
     }
@@ -670,9 +730,15 @@ impl OperationBoard {
             .find(|running| running.shown(now))
             .map(|running| ProgressLine {
                 label: running.label.clone(),
-                detail: transfer::figures(&running.progress, &running.meter),
+                detail: if running.paused.is_some() {
+                    transfer::paused_figures(&running.progress)
+                } else {
+                    transfer::figures(&running.progress, &running.meter)
+                },
                 icon: running.icon.clone(),
                 fraction: fraction(&running.progress),
+                id: running.id,
+                paused: running.pause_state(),
             })
     }
 
@@ -688,9 +754,14 @@ impl OperationBoard {
                 icon: running.icon.clone(),
                 fraction: fraction(&running.progress).unwrap_or(-1.),
                 done: transfer::done_text(&running.progress),
-                pace: transfer::pace_text(&running.meter),
+                pace: if running.paused.is_some() {
+                    transfer::PAUSED.to_owned()
+                } else {
+                    transfer::pace_text(&running.meter)
+                },
                 current: transfer::current_text(&running.progress),
                 graph: running.meter.graph(),
+                paused: running.pause_state(),
             })
             .collect()
     }
@@ -1274,6 +1345,89 @@ mod tests {
         assert_eq!(board.tick(now), None);
     }
 
+    /// W-286: the time of a pause counts neither for the speed nor for the
+    /// time remaining.
+    #[test]
+    fn a_paused_copy_says_so_and_goes_on_at_the_speed_it_had() {
+        const MIB: u64 = 1024 * 1024;
+        let start = Instant::now();
+        let mut board = OperationBoard::new();
+        let _ = board.on_event(started(id(1), copy("/b")), start);
+        run_steadily(&mut board, id(1), start, 10 * MIB, 5);
+        let paused = start + transfer::SAMPLE * 5;
+        let before = board.transfers(paused)[0].clone();
+        assert_eq!(before.paused, Some(false));
+        assert_eq!(board.toggle_pause(id(1), paused), Some(true));
+
+        let later = paused + Duration::from_secs(600);
+        let _ = board.tick(later);
+        let line = board.progress(later).unwrap();
+        assert_eq!(
+            line.detail,
+            "1 of 3 \u{b7} 50.0 MiB of 100.0 MiB \u{b7} Paused"
+        );
+        assert_eq!(line.paused, Some(true));
+        assert_eq!(board.transfers(later)[0].pace, "Paused");
+
+        assert_eq!(board.toggle_pause(id(1), later), Some(false));
+        let _ = board.tick(later);
+        assert_eq!(board.transfers(later)[0], before);
+    }
+
+    #[test]
+    fn only_copies_and_moves_are_paused_all_together_or_one() {
+        let now = Instant::now();
+        let mut board = OperationBoard::new();
+        let delete = Request::Delete {
+            paths: vec!["/a/x".into()],
+        };
+        let _ = board.on_event(started(id(1), copy("/b")), now);
+        let _ = board.on_event(started(id(2), delete), now);
+        let _ = board.on_event(started(id(3), copy("/c")), now);
+        assert_eq!(board.toggle_pause(id(2), now), None);
+        assert_eq!(board.toggle_pause(id(9), now), None, "it is over");
+        assert_eq!(board.to_toggle(), [id(1), id(3)]);
+        let _ = board.toggle_pause(id(1), now);
+        assert_eq!(board.to_toggle(), [id(3)], "the one that still runs");
+        let _ = board.toggle_pause(id(3), now);
+        assert_eq!(board.to_toggle(), [id(1), id(3)], "now to go on");
+    }
+
+    /// W-287.
+    #[test]
+    fn a_long_operation_is_news_once_and_a_short_or_stopped_one_is_not() {
+        let now = Instant::now();
+        let mut board = OperationBoard::new();
+        let done = |id| OpEvent::Finished {
+            id,
+            result: Finished::Done(Outcome {
+                completed: true,
+                changes: vec![],
+                skipped: vec![],
+            }),
+        };
+        let mut ends = |event: OpEvent, after: Duration| {
+            let _ = board.on_event(started(id(1), copy("/b")), now);
+            let _ = board.on_event(event, now + after);
+            (board.take_news(), board.take_news())
+        };
+        let (news, again) = ends(done(id(1)), LONG);
+        assert!(news.unwrap().starts_with("Copied"));
+        assert_eq!(again, None);
+        assert_eq!(ends(done(id(1)), LONG / 2).0, None);
+        assert_eq!(ends(cancelled(id(1)), LONG * 2).0, None);
+        let refused = OpEvent::Finished {
+            id: id(1),
+            result: Finished::Refused("the disk is full".to_owned()),
+        };
+        assert!(
+            ends(refused, Duration::ZERO)
+                .0
+                .unwrap()
+                .contains("the disk is full")
+        );
+    }
+
     #[test]
     fn the_progress_line_tells_the_speed_and_then_the_time_remaining() {
         const MIB: u64 = 1024 * 1024;
@@ -1344,6 +1498,7 @@ mod tests {
                     peak: "Peak 10.0 MiB/s".to_owned(),
                     span: transfer::GRAPH_SAMPLES,
                 },
+                paused: Some(false),
             }
         );
         assert_eq!(cards[1].id, "2");

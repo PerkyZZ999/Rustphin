@@ -189,6 +189,8 @@ pub enum WindowCommand {
     Redo,
     /// Stop the running operations.
     StopOperations,
+    /// Pause the running copies and moves, or let them go on.
+    PauseOperations,
     /// Show the running and the finished operations (the transfer dialog).
     ShowOperations,
     /// Show what the last operation left out (the problems dialog).
@@ -1097,6 +1099,12 @@ pub const COMMANDS: &[Command] = &[
         id: "stop-operations",
         label: "Files: Stop running operations",
         action: Action::Window(WindowCommand::StopOperations),
+        keys: &[],
+    },
+    Command {
+        id: "pause-operations",
+        label: "Files: Pause or resume copies and moves",
+        action: Action::Window(WindowCommand::PauseOperations),
         keys: &[],
     },
     Command {

@@ -145,6 +145,14 @@ impl Meter {
         }
     }
 
+    /// Leaves `gone` out, a time in which the operation was paused: its
+    /// speed goes on as if it had not passed.
+    pub fn skip(&mut self, gone: Duration) {
+        if let Some(measured) = &mut self.measured {
+            measured.origin += gone;
+        }
+    }
+
     /// The smoothed speed in units a second, once a whole second was
     /// measured.
     pub fn rate(&self) -> Option<(Unit, u64)> {
@@ -259,6 +267,15 @@ pub fn figures(progress: &Progress, meter: &Meter) -> String {
     parts.join(" · ")
 }
 
+/// What stands for the speed and the time remaining of a paused operation.
+pub const PAUSED: &str = "Paused";
+
+/// [`figures`] of a paused operation: "4 of 12 · 51.2 MiB of 150.4 MiB ·
+/// Paused".
+pub fn paused_figures(progress: &Progress) -> String {
+    format!("{} \u{b7} {PAUSED}", figures(progress, &Meter::new()))
+}
+
 /// "51.2 MiB of 150.4 MiB", for an operation that copies content.
 fn bytes_text(progress: &Progress) -> Option<String> {
     (progress.bytes_total > 0).then(|| {
@@ -300,6 +317,9 @@ pub struct Card {
     pub current: String,
     /// The speed over the last minute.
     pub graph: Graph,
+    /// Whether it stands still at the user's wish; `None` for an operation
+    /// that cannot be paused.
+    pub paused: Option<bool>,
 }
 
 /// What a card says is done: entries, then bytes when content is copied.

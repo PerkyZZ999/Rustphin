@@ -6,15 +6,15 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
     },
     thread,
     time::{Duration, Instant},
 };
 
 use super::{
-    Conflict, ConflictChoice, Controller, Failure, History, Outcome, Progress, Recovery, Request,
-    Resolution, Trash, run,
+    Conflict, ConflictChoice, Controller, Failure, Gate, History, Outcome, Progress, Recovery,
+    Request, Resolution, Trash, run,
 };
 use crate::{Fs, archive::ForeignReader};
 
@@ -117,7 +117,7 @@ enum Answer {
 }
 
 struct Running {
-    cancel: Arc<AtomicBool>,
+    gate: Gate,
     answers: flume::Sender<Answer>,
 }
 
@@ -247,9 +247,17 @@ impl Operations {
     /// stays done and can be undone.
     pub fn cancel(&self, id: OpId) {
         if let Some(running) = lock(&self.shared.running).get(&id) {
-            running.cancel.store(true, Ordering::Relaxed);
+            running.gate.stop();
             // Wake it if it is waiting for an answer.
             let _ = running.answers.send(Answer::Recovery(Recovery::Cancel));
+        }
+    }
+
+    /// Pauses operation `id` at its next safe point (`paused`), or lets it go
+    /// on. Only a request that [`super::can_pause`] stands still.
+    pub fn pause(&self, id: OpId, paused: bool) {
+        if let Some(running) = lock(&self.shared.running).get(&id) {
+            running.gate.pause(paused);
         }
     }
 
@@ -278,12 +286,12 @@ impl Operations {
     /// Does `work` on a new thread.
     fn spawn(&self, work: Work) -> OpId {
         let id = OpId(self.next_id.fetch_add(1, Ordering::Relaxed));
-        let cancel = Arc::new(AtomicBool::new(false));
+        let gate = Gate::default();
         let (answers, answer_receiver) = flume::unbounded();
         lock(&self.shared.running).insert(
             id,
             Running {
-                cancel: cancel.clone(),
+                gate: gate.clone(),
                 answers,
             },
         );
@@ -293,7 +301,7 @@ impl Operations {
                 id,
                 events: shared.events.clone(),
                 answers: answer_receiver,
-                cancel,
+                gate,
                 last_progress: None,
             };
             // A panic in the operation must still end it for the interface,
@@ -327,7 +335,7 @@ impl Drop for Operations {
     /// forever.
     fn drop(&mut self) {
         for running in lock(&self.shared.running).values() {
-            running.cancel.store(true, Ordering::Relaxed);
+            running.gate.stop();
             let _ = running.answers.send(Answer::Recovery(Recovery::Cancel));
         }
     }
@@ -405,8 +413,16 @@ struct ChannelController {
     id: OpId,
     events: flume::Sender<OpEvent>,
     answers: flume::Receiver<Answer>,
-    cancel: Arc<AtomicBool>,
+    gate: Gate,
     last_progress: Option<Instant>,
+}
+
+impl ChannelController {
+    /// Waits out a pause before an answer is acted on; false when the
+    /// operation was stopped meanwhile.
+    fn goes_on(&self) -> bool {
+        !self.cancelled()
+    }
 }
 
 impl Controller for ChannelController {
@@ -426,7 +442,12 @@ impl Controller for ChannelController {
     }
 
     fn cancelled(&self) -> bool {
-        self.cancel.load(Ordering::Relaxed)
+        self.gate.pass();
+        self.gate.is_stopped()
+    }
+
+    fn gate(&self) -> Gate {
+        self.gate.clone()
     }
 
     fn conflict(&mut self, conflict: &Conflict) -> Resolution {
@@ -444,8 +465,10 @@ impl Controller for ChannelController {
         }
         loop {
             match self.answers.recv() {
-                Ok(Answer::Resolution(resolution)) => return resolution,
-                Ok(Answer::Recovery(Recovery::Cancel)) | Err(_) => return cancel,
+                Ok(Answer::Resolution(resolution)) if self.goes_on() => return resolution,
+                Ok(Answer::Resolution(_) | Answer::Recovery(Recovery::Cancel)) | Err(_) => {
+                    return cancel;
+                }
                 // An answer to a different kind of question: keep waiting.
                 Ok(Answer::Recovery(_) | Answer::Password(_)) => {}
             }
@@ -463,8 +486,8 @@ impl Controller for ChannelController {
         }
         loop {
             match self.answers.recv() {
-                Ok(Answer::Recovery(recovery)) => return recovery,
-                Err(_) => return Recovery::Cancel,
+                Ok(Answer::Recovery(recovery)) if self.goes_on() => return recovery,
+                Ok(Answer::Recovery(_)) | Err(_) => return Recovery::Cancel,
                 Ok(Answer::Resolution(_) | Answer::Password(_)) => {}
             }
         }
@@ -726,6 +749,54 @@ mod tests {
         assert_eq!(names(&d.dst), ["a.txt"]);
     }
 
+    /// A copy that asked about `a.txt`, was paused and got its answer: it
+    /// waits before `b.txt`.
+    fn paused_copy(d: &super::super::tests::Dirs) -> (Operations, flume::Receiver<OpEvent>, OpId) {
+        file(d.src.join("a.txt"), "new");
+        file(d.src.join("b.txt"), "b");
+        file(d.dst.join("a.txt"), "old");
+        let (ops, events) = operations(RealFs);
+        let id = ops.start(copy(&[d.src.join("a.txt"), d.src.join("b.txt")], &d.dst));
+        assert!(matches!(next(&events), OpEvent::Started { .. }));
+        assert!(matches!(next(&events), OpEvent::Conflict { .. }));
+        ops.pause(id, true);
+        ops.resolve(
+            id,
+            Resolution {
+                choice: ConflictChoice::Skip,
+                apply_to_all: false,
+            },
+        );
+        let quiet = Duration::from_millis(100);
+        while let Ok(event) = events.recv_timeout(quiet) {
+            assert!(matches!(event, OpEvent::Progress { .. }), "{event:?}");
+        }
+        assert_eq!(names(&d.dst), ["a.txt"], "it waits");
+        (ops, events, id)
+    }
+
+    #[test]
+    fn a_paused_operation_waits_and_goes_on_where_it_was() {
+        let d = dirs();
+        let (ops, events, id) = paused_copy(&d);
+        ops.pause(id, false);
+        assert!(matches!(finished(&events, id), Finished::Done(outcome) if outcome.completed));
+        assert_eq!(names(&d.dst), ["a.txt", "b.txt"]);
+    }
+
+    #[test]
+    fn a_paused_operation_can_be_stopped_and_ends_with_its_runner() {
+        let d = dirs();
+        let (ops, events, id) = paused_copy(&d);
+        ops.cancel(id);
+        assert!(matches!(finished(&events, id), Finished::Done(outcome) if !outcome.completed));
+        assert_eq!(names(&d.dst), ["a.txt"]);
+        let d = dirs();
+        let (ops, events, id) = paused_copy(&d);
+        drop(ops);
+        assert!(matches!(finished(&events, id), Finished::Done(outcome) if !outcome.completed));
+    }
+
     #[test]
     fn a_failing_entry_waits_for_skip_or_retry() {
         let d = dirs();
@@ -860,7 +931,7 @@ mod tests {
             id: OpId(1),
             events: events_tx,
             answers: answers_rx,
-            cancel: Arc::new(AtomicBool::new(false)),
+            gate: Gate::default(),
             last_progress: None,
         };
         let mut progress = Progress::default();

@@ -157,5 +157,5 @@ Change icon… is in the places menu. In its dialog, the arrow keys choose, Ente
   - Folders first, Show in groups, and sort by each of the 9 columns.
   - Extract, Compress, and Recover original names.
   - The trash actions: open, restore, empty.
-  - The running operations (the transfer dialog, W-149), stop an operation,
+  - The running operations (the transfer dialog, W-149), pause or resume copies and moves, stop an operation,
     and close the notice.

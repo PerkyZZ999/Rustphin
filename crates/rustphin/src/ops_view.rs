@@ -89,6 +89,15 @@ fn progress_track(t: &crate::theme::Theme, fraction: Option<f32>) -> El {
     track
 }
 
+/// Pause and resume, drawn alike on the progress line and on a card.
+fn pause_look(paused: bool) -> (&'static rune::Icon, &'static str, &'static str) {
+    if paused {
+        (&icons::PLAY, "Resume", "Resume this operation")
+    } else {
+        (&icons::PAUSE, "Pause", "Pause this operation")
+    }
+}
+
 /// The progress line and the notice, when there are any.
 pub fn notice_bar(s: &Ui) -> Option<El> {
     let t = &s.theme;
@@ -149,6 +158,13 @@ pub fn notice_bar(s: &Ui) -> Option<El> {
                     true,
                     |s, _| show_operations(s),
                 ))
+                .children(line.paused.map(|paused| {
+                    let (glyph, words, tip) = pause_look(paused);
+                    let id = line.id;
+                    widgets::icon_button(t, "ops/pause", glyph, words, tip, move |_: &mut Ui, _| {
+                        hub::toggle_pause(Some(id));
+                    })
+                }))
                 .child(widgets::icon_button(
                     t,
                     "ops/stop",
@@ -589,6 +605,23 @@ fn transfers(s: &Ui, width: f32, height: f32) -> El {
                             .grow(1.0)
                             .shrink(),
                     )
+                    .children(card.paused.map(|paused| {
+                        let (glyph, words, tip) = pause_look(paused);
+                        let number = id.clone();
+                        widgets::dialog_icon_button(
+                            t,
+                            format!("{TRANSFERS}/{id}/pause"),
+                            glyph,
+                            &format!("{words}: {}", card.label),
+                            tip,
+                            move |_: &mut Ui, _| {
+                                if let Ok(number) = number.parse() {
+                                    let id = rustphin_core::ops::OpId::from_u64(number);
+                                    hub::toggle_pause(Some(id));
+                                }
+                            },
+                        )
+                    }))
                     .child(widgets::dialog_icon_button(
                         t,
                         format!("{TRANSFERS}/{id}/stop"),

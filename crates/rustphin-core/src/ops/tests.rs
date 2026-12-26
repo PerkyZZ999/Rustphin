@@ -85,6 +85,8 @@ pub(super) struct Script {
     pub(super) asked: Vec<Conflict>,
     pub(super) failed: Vec<PathBuf>,
     pub(super) reports: Vec<Progress>,
+    /// The gate that the operation's threads pass.
+    gate: Gate,
 }
 
 impl Script {
@@ -117,6 +119,10 @@ impl Controller for Script {
     fn cancelled(&self) -> bool {
         self.cancel_after
             .is_some_and(|after| self.reports.len() >= after)
+    }
+
+    fn gate(&self) -> Gate {
+        self.gate.clone()
     }
 
     fn conflict(&mut self, conflict: &Conflict) -> Resolution {
@@ -1079,6 +1085,57 @@ fn requests_that_cannot_work_are_refused_before_anything_changes() {
         OpError::Io { path, .. } if path == d.src.join("missing")
     ));
     assert_eq!((tree(&d.src), tree(&d.dst)), (before_src, before_dst));
+}
+
+/// The files below `dir`, by the bytes they hold.
+fn written(dir: &Path) -> Vec<u64> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let info = entry.metadata().unwrap();
+        if info.is_dir() {
+            found.extend(written(&entry.path()));
+        } else {
+            found.push(info.len());
+        }
+    }
+    found
+}
+
+/// W-286: the threads that copy wait at a closed gate, for files beside
+/// each other and for those of a folder, then copy everything.
+#[test]
+fn the_threads_of_a_paused_copy_wait_and_then_finish_it() {
+    for in_folder in [false, true] {
+        let d = dirs();
+        let from = if in_folder {
+            d.src.join("folder")
+        } else {
+            d.src.clone()
+        };
+        let files: Vec<PathBuf> = (0..40).map(|n| from.join(format!("f{n:02}"))).collect();
+        for path in &files {
+            file(path, "content");
+        }
+        let sources = if in_folder { vec![from] } else { files };
+        let gate = Gate::default();
+        gate.pause(true);
+        let mut script = Script {
+            gate: gate.clone(),
+            ..Script::default()
+        };
+        std::thread::scope(|scope| {
+            let copying = scope.spawn(|| go(&copy(&sources, &d.dst), &mut script));
+            // Long enough for any thread that did not wait to write a file.
+            let until = std::time::Instant::now() + std::time::Duration::from_millis(100);
+            while std::time::Instant::now() < until {
+                assert_eq!(written(&d.dst), [], "copied while paused");
+                std::thread::yield_now();
+            }
+            gate.pause(false);
+            assert!(copying.join().unwrap().completed);
+        });
+        assert_eq!(written(&d.dst), [7; 40]);
+    }
 }
 
 #[test]

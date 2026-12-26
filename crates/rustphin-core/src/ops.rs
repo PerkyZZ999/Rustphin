@@ -383,6 +383,11 @@ pub trait Controller {
     fn progress(&mut self, progress: &Progress);
     /// Whether the operation should stop at the next safe point.
     fn cancelled(&self) -> bool;
+    /// The gate that the operation's other threads pass between files and
+    /// copy steps. The operation's own thread waits in [`Self::cancelled`].
+    fn gate(&self) -> Gate {
+        Gate::default()
+    }
     /// Decides what happens to an entry whose name is taken.
     fn conflict(&mut self, conflict: &Conflict) -> Resolution;
     /// Decides what happens after an entry failed.
@@ -1354,15 +1359,19 @@ impl Engine<'_> {
         let stop_ref = &stop;
         let merged_ref = &merged;
 
-        rayon::in_place_scope(|scope| {
+        let gate = &self.controller.gate();
+        // Threads of its own, not the shared pool's: a paused copy keeps
+        // them, and folders are listed on the pool.
+        std::thread::scope(|scope| {
             for _ in 0..workers {
                 let tx = prog_tx.clone();
-                scope.spawn(move |_| {
+                scope.spawn(move || {
                     let mut local: Vec<(usize, Result<FileInfo, io::Error>)> = Vec::new();
                     let mut pending_bytes = 0u64;
                     let mut pending_items = 0u64;
                     let mut last_path: Option<PathBuf> = None;
                     loop {
+                        gate.pass();
                         if stop_ref.load(Ordering::Relaxed) {
                             break;
                         }
@@ -1379,6 +1388,7 @@ impl Engine<'_> {
                                     let _ = tx.try_send((entry_bytes, 0, None));
                                     entry_bytes = 0;
                                 }
+                                gate.pass();
                                 if stop_ref.load(Ordering::Relaxed) {
                                     ControlFlow::Break(())
                                 } else {
@@ -1970,15 +1980,18 @@ impl Engine<'_> {
             let stop_ref = &stop;
             let merged_ref = &merged;
 
-            rayon::in_place_scope(|scope| {
+            let gate = &self.controller.gate();
+            // As in `copy_file_run`: never on the shared pool.
+            std::thread::scope(|scope| {
                 for _ in 0..workers {
                     let tx = prog_tx.clone();
-                    scope.spawn(move |_| {
+                    scope.spawn(move || {
                         let mut local: Vec<(usize, Result<(), io::Error>)> = Vec::new();
                         let mut pending_bytes = 0u64;
                         let mut pending_items = 0u64;
                         let mut last_path: Option<PathBuf> = None;
                         loop {
+                            gate.pass();
                             if stop_ref.load(Ordering::Relaxed) {
                                 break;
                             }
@@ -1994,6 +2007,7 @@ impl Engine<'_> {
                                         let _ = tx.try_send((entry_bytes, 0, None));
                                         entry_bytes = 0;
                                     }
+                                    gate.pass();
                                     if stop_ref.load(Ordering::Relaxed) {
                                         ControlFlow::Break(())
                                     } else {
@@ -2516,6 +2530,7 @@ mod archive_tests;
 mod batch;
 #[cfg(any(test, feature = "test-support"))]
 pub mod faults;
+mod pause;
 mod undo;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -2523,6 +2538,7 @@ mod undo_tests;
 mod worker;
 
 pub use archive::{ArchiveMember, Layout};
+pub use pause::{Gate, can_pause};
 pub use undo::{History, Record, UndoError, UndoFailure, kept, undo, undoable};
 pub use worker::{Finished, OpEvent, OpId, Operations, PROGRESS_INTERVAL};
 #[cfg(test)]

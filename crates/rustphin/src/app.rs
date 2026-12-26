@@ -4418,8 +4418,26 @@ mod tests {
                 .as_deref()
                 .is_some_and(|l| l.starts_with("Speed over the last minute"))
         }));
-        // Once the move ends the dialog closes itself.
+        // Paused, it stands still after the answer and says so (W-286).
+        let pause = |rt: &mut Runtime<Ui>, words: &str| {
+            rt.elements().iter().any(|e| {
+                e.role == "button" && e.label.as_deref().is_some_and(|l| l.starts_with(words))
+            })
+        };
+        assert!(pause(&mut rt, "Pause: Moving"));
+        run_window(&mut rt, WindowCommand::PauseOperations);
+        assert!(pause(&mut rt, "Resume: Moving"));
+        assert!(shown_texts(&rt).contains(&"Paused".to_owned()));
         rt.update(|s, _| crate::ops_view::answer(s, rustphin_view::questions::Answer::Replace));
+        let until_quiet = Instant::now() + Duration::from_millis(100);
+        while Instant::now() < until_quiet {
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            assert!(dir.path().join("notes.txt").exists(), "it waits");
+        }
+        // Once the move ends the dialog closes itself.
+        run_window(&mut rt, WindowCommand::PauseOperations);
         until(&mut rt, |s| s.ops_dialog.is_none());
         assert!(dir.path().join("Documents/notes.txt").exists());
     }

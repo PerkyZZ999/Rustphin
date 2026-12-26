@@ -577,6 +577,8 @@ both run at once.
 | TD7 | In a new session: Ctrl+Shift+P, "show operations", Enter | The dialog says "Nothing has run yet. Each copy, move or other operation is listed here until Rustphin ends." with Close |
 | TD8 | Rename a folder; Ctrl+Z; click Redo on the notice; Ctrl+Shift+P, "show operations", Enter | The notice "Undid: …" has Redo (Ctrl+Shift+Z); the folder has its new name on disk; the dialog lists the rename, the undo and the rename again under "Finished", latest first, each with its time |
 | TD9 | Click "Copy report" on a line, then "Clear list" | The clipboard holds the sentence and the time; the dialog says that nothing has run yet |
+| TD10 | Copy a sparse file of 12 GB (`truncate -s 12G`) to another disk. Click Pause, wait 10 seconds, look at the size of the `.rustphin-part` file, then click Resume | The line says "Paused", the button becomes Resume and the file does not grow. After Resume the copy ends (W-286) |
+| TD11 | Do TD10 with `dbus-monitor --session "member='Notify'"` running, and minimise the window after Resume | At the end one `Notify` call with "Copied …". With the window in front there is none (W-287) |
 
 ## Button icons (W-097)
 

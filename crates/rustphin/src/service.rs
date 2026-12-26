@@ -156,6 +156,7 @@ impl Service {
 
     /// Forgets the window `key`; true when the process should end now.
     fn last_closed(&mut self, key: u64) -> bool {
+        crate::hub::window_focus(key, false);
         self.windows.retain(|(open, _)| *open != key);
         self.windows.is_empty() && !self.keep_running
     }
@@ -187,6 +188,7 @@ pub fn run_tools(folder: PathBuf, rune_args: Vec<String>) {
 /// The app of a document window on `ui`, and its handle.
 fn document(ui: app::Ui) -> (App<app::Ui>, AppHandle<app::Ui>) {
     let own_title_bar = ui.own_title_bar();
+    let key = ui.window_key;
     // New windows open at the size the last one closed at (W-155).
     let kept = crate::prefs::with(|store| store.window_size());
     let spec = AppSpec::<app::Ui> {
@@ -214,6 +216,7 @@ fn document(ui: app::Ui) -> (App<app::Ui>, AppHandle<app::Ui>) {
             options
         })
         .on_window(move |window| desktop::on_window(&hooks, window))
+        .on_window_focus(move |event| crate::hub::window_focus(key, event.focused()))
         .on_close(app::closing)
         .on_frame_drawn(crate::measure::drawn);
     (app, handle)

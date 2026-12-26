@@ -1,5 +1,19 @@
 # Validation evidence
 
+### 2026-12-26 — W-287 Desktop notification
+
+- In the same session, with the window minimised, the end of the 12 GB copy sent one `Notify` call with "Copied …", seen with dbus-monitor. The session has no notification service, so how Plasma shows it was not seen.
+- A first version of the test for a desktop without the service hung: a peer that serves no object never answers. A real bus answers with an error.
+- 3 mutations failed the tests.
+
+### 2026-12-26 — W-286 Pause and resume
+
+- Isolated KWin session, debug build: a copy of a sparse 24 GB file to another disk was paused at 4.0 GiB. The partial file did not grow in 11 seconds. A second copy of 12 GB was paused, resumed and ended.
+- The threads of a parallel copy wait at `ops::Gate`. They are now threads of their own, not of the rayon pool: folders are listed on that pool, and a paused copy would have kept it. `bench_archive`, 20 runs of each build in turns, lowest and median time before and after: 1,000 small files 16.4 and 18.4 ms, then 16.5 and 19.9 ms; 1,000 files 29.9 and 32.2 ms, then 30.2 and 31.2 ms; 16 files of 2 MiB 21.2 and 33.8 ms, then 21.2 and 39.0 ms. The lowest times are equal; the medians vary with the load of the machine.
+- A test found that an answer given during a pause was carried out at once. It now waits for Resume.
+- Undo, deleting, trashing and archives cannot be paused.
+- 6 mutations failed the tests.
+
 ### 2026-12-26 — W-285 Changeable shortcuts
 
 - Replayed the change on the Shortcuts page in an isolated KWin session, debug build: Ctrl+T was refused with the command that has it, Ctrl+J was taken, shown and saved in `settings.toml`. The replay found a double ring on the field and the focus on the next row after a change. Both are fixed, with a test for the focus. The new key in the main window has tests, but no session replayed it.
