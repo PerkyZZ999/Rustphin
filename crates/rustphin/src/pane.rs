@@ -33,85 +33,22 @@ use rustphin_view::{
 
 use crate::{app::Ui, icons, pane_thumbs::Thumbs, tabs::At, theme::Theme};
 
-/// Number of entry-id keys packed into one contiguous string buffer.
-const KEY_CHUNK: usize = 16_384;
-
-/// A contiguous slab of `KEY_CHUNK` numeric row keys with zero per-key heap
-/// allocations, shared process-wide across every pane, tab and window.
-struct KeyChunk {
-    text: Box<str>,
-    offsets: Box<[u32]>,
-}
-
-impl KeyChunk {
-    fn new(chunk_index: usize) -> Arc<Self> {
-        use std::fmt::Write as _;
-        let start = chunk_index * KEY_CHUNK;
-        let mut text = String::with_capacity(KEY_CHUNK * 7);
-        let mut offsets = Vec::with_capacity(KEY_CHUNK + 1);
-        offsets.push(0);
-        for id in start..start + KEY_CHUNK {
-            let _ = write!(text, "{id}");
-            offsets.push(text.len() as u32);
-        }
-        Arc::new(Self {
-            text: text.into_boxed_str(),
-            offsets: offsets.into_boxed_slice(),
-        })
-    }
-
-    fn get(&self, local: usize) -> &str {
-        let a = self.offsets[local] as usize;
-        let b = self.offsets[local + 1] as usize;
-        &self.text[a..b]
-    }
-}
-
-/// Process-wide cache of numeric row key chunks so growing a 500,000-entry
-/// listing never clones or allocates individual `Box<str>` keys.
-#[derive(Default)]
-struct KeyTable {
-    chunks: Vec<Arc<KeyChunk>>,
-}
-
-impl KeyTable {
-    fn get(&self, id: usize) -> Option<&str> {
-        self.chunks
-            .get(id / KEY_CHUNK)
-            .map(|chunk| chunk.get(id % KEY_CHUNK))
-    }
-
-    fn len(&self) -> usize {
-        self.chunks.len() * KEY_CHUNK
-    }
-}
-
-/// Each entry id's row key, as text, indexed by id. Made on the model's
-/// thread, so the UI thread lends RUNE a key per row without allocating one:
-/// RUNE asks for every row's key whenever a listing grows (R-101: no
+/// Entry id `id` as text: the key of the entry's row. Written on the stack,
+/// because RUNE asks for every row's key whenever a listing grows (R-101: no
 /// UI-thread task over 16 ms).
-type Keys = Arc<KeyTable>;
-
-/// `keys` with every entry id of `snapshot` in it.
-fn keys_for(keys: &Keys, snapshot: &Snapshot) -> Keys {
-    static SHARED: std::sync::Mutex<Vec<Arc<KeyChunk>>> = std::sync::Mutex::new(Vec::new());
-    let highest = (!snapshot.is_empty()).then(|| snapshot.total().saturating_sub(1));
-    match highest {
-        Some(id) if id >= keys.len() => {
-            let needed = id / KEY_CHUNK + 1;
-            let mut shared = SHARED
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            while shared.len() < needed {
-                let next = shared.len();
-                shared.push(KeyChunk::new(next));
-            }
-            Arc::new(KeyTable {
-                chunks: shared[..needed].to_vec(),
-            })
+fn with_key<R>(id: u32, take: impl FnOnce(&str) -> R) -> R {
+    let mut digits = [0_u8; 10];
+    let mut at = digits.len();
+    let mut left = id;
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (left % 10) as u8;
+        left /= 10;
+        if left == 0 {
+            break;
         }
-        _ => keys.clone(),
     }
+    take(std::str::from_utf8(&digits[at..]).unwrap_or_default())
 }
 
 /// The sections of `snapshot` when it shows in groups (W-240). Made with
@@ -137,9 +74,8 @@ fn sections_for(snapshot: &Snapshot) -> Sections {
 /// What reaches the pane from the model's thread, and from the threads that
 /// carry a selection over to a re-read listing.
 enum Incoming {
-    /// A listing, with the row keys for every entry id in it and the
-    /// sections that Show in groups draws (W-240).
-    Listing(Arc<Snapshot>, Keys, Arc<Sections>),
+    /// A listing, with the sections that Show in groups draws (W-240).
+    Listing(Arc<Snapshot>, Arc<Sections>),
     /// The folder shown went away; the model moved to an ancestor.
     Moved { generation: u64, from: PathBuf },
     /// Opening a folder failed; the model stays at it.
@@ -209,7 +145,6 @@ pub struct Pane {
     filter: Option<TextEdit>,
     /// What the filter field edits in the frame it closes in.
     filter_spare: TextEdit,
-    keys: Keys,
     /// The sections of a snapshot, made with it on the model's thread.
     sections: (std::sync::Weak<Snapshot>, Arc<Sections>),
     /// The sections laid out at the icons to a line last drawn, with the
@@ -332,7 +267,6 @@ impl Pane {
             reveal_name: None,
             read_only: Arc::default(),
             trash_dir: Arc::default(),
-            keys: Keys::default(),
             sections: (std::sync::Weak::new(), Arc::default()),
             laid: std::cell::RefCell::default(),
             type_ahead: TypeAhead::default(),
@@ -429,13 +363,13 @@ impl Pane {
                 let spawned = std::thread::Builder::new()
                     .name("rustphin-pane".into())
                     .spawn(move || {
-                        let mut keys = Keys::default();
+                        let mut most = 0;
                         while let Ok(event) = events.recv() {
                             let news = match event {
                                 ModelEvent::Snapshot(snapshot) => {
-                                    keys = keys_for(&keys, &snapshot);
+                                    most = most.max(snapshot.total());
                                     let sections = Arc::new(sections_for(&snapshot));
-                                    Incoming::Listing(snapshot, keys.clone(), sections)
+                                    Incoming::Listing(snapshot, sections)
                                 }
                                 ModelEvent::FolderSizes(totals) => Incoming::Sizes(totals),
                                 ModelEvent::Moved { generation, from } => {
@@ -456,8 +390,8 @@ impl Pane {
                             }
                             wake();
                         }
-                        if keys.len() >= LARGE_LISTING {
-                            drop((keys, sender));
+                        if most >= LARGE_LISTING {
+                            drop(sender);
                             // Until the model's last thread has let go of it,
                             // and then the window of its rows.
                             events.iter().for_each(drop);
@@ -624,9 +558,7 @@ impl Pane {
         let mut changed = false;
         for (at, news) in news.into_iter().enumerate() {
             match news {
-                Incoming::Listing(snapshot, keys, sections) => {
-                    // Keys only grow: the newest serve every listing.
-                    self.keys = keys;
+                Incoming::Listing(snapshot, sections) => {
                     if Some(at) != newest || !self.state.is_current(snapshot.generation()) {
                         continue;
                     }
@@ -1598,7 +1530,7 @@ impl Pane {
     }
 
     /// The key of the line of the list holding entry `row`: its first entry's.
-    fn line_key(&self, row: usize) -> Option<&str> {
+    fn line_key(&self, row: usize) -> Option<String> {
         let snapshot = self.state.snapshot()?;
         let first = if let Some(sections) = self.sections() {
             match sections.line(sections.line_of(row)) {
@@ -1608,7 +1540,7 @@ impl Pane {
         } else {
             row - row % self.lanes.get().max(1)
         };
-        self.keys.get(snapshot.entry_id(first) as usize)
+        Some(snapshot.entry_id(first).to_string())
     }
 
     /// The rows selected, in order.
@@ -2355,10 +2287,10 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
         .growth(GrowthSpec::default())
         .role("list")
         .label("Folder contents")
-        .virtual_rows(
+        .virtual_rows_key_with(
             lines,
             layout.row_height,
-            move |s: &Ui, line| line_key(s, at, line),
+            move |s: &Ui, line, emit| line_key(s, at, line, emit),
             move |s: &Ui, i| {
                 let line = build(s, at, i).transition(crate::motion::grow());
                 if i < rustphin_view::motion::STAGGER_MAX {
@@ -2508,7 +2440,11 @@ fn compact(s: &Ui, at: At, width: f32, height: f32) -> El {
         .virtual_cols(
             columns,
             pitch,
-            move |s: &Ui, column| line_key(s, at, column),
+            move |s: &Ui, column| {
+                let mut key = String::new();
+                line_key(s, at, column, &mut |made| key.push_str(made));
+                Cow::Owned(key)
+            },
             move |s: &Ui, column| compact_column(s, at, column),
         )
         .virtual_overscan(0.75, 0.4)
@@ -2655,23 +2591,21 @@ fn compact_cell(s: &Ui, at: At, i: usize) -> El {
 
 /// The key of line `line` of the list: its first entry's id, or its
 /// heading's text.
-fn line_key(s: &Ui, at: At, line: usize) -> Cow<'_, str> {
+fn line_key(s: &Ui, at: At, line: usize, emit: &mut dyn FnMut(&str)) {
     let pane = s.tabs.at(at);
     let sections = pane.sections();
     let first = match sections.as_ref().map(|sections| sections.line(line)) {
         Some(Line::Heading(n)) => {
-            // Few headings, so their keys may be made here.
             let label = sections.as_ref().map_or("", |sections| sections.label(n));
-            return Cow::Owned(format!("section:{label}"));
+            return emit(&format!("section:{label}"));
         }
         Some(Line::Entries(rows)) => rows.start,
         None => line * pane.lanes.get().max(1),
     };
-    let key = pane
-        .state
-        .snapshot()
-        .and_then(|snapshot| pane.keys.get(snapshot.entry_id(first) as usize));
-    Cow::Borrowed(key.unwrap_or(""))
+    match pane.state.snapshot() {
+        Some(snapshot) => with_key(snapshot.entry_id(first), emit),
+        None => emit(""),
+    }
 }
 
 /// Whether one click opens entries (Settings, or KDE's choice).
@@ -3289,12 +3223,8 @@ mod tests {
         pane.incoming = Some(incoming);
         pane.carried = Some(send.clone());
         pane.state.asked(first);
-        send.send(Incoming::Listing(
-            Arc::clone(&shown),
-            Keys::default(),
-            Arc::default(),
-        ))
-        .unwrap();
+        send.send(Incoming::Listing(Arc::clone(&shown), Arc::default()))
+            .unwrap();
         pane.take_snapshots();
         // The folder is read again; its carry-over starts…
         let again = model.reload().unwrap();
@@ -3331,14 +3261,9 @@ mod tests {
         pane.incoming = Some(incoming);
         pane.state.asked(newer.generation());
         // The model's sorts finish out of order: the newer one arrives first.
-        send.send(Incoming::Listing(
-            Arc::clone(&newer),
-            Keys::default(),
-            Arc::default(),
-        ))
-        .unwrap();
-        send.send(Incoming::Listing(older, Keys::default(), Arc::default()))
+        send.send(Incoming::Listing(Arc::clone(&newer), Arc::default()))
             .unwrap();
+        send.send(Incoming::Listing(older, Arc::default())).unwrap();
         assert!(pane.take_snapshots());
         assert_eq!(
             pane.state.snapshot().map(|s| s.generation()),
@@ -3348,15 +3273,10 @@ mod tests {
     }
 
     #[test]
-    fn every_listed_entry_has_its_id_as_key_and_the_table_is_shared_when_nothing_is_new() {
-        let (_dir, snapshot) = listed(&["a", "b", "c"]);
-        let keys = keys_for(&Keys::default(), &snapshot);
-        for row in 0..snapshot.len() {
-            let id = snapshot.entry_id(row);
-            assert_eq!(keys.get(id as usize), Some(id.to_string().as_str()));
+    fn a_row_s_key_is_its_entry_id_as_text() {
+        for id in [0, 9, 10, 499_999, u32::MAX] {
+            assert_eq!(super::with_key(id, str::to_owned), id.to_string());
         }
-        let again = keys_for(&keys, &snapshot);
-        assert!(Arc::ptr_eq(&keys, &again), "shared, not copied");
     }
 
     #[test]
@@ -3373,7 +3293,6 @@ mod tests {
         pane.mode = ViewMode::Icons;
         pane.lanes.set(3);
         pane.options.groups = true;
-        let keys = keys_for(&Keys::default(), &snapshot);
         let sections = Arc::new(Sections::of(
             (0..snapshot.len()).map(|row| RowFacts {
                 name: snapshot.name(row),
@@ -3388,15 +3307,15 @@ mod tests {
         let (send, incoming) = flume::unbounded();
         pane.incoming = Some(incoming);
         pane.state.asked(snapshot.generation());
-        send.send(Incoming::Listing(Arc::clone(&snapshot), keys, sections))
+        send.send(Incoming::Listing(Arc::clone(&snapshot), sections))
             .unwrap();
         pane.take_snapshots();
 
         let b1_key = snapshot.entry_id(5).to_string();
         let a4_key = snapshot.entry_id(3).to_string();
-        assert_eq!(pane.line_key(4), Some(a4_key.as_str()));
-        assert_eq!(pane.line_key(5), Some(b1_key.as_str()));
-        assert_eq!(pane.line_key(6), Some(b1_key.as_str()));
+        assert_eq!(pane.line_key(4), Some(a4_key));
+        assert_eq!(pane.line_key(5).as_ref(), Some(&b1_key));
+        assert_eq!(pane.line_key(6), Some(b1_key));
     }
 }
 

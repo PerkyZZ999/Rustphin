@@ -281,7 +281,7 @@ RUNE:
 - Never let a Wayland object that receives new-id events (a data device) die with its window on RUNE's connection. The next event ends the process (W-206).
 - `El::pin` takes (left, top, right, bottom).
 - An element with both `on_drag` and `on_press` also gets the press at the release that ends a drag. If a handler must not run after a drag, it checks for the drag. Example: an empty-space click that clears a band's selection.
-- `virtual_rows` asks for the key of every row when the row count changes. Keys must not allocate for each row: the pane lends keys made on the model's thread. Nothing in the view may walk all entries on each commit. Cache the result.
+- `virtual_rows` asks for the key of every row when the row count changes. Keys must not allocate for each row: the pane writes them on the stack (`virtual_rows_key_with`). Nothing in the view may walk all entries on each commit. Cache the result.
 - The headless `rune::Runtime` carries no modifier state with pointer presses. It runs no `poll` or `on_key` by itself. Tests call `app::poll`, `app::on_key` and the press handling through `rt.update`.
 - AT-SPI shows RUNE windows only after you enable the session's accessibility bus: `busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true` on the bus of the isolated session.
 - Never put a character that the bundled fonts lack (stars, most symbols, CJK) in the interface's own text. The first such character makes RUNE load system fonts on the UI thread: 240 to 400 ms (W-184, W-185, anomalyco/rune#2657). Since W-211 the bundled faces include the arrow and check-mark characters. Draw a bundled icon in any case.
@@ -291,6 +291,7 @@ RUNE:
 
 Testing with kwin-mcp:
 
+- `session_start` can fail with `ServiceUnknown: org.kde.KWin`: it waits for KWin's socket, not for its name on the bus. The application starts all the same. If you need input, stop the session and start it again.
 - The maintainer's Dolphin reports Ctrl+V as an ambiguous shortcut. In UI tests, paste through Dolphin's context menu.
 - A drag needs waypoints with pauses of about 100 ms, and a short last move before the release. Otherwise the application sees no drag or drop.
 - This environment refuses a modifier held during a drag (`keyboard_key_down`).

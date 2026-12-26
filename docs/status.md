@@ -52,7 +52,7 @@ Other open work:
 
 - The interface plan ([UI_REDESIGN_PLAN.md](UI_REDESIGN_PLAN.md)), in 5 stages. Done: stage 1, the toolbar fits the window (W-259); stage 2, tabs and places share one inset shape (W-260); stage 3, steady files (W-261); stage 4, the palette and the quick preview (W-262); stage 5, segments and Properties headings (W-263). Open from the plan: a replay at exactly 480 px with Larger text, and the batch-rename and operation-dialog details of stage 5 that the code already met but no session replayed.
 
-- W-205: the first commit of a 500,000-entry folder takes 20 to 37 ms on the UI thread. R-101 sets 16 ms. The GUI benchmark that measures it is deferred (the maintainer's request).
+- W-205: the last commit of a 500,000-entry folder takes up to about 24 ms on the UI thread, once for each opening. R-101 sets 16 ms. The rest of the time is RUNE's own list of row keys (W-279), so it needs a change in RUNE: let a list that grows start from its first rows, as RUNE does in a window's first frame. A post to RUNE needs the maintainer's yes.
 - W-210: move drag and drop to RUNE. anomalyco/rune#3458 is closed and in the pinned revision (W-271): RUNE's drop target takes Move and Ask. Ready to start.
 - Agent-STE: requirements.md, architecture.md, testing.md and DESIGN.md still have linter errors (W-238). Rewrite each one when a work item changes it.
 - W-246: optional Anneal proofs in `verify/` (`rust-tc verify`). One unit is proved: `combine_mode`. A hosted CI job for it waits on the maintainer's approval, because the project has no hosted CI. `verify/README.md` lists the next candidates.

@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-12-26 — W-279 Row keys of a 500,000-entry folder
+
+- Method: the installed build and the new one took turns in one isolated KWin session, 6 openings each of the 500,000-entry folder, with `RUNE_COMMIT_BUDGET_MS`. RUNE prints one line a second, so these are samples, not every commit.
+- Installed build: 21.5 to 27.0 ms in the sampled commits over 16 ms. The view itself takes 0.4 ms at most: the time is RUNE's, which asks for every row's key and indexes it.
+- Now: a key is an entry id written in a stack buffer. The table of keys is gone. Samples: 9.9 to 24.3 ms (4 of 6 under 12 ms). The desktop was in use, so the times vary.
+- Tried and removed: handing RUNE 100,000 or 50,000 lines a frame. RUNE copies its whole list for each append, so the slices cost 19.6 to 36.3 ms.
+- W-205 stays open: R-101's 16 ms is not met.
+- The new test fails when the digit loop stops one digit early.
+
 ### 2026-12-26 — W-278 Dependencies and a gate without warnings
 
 - RUNE `dev` is still at `fe9b5cfd`, the pinned revision. `retained-paint` stays off: anomalyco/rune#11867 is open.
