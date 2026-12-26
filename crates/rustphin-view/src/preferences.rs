@@ -19,7 +19,7 @@ use crate::{
     window_size::{Shown, WindowSize},
 };
 
-/// What [`Store::load`] found.
+/// The saved settings as they were found.
 #[derive(Debug, Default)]
 pub struct Loaded {
     /// The settings, or the defaults.

@@ -392,7 +392,7 @@ impl<C> MenuEntry<C> {
     }
 }
 
-/// A menu row as an interface draws it: what [`to_json`] says of it, typed.
+/// A menu row as an interface draws it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DrawnRow {
     /// The words on the row; empty for a separator.

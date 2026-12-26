@@ -295,7 +295,7 @@ pub mod size {
     /// A scrollbar's thumb under the pointer or held: wider, to grab.
     pub const SCROLLBAR_HOVER: f32 = 8.;
     /// Gap between a scrollbar's thumb and the edge it runs along.
-    /// Clear of the window's [`RESIZE_EDGE`](Self::RESIZE_EDGE), which
+    /// Clear of the window's `RESIZE_EDGE`, which
     /// would take a press on a thumb under it (W-218).
     pub const SCROLLBAR_INSET: f32 = 4.;
 }

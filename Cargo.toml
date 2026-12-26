@@ -84,6 +84,11 @@ png = "0.18"
 unsafe_code = "deny"
 missing_docs = "warn"
 
+[workspace.lints.cargo]
+# The feature check removes the dev-dependencies while it runs, so Cargo then
+# sees the test crates as unused. cargo-shear owns this check.
+unused_workspace_dependencies = "allow"
+
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"

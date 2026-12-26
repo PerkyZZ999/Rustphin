@@ -249,7 +249,7 @@ The result keeps the member paths inside a new folder named for the archive.
 - **Lifetime:** one Rustphin per session owns `org.rustphin.Rustphin`; later launches hand their folders over and exit; it keeps running without windows when Settings says so (W-110, D-031), and `rustphin --quit` ends it.
 - **Migrations:** only Rustphin's own config files; shared files are never migrated.
 - **Rollback sketch:** Rustphin never replaces Dolphin. Reverting means changing the default file manager back; shared data (places, trash, thumbnails) stays valid for Dolphin at all times. No releases are tagged yet; a previous build is rebuilt from its commit.
-- **Checks:** `rust-tc doctor` runs format, clippy, tests, doctests, `cargo-deny` (advisories, licences, bans, sources), `cargo-shear`, feature checks, the layering check, a compiler check on Rust 1.100 (D-035; not a linked clean build) and `fuzz-check`. `rust-tc build` links the locked release application without launching it. `rust-tc validate` runs doctor and both headless benchmarks sequentially, propagating failures. All local; the repository is on GitHub (D-037) but there is no hosted CI.
+- **Checks:** `rust-tc doctor` runs format, clippy, tests, doctests, the code documentation (`docs`), `cargo-deny` (advisories, licences, bans, sources), `cargo-shear`, feature checks, the layering check, a compiler check on Rust 1.100 (D-035; not a linked clean build) and `fuzz-check`. `rust-tc build` links the locked release application without launching it. `rust-tc validate` runs doctor and both headless benchmarks sequentially, propagating failures. All local; the repository is on GitHub (D-037) but there is no hosted CI.
 
 ### Alignment to locks
 

@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-26 — W-278 Dependencies and a gate without warnings
+
+- RUNE `dev` is still at `fe9b5cfd`, the pinned revision. `retained-paint` stays off: anomalyco/rune#11867 is open.
+- `cargo update` moved async-trait, proc-macro2, zbus, zbus_macros and zocket, in both workspaces.
+- The gate printed 3 kinds of warning. `cargo-hack` removes the dev-dependencies, so Cargo reported the test crates as unused: that lint is off and cargo-shear keeps the check. The fuzz workspace shares `deny.toml`: its unused exception and source are allowed. 4 duplicate crates come only from other crates: each has a `skip` entry with its reason.
+- `cargo doc` had 9 broken or private links. They are fixed, and the new `docs` recipe in `doctor` keeps them so.
+- All parts of `rust-tc doctor` passed, run side by side: 1,628 tests, no line with `warning`.
+
 ### 2026-12-25 — W-277 Select by pattern, adjacent rename and tab actions
 
 - New: `NameFilter::whole_name`, the Select by pattern… dialog, `pane_ops::rename_beside`, `Workspace::duplicate` and `Workspace::take`, the menu of a tab, and `Service::open_tab` for a window on a moved tab.

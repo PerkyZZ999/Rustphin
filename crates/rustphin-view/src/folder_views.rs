@@ -59,7 +59,7 @@ impl FolderViews {
     /// keeps them: a file that could not be read, is not TOML, or was
     /// written in a newer format comes with the issue that keeps it from
     /// being written over this run (W-143). Entries that cannot be
-    /// understood are left out, as by [`Self::parse`].
+    /// understood are left out.
     pub fn read(
         saved: std::io::Result<Option<String>>,
     ) -> (Self, Option<crate::saved_file::FileIssue>) {

@@ -9,7 +9,7 @@
 //! The engine's events and the workers' answers wait in channels until a
 //! window's `poll` takes them ([`poll`]); the threads that fill them wake
 //! every window. Headless tests install a hub over an in-memory clipboard
-//! and a trash in their own folder ([`install_for_tests`]), so a test never
+//! and a trash in their own folder (`install_for_tests`), so a test never
 //! touches the user's clipboard or trash.
 
 use std::{

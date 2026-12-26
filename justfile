@@ -46,6 +46,11 @@ quick: fmt check clippy test
 doctor-check: quick
 
 
+# The code documentation: a broken or private link is an error.
+docs:
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
+
+
 # ---------------------------------------------------------
 # Dependency verification
 # ---------------------------------------------------------
@@ -88,7 +93,7 @@ features-deep:
 # it provides the fastest compiler-only feedback path.
 #
 
-doctor: fmt clippy test deps features layers msrv fuzz-check
+doctor: fmt clippy test docs deps features layers msrv fuzz-check
     @echo
     @echo "Rust-Toolchain: PASS"
 

@@ -181,7 +181,7 @@ Debug builds optimise the dependencies, so a debug window opens about as fast as
 | --- | --- | --- |
 | `rust-tc check` | The compiler only. | For fast feedback while you edit. |
 | `rust-tc quick` | Format, check, clippy, tests, doctests. | After a large edit. |
-| `rust-tc doctor` | Format, clippy, tests, doctests, `cargo-deny`, `cargo-shear`, feature checks, `layers`, `msrv`, `fuzz-check` (format, clippy and dependency policy of the fuzz harness). | After every task, before you commit. |
+| `rust-tc doctor` | Format, clippy, tests, doctests, `docs` (rustdoc with warnings denied), `cargo-deny`, `cargo-shear`, feature checks, `layers`, `msrv`, `fuzz-check` (format, clippy and dependency policy of the fuzz harness). | After every task, before you commit. |
 | `rust-tc build` | The locked release application, linked, not started. | When a linked build is the evidence (R-109). |
 | `rust-tc validate` | `doctor`, then both headless benchmarks. | Before acceptance work. |
 | `rust-tc fuzz <target> [seconds]` | A bounded campaign on one parser: `uri`, `places`, `desktop`, `images`, `admin_entry`, `archive_entry` or `service_menu`. The default is 30 seconds. | After a change to a parser. Needs nightly and cargo-fuzz. See `fuzz/README.md`. |

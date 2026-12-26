@@ -53,7 +53,7 @@ fn keep(found: Found) {
 }
 
 /// Reads the service menus again on a worker, for the next menu: a new file
-/// needs no restart. Tests give their own ([`install`]).
+/// needs no restart. Tests give their own (`install`).
 pub fn refresh() {
     #[cfg(not(test))]
     {

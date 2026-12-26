@@ -551,3 +551,21 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Reopen criteria:** The maintainer wants another base or accent; a light theme is added.
 - **Confirmed by / date:** The maintainer, 2026-12-14 ("Obsidian Base Colors and Minimal Royal Blue accents/brand colors", with the two references)
 - **Supersedes / superseded by:** supersedes D-038's colour values (not its rules of use)
+
+## D-055 — Scope of v0.4.0
+
+- **Status:** locked
+- **Date:** 2026-12-26
+- **Context:** the maintainer asked for recommendations before v0.4.0 and chose from the list.
+- **Decision:** v0.4.0 contains these parts, each as its own work item:
+  - Video and PDF thumbnails in the file list (W-280).
+  - Search of file contents, with filters for type, size and date (W-281).
+  - Paste of an image as a file (W-282), a new window with Ctrl+N (W-283), and symbolic links by paste and by drop (W-284).
+  - Shortcuts that the user can change (W-285).
+  - Pause and resume of operations (W-286), and a desktop notification when a long operation ends (W-287).
+  - Git status marks on files (W-288).
+  - Permissions for a folder and everything in it (W-289).
+  - Polish: the first commit of a large folder (W-205), drag and drop on RUNE (W-210), dependency updates and a gate without warnings (W-278).
+- **Consequences:** L-004 moves into the release. Content search reads files directly and does not use Baloo. The release itself, its push and its tag still need the maintainer's word (D-037).
+- **Confirmed by / date:** the maintainer, 2026-12-26
+- **Supersedes / superseded by:** —

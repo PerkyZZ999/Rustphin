@@ -147,8 +147,6 @@ Change icon… is in the places menu. In its dialog, the arrow keys choose, Ente
 
 ## Not offered yet
 
-- Redo (Ctrl+Shift+Z): an undone operation cannot be redone. A candidate
-  for later work; not part of R-001–R-016 as written.
 - A new window (Ctrl+N): new windows open only for launches and other
   applications (Settings, General).
 - Changing keys: Settings, Shortcuts lists them read-only.

@@ -1562,7 +1562,7 @@ impl TimeCache {
     }
 
     /// Converts a Unix timestamp to `(dos_time, dos_date)` in `zone`, clamping
-    /// years to `1980..=2107` to match [`dos_time`].
+    /// years to `1980..=2107` to match `dos_time`.
     fn dos_parts(&mut self, modified: i64, zone: &TimeZone) -> (u16, u16) {
         let Some(offset) = self.offset_for_utc(modified, zone) else {
             return (0, (1 << 5) | 1);

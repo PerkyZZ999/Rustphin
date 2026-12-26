@@ -133,7 +133,7 @@ impl RenameRules {
     /// adds `step`. `@` is the file's current name without its extension.
     /// `\#`, `\@` and `\\` are those characters literally. The pattern
     /// replaces the name's stem; each file keeps its extension (see
-    /// [`extension_start`]), as in Dolphin.
+    /// `extension_start`), as in Dolphin.
     pub fn pattern(pattern: impl Into<String>, start: i64, step: i64) -> Self {
         Self {
             transform: Transform::Pattern {

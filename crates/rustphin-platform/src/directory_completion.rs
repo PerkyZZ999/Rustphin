@@ -26,7 +26,7 @@ fn is_dir_entry(dir: &rustix::fd::OwnedFd, name: &std::ffi::CStr, kind: FileType
     }
 }
 
-/// Reads at most [`LIMIT`] matching folder names into the result, in byte order.
+/// Reads at most `LIMIT` matching folder names into the result, in byte order.
 /// A leading dot is required to match a hidden folder. Call off the UI thread.
 /// A cancelled scan yields no suggestions, including any it found already.
 pub fn folders(
