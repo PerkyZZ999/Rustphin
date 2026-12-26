@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-26 — W-288 Git status marks
+
+- Isolated KWin session, debug build: a repository with each of the 4 states showed its marks in Details and Icons. After a commit made outside, the marks went when the window got the keyboard back, without a click.
+- A repository with a trapped clean filter and a trapped file-system monitor: Git alone ran the trap, Git in the sandbox did not get out. This is a test.
+- The new fuzz target `git_status` ran 794,777 inputs in 21 seconds without a finding.
+- 6 mutations failed the tests. One survived at first: the test did not wait for a reading that was still due. It does now.
+- Not verified: a very large repository. An ignore file named in `~/.gitconfig` is not read.
+
 ### 2026-12-26 — W-287 Desktop notification
 
 - In the same session, with the window minimised, the end of the 12 GB copy sent one `Notify` call with "Copied …", seen with dbus-monitor. The session has no notification service, so how Plasma shows it was not seen.

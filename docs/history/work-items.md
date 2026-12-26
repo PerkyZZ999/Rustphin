@@ -329,6 +329,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-285 — Shortcuts that the user can change, in Settings, Shortcuts (2026-12-26).
 - [x] W-286 — Pause and resume of copies and moves, on the progress line, on the cards and from the palette (2026-12-26).
 - [x] W-287 — A desktop notification when a long operation ends while the user looks elsewhere (2026-12-26).
+- [x] W-288 — Git status marks on files: changed, new, ignored, in conflict (L-004) (2026-12-26).
 - [x] W-268 — New brand logo, an origami crab in royal blue: the brand kit's SVGs in `assets/brand/`; `assets/rustphin.svg` and the hicolor PNGs (16 to 512 px) from its app icon; the title bar and the Settings About page draw it; `assets/rustphin-small.svg` removed; the README shows the dark or light lockup (2026-12-14).
 - [x] W-266 — Toolbar separators drawn as a 1 × 16 px `primary-bright` line centred in the 12 px gap, in the toolbar and the Settings preview (`widgets::tool_separator`); DESIGN.md updated (2026-12-14).
 - [x] W-265 — Release v0.2.1: version 0.2.1 in Cargo.toml, both lock files and the PKGBUILD; release notes `docs/releases/v0.2.1.md`; README and status updated; pushed with tag `v0.2.1` and installed (2026-12-14).

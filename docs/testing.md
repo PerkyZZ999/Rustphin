@@ -799,6 +799,13 @@ Isolated home with `~/.config/rustphin/place-groups.toml` holding two empty grou
 | TB14 | Click the copy-location button with nothing selected | It runs as from the palette: "Select an item to copy its location." |
 | TB15 | Settings, Toolbar, Reset to defaults | `[toolbar]` empty; the toolbar as in TB10 |
 
+### Git status marks (W-288)
+
+| ID | Steps | Expected |
+|---|---|---|
+| GM1 | In a repository with a changed file, a new one, an ignored folder and a merge conflict, look at Details and at Icons (Ctrl+1) | Pencil, plus, ban and triangle, after the names or in the corner of the cells. A folder with a changed file has the pencil. Entries without changes have none |
+| GM2 | Commit all in a terminal, then go back to the window without a click | All marks go but those of ignored entries |
+
 ### Shortcuts page (W-106g)
 
 | ID | Steps | Expected |

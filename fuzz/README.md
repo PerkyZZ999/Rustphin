@@ -10,6 +10,7 @@ rust-tc fuzz images
 rust-tc fuzz admin_entry
 rust-tc fuzz archive_entry
 rust-tc fuzz service_menu
+rust-tc fuzz git_status
 ```
 
 Each campaign defaults to 30 seconds after compilation, a 4,096-byte input
@@ -49,6 +50,9 @@ optional second argument changes the campaign duration, for example
   at most 100 rows and names without control characters; the commands built
   for its actions (never started) name an absolute or a bare program and hold
   no NUL. Seeds: a menu for folders and one in the older service-type form.
+- `git_status`: the answer of `git status` (W-288), whose paths come from the
+  repository. The first line of the input is the folder. A path with a slash is
+  never an entry of it. Seed: an answer with each kind of record.
 
 Reviewed starting inputs live in `seeds/`. The command copies them into the
 ignored mutable `corpus/`; libFuzzer discoveries and crashes stay in ignored

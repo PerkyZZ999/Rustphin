@@ -966,6 +966,17 @@ At default zoom, use 128 × 152 px cells with an 8 px gap. Centre wrapped names 
 Column pitch ranges from 232 to 296 px. At default zoom, use 240 px plus an 8 px gap.
 Up and Down step through entries. Left and Right change columns.
 
+**Git status marks** (W-288). In a Git repository, put a 12 px icon after the name, at the right end of the Name column. In Icons, put it in the top right corner of the cell. Give each a tooltip.
+
+| State | Icon | Colour | Tooltip |
+| --- | --- | --- | --- |
+| Changed, or a folder with a change in it | `pencil` | `accent` | “Changed since the last commit” |
+| New | `plus` | `success` | “New: not committed yet” |
+| Ignored | `ban` | `text-muted` | “Ignored by Git” |
+| Conflict | `triangle-alert` | `danger` | “In conflict after a merge” |
+
+An entry without changes has no mark.
+
 **Columns** (W-245). Ctrl+4 opens Miller columns. Give the active folder 280 px for names at Details row heights.
 Show up to 2 parent columns of 240 px each on the left.
 Mark the path with the `current` fill and `text`, quieter than the selection the keyboard acts on (W-261). Use the remaining width for the focused folder on the right.

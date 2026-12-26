@@ -505,6 +505,7 @@ pub fn toggle_pause(id: Option<OpId>) {
 thread_local! {
     /// The file window that has the keyboard now.
     static FOCUSED: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    static FOCUS_GAINS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// The file window `key` got the keyboard or lost it.
@@ -512,10 +513,17 @@ pub fn window_focus(key: u64, focused: bool) {
     FOCUSED.with(|now| {
         if focused {
             now.set(Some(key));
+            FOCUS_GAINS.with(|gains| gains.set(gains.get().wrapping_add(1)));
         } else if now.get() == Some(key) {
             now.set(None);
         }
     });
+}
+
+/// Counts the times that a file window got the keyboard: other programs can
+/// have changed something meanwhile.
+pub fn focus_gains() -> u64 {
+    FOCUS_GAINS.with(std::cell::Cell::get)
 }
 
 /// Tells the user about a long operation that ended, unless they look at a

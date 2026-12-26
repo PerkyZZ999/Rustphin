@@ -626,7 +626,9 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         changed |= pane.follow_folder_sizes(admin, shown);
         if operation_ended {
             pane.recount_folders();
+            pane.git.stale();
         }
+        changed |= pane.follow_git(shown && !admin);
         moved |= pane.location_path() != before.as_deref();
         if let Some(folder) = pane.take_visit()
             && s.history
@@ -4359,6 +4361,59 @@ mod tests {
             crate::commands::run(s, rustphin_view::commands::Action::Window(command), tx);
         });
         rt.frame(1.0 / 60.0);
+    }
+
+    /// W-288: the marks follow a change in the folder, and a commit made
+    /// elsewhere once the window has the keyboard again.
+    #[test]
+    fn entries_show_what_git_says_and_a_commit_clears_it() {
+        let (dir, mut rt) = window();
+        let git = |args: &[&str]| {
+            let done = std::process::Command::new("/usr/bin/git")
+                .current_dir(dir.path())
+                .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(done.status.success(), "{done:?}");
+        };
+        let says = |rt: &mut Runtime<Ui>, words: &str| {
+            // A view just left fades out first.
+            for _ in 0..90 {
+                rt.frame(1.0 / 60.0);
+            }
+            rt.elements()
+                .iter()
+                .filter(|e| e.label.as_deref() == Some(words))
+                .count()
+        };
+        let changed = "Changed since the last commit";
+        git(&["init", "-q"]);
+        git(&["add", "."]);
+        git(&["commit", "-qm", "first"]);
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        assert_eq!(says(&mut rt, changed), 0);
+        fs::write(dir.path().join("notes.txt"), "something else").unwrap();
+        fs::write(dir.path().join("fresh.txt"), "").unwrap();
+        let mark = |s: &Ui, name: &str| s.pane().git.of(&s.pane().location()?, name.as_bytes());
+        until(&mut rt, |s| {
+            mark(s, "notes.txt").is_some() && mark(s, "fresh.txt").is_some()
+        });
+        use rustphin_view::layout::ViewMode;
+        for mode in [ViewMode::Details, ViewMode::Icons, ViewMode::Compact] {
+            rt.update(|s, _| s.pane_mut().set_mode(mode));
+            assert_eq!(says(&mut rt, changed), 1, "{mode:?}");
+            assert_eq!(says(&mut rt, "New: not committed yet"), 1, "{mode:?}");
+        }
+        // Nothing left to read that would find the commit by chance.
+        until(&mut rt, |s| s.pane().git.is_settled());
+        git(&["add", "."]);
+        git(&["commit", "-qm", "second"]);
+        crate::hub::window_focus(1, false);
+        crate::hub::window_focus(1, true);
+        until(&mut rt, |s| mark(s, "notes.txt").is_none());
+        assert_eq!(says(&mut rt, changed), 0);
     }
 
     #[test]

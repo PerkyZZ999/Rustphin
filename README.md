@@ -192,7 +192,7 @@ X11, other desktops, macOS or Windows.
 | | Packages (Arch Linux names) |
 |---|---|
 | **Required** | `wayland` 1.23 or later, a Vulkan driver (`vulkan-icd-loader` and your GPU's driver, such as `vulkan-intel` or `vulkan-radeon`), `libarchive` |
-| **Optional** | `kio-fuse` for network folders, `kio-admin` for administrator mode, `7zip` or `unrar` for encrypted RAR and 7Z, `poppler` for PDF previews and `ffmpeg` for video previews (both with `bubblewrap` and `util-linux`) |
+| **Optional** | `kio-fuse` for network folders, `kio-admin` for administrator mode, `7zip` or `unrar` for encrypted RAR and 7Z, `poppler` for PDF previews and `ffmpeg` for video previews (both with `bubblewrap` and `util-linux`), `git` with `bubblewrap` for status marks |
 | **To build** | Rust 1.100 or newer ([rustup](https://rustup.rs)) and the development files of the packages above |
 
 ### Arch Linux

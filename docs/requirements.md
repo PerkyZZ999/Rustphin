@@ -377,7 +377,7 @@ Conventions:
 - L-001 — Search. W-226 implements cancellable recursive filename search in visible local folders, with a 1,000-result limit and a reveal action. W-281 adds search inside files and filters for type, size and date. Baloo integration remains open.
 - L-002 — Embedded terminal panel
 - L-003 — KDE service menus in the context menu
-- L-004 — Version-control status overlays
+- L-004 — Version-control status overlays. W-288 marks new, changed, ignored and conflicted entries of a Git repository. See docs/testing.md, GM1.
 - L-005 — Preview panel. W-228 adds the optional, resizable, selection-driven panel using the same reads as Space. The panel saves its width and folds away on narrow windows. See docs/testing.md, PP1–PP3.
 - L-006 — Miller columns view
 - L-007 — Quick preview (Space)

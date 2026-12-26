@@ -216,6 +216,8 @@ pub struct Pane {
     shown: std::cell::RefCell<Option<(PathBuf, bool)>>,
     /// Pictures' thumbnails, asked for by the cells as they are built.
     thumbs: std::cell::RefCell<Thumbs>,
+    /// What Git says of the entries (W-288).
+    pub git: crate::git_marks::GitMarks,
     /// Hidden entries' opacity (Settings, Appearance).
     pub hidden_opacity: f32,
     /// The default view's epoch this pane last took up.
@@ -301,6 +303,7 @@ impl Pane {
             reloaded_at: None,
             shown: std::cell::RefCell::default(),
             thumbs: std::cell::RefCell::default(),
+            git: crate::git_marks::GitMarks::default(),
             hidden_opacity: rustphin_view::colors::HIDDEN_OPACITY,
             view_epoch: 0,
             error: None,
@@ -422,6 +425,16 @@ impl Pane {
             return false;
         }
         self.thumbs.get_mut().poll()
+    }
+
+    /// Takes and asks for Git's marks while the pane is `shown`.
+    pub fn follow_git(&mut self, shown: bool) -> bool {
+        let folder = self
+            .state
+            .snapshot()
+            .filter(|_| shown)
+            .map(|snapshot| snapshot.path());
+        self.git.follow(folder, self.wake.as_ref())
     }
 
     fn forget_totals(&mut self) {
@@ -669,6 +682,9 @@ impl Pane {
             self.begin_renaming(name);
         } else if self.state.renaming().is_none() {
             self.rename = None;
+        }
+        if arrival.new_folder || arrival.reread {
+            self.git.stale();
         }
         if arrival.new_folder {
             // The filter belongs to the folder it was typed in; the model
@@ -2202,6 +2218,14 @@ fn name_or_field(s: &Ui, at: At, i: usize, name: impl FnOnce() -> El) -> El {
         .children(problem)
 }
 
+/// Git's mark of the entry `i`, when it has one.
+fn git_sign(s: &Ui, at: At, i: usize) -> Option<El> {
+    let pane = s.tabs.at(at);
+    let snapshot = pane.state.snapshot()?;
+    let mark = pane.git.of(snapshot.path(), snapshot.name(i))?;
+    Some(crate::git_marks::sign(&s.theme, mark))
+}
+
 /// The column headings and the list, built only where it shows.
 fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     let pane = s.tabs.at(at);
@@ -2579,7 +2603,8 @@ fn compact_cell(s: &Ui, at: At, i: usize) -> El {
                 .truncate_middle()
                 .grow(1.0)
                 .shrink()
-        }));
+        }))
+        .children(git_sign(s, at, i));
     let entry = entry_handlers(entry, at, id);
     if opacity < 1.0 {
         entry.dim(opacity)
@@ -2812,6 +2837,10 @@ fn icon_cell(s: &Ui, at: At, i: usize) -> El {
                 .align(rune::Align::Center)
                 .max_lines(2)
                 .w(cell - 2.0 * space::SM)
+        }))
+        .children(git_sign(s, at, i).map(|sign| {
+            // In the corner: the name keeps its place under the icon.
+            sign.absolute(cell - space::SM - size::ICON_SMALL - space::SM, space::SM)
         }));
     let entry = entry_handlers(entry, at, id);
     if opacity < 1.0 {
@@ -2964,9 +2993,11 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
                 .truncate_middle()
                 .grow(1.0)
                 .shrink()
-        }));
+        }))
+        .children(git_sign(s, at, i));
     // Edge to edge as the headings are, so without the row's gap between.
-    let mut cells = row().center_y();
+    // Keyed, so that a mark that comes before them does not renumber them.
+    let mut cells = row().key("cells").center_y();
     for &column in columns.shown() {
         cells = cells.child(column_cell(
             t,

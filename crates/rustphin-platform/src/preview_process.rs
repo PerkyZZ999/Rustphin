@@ -34,7 +34,10 @@ impl Drop for Running {
     }
 }
 
-pub fn sandbox(executable: &str) -> Command {
+/// A private namespace with no network, no writable folder and nothing but
+/// `executable` and the system's libraries. The caller binds what it reads,
+/// then gives `--` and the command.
+pub(crate) fn namespace(executable: &str) -> Command {
     let mut command = Command::new("/usr/bin/bwrap");
     command.env_clear().args([
         "--unshare-all",
@@ -49,9 +52,6 @@ pub fn sandbox(executable: &str) -> Command {
         executable,
         executable,
         "--ro-bind",
-        "/usr/bin/prlimit",
-        "/usr/bin/prlimit",
-        "--ro-bind",
         "/usr/lib",
         "/usr/lib",
         "--ro-bind-try",
@@ -63,23 +63,33 @@ pub fn sandbox(executable: &str) -> Command {
         "--ro-bind-try",
         "/lib64",
         "/lib64",
-        "--ro-bind-try",
-        "/usr/share/fonts",
-        "/usr/share/fonts",
-        "--ro-bind-try",
-        "/usr/share/fontconfig",
-        "/usr/share/fontconfig",
-        "--ro-bind-try",
-        "/usr/share/poppler",
-        "/usr/share/poppler",
-        "--ro-bind-try",
-        "/etc/fonts",
-        "/etc/fonts",
         "--ro-bind-try",
         "/etc/ld.so.cache",
         "/etc/ld.so.cache",
         "--dev",
         "/dev",
+    ]);
+    command
+}
+
+pub fn sandbox(executable: &str) -> Command {
+    let mut command = namespace(executable);
+    command.args([
+        "--ro-bind",
+        "/usr/bin/prlimit",
+        "/usr/bin/prlimit",
+        "--ro-bind-try",
+        "/usr/share/fonts",
+        "/usr/share/fonts",
+        "--ro-bind-try",
+        "/usr/share/fontconfig",
+        "/usr/share/fontconfig",
+        "--ro-bind-try",
+        "/usr/share/poppler",
+        "/usr/share/poppler",
+        "--ro-bind-try",
+        "/etc/fonts",
+        "/etc/fonts",
         "--",
         "/usr/bin/prlimit",
         "--as=536870912:536870912",

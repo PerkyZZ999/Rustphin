@@ -14,6 +14,7 @@ mod desktop;
 mod disk_usage;
 mod drive_view;
 mod folders;
+mod git_marks;
 mod graph;
 mod history;
 mod hub;

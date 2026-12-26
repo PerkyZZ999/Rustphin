@@ -20,6 +20,7 @@ pub mod disk_usage;
 pub mod file_manager;
 mod file_read;
 pub mod filename_search;
+pub mod git;
 pub mod icons;
 pub mod instance;
 pub mod kdeglobals;

@@ -55,11 +55,14 @@ Extract Selected To… (W-234) asks the FileChooser portal of the desktop, over 
 
 Disk Usage (W-276) reads the names, the kinds and the block counts of everything below one local folder. The result stays in memory until the dialog closes. Disk Usage writes nothing. Show in Folder on a hidden entry turns hidden files on in the view of that folder, as Ctrl+H does.
 
+Git status marks (W-288): in a folder of a local Git repository, Rustphin runs `/usr/bin/git status` to mark new, changed, ignored and conflicted entries. Git runs in a bubblewrap sandbox with no network and no writable folder. It sees the repository and the user's `git/ignore` file, no other file of the user. A program that the repository names in its settings can thus change nothing. The marks stay in memory. Without Git or bubblewrap there are no marks.
+
+Rustphin asks the desktop to show a notification when an operation of 10 seconds or more ends, or when one goes wrong, while no Rustphin window has the keyboard (`org.freedesktop.Notifications.Notify` on the session bus, W-287). It holds the sentence of the notice, with file names. The desktop can keep it in its notification history.
+
 Select by pattern (W-277) keeps no pattern after its dialog closes.
 
 Remote folders (W-080):
 
-- Rustphin asks the desktop to show a notification when an operation of 10 seconds or more ends, or when one goes wrong, while no Rustphin window has the keyboard (`org.freedesktop.Notifications.Notify` on the session bus, W-287). It holds the sentence of the notice, with file names. The desktop can keep it in its notification history.
 - Rustphin asks kio-fuse to mount an address that the user types in the location bar, or a network bookmark (`org.kde.KIOFuse.VFS.mountUrl` on the session bus).
 - kio-fuse and its KIO worker connect and show any password prompt.
 - If an address contains a password, Rustphin gives it to kio-fuse only. Rustphin never shows, logs or saves it.
