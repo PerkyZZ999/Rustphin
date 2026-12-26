@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-26 — W-281 Search inside files
+
+- Replayed CS1 in an isolated KWin session, debug build: Names listed the 3 files, Contents the 2 texts with their line, and the Videos filter left the video. The menu worked by keyboard.
+- Tests cover: a match across two pieces, the line number, other-case letters (also accented), binary files, each filter at every depth, and the panel from Ctrl+F to a filter's menu. 5 mutations failed them.
+- Limits: a file with a zero byte in its first 8 KiB (PDF, office documents, UTF-16) is not searched. The first 1,000 matches are shown. Hidden entries are skipped, as before.
+- Measured with a release build: `/usr/include` (673 MB) in 1.9 s from the disk and 0.10 s from memory.
+
 ### 2026-12-26 — W-280 Thumbnails of PDFs and videos
 
 - Replayed TH1 in an isolated KWin session, debug build: 3 MP4 files and an MKV show their first frame, a PDF its first page, a damaged MP4 and a text keep their icon. The shared cache got 6 thumbnails and 1 failure record.

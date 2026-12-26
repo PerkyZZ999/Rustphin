@@ -224,7 +224,10 @@ fn bench_filename_search(work: &Path) -> Result<(), Box<dyn Error>> {
         let sub = (i / 50) % 10;
         fs::write(root.join(format!("d_{d:02}/sub_{sub}/f_{i:05}.dat")), b"")?;
     }
-    let query = NameFilter::new("f_09999").ok_or("invalid query")?;
+    let query = filename_search::Query {
+        name: Some(NameFilter::new("f_09999").ok_or("invalid query")?),
+        ..Default::default()
+    };
     let start = Instant::now();
     let mut found = 0usize;
     let end = filename_search::walk(&root, &query, 100, || false, |_| found += 1);

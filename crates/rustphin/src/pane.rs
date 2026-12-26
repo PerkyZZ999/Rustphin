@@ -1743,7 +1743,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
         }
         frame = frame.child(header);
     }
-    if let Some(search) = crate::search::view(s, at) {
+    if let Some(search) = crate::search::view(s, cx, at) {
         return frame.child(search);
     }
     // A folder that went away: the nearest one shows under this banner.

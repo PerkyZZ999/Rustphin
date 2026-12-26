@@ -71,6 +71,7 @@ Details view, name order, hidden files off: folders Documents, empty, locked, on
 | N6 | Enter "only-hidden" | The eye-off icon, "This folder has only hidden items", "1 hidden item is not shown.", a "Show hidden" button (tooltip "Show hidden files (Ctrl+H)") |
 | N7 | Ctrl+H in the fixture | `.hidden` appears; status "18 items (…)"; press again to hide |
 | N8 | In a local fixture with `notes.txt` and `Reports/quarterly.txt`, select `notes.txt`. Press Ctrl+F and type `quarter`. Press Escape, then repeat the search and press Enter | Search shows `quarterly.txt` and its `Reports` parent. Escape returns to the original listing with `notes.txt` selected. Enter opens `Reports` with `quarterly.txt` selected. |
+| CS1 | In a folder with texts that hold `budget` in subfolders and a `budget.csv`, a `budget-chart.png` and a `budget-video.mp4` beside them, press Ctrl+F and type `budget`. Choose Contents, then Names, then Videos from Any type | Names lists the 3 files. Contents lists the texts, each with its folder, line number and line. The menu checks Any type. Videos leaves only the video, and its button is filled |
 | S1 | Click row 1, Ctrl+click rows 4 and 7 | Three separate rows selected; status "3 items selected (…)" before "17 items (…), 1 hidden" |
 | S2 | Click row 1, Shift+click row 4 | Rows 1–4 selected; "4 items selected (…)" |
 | S3 | Ctrl+Shift+A | The other 13 selected; the focused, unselected row keeps its accent outline and `current` fill |

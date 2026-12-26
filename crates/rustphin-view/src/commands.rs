@@ -665,7 +665,7 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         id: "search-names",
-        label: "Navigation: Search filenames",
+        label: "Navigation: Search files",
         action: Action::Window(WindowCommand::SearchNames),
         keys: &[window("Ctrl+F")],
     },
@@ -1783,7 +1783,7 @@ mod tests {
     /// context menu) or describe keys in words (moving the selection, the
     /// places panel's own keys).
     const KEYBOARD_ROWS: &[(&str, &[&str])] = &[
-        ("Search filenames", &["search-names"]),
+        ("Search files by name or contents", &["search-names"]),
         ("Back", &["go-back"]),
         ("Forward", &["go-forward"]),
         ("Up one folder", &["go-up"]),

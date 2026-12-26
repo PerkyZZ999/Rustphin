@@ -3911,6 +3911,53 @@ mod tests {
         assert_eq!(rt.state.pane().selected_paths(), [result]);
     }
 
+    /// W-281: the search looks inside files, says which line holds the text,
+    /// and a filter chosen from its menu narrows it.
+    #[test]
+    fn a_search_inside_files_shows_the_line_and_a_filter_narrows_it() {
+        let (dir, mut rt) = window();
+        fs::write(dir.path().join("Documents/plan.txt"), "a\nthe Budget\n").unwrap();
+        fs::write(dir.path().join("Pictures/budget.txt"), "nothing").unwrap();
+        until(&mut rt, |s| s.pane().loaded_rows() == Some(3));
+        key(&mut rt, Key::Command('f'), ctrl());
+        until_typing(&mut rt, crate::search::FIELD);
+        type_text(&mut rt, "budget");
+        until(&mut rt, |s| s.search.matches() == 1);
+        let press = |rt: &mut Runtime<Ui>, [x, y, w, h]: [f32; 4]| {
+            rt.pointer_move(x + w / 2.0, y + h / 2.0);
+            rt.pointer_down(x + w / 2.0, y + h / 2.0);
+            rt.pointer_up(x + w / 2.0, y + h / 2.0);
+            rt.frame(1.0 / 60.0);
+        };
+        let labelled = |rt: &mut Runtime<Ui>, label: &str| {
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            rt.elements()
+                .into_iter()
+                .find(|e| e.label.as_deref() == Some(label) && !e.exiting)
+                .unwrap_or_else(|| panic!("no {label}"))
+        };
+        assert!(
+            labelled(&mut rt, "budget.txt").role == "option",
+            "by its name"
+        );
+        let contents = labelled(&mut rt, "Contents").rect;
+        press(&mut rt, contents);
+        until(&mut rt, |s| s.search.matches() == 1);
+        let hit = labelled(&mut rt, "plan.txt");
+        assert_eq!(
+            hit.description.as_deref(),
+            Some("Documents \u{b7} line 2: the Budget")
+        );
+        let size = labelled(&mut rt, "Size: Any size").rect;
+        press(&mut rt, size);
+        let large = menu_row(&mut rt, "Over 100 MB");
+        press(&mut rt, large);
+        labelled(&mut rt, "Size: Over 100 MB");
+        until(&mut rt, |s| s.search.done());
+        assert_eq!(rt.state.search.matches(), 0);
+    }
+
     #[test]
     fn an_entry_shown_in_its_folder_is_scrolled_to() {
         let (dir, mut rt) = window();

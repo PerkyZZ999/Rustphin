@@ -157,6 +157,14 @@ the depth-first walk. The window receives batches capped at 1,000 matches
 per query, rejects old generations and keeps navigation and selection in the
 regular pane while search displays its own results.
 
+Search by contents (W-281) uses the same walk. `filename_search::Query` holds
+what an entry must be: its name, its type (told by its name), its size, its
+age and the text in it. The walk asks the cheapest question first and opens a
+file last. `content_search` reads a file in pieces of 64 KiB, finds the text
+in any case and gives the first line that holds it. It skips a file with a
+zero byte in its first 8 KiB. `rustphin_view::filename_search` holds the
+filters, their menus and the words.
+
 #### Disk Usage (W-276)
 
 `rustphin-platform::disk_usage` lists one folder and measures its files, then

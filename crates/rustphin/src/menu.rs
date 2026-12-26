@@ -37,6 +37,8 @@ pub enum Owner {
     Drop(OpenMenu<DropChoice, Dropping>),
     /// The menu of the tab with this key.
     Tab(OpenMenu<TabChoice, u32>),
+    /// The menu of one of the search's filters.
+    Search(OpenMenu<rustphin_view::filename_search::Choice, ()>),
 }
 
 /// Files dropped on a folder, waiting for Move or Copy.
@@ -66,6 +68,22 @@ pub fn open_tab(s: &mut Ui, key: u32, x: f32, y: f32) {
     if open.open(tab_menu(s.tabs.workspace().len() == 1), key) {
         let rows = open.rows().unwrap_or_default();
         s.menu = Some(Menu::new(rows, (x, y), Owner::Tab(open)));
+    }
+}
+
+/// Opens the menu of the search filter `which` at the window point
+/// (`x`, `y`).
+pub fn open_search_filter(
+    s: &mut Ui,
+    now: rustphin_view::filename_search::Filters,
+    which: rustphin_view::filename_search::Which,
+    x: f32,
+    y: f32,
+) {
+    let mut open = OpenMenu::default();
+    if open.open(rustphin_view::filename_search::filter_menu(now, which), ()) {
+        let rows = open.rows().unwrap_or_default();
+        s.menu = Some(Menu::new(rows, (x, y), Owner::Search(open)));
     }
 }
 
@@ -410,6 +428,11 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                     DropChoice::Copy => crate::hub::drop_files(sources, into, true, admin),
                     DropChoice::Cancel => {}
                 }
+            }
+        }
+        Owner::Search(mut open) => {
+            if let Some((choice, ())) = open.choose(path) {
+                crate::search::filter(s, choice.filters, tx);
             }
         }
         Owner::Tab(mut open) => {

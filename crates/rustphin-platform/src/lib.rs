@@ -13,6 +13,7 @@ mod bus;
 pub mod checksum;
 pub mod clipboard;
 pub mod config;
+pub mod content_search;
 pub mod devices;
 pub mod directory_completion;
 pub mod disk_usage;

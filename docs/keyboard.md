@@ -34,7 +34,7 @@ So these keys never act while you type a name.
 | Home folder | Alt+Home | Alt+Home | K9 |
 | Reload | F5, Refresh key | F5, Refresh key | — |
 | Edit location | Ctrl+L, Alt+D, F6 (selects the location; again returns to the view) | same (also from the places panel) | K8, K9, K19 |
-| Search filenames | Ctrl+F | Ctrl+F | N8 |
+| Search files by name or contents | Ctrl+F | Ctrl+F | N8, CS1 |
 | Open selected | Enter | Enter | N2 |
 | Move selection, first/last, page | arrows, Home/End, Page Up/Down | same, with Shift to extend | S6, F12, L1 |
 | Type to jump to a name | letters | letters | K10 |
@@ -51,7 +51,8 @@ Without suggestions, Tab follows the normal focus order. See N5e in docs/testing
 Filename search (W-226) looks inside the active local folder and its
 subfolders. Up and Down highlight a result while the query keeps focus.
 Enter shows the highlighted result or the first match in its folder.
-Escape returns to the saved listing and selection. Ctrl+I still filters
+Escape returns to the saved listing and selection. Tab reaches Names or
+Contents and the menus of type, size and date (W-281). Ctrl+I still filters
 the current folder. Settings uses its own page search.
 
 ## Selection and view

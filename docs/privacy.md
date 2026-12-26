@@ -67,7 +67,7 @@ Remote folders (W-080):
 
 While the user edits the location, completion can read the names in the parent folder before the user submits a path. The draft text and the suggestions stay in memory only. The completion worker sends no mount request, and it skips known kio-fuse paths and administrator mode (W-225).
 
-Filename search (W-226) reads the folder names below the active local folder. It skips hidden trees, the destinations of symbolic links and nested mounts. The query and the results stay in memory only. Reveal opens the folder that holds a result through normal navigation.
+Filename search (W-226) reads the folder names below the active local folder. It skips hidden trees, the destinations of symbolic links and nested mounts. The query and the results stay in memory only. Reveal opens the folder that holds a result through normal navigation. A search by contents (W-281) also reads the files in those folders, up to the first match. It stores nothing that it reads.
 
 The W-077d traces recorded five runs of the application and 60 socket calls, all AF_UNIX. These traces used the GPUI build. Nobody has repeated them on the Qt or RUNE builds, so it is not verified that their sockets are all local.
 

@@ -1080,6 +1080,7 @@ dependencies = [
  "md-5",
  "png",
  "raw-window-handle",
+ "regex",
  "roxmltree",
  "rustix",
  "rustphin-core",

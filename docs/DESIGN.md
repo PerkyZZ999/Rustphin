@@ -1681,6 +1681,10 @@ search field uses the filter field's height and tokens. Virtual result rows
 use the palette row height, with the name above its containing folder and a
 leading selection marker. A status line reports progress, empty results and
 limits. Show in Folder reveals the chosen result in the normal pane.
+Under the field, segments choose Names or Contents and three buttons open the
+menus of type, size and date (W-281). A filter in use has the selection fill
+and a `primary-bright` outline. The menu checks the choice that holds. A match
+in a file adds its line number and the line to the result's second line.
 
 Rustphin uses RUNE (D-042, W-173) since 2026-11-21.
 The main window has its own title bar and resize bands, location crumbs, tabs and split panes.

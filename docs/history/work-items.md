@@ -322,6 +322,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-278 — Dependencies updated (zbus 6.9 and 4 more; RUNE has no newer commit), a gate without warnings, and rustdoc with warnings denied as part of `rust-tc doctor` (2026-12-26).
 - [x] W-279 — Row keys written on the stack in place of a table for each entry id; W-205 measured again and stays open on RUNE (2026-12-26).
 - [x] W-280 — Thumbnails of PDFs (first page) and videos (first frame) in the file list, through the preview sandbox and the shared cache (D-056) (2026-12-26).
+- [x] W-281 — Search inside files, with filters for type, size and date (L-001) (2026-12-26).
 - [x] W-268 — New brand logo, an origami crab in royal blue: the brand kit's SVGs in `assets/brand/`; `assets/rustphin.svg` and the hicolor PNGs (16 to 512 px) from its app icon; the title bar and the Settings About page draw it; `assets/rustphin-small.svg` removed; the README shows the dark or light lockup (2026-12-14).
 - [x] W-266 — Toolbar separators drawn as a 1 × 16 px `primary-bright` line centred in the 12 px gap, in the toolbar and the Settings preview (`widgets::tool_separator`); DESIGN.md updated (2026-12-14).
 - [x] W-265 — Release v0.2.1: version 0.2.1 in Cargo.toml, both lock files and the PKGBUILD; release notes `docs/releases/v0.2.1.md`; README and status updated; pushed with tag `v0.2.1` and installed (2026-12-14).

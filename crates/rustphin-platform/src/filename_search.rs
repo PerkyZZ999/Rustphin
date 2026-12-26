@@ -1,9 +1,15 @@
-//! A cancellable filename search on one local filesystem.
+//! A cancellable search on one local filesystem, by filename, contents, type,
+//! size and age.
 
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::{CStr, OsStr, OsString},
+    fs::File,
+    io,
     mem::MaybeUninit,
-    os::{fd::AsFd, unix::ffi::OsStrExt},
+    os::{
+        fd::{AsFd, BorrowedFd},
+        unix::ffi::OsStrExt,
+    },
     path::{Path, PathBuf},
     sync::{
         Condvar, Mutex, MutexGuard, PoisonError,
@@ -19,7 +25,10 @@ use rustix::{
 };
 use rustphin_core::NameFilter;
 
-use crate::tree_size::{local_filesystem, open_below};
+use crate::{
+    content_search::{Contents, Line},
+    tree_size::{local_filesystem, open_below},
+};
 
 /// One result, with the exact parent and name needed to reveal it.
 pub struct Hit {
@@ -27,6 +36,86 @@ pub struct Hit {
     pub parent: PathBuf,
     /// Unmodified filename bytes.
     pub name: OsString,
+    /// Where the file holds the text, when its contents were searched.
+    pub line: Option<Line>,
+}
+
+/// Whether an entry with this name, a folder or not, is of the type wanted.
+pub type OfType<'a> = &'a (dyn Fn(&[u8], bool) -> bool + Sync);
+
+/// What an entry must be to match. Everything given must hold.
+#[derive(Default)]
+pub struct Query<'a> {
+    /// Its name.
+    pub name: Option<NameFilter>,
+    /// Text in it, which only a regular file can hold.
+    pub contents: Option<Contents>,
+    /// Its type, told by its name.
+    pub of_type: Option<OfType<'a>>,
+    /// Its size in bytes, which only a regular file has.
+    pub size: Option<std::ops::RangeInclusive<u64>>,
+    /// Modified at this time or later, in seconds since 1970.
+    pub since: Option<i64>,
+}
+
+/// The entry matches, with the line that holds the text, if one was asked
+/// for.
+struct Matched(Option<Line>);
+
+impl Query<'_> {
+    /// Whether the entry `name` of `folder` matches, the cheapest questions
+    /// first. An error is an entry that could not be read to tell.
+    fn matches(
+        &self,
+        folder: BorrowedFd<'_>,
+        name: &CStr,
+        kind: FileType,
+        cancelled: impl Fn() -> bool,
+    ) -> io::Result<Option<Matched>> {
+        let bytes = name.to_bytes();
+        let regular = kind == FileType::RegularFile;
+        if (self.size.is_some() || self.contents.is_some()) && !regular
+            || self.name.as_ref().is_some_and(|name| !name.matches(bytes))
+            || self
+                .of_type
+                .is_some_and(|of_type| !of_type(bytes, kind.is_dir()))
+        {
+            return Ok(None);
+        }
+        if self.size.is_some() || self.since.is_some() {
+            let stat = rustix::fs::statx(
+                folder,
+                name,
+                AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT | AtFlags::STATX_DONT_SYNC,
+                StatxFlags::SIZE | StatxFlags::MTIME,
+            )?;
+            if self
+                .size
+                .as_ref()
+                .is_some_and(|size| !size.contains(&stat.stx_size))
+                || self
+                    .since
+                    .is_some_and(|since| stat.stx_mtime.tv_sec < since)
+            {
+                return Ok(None);
+            }
+        }
+        let Some(contents) = &self.contents else {
+            return Ok(Some(Matched(None)));
+        };
+        // Checked again once open: the name can point to a pipe by now.
+        let file = File::from(rustix::fs::openat(
+            folder,
+            name,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?);
+        if !file.metadata()?.is_file() {
+            return Ok(None);
+        }
+        let line = contents.find(file, cancelled)?;
+        Ok(line.map(|line| Matched(Some(line))))
+    }
 }
 
 /// Why the search ended.
@@ -70,14 +159,14 @@ fn join_rel(parent: &[u8], name: &[u8]) -> Vec<u8> {
     joined
 }
 
-/// Visits up to `limit` matching filenames and folders, calling `found` as
+/// Visits up to `limit` matching files and folders, calling `found` as
 /// each is read. Hidden entries and their subtrees are omitted. Symlinks can
 /// match by name, but only real directories on the root mount are entered.
 /// Call off the UI thread. Cancellation is checked between directory entries
 /// and delivered hits.
 pub fn walk(
     root: &Path,
-    query: &NameFilter,
+    query: &Query<'_>,
     limit: usize,
     cancelled: impl Fn() -> bool,
     mut found: impl FnMut(Hit),
@@ -139,7 +228,13 @@ pub fn walk(
             } else {
                 entry.file_type()
             };
-            if query.matches(bytes) {
+            let matched = query
+                .matches(root_dir_fd.as_fd(), name, kind, &cancelled)
+                .unwrap_or_else(|error| {
+                    partial |= error.kind() != io::ErrorKind::NotFound;
+                    None
+                });
+            if let Some(Matched(line)) = matched {
                 if reported == limit {
                     return End::Limited;
                 }
@@ -147,6 +242,7 @@ pub fn walk(
                 found(Hit {
                     parent: root.to_owned(),
                     name: OsStr::from_bytes(bytes).to_owned(),
+                    line,
                 });
                 if cancelled() {
                     return End::Cancelled;
@@ -259,7 +355,17 @@ pub fn walk(
                                     } else {
                                         entry.file_type()
                                     };
-                                    if query.matches(bytes) {
+                                    let matched = query
+                                        .matches(dir_fd.as_fd(), name, kind, || {
+                                            stop_ref.load(Relaxed)
+                                        })
+                                        .unwrap_or_else(|error| {
+                                            if error.kind() != io::ErrorKind::NotFound {
+                                                partial_ref.store(true, Relaxed);
+                                            }
+                                            None
+                                        });
+                                    if let Some(Matched(line)) = matched {
                                         let parent_path = parent
                                             .get_or_insert_with(|| {
                                                 root.join(OsStr::from_bytes(&rel_bytes))
@@ -268,6 +374,7 @@ pub fn walk(
                                         let hit = Hit {
                                             parent: parent_path,
                                             name: OsStr::from_bytes(bytes).to_owned(),
+                                            line,
                                         };
                                         if stop_ref.load(Relaxed) || tx.send(hit).is_err() {
                                             stop_ref.store(true, Relaxed);
@@ -411,6 +518,86 @@ mod tests {
 
     use super::*;
 
+    fn named(name: &str) -> Query<'static> {
+        Query {
+            name: NameFilter::new(name),
+            ..Query::default()
+        }
+    }
+
+    #[test]
+    fn contents_type_size_and_age_narrow_a_search_at_every_depth() {
+        let root = tempfile::tempdir().unwrap();
+        let deep = root.path().join("a/b");
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(root.path().join("top.txt"), "x\nthe Needle\n").unwrap();
+        fs::write(deep.join("low.txt"), "needle").unwrap();
+        fs::write(deep.join("low.log"), "needle, and more of it").unwrap();
+        fs::write(deep.join("needle.txt"), "nothing").unwrap();
+        symlink(deep.join("low.txt"), root.path().join("link.txt")).unwrap();
+        let find = |query: &Query<'_>| {
+            let mut hits = BTreeSet::new();
+            let end = walk(
+                root.path(),
+                query,
+                20,
+                || false,
+                |hit| {
+                    let line = hit.line.map(|line| line.number);
+                    hits.insert((hit.name.into_string().unwrap(), line));
+                },
+            );
+            assert_eq!(end, End::Complete);
+            hits
+        };
+        let expect = |names: &[(&str, Option<u64>)]| {
+            names
+                .iter()
+                .map(|(name, line)| ((*name).to_owned(), *line))
+                .collect::<BTreeSet<_>>()
+        };
+        let contents = || Contents::new("needle");
+        let mut query = Query {
+            contents: contents(),
+            ..Query::default()
+        };
+        assert_eq!(
+            find(&query),
+            expect(&[
+                ("low.log", Some(1)),
+                ("low.txt", Some(1)),
+                ("top.txt", Some(2))
+            ]),
+        );
+        let text = |name: &[u8], folder: bool| !folder && name.ends_with(b".txt");
+        query.of_type = Some(&text);
+        assert_eq!(
+            find(&query),
+            expect(&[("low.txt", Some(1)), ("top.txt", Some(2))])
+        );
+        query.size = Some(0..=6);
+        assert_eq!(find(&query), expect(&[("low.txt", Some(1))]));
+        query.contents = None;
+        assert_eq!(find(&query), expect(&[("low.txt", None)]));
+        let old = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        File::options()
+            .write(true)
+            .open(deep.join("low.txt"))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        query.since = Some(1_000);
+        assert_eq!(find(&query), expect(&[("low.txt", None)]));
+        query.since = Some(1_001);
+        assert_eq!(find(&query), expect(&[]));
+        let folders = |_: &[u8], folder: bool| folder;
+        let query = Query {
+            of_type: Some(&folders),
+            ..Query::default()
+        };
+        assert_eq!(find(&query), expect(&[("a", None), ("b", None)]));
+    }
+
     #[test]
     fn filename_search_reaches_real_folders_but_skips_hidden_trees_and_directory_links() {
         let root = tempfile::tempdir().unwrap();
@@ -423,7 +610,7 @@ mod tests {
         fs::write(hidden.join("hidden-needle.txt"), []).unwrap();
         fs::write(elsewhere.path().join("external-needle.txt"), []).unwrap();
         symlink(elsewhere.path(), root.path().join("link")).unwrap();
-        let query = NameFilter::new("needle").unwrap();
+        let query = named("needle");
         let mut matches = Vec::new();
 
         let end = walk(
@@ -443,7 +630,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         fs::write(root.path().join("match-a"), []).unwrap();
         fs::write(root.path().join("match-b"), []).unwrap();
-        let query = NameFilter::new("match").unwrap();
+        let query = named("match");
         let cancelled = Cell::new(false);
         let mut hits = Vec::new();
 
@@ -467,7 +654,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         fs::write(root.path().join("match-a"), []).unwrap();
         fs::write(root.path().join("match-b"), []).unwrap();
-        let query = NameFilter::new("match").unwrap();
+        let query = named("match");
         let mut hits = Vec::new();
 
         let end = walk(root.path(), &query, 1, || false, |hit| hits.push(hit.name));
@@ -507,7 +694,7 @@ mod tests {
             }
         }
 
-        let query = NameFilter::new("hit-").unwrap();
+        let query = named("hit-");
         let mut found = BTreeSet::new();
         let end = walk(
             root.path(),
@@ -532,7 +719,7 @@ mod tests {
                 fs::write(dir.join(format!("sub/target-{branch}-{n}")), []).unwrap();
             }
         }
-        let query = NameFilter::new("target-").unwrap();
+        let query = named("target-");
 
         let mut limited = Vec::new();
         let end = walk(
@@ -583,7 +770,7 @@ mod tests {
             )
             .unwrap();
         }
-        let query = NameFilter::new("never-matches").unwrap();
+        let query = named("never-matches");
         assert_eq!(
             walk(deep_root.path(), &query, 10, || false, |_| {}),
             End::Partial
@@ -599,7 +786,7 @@ mod tests {
         fs::create_dir_all(&closed).unwrap();
         fs::write(parent.join("ok-match.txt"), []).unwrap();
         fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
-        let query = NameFilter::new("ok-match").unwrap();
+        let query = named("ok-match");
         let mut hits = Vec::new();
         let end = walk(
             perm_root.path(),
