@@ -136,6 +136,24 @@ impl NameFilter {
         })
     }
 
+    /// The entries that Select by Pattern takes: with `*` or `?` in `text`
+    /// the whole name must match ("*.jpg" leaves out "a.jpg.part"), else the
+    /// name holds `text`, as for the filter.
+    pub fn whole_name(text: &str) -> Option<Self> {
+        if !text.contains(['*', '?']) {
+            return Self::new(text);
+        }
+        Some(Self {
+            text: text.to_owned(),
+            pattern: text.to_lowercase().chars().collect(),
+            fast: if text.is_ascii() {
+                FastAscii::Glob(text.to_ascii_lowercase().into_bytes().into_boxed_slice())
+            } else {
+                FastAscii::Unicode
+            },
+        })
+    }
+
     /// The text as typed.
     pub fn text(&self) -> &str {
         &self.text
@@ -438,6 +456,24 @@ mod tests {
 
     fn matches(filter: &str, name: &str) -> bool {
         NameFilter::new(filter).unwrap().matches(name.as_bytes())
+    }
+
+    #[test]
+    fn a_pattern_with_wildcards_takes_whole_names_and_plain_text_any_part() {
+        let takes = |pattern: &str, name: &str| {
+            NameFilter::whole_name(pattern).is_some_and(|f| f.matches(name.as_bytes()))
+        };
+        assert!(takes("*.jpg", "Beach.JPG"));
+        assert!(!takes("*.jpg", "beach.jpg.part"));
+        assert!(takes("img_??.png", "IMG_07.png"));
+        assert!(!takes("img_??.png", "img_123.png"));
+        assert!(!takes("a*", "banana"));
+        assert!(takes("nan", "banana"));
+        // Beyond ASCII, in the pattern and in the name.
+        assert!(takes("été*", "ÉTÉ 2026.txt"));
+        assert!(!takes("été*", "un été"));
+        assert!(takes("?.txt", "é.txt"));
+        assert!(NameFilter::whole_name("").is_none());
     }
 
     #[test]

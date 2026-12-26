@@ -197,6 +197,31 @@ pub fn finish_rename(s: &mut Ui, at: At, apply: bool) {
     }
 }
 
+/// Keeps the name typed in the pane `at` and opens the name field on the
+/// entry before (`by` -1) or after (1). At the end of the list the field only
+/// closes; a name that cannot be used keeps it open.
+pub fn rename_beside(s: &mut Ui, at: At, by: isize) {
+    let pane = s.tabs.at(at);
+    let beside = pane
+        .state()
+        .renaming()
+        .and_then(|name| pane.beside(name, by));
+    finish_rename(s, at, true);
+    let pane = s.tabs.at_mut(at);
+    let (Some(name), None) = (beside, &pane.rename) else {
+        return;
+    };
+    // The renamed entry does not take the selection back when it arrives.
+    pane.state_mut().forget_select_when_seen();
+    if let Some(snapshot) = pane.snapshot().cloned()
+        && let Some(row) = snapshot.row_of(&name)
+    {
+        pane.state_mut().selection_mut().select_only(&snapshot, row);
+        pane.scroll_to(name.clone());
+        pane.begin_renaming(name);
+    }
+}
+
 /// Puts the selected entries on the clipboard; `cut` moves them on paste.
 pub fn pick_up(s: &mut Ui, cut: bool) {
     let (paths, _) = listed_selection(s);

@@ -12,8 +12,8 @@ use rustphin_view::{
     commands::Action,
     menu::{
         DrawnKind, DrawnRow, DropChoice, MenuCommand, MenuEffect, MenuEntry, MenuFacts, MenuKey,
-        MenuState, OpenMenu, RowIcon, by_path, column_height, context_menu, drop_menu, initial,
-        on_key, opens_upward,
+        MenuState, OpenMenu, RowIcon, TabChoice, by_path, column_height, context_menu, drop_menu,
+        initial, on_key, opens_upward, tab_menu,
     },
     metrics::{size, space},
 };
@@ -35,6 +35,8 @@ pub enum Owner {
     Places,
     /// The menu of a drop no key decided (W-213).
     Drop(OpenMenu<DropChoice, Dropping>),
+    /// The menu of the tab with this key.
+    Tab(OpenMenu<TabChoice, u32>),
 }
 
 /// Files dropped on a folder, waiting for Move or Copy.
@@ -53,6 +55,15 @@ pub fn open_drop(s: &mut Ui, x: f32, y: f32, dropping: Dropping) {
     if open.open(drop_menu(), dropping) {
         let rows = open.rows().unwrap_or_default();
         s.menu = Some(Menu::new(rows, (x, y), Owner::Drop(open)));
+    }
+}
+
+/// Opens the menu of the tab `key` at the window point (`x`, `y`).
+pub fn open_tab(s: &mut Ui, key: u32, x: f32, y: f32) {
+    let mut open = OpenMenu::default();
+    if open.open(tab_menu(s.tabs.workspace().len() == 1), key) {
+        let rows = open.rows().unwrap_or_default();
+        s.menu = Some(Menu::new(rows, (x, y), Owner::Tab(open)));
     }
 }
 
@@ -381,6 +392,17 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                     DropChoice::Move => crate::hub::drop_files(sources, into, false, admin),
                     DropChoice::Copy => crate::hub::drop_files(sources, into, true, admin),
                     DropChoice::Cancel => {}
+                }
+            }
+        }
+        Owner::Tab(mut open) => {
+            if let Some((choice, key)) = open.choose(path)
+                && let Some(row) = s.tabs.workspace().row_of(key)
+            {
+                match choice {
+                    TabChoice::Duplicate => s.tabs.duplicate(row),
+                    TabChoice::ToNewWindow => crate::tabs_view::to_new_window(s, row),
+                    TabChoice::Close => crate::tabs_view::close_tab(s, row, tx),
                 }
             }
         }

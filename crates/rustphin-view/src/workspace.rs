@@ -479,6 +479,27 @@ impl Workspace {
         true
     }
 
+    /// Opens the folders of the tab at `row` in a tab after it, split as it
+    /// is, and makes that one active; false when there is no such tab.
+    pub fn duplicate(&mut self, row: usize) -> bool {
+        let Some(start) = self.tab(row).map(WorkspaceTab::resumed) else {
+            return false;
+        };
+        self.tabs.activate(row);
+        let tab = Self::make_tab(&mut self.next_key, start);
+        self.insert(tab, true);
+        true
+    }
+
+    /// Takes the tab at `row` out, to open it in another window. It does not
+    /// count as closed. The window's only tab stays.
+    pub fn take(&mut self, row: usize) -> Option<TabStart> {
+        if self.closing(row) != Closing::Closes {
+            return None;
+        }
+        self.tabs.close(row).map(|tab| tab.resumed())
+    }
+
     /// Makes the tab at `row` active, if there is one.
     pub fn activate(&mut self, row: usize) {
         self.tabs.activate(row);

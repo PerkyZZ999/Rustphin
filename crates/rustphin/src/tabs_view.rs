@@ -76,6 +76,14 @@ pub fn close_tab(s: &mut Ui, row: usize, tx: &mut Tx) {
     }
 }
 
+/// Moves the tab at `row` to a window of its own. Its history stays behind.
+pub fn to_new_window(s: &mut Ui, row: usize) {
+    match s.tabs.take(row) {
+        Some(tab) => crate::launch::launch(s, crate::launch::Launch::Window(tab)),
+        None => s.say("This is the window's only tab.".to_owned(), false),
+    }
+}
+
 /// One tab of the strip.
 fn tab_el(s: &Ui, tab: &WorkspaceTab, current: bool, width: f32) -> El {
     let t = &s.theme;
@@ -163,6 +171,9 @@ fn tab_el(s: &Ui, tab: &WorkspaceTab, current: bool, width: f32) -> El {
             if let Some(row) = s.tabs.workspace().row_of(key) {
                 close_tab(s, row, tx);
             }
+        })
+        .on_secondary_press(move |s: &mut Ui, p: rune::PointerPress, _| {
+            crate::menu::open_tab(s, key, p.x, p.y);
         })
         // Dragging a tab sideways moves it, a tab's width at a time.
         .on_drag(move |s: &mut Ui, drag, _| {

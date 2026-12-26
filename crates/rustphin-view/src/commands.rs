@@ -115,6 +115,8 @@ pub enum PaneCommand {
     SelectAll,
     /// Select exactly the entries that were not.
     InvertSelection,
+    /// Select the entries whose names match a typed pattern.
+    SelectPattern,
     /// Select nothing.
     ClearSelection,
     /// Move the keyboard focus; with `extend`, select the range to it.
@@ -188,6 +190,10 @@ pub enum WindowCommand {
     TrashActions,
     /// Open a tab.
     NewTab,
+    /// Open the active tab's folders in a second tab.
+    DuplicateTab,
+    /// Move the active tab to a window of its own.
+    MoveTabToNewWindow,
     /// Reopen the last closed tab.
     ReopenClosedTab,
     /// Focus the other view of a split.
@@ -952,6 +958,12 @@ pub const COMMANDS: &[Command] = &[
         keys: &[pane("Ctrl+A")],
     },
     Command {
+        id: "select-pattern",
+        label: "Selection: Select by pattern\u{2026}",
+        action: Action::Pane(PaneCommand::SelectPattern),
+        keys: &[window("Ctrl+S")],
+    },
+    Command {
         id: "invert-selection",
         label: "Selection: Invert",
         action: Action::Pane(PaneCommand::InvertSelection),
@@ -1112,6 +1124,18 @@ pub const COMMANDS: &[Command] = &[
         label: "Workspace: New tab",
         action: Action::Window(WindowCommand::NewTab),
         keys: &[window("Ctrl+T")],
+    },
+    Command {
+        id: "duplicate-tab",
+        label: "Workspace: Duplicate tab",
+        action: Action::Window(WindowCommand::DuplicateTab),
+        keys: &[],
+    },
+    Command {
+        id: "move-tab-to-new-window",
+        label: "Workspace: Move tab to new window",
+        action: Action::Window(WindowCommand::MoveTabToNewWindow),
+        keys: &[],
     },
     Command {
         id: "reopen-closed-tab",
@@ -1769,6 +1793,7 @@ mod tests {
         ("Open selected", &["activate"]),
         ("Select all", &["select-all"]),
         ("Invert selection", &["invert-selection"]),
+        ("Select by pattern", &["select-pattern"]),
         ("Clear selection", &["cancel-edit"]),
         (
             "Icons / Compact / Details",

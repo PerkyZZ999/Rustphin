@@ -1,5 +1,14 @@
 # Validation evidence
 
+### 2026-12-25 — W-277 Select by pattern, adjacent rename and tab actions
+
+- New: `NameFilter::whole_name`, the Select by pattern… dialog, `pane_ops::rename_beside`, `Workspace::duplicate` and `Workspace::take`, the menu of a tab, and `Service::open_tab` for a window on a moved tab.
+- The keys in the name field are those of Dolphin's `kitemlistroleeditor.cpp`, which the agent read.
+- New tests (7): 1 of the pattern, 1 of a large listing, 1 of the tab menu and 4 of the window. Five mutations each made a test fail.
+- One thread matched 500,000 names in 19 to 42 ms, with other load on the machine. So a listing of more than 50,000 entries is shared between up to 8 threads. The time after that change was not measured.
+- Isolated session (SA1 to SA4): `*.jpg` selected 6 of 10 entries and left out `photo07.jpg.part`. Two names typed with Tab and Down were on the disk, with the field on the third file. A split tab was duplicated, then the tab that was not active moved to a second window with its two folders.
+- Limit: a moved or duplicated tab keeps its folders and its split. It does not keep its history or its selection.
+
 ### 2026-12-25 — W-276 Disk Usage as a list and a map
 
 - New: `rustphin-platform::disk_usage`, `rustphin-view::disk_usage` and the dialog in `rustphin`. The scan reuses `tree_size` with blocks in place of sizes and one set of hard links for the whole folder.

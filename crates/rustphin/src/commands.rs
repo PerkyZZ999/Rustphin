@@ -99,6 +99,11 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
         P::ZoomReset => pane.zoom_by(0),
         P::SortBy(key) => pane.sort_by(key),
         P::SelectAll => pane.select_all(),
+        P::SelectPattern => {
+            s.dialogs.asked = Some(rustphin_view::selection_actions::Dialog::SelectPattern(
+                rustphin_view::dialogs::SelectPattern::default(),
+            ));
+        }
         P::InvertSelection => pane.invert_selection(),
         // Escape: the filter first, then the selection, as in Dolphin.
         P::ClearSelection if pane.filter_open() => {
@@ -168,6 +173,14 @@ fn window(s: &mut Ui, command: WindowCommand, tx: &mut Tx) -> bool {
         W::CloseTab => {
             let row = s.tabs.workspace().active_index();
             crate::tabs_view::close_tab(s, row, tx);
+        }
+        W::DuplicateTab => {
+            let row = s.tabs.workspace().active_index();
+            s.tabs.duplicate(row);
+        }
+        W::MoveTabToNewWindow => {
+            let row = s.tabs.workspace().active_index();
+            crate::tabs_view::to_new_window(s, row);
         }
         W::ReopenClosedTab => {
             s.tabs.reopen();

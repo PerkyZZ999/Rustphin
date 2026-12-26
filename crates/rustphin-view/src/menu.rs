@@ -61,6 +61,51 @@ impl Command for DropChoice {
     }
 }
 
+/// What the menu of a tab chooses (W-277).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabChoice {
+    /// Open its folders in a second tab.
+    Duplicate,
+    /// Move it to a window of its own.
+    ToNewWindow,
+    /// Close it.
+    Close,
+}
+
+impl Command for TabChoice {
+    fn shortcut(&self) -> Option<String> {
+        use crate::commands::{Action, WindowCommand, key_of};
+        key_of(Action::Window(match self {
+            Self::Duplicate => WindowCommand::DuplicateTab,
+            Self::ToNewWindow => WindowCommand::MoveTabToNewWindow,
+            Self::Close => WindowCommand::CloseTab,
+        }))
+    }
+
+    fn row_icon(&self) -> RowIcon {
+        RowIcon::Symbol(match self {
+            Self::Duplicate => crate::icons::Icon::CopyPlus,
+            Self::ToNewWindow => crate::icons::Icon::AppWindow,
+            Self::Close => crate::icons::Icon::X,
+        })
+    }
+}
+
+/// The menu of a tab; `only` is the window's only one.
+pub fn tab_menu(only: bool) -> Vec<MenuEntry<TabChoice>> {
+    let item = |label: &str, command, enabled| MenuEntry::Item {
+        label: label.to_owned(),
+        command,
+        enabled,
+    };
+    vec![
+        item("Duplicate tab", TabChoice::Duplicate, true),
+        item("Move to new window", TabChoice::ToNewWindow, !only),
+        MenuEntry::Separator,
+        item("Close tab", TabChoice::Close, true),
+    ]
+}
+
 /// The menu a drop without Shift or Ctrl opens where it landed.
 pub fn drop_menu() -> Vec<MenuEntry<DropChoice>> {
     let item = |label: &str, command| MenuEntry::Item {
@@ -1621,6 +1666,26 @@ pub(crate) mod tests {
             facts.in_trash = true;
         }));
         assert!(!labels(&trash).contains(&"Properties"));
+    }
+
+    #[test]
+    fn a_window_s_only_tab_has_no_other_window_to_go_to() {
+        let enabled = |only| {
+            tab_menu(only)
+                .iter()
+                .filter_map(MenuEntry::command)
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(enabled(true), [TabChoice::Duplicate, TabChoice::Close]);
+        assert_eq!(
+            enabled(false),
+            [
+                TabChoice::Duplicate,
+                TabChoice::ToNewWindow,
+                TabChoice::Close
+            ]
+        );
     }
 
     #[test]

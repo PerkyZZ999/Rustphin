@@ -1,11 +1,12 @@
-//! The state of the Compress to…, batch rename and Add network folder…
-//! dialogs (W-111d, S9, W-114f, W-254), free of any toolkit: what is typed
-//! and chosen, what the dialog says about it, and the request it makes.
+//! The state of the Compress to…, batch rename, Add network folder… and
+//! Select by pattern… dialogs (W-111d, S9, W-114f, W-254, W-277), free of any
+//! toolkit: what is typed and chosen, what the dialog says about it, and the
+//! request it makes.
 
 use std::{collections::HashSet, ffi::OsString, path::PathBuf};
 
 use rustphin_core::{
-    CaseChange, Preview, RenameRules,
+    CaseChange, NameFilter, Preview, RenameRules, Snapshot,
     archive::{Format, Level},
     display_name,
     ops::Request,
@@ -13,7 +14,11 @@ use rustphin_core::{
 
 use rustphin_platform::remote::{NETWORK_SCHEMES, RemoteAddress};
 
-use crate::{operations::folder_name, places_panel::PlacesEdit};
+use crate::{
+    format::{count, plural},
+    operations::folder_name,
+    places_panel::PlacesEdit,
+};
 
 /// The formats offered, in the menu's order: ZIP first (D-032).
 pub const FORMATS: [(Format, &str); 5] = [
@@ -358,6 +363,89 @@ pub struct NetworkFolder {
     pub address: String,
 }
 
+/// Names that one thread matches in a few milliseconds.
+const MATCHED_ALONE: usize = 50_000;
+
+/// The rows below `len` whose `name` the filter takes, in order. A large
+/// listing is shared between threads: this runs at each key typed.
+fn matching<'a>(
+    filter: &NameFilter,
+    len: usize,
+    name: &(dyn Fn(usize) -> &'a [u8] + Sync),
+) -> Vec<usize> {
+    let rows = |range: std::ops::Range<usize>| -> Vec<usize> {
+        range.filter(|&row| filter.matches(name(row))).collect()
+    };
+    if len <= MATCHED_ALONE {
+        return rows(0..len);
+    }
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(8);
+    let each = len.div_ceil(threads);
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = (0..len)
+            .step_by(each)
+            .map(|from| scope.spawn(move || rows(from..(from + each).min(len))))
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|part| part.join().unwrap_or_default())
+            .collect()
+    })
+}
+
+/// Select by pattern… (W-277): the pattern typed and how many entries of the
+/// listing match it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SelectPattern {
+    pattern: String,
+    matching: usize,
+    listed: usize,
+}
+
+impl SelectPattern {
+    /// Takes the pattern typed, over the entries of `snapshot`.
+    pub fn typed(&mut self, pattern: String, snapshot: &Snapshot) {
+        self.pattern = pattern;
+        self.matching = self.rows(snapshot).len();
+        self.listed = snapshot.len();
+    }
+
+    /// The rows of `snapshot` that the pattern selects, in order.
+    pub fn rows(&self, snapshot: &Snapshot) -> Vec<usize> {
+        NameFilter::whole_name(&self.pattern).map_or_else(Vec::new, |filter| {
+            matching(&filter, snapshot.len(), &|row| snapshot.name(row))
+        })
+    }
+
+    /// What Select would do, or what to type; and whether it can.
+    pub fn note(&self) -> (String, bool) {
+        if self.pattern.is_empty() {
+            return (
+                "* stands for any characters and ? for one. Without them, names that hold the text match."
+                    .to_owned(),
+                false,
+            );
+        }
+        if self.matching == 0 {
+            return (
+                "No name here matches. Change the pattern.".to_owned(),
+                false,
+            );
+        }
+        (
+            format!(
+                "Selects {} of {} {}.",
+                count(self.matching),
+                count(self.listed),
+                plural(self.listed, "entry", "entries")
+            ),
+            true,
+        )
+    }
+}
+
 impl NetworkFolder {
     /// The address typed, when it is one Rustphin opens.
     fn parsed(&self) -> Result<RemoteAddress, String> {
@@ -412,8 +500,20 @@ impl NetworkFolder {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_large_listing_gives_the_same_rows_in_order() {
+        let names: Vec<String> = (0..MATCHED_ALONE * 2 + 7)
+            .map(|n| format!("f{n}.{}", if n % 3 == 0 { "jpg" } else { "png" }))
+            .collect();
+        let filter = NameFilter::whole_name("*.jpg").unwrap();
+        let rows = matching(&filter, names.len(), &|row| names[row].as_bytes());
+        let expected: Vec<usize> = (0..names.len()).step_by(3).collect();
+        assert_eq!(rows, expected);
+    }
 
     #[test]
     fn a_network_folder_needs_an_address_rustphin_opens() {

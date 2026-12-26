@@ -60,6 +60,7 @@ the current folder. Settings uses its own page search.
 |---|---|---|---|
 | Select all | Ctrl+A | Ctrl+A | S7 |
 | Invert selection | Ctrl+Shift+A | Ctrl+Shift+A | S3 |
+| Select by pattern | (none) | Ctrl+S: `*` stands for any characters and `?` for one; without them, names that hold the text match | SA1 |
 | Clear selection | Escape | Escape (closes the filter first) | — |
 | Icons / Compact / Details | Ctrl+1 / Ctrl+2 / Ctrl+3 | same | V1 |
 | Columns view | Ctrl+4 | Ctrl+4 (Miller columns: Left goes up, Right enters the focused folder) | MC1 |
@@ -85,6 +86,7 @@ the current folder. Settings uses its own page search.
 | Open terminal here | Shift+F4 | Shift+F4 | NT6 |
 | New file | (menu) | Ctrl+Alt+N | — |
 | Rename | F2 | F2 (several files: batch rename) | B1 |
+| Rename the next / previous entry | Tab, Down / Shift+Tab, Up in the name field | same: the name typed is kept first | SA2 |
 | Move to trash | Delete | Delete | F3 |
 | Delete permanently | Shift+Delete | Shift+Delete (confirmed) | Q8 |
 | Cut / Copy / Paste | Ctrl+X / Ctrl+C / Ctrl+V | same | C1 |
@@ -103,6 +105,8 @@ the current folder. Settings uses its own page search.
 | Next / previous tab | Ctrl+Tab, Ctrl+Page Down / Ctrl+Shift+Tab, Ctrl+Page Up | same | T2, J8 |
 | Activate tab 1–9 / last | Alt+1…Alt+9 / Alt+0 | Alt+1, Alt+2, Alt+3, Alt+4, Alt+5, Alt+6, Alt+7, Alt+8, Alt+9 / Alt+0 | K9 |
 | Move tab left / right | (none) | Ctrl+Shift+Page Up / Ctrl+Shift+Page Down | — |
+| Duplicate tab | (none) | Tab menu, command palette | SA3 |
+| Move tab to new window | (tab menu: Detach Tab) | Tab menu, command palette | SA4 |
 | Reopen closed tab | Ctrl+Shift+T (last 6) | Ctrl+Shift+T (last 6, split panes included) | K11 |
 | Split view | F3 | F3 | D1, K9, K10 |
 | Focus other view | Ctrl+F3 | Ctrl+F3 (toggles the two views), Tab (also visits the places panel) | Tab: K10. Ctrl+F3 is taken by KWin's default desktop switch, so it never reaches Dolphin or Rustphin on a default Plasma desktop |

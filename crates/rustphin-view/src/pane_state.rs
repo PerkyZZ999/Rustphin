@@ -137,6 +137,11 @@ impl PaneState {
         self.select_when_seen = Some((name, rename));
     }
 
+    /// Drops what [`Self::select_when_seen`] asked for.
+    pub fn forget_select_when_seen(&mut self) {
+        self.select_when_seen = None;
+    }
+
     /// Selects `names` together once every one has appeared in this folder.
     pub fn select_all_when_seen(&mut self, names: Vec<Vec<u8>>) {
         // Already listed (the folder is watched, so an operation's entries

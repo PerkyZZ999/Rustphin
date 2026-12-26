@@ -11,7 +11,7 @@ use rune::{
 };
 use rustphin_core::CaseChange;
 use rustphin_view::{
-    dialogs::{BatchRename, Compress, FORMATS, LEVELS, Mode, NetworkFolder},
+    dialogs::{BatchRename, Compress, FORMATS, LEVELS, Mode, NetworkFolder, SelectPattern},
     metrics::{size, space},
     questions::Style,
     selection_actions::{Dialog, ExtractTo},
@@ -38,6 +38,8 @@ pub enum Field {
     Address,
     /// Its name.
     PlaceName,
+    /// Select by pattern…'s pattern.
+    Names,
 }
 
 impl Field {
@@ -52,6 +54,7 @@ impl Field {
             Field::Name => "compress/name",
             Field::Address => "network/address",
             Field::PlaceName => "network/name",
+            Field::Names => "select/pattern",
         }
     }
 }
@@ -64,6 +67,8 @@ pub enum Open {
     Compress(Box<Compress>, Box<TextEdit>),
     /// Add network folder…, with the address's and the name's editors.
     Network(Box<NetworkFolder>, Box<[TextEdit; 2]>),
+    /// Select by pattern…, with the pattern's editor.
+    Select(Box<SelectPattern>, Box<TextEdit>),
 }
 
 /// The dialog open, and an editor lent while none is.
@@ -102,6 +107,10 @@ pub fn open(s: &mut Ui, dialog: Dialog, tx: &mut Tx) {
             s.dialogs.open = Some(Open::Network(Box::new(state), Box::new(fields)));
             tx.focus_when_shown(Field::Address.key(), false);
         }
+        Dialog::SelectPattern(state) => {
+            s.dialogs.open = Some(Open::Select(Box::new(state), Box::default()));
+            tx.focus_when_shown(Field::Names.key(), false);
+        }
     }
 }
 
@@ -134,8 +143,12 @@ fn editor(s: &mut Ui, field: Field) -> &mut TextEdit {
         (Some(Open::Compress(_, name)), Field::Name) => name,
         (Some(Open::Network(_, fields)), Field::Address) => &mut fields[0],
         (Some(Open::Network(_, fields)), Field::PlaceName) => &mut fields[1],
+        (Some(Open::Select(_, pattern)), Field::Names) => pattern,
         (Some(Open::Batch(_, fields)), field)
-            if !matches!(field, Field::Name | Field::Address | Field::PlaceName) =>
+            if !matches!(
+                field,
+                Field::Name | Field::Address | Field::PlaceName | Field::Names
+            ) =>
         {
             &mut fields[field as usize]
         }
@@ -146,6 +159,13 @@ fn editor(s: &mut Ui, field: Field) -> &mut TextEdit {
 /// A field's text changed: the dialog's state takes it.
 fn changed(s: &mut Ui, field: Field) {
     let typed = editor(s, field).text.clone();
+    if field == Field::Names {
+        let snapshot = s.pane().snapshot().cloned();
+        if let (Some(Open::Select(state, _)), Some(snapshot)) = (&mut s.dialogs.open, snapshot) {
+            state.typed(typed, &snapshot);
+        }
+        return;
+    }
     match (&mut s.dialogs.open, field) {
         (Some(Open::Compress(state, _)), Field::Name) => state.name = typed,
         (Some(Open::Network(state, _)), Field::Address) => state.address = typed,
@@ -156,7 +176,7 @@ fn changed(s: &mut Ui, field: Field) {
             Field::Pattern => state.pattern = typed,
             Field::Start => state.start = typed,
             Field::Step => state.step = typed,
-            Field::Name | Field::Address | Field::PlaceName => {}
+            Field::Name | Field::Address | Field::PlaceName | Field::Names => {}
         },
         _ => {}
     }
@@ -175,10 +195,17 @@ pub fn accept(s: &mut Ui) {
         }
         return;
     }
+    if let Some(Open::Select(state, _)) = &s.dialogs.open {
+        let state = state.clone();
+        if s.pane_mut().select_pattern(&state) {
+            s.dialogs.open = None;
+        }
+        return;
+    }
     let request = match &s.dialogs.open {
         Some(Open::Batch(state, _)) => state.request(),
         Some(Open::Compress(state, _)) => state.request(),
-        Some(Open::Network(..)) | None => None,
+        Some(Open::Network(..) | Open::Select(..)) | None => None,
     };
     if let Some(request) = request {
         hub::start(request, false);
@@ -367,6 +394,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         Open::Batch(state, fields) => Some(batch(s, state, fields, window)),
         Open::Compress(state, name) => Some(compress(s, state, name, window)),
         Open::Network(state, fields) => Some(network(s, state, fields, window)),
+        Open::Select(state, pattern) => Some(select(s, state, pattern, window)),
     }
 }
 
@@ -686,6 +714,39 @@ fn compress(s: &Ui, state: &Compress, name: &TextEdit, window: [f32; 2]) -> El {
 }
 
 /// Add network folder… (W-254): the address and a name, kept under Remote.
+fn select(s: &Ui, state: &SelectPattern, pattern: &TextEdit, window: [f32; 2]) -> El {
+    let t = &s.theme;
+    let (note, ready) = state.note();
+    let body = col()
+        .w_full()
+        .px(space::LG)
+        .gap(space::SM)
+        .child(
+            row()
+                .w_full()
+                .child(field(s, Field::Names, "Pattern, such as *.jpg", pattern)),
+        )
+        .child(
+            el().w_full()
+                .role("status")
+                .label(note.clone())
+                .child(text(note).font(t.body()).color(t.text_muted).wrap()),
+        );
+    let width = size::DIALOG.min(window[0] - 2.0 * space::LG);
+    frame(
+        s,
+        Frame {
+            key: "select",
+            glyph: &icons::SQUARE_CHECK,
+            title: "Select by pattern",
+            description: "",
+            action: ("Select (Enter)", &icons::SQUARE_CHECK, ready),
+            width,
+        },
+        body,
+    )
+}
+
 fn network(s: &Ui, state: &NetworkFolder, fields: &[TextEdit; 2], window: [f32; 2]) -> El {
     let t = &s.theme;
     let (note, ready) = state.note();

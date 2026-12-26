@@ -55,6 +55,8 @@ Extract Selected To… (W-234) asks the FileChooser portal of the desktop, over 
 
 Disk Usage (W-276) reads the names, the kinds and the block counts of everything below one local folder. The result stays in memory until the dialog closes. Disk Usage writes nothing. Show in Folder on a hidden entry turns hidden files on in the view of that folder, as Ctrl+H does.
 
+Select by pattern (W-277) keeps no pattern after its dialog closes.
+
 Remote folders (W-080):
 
 - Rustphin asks kio-fuse to mount an address that the user types in the location bar, or a network bookmark (`org.kde.KIOFuse.VFS.mountUrl` on the session bus).

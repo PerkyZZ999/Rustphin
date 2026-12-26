@@ -70,10 +70,12 @@ impl Service {
         };
         let mut token = activation;
         for (folder, select) in shown {
-            self.next_key += 1;
-            let key = self.next_key;
-            let (spec, handle) = window(key, folder, restore, self.handle.clone());
-            open_window(spec);
+            let service = self.handle.clone();
+            let handle = self.open_window(if restore {
+                app::Ui::restoring(folder, service)
+            } else {
+                app::Ui::new(folder, service)
+            });
             if !select.is_empty() {
                 handle.update(move |ui: &mut app::Ui, _| {
                     ui.pane_mut().state_mut().select_on_arrival(select);
@@ -82,8 +84,25 @@ impl Service {
             if let Some(token) = token.take() {
                 handle.activate(token);
             }
-            self.windows.push((key, handle));
         }
+    }
+
+    /// Opens a window on `ui`, the newest from now on.
+    fn open_window(&mut self, mut ui: app::Ui) -> AppHandle<app::Ui> {
+        self.next_key += 1;
+        let key = self.next_key;
+        ui.window_key = key;
+        let (app, handle) = document(ui);
+        open_window(WindowSpec::from_app(format!("window-{key}"), app));
+        self.windows.push((key, handle.clone()));
+        handle
+    }
+
+    /// Opens a window on `tab`, moved out of another window.
+    pub fn open_tab(&mut self, tab: rustphin_view::workspace::TabStart) {
+        let home = rustphin_platform::xdg::home().unwrap_or_else(|| PathBuf::from("/"));
+        let ui = app::Ui::with_tab(tab, home, self.handle.clone());
+        self.open_window(ui);
     }
 
     /// Another application asked to show these folders with names selected
@@ -148,18 +167,6 @@ fn in_tabs() -> bool {
         == rustphin_view::settings::ShownIn::Tab
 }
 
-/// A document window on `folder`, the service's window `key`, and the
-/// handle of its own app.
-fn window(
-    key: u64,
-    folder: PathBuf,
-    restore: bool,
-    service: Option<AppHandle<Service>>,
-) -> (WindowSpec<app::Ui>, AppHandle<app::Ui>) {
-    let (app, handle) = document(folder, restore, service, key);
-    (WindowSpec::from_app(format!("window-{key}"), app), handle)
-}
-
 /// Runs one document window on `folder` alone, for RUNE's own tools
 /// (`--snap`, `--tree`, `--script`), which never open the service's windows.
 ///
@@ -171,25 +178,14 @@ pub fn run_tools(folder: PathBuf, rune_args: Vec<String>) {
         Ok("settings") => crate::settings_window::run_tools(rune_args),
         Ok("properties") => crate::properties::run_tools(folder, rune_args),
         _ => {
-            let (app, _) = document(folder, false, None, 0);
+            let (app, _) = document(app::Ui::new(folder, None));
             app.args(rune_args).run();
         }
     }
 }
 
-/// The app of a document window on `folder`, and its handle.
-fn document(
-    folder: PathBuf,
-    restore: bool,
-    service: Option<AppHandle<Service>>,
-    key: u64,
-) -> (App<app::Ui>, AppHandle<app::Ui>) {
-    let mut ui = if restore {
-        app::Ui::restoring(folder, service)
-    } else {
-        app::Ui::new(folder, service)
-    };
-    ui.window_key = key;
+/// The app of a document window on `ui`, and its handle.
+fn document(ui: app::Ui) -> (App<app::Ui>, AppHandle<app::Ui>) {
     let own_title_bar = ui.own_title_bar();
     // New windows open at the size the last one closed at (W-155).
     let kept = crate::prefs::with(|store| store.window_size());

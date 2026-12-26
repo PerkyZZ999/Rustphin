@@ -166,6 +166,17 @@ impl Ui {
         }
     }
 
+    /// A window on `tab`, moved out of another window.
+    pub fn with_tab(
+        tab: rustphin_view::workspace::TabStart,
+        home: PathBuf,
+        service: Option<rune::AppHandle<Service>>,
+    ) -> Self {
+        let mut ui = Self::new(home.clone(), service);
+        ui.tabs = Tabs::restored(vec![tab], 0, home);
+        ui
+    }
+
     /// The state RUNE asks for before the window's own is given; never shown.
     pub fn placeholder() -> Self {
         Self::opening(PathBuf::from("/"))
@@ -6119,6 +6130,159 @@ mod tests {
             .unwrap();
         writer.finish().unwrap();
         bytes
+    }
+
+    /// A window on the files `names` alone.
+    fn files_window(names: &[&str]) -> (tempfile::TempDir, Runtime<Ui>) {
+        let files: Vec<(&str, &[u8])> = names.iter().map(|&name| (name, &b"x"[..])).collect();
+        preview_window(&files, (900.0, 600.0))
+    }
+
+    #[test]
+    fn select_by_pattern_counts_as_it_is_typed_and_selects_whole_names() {
+        let (dir, mut rt) = files_window(&["a.jpg", "a.jpg.part", "b.JPG", "c.txt"]);
+        key(&mut rt, Key::Command('s'), ctrl());
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+        rt.frame(1.0 / 60.0);
+        until_typing(&mut rt, "select/pattern");
+        type_text(&mut rt, "*.png");
+        until_said(&mut rt, "No name here matches.");
+        press_key(&mut rt, Key::Enter);
+        assert!(rt.state.dialogs.open.is_some(), "nothing to select yet");
+        for _ in 0..3 {
+            press_key(&mut rt, Key::Backspace);
+        }
+        type_text(&mut rt, "jpg");
+        until_said(&mut rt, "Selects 2 of 4 entries.");
+        press_key(&mut rt, Key::Enter);
+        assert!(rt.state.dialogs.open.is_none());
+        let path = |name: &str| dir.path().join(name);
+        assert_eq!(
+            crate::pane_ops::selected_paths(&rt.state),
+            [path("a.jpg"), path("b.JPG")]
+        );
+        assert_eq!(rt.state.pane().focus_row(), Some(0));
+    }
+
+    #[test]
+    fn tab_while_renaming_keeps_the_name_and_goes_on_to_the_next_entry() {
+        let (dir, mut rt) = files_window(&["a.txt", "b.txt", "c.txt"]);
+        let renaming = |rt: &Runtime<Ui>| {
+            let name = rt.state.pane().state().renaming();
+            name.map(|name| String::from_utf8_lossy(name).into_owned())
+        };
+        let type_name = |rt: &mut Runtime<Ui>, name: &str| {
+            until_typing(rt, "/rename");
+            // The name before the extension is selected.
+            type_text(rt, name);
+        };
+        select_named(&mut rt, "a.txt");
+        key(&mut rt, Key::Function(2), Mods::default());
+        rt.frame(1.0 / 60.0);
+        // It sorts last once renamed, and the field stays on "b.txt".
+        type_name(&mut rt, "z");
+        press_key(&mut rt, Key::Tab);
+        assert_eq!(renaming(&rt).as_deref(), Some("b.txt"));
+        until(&mut rt, |s| {
+            s.pane().id_of("z.txt").is_some() && s.pane().id_of("a.txt").is_none()
+        });
+        assert_eq!(renaming(&rt).as_deref(), Some("b.txt"));
+        assert_eq!(
+            crate::pane_ops::selected_paths(&rt.state),
+            [dir.path().join("b.txt")]
+        );
+        type_name(&mut rt, "bb");
+        press_key(&mut rt, Key::Down);
+        assert_eq!(renaming(&rt).as_deref(), Some("c.txt"));
+        until(&mut rt, |s| s.pane().id_of("bb.txt").is_some());
+        // Unchanged, back, then a name that cannot be used stays open.
+        until_typing(&mut rt, "/rename");
+        key_with_shift_tab(&mut rt);
+        assert_eq!(renaming(&rt).as_deref(), Some("bb.txt"));
+        type_name(&mut rt, "x/y");
+        press_key(&mut rt, Key::Tab);
+        assert_eq!(renaming(&rt).as_deref(), Some("bb.txt"));
+        press_key(&mut rt, Key::Escape);
+        // The last entry: the field closes.
+        select_named(&mut rt, "z.txt");
+        key(&mut rt, Key::Function(2), Mods::default());
+        rt.frame(1.0 / 60.0);
+        type_name(&mut rt, "end");
+        press_key(&mut rt, Key::Tab);
+        assert_eq!(renaming(&rt), None);
+        until(&mut rt, |_| dir.path().join("end.txt").exists());
+        for name in ["bb.txt", "c.txt", "end.txt"] {
+            assert!(dir.path().join(name).exists(), "{name}");
+        }
+    }
+
+    fn key_with_shift_tab(rt: &mut Runtime<Ui>) {
+        rt.key(KeyEvent {
+            key: Key::Tab,
+            mods: Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        });
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[test]
+    fn a_split_tab_is_duplicated_then_moved_to_a_window_of_its_own() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        run_window(&mut rt, WindowCommand::MoveTabToNewWindow);
+        assert_eq!(rt.state.tabs.workspace().len(), 1, "the only tab stays");
+        assert!(rt.state.launched.is_empty());
+        run_window(&mut rt, WindowCommand::ToggleSplit);
+        let pictures = dir.path().join("Pictures");
+        rt.update(|s, _| s.pane_mut().open(pictures.clone()));
+        until(&mut rt, |s| s.pane().location() == Some(pictures.clone()));
+        run_window(&mut rt, WindowCommand::DuplicateTab);
+        until(&mut rt, |s| s.pane().location() == Some(pictures.clone()));
+        let workspace = rt.state.tabs.workspace();
+        assert_eq!((workspace.len(), workspace.active_index()), (2, 1));
+        assert!(workspace.active().is_split());
+        run_window(&mut rt, WindowCommand::MoveTabToNewWindow);
+        let workspace = rt.state.tabs.workspace();
+        assert_eq!(workspace.len(), 1);
+        assert!(!workspace.can_reopen(), "a moved tab is not a closed one");
+        let [crate::launch::Launch::Window(tab)] = rt.state.launched.as_slice() else {
+            panic!("{:?}", rt.state.launched);
+        };
+        // The new window shows the same two folders, the same one active.
+        let moved = Ui::with_tab(tab.clone(), PathBuf::from("/"), None);
+        let starts: Vec<_> = moved.tabs.workspace().active().panes().iter().collect();
+        let folder = |path: PathBuf| {
+            rustphin_view::workspace::PaneStart::At(rustphin_view::location::Location::Folder(path))
+        };
+        assert_eq!(starts[0].start(), &folder(dir.path().to_owned()));
+        assert_eq!(starts[1].start(), &folder(pictures));
+        assert_eq!(moved.tabs.workspace().active().active_pane(), 1);
+    }
+
+    #[test]
+    fn a_tab_s_menu_acts_on_that_tab_and_not_on_the_active_one() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|s, _| s.tabs.open(dir.path().join("Pictures"), true));
+        until(&mut rt, |s| s.title == "Pictures");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let first = rt.state.tabs.workspace().tab(0).unwrap().key();
+        rt.update(|s, _| crate::menu::open_tab(s, first, 60.0, 60.0));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.menu.as_ref().unwrap().labels(),
+            ["Duplicate tab", "Move to new window", "", "Close tab"]
+        );
+        press_key(&mut rt, Key::Down);
+        press_key(&mut rt, Key::Enter);
+        assert_eq!(rt.state.tabs.workspace().len(), 1);
+        assert_eq!(rt.state.launched.len(), 1);
+        assert!(rt.state.tabs.workspace().row_of(first).is_none());
     }
 
     /// The words of the Disk Usage dialog's rows or areas, in their order.

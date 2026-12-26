@@ -29,6 +29,8 @@ pub enum Launch {
         /// Its address.
         address: RemoteAddress,
     },
+    /// A window on this tab, moved out of its own.
+    Window(rustphin_view::workspace::TabStart),
     /// The Properties of an entry, in a window of its own.
     Properties(PathBuf),
     /// The Settings window, or the one open brought forward.
@@ -76,6 +78,13 @@ pub fn launch(s: &mut Ui, what: Launch) {
     match what {
         Launch::Remote { address, new_tab } => crate::remote::open(s, address, new_tab),
         Launch::RemotePane { at, address } => crate::remote::open_in(s, at, address),
+        Launch::Window(tab) => {
+            if let Some(service) = s.service() {
+                service.update(move |service: &mut crate::service::Service, _| {
+                    service.open_tab(tab);
+                });
+            }
+        }
         Launch::Properties(path) => crate::properties::open_window(s, path),
         Launch::Settings => crate::settings_window::open_window(s, None),
         Launch::SettingsPage(page) => crate::settings_window::open_window(s, Some(page)),

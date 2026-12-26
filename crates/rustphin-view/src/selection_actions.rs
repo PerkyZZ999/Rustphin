@@ -129,6 +129,8 @@ pub enum Dialog {
     ExtractTo(ExtractTo),
     /// Add network folder… (W-254), from the places panel.
     NetworkFolder(crate::dialogs::NetworkFolder),
+    /// Select by pattern… (W-277).
+    SelectPattern(crate::dialogs::SelectPattern),
 }
 
 /// Extract to…, waiting for the folder to be chosen.

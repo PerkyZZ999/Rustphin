@@ -1740,6 +1740,10 @@ line gives the total and says how complete it is.
 | Footer | Stop while the folders are measured, then Measure Again. Show in Folder, Open (primary, for a folder) and Close. |
 | Partial sizes | “…” while a folder is measured, “+” where something is missing, “—” for what is not measured. The line below gives the reason. |
 
+Select by pattern (W-277) uses the dialog frame of 480 px with one field. The
+line below the field gives the count of matching entries as the user types.
+The menu of a tab has Duplicate tab, Move to new window and Close tab.
+
 An entry that a command shows in its folder is scrolled into view (W-276).
 
 Show in groups (W-240) places headings above Details groups.

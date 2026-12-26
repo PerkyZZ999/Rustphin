@@ -1492,6 +1492,32 @@ impl Pane {
         }
     }
 
+    /// Selects the entries that `pattern` matches in place of the selection
+    /// and shows the first; false when none does.
+    pub fn select_pattern(&mut self, pattern: &rustphin_view::dialogs::SelectPattern) -> bool {
+        let Some(snapshot) = self.state.snapshot().cloned() else {
+            return false;
+        };
+        let rows = pattern.rows(&snapshot);
+        let Some(&first) = rows.first() else {
+            return false;
+        };
+        // The last row given takes the focus.
+        self.state
+            .selection_mut()
+            .select_rows(&snapshot, rows.into_iter().rev(), false);
+        self.scroll_to(snapshot.name(first).to_vec());
+        true
+    }
+
+    /// The name of the entry before (`by` -1) or after (1) the one called
+    /// `name`, in the view's order.
+    pub fn beside(&self, name: &[u8], by: isize) -> Option<Vec<u8>> {
+        let snapshot = self.state.snapshot()?;
+        let row = snapshot.row_of(name)?.checked_add_signed(by)?;
+        (row < snapshot.len()).then(|| snapshot.name(row).to_vec())
+    }
+
     /// Selects nothing (Escape).
     pub fn clear_selection(&mut self) {
         self.state.selection_mut().clear();
@@ -2221,6 +2247,14 @@ fn name_or_field(s: &Ui, at: At, i: usize, name: impl FnOnce() -> El) -> El {
                     }
                     rune::Key::Escape => {
                         crate::pane_ops::finish_rename(s, at, false);
+                        true
+                    }
+                    // On to the entry beside it, as in Dolphin.
+                    rune::Key::Tab | rune::Key::Up | rune::Key::Down
+                        if !(key.mods.ctrl || key.mods.alt) =>
+                    {
+                        let back = key.key == rune::Key::Up || key.mods.shift;
+                        crate::pane_ops::rename_beside(s, at, if back { -1 } else { 1 });
                         true
                     }
                     _ => false,

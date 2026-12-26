@@ -250,6 +250,20 @@ impl Tabs {
         closing
     }
 
+    /// Opens the folders of the tab at `row` in a tab after it.
+    pub fn duplicate(&mut self, row: usize) {
+        self.workspace.duplicate(row);
+        self.sync();
+    }
+
+    /// Takes the tab at `row` out for another window; none when it is the
+    /// window's only one.
+    pub fn take(&mut self, row: usize) -> Option<rustphin_view::workspace::TabStart> {
+        let tab = self.workspace.take(row);
+        self.sync();
+        tab
+    }
+
     /// Opens the tab closed last again; false when there is none.
     pub fn reopen(&mut self) -> bool {
         let reopened = self.workspace.reopen();

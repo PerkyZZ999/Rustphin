@@ -862,6 +862,15 @@ Use an isolated home with a folder of generated files: two large folders, a hidd
 | DU4 | Select the hidden folder and choose Show in Folder. | The dialog closes. Hidden files show, and the folder is selected and in view. |
 | DU5 | Open Disk Usage on a tree of several hundred thousand files. Choose Stop while it measures. | The largest entry stays at the top as sizes come in. After Stop, the line says how many folders are done and that the sizes are partial. |
 
+## Small file actions (W-277)
+
+| ID | Steps | Expected |
+|---|---|---|
+| SA1 | In a folder with `.jpg` and other files, press Ctrl+S. Type `*.jpg`, then Enter. | The line counts the matches as you type. The JPEG files are selected, and the first one is in view. |
+| SA2 | Press F2 on the first file. Type a name and press Tab. Repeat with Down. Press Shift+Tab, then Escape. | Each name is kept, and the field opens on the entry beside it. Escape closes the field and changes nothing. |
+| SA3 | Split a tab. Right-click it and choose Duplicate tab. | A second tab with the same two folders opens after it and is active. |
+| SA4 | Right-click a tab that is not active and choose Move to new window. | A new window shows its folders. The first window keeps the other tabs. With one tab, the row is disabled. |
+
 ## Show in groups (W-240)
 
 Use an isolated home with files modified today, yesterday, last month and in an older year (`touch -d`).
