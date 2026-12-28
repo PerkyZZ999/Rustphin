@@ -51,6 +51,31 @@ The interface moved from GPUI to Qt at W-114i (2026-11-14). Scenarios replayed o
 
 Every other scenario was last seen on the GPUI interface, mostly on 2026-11-13, and needs replay on Qt before it counts as evidence. Rows marked **Needs replay** have a specific doubt; rows marked **Known gap** state the intended behaviour, which the Qt interface does not have yet.
 
+## Exploratory testing (W-292)
+
+`rust-tc explore [seconds] [seeds]` runs random users on a debug build, one process for each seed. It needs bubblewrap and Python 3. The default is 45 seconds with 4 seeds. The recipe is not part of `rust-tc doctor`, because a run is not repeatable to the action.
+
+RUNE's inspector (`--rune --inspect-socket`, the `tools` feature) gives `tests/ui/explore.py` the names, places and states of all elements. The script sends clicks, keys, drags and text without a compositor.
+
+WARNING: Run a random user only through `explore.py`. The application can delete files. The sandbox hides the home folder, the drives, both buses and the network of the machine. `fake_udisks2` supplies the drives.
+
+The random user mixes single actions with whole tasks, such as copy, change folder and paste. Another program changes the folder at the same time. The user never presses a button that loses data by design. These rules must hold:
+
+| Rule | Finding |
+| --- | --- |
+| The unique content of each fixture file stays somewhere, the trash included. | `content lost` |
+| No `.rustphin-part-` file stays behind. | `temporary file left` |
+| The status line counts the entries that are on the disk. | `list differs from the disk` |
+| The application does not end, and answers within 30 seconds. | `ended`, `frozen` |
+| An action takes 1.5 seconds or less. | `slow` |
+| The log has no panic and no error. | `log` |
+
+Each run writes `target/explore/<seed>/`: `report.json` with the findings, `actions.json`, the log and a picture for each finding in `sock/`. Confirm a finding by hand before you record it.
+
+An agent can also write a task with the `App` class: `click`, `key`, `type`, `drag`, `rows`, `snap` and `path`. Compare the disk with what the window says.
+
+Limits: the headless window has no compositor. It does not show blur, drags between applications, the shared clipboard or the single-instance service. Use the scenarios of this document for those. The inspector's breadcrumbs are short in a narrow window, so the count of entries is not compared there.
+
 ## Expected fixture listing
 
 Details view, name order, hidden files off: folders Documents, empty, locked, only-hidden, Pictures, Projects; then backup.tar.gz, the bad name (shown as `bad�␊name.txt`: invalid bytes become U+FFFD and control characters their visible symbols), file2.txt, file10.txt, main.rs, Makefile, mystery, notes.txt, photo.JPG, report.pdf, video.mp4. Status line: "17 items (5.1 MiB), 1 hidden" on the left and "Free: … of …" on the right in panes of 600 px or more; below 440 px a selection's count replaces the totals. Sizes count files only.

@@ -51,6 +51,8 @@ The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole 
 
 Other open work:
 
+- W-292: `rust-tc explore` tests the application with random users in a sandbox ([testing.md](testing.md)). Its findings are in [v0.5.0-ideas.md](v0.5.0-ideas.md).
+
 - The interface plan ([UI_REDESIGN_PLAN.md](UI_REDESIGN_PLAN.md)), in 5 stages. Done: stage 1, the toolbar fits the window (W-259); stage 2, tabs and places share one inset shape (W-260); stage 3, steady files (W-261); stage 4, the palette and the quick preview (W-262); stage 5, segments and Properties headings (W-263). Open from the plan: a replay at exactly 480 px with Larger text, and the batch-rename and operation-dialog details of stage 5 that the code already met but no session replayed.
 
 - W-205: the last commit of a 500,000-entry folder takes up to about 24 ms on the UI thread, once for each opening. R-101 sets 16 ms. The rest of the time is RUNE's own list of row keys (W-279), so it needs a change in RUNE: let a list that grows start from its first rows, as RUNE does in a window's first frame. A post to RUNE needs the maintainer's yes.

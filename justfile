@@ -257,3 +257,16 @@ toolchain-help:
     @echo "  rust-tc bench-palette 10,000-location palette benchmark (R-015)"
     @echo "  rust-tc layers        Crate layering check (part of doctor)"
     @echo "  rust-tc msrv          Compiler check on Rust 1.100 (part of doctor)"
+
+# ---------------------------------------------------------
+# Exploratory testing (docs/testing.md)
+# ---------------------------------------------------------
+
+# Random users in a sandbox, one for each seed. They write to target/explore.
+# RUNE's headless renderer asserts on layers that its window renderer draws, so
+# the assertions of that crate are off here.
+explore seconds="45" *seeds="1 2 3 4":
+    cargo build --quiet --target-dir target/explore/build --package rustphin --features tools \
+        --config 'profile.dev.package.rune-render-fx.debug-assertions=false'
+    cargo build --quiet --target-dir target/explore/build --package rustphin-platform --example fake_udisks2
+    /usr/bin/python3 -I tests/ui/explore.py {{seconds}} {{seeds}}

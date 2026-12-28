@@ -188,6 +188,7 @@ Debug builds optimise the dependencies, so a debug window opens about as fast as
 | `rust-tc fuzz <target> [seconds]` | A bounded campaign on one parser: `uri`, `places`, `desktop`, `images`, `admin_entry`, `archive_entry`, `service_menu` or `git_status`. The default is 30 seconds. | After a change to a parser. Needs nightly and cargo-fuzz. See `fuzz/README.md`. |
 | `rust-tc bench-listing` | The 500,000-entry listing benchmark. Fails if the thresholds of R-101 are missed. | After a change to listing, sorting or the model. |
 | `rust-tc bench-palette` | Fuzzy ranking of 10,000 recent locations. Fails above 50 ms (R-015). | After a change to `search` or the palette candidates. |
+| `rust-tc explore [seconds] [seeds]` | Random users on a debug build in a sandbox, with checks of the files on the disk (`tests/ui/explore.py`). Needs bubblewrap. See "Exploratory testing" in `docs/testing.md`. | After a change to operations or the interface. Before a release. |
 | `rust-tc deep`, `mutants`, `miri`, `coverage` | Feature powerset; cargo-mutants; Miri on nightly; LCOV report. | On demand. |
 | `rust-tc verify` | The Anneal proofs in `verify/batch.json` (alpha, optional). Refuses any other `cargo-anneal` version. | After a change to a file that a unit in `verify/` names. |
 

@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-27 — W-292 Exploratory testing in a sandbox
+
+- `tests/ui/explore.py` starts a debug build in bubblewrap without the home folder, drives, buses or network of the machine. It drives the build through RUNE's inspector and compares the screen with the files on the disk.
+- 4 planted bugs (lost content at trash, a wrong count, a panic and a slow undo) were all found in 35 seconds with 4 seeds. The plants are out of the code.
+- 24 runs of random users did about 35,000 actions in windows from 480x320 to 1600x900. No end, freeze, lost content or temporary file, after the fixes to the script itself.
+- A debug build ends when Split view opens before any menu, palette or dialog: an assertion in RUNE's layer effects. The plain debug build does it too, in an isolated KWin session. The recipe turns that assertion off.
+- Not verified: drops with Ctrl or Shift held. RUNE's inspector drops the modifiers of a synthetic drag.
+
 ### 2026-12-27 — W-291 Ideas for v0.5.0, and what a copy loses
 
 - A test program ran the engine's copy and move on throwaway files with a `user.xdg.tags` attribute and an ACL entry. The copy lost both. The move from tmpfs to XFS lost the tag. `cp -a` kept the tag.
