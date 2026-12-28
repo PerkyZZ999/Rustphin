@@ -24,6 +24,7 @@ The documents in `docs/` are the source of truth. The dated records are in `docs
 | `docs/decisions.md` | The locked decisions `D-nnn` and the assumptions. |
 | `docs/architecture.md` | The crates and modules, data flow, trust boundaries, failure modes, test strategy, RUNE notes, and the administrator-mode threat model. |
 | `docs/DESIGN.md` | The visual design (D-017): tokens, screens and the implementation status. The mockups are in `docs/mockup/`. |
+| `docs/v0.5.0-ideas.md` | The ideas for v0.5.0 that wait for the maintainer's choice. Not approved work. |
 | `docs/testing.md` | The UI scenarios to replay through kwin-mcp after a change to the interface. |
 | `docs/keyboard.md` | Every key, compared with Dolphin. A test in `rustphin-view` (`commands`) reads this file. |
 | `docs/privacy.md` | Every file that Rustphin reads or writes in the home folder, its content, how to clear it, and the connections. |

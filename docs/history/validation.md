@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-27 — W-291 Ideas for v0.5.0, and what a copy loses
+
+- A test program ran the engine's copy and move on throwaway files with a `user.xdg.tags` attribute and an ACL entry. The copy lost both. The move from tmpfs to XFS lost the tag. `cp -a` kept the tag.
+- A search of the code found no use of extended attributes, and no drop target in the location bar.
+- RUNE `dev` was 632 commits ahead of the pinned revision, and anomalyco/rune#11867 was closed, both read from GitHub.
+- RUNE's inspector (`--rune --inspect-socket`, the `tools` feature) drove a debug build in an isolated KWin session and without a display. A throwaway random walker did about 1,250 actions with 4 seeds, in a sandbox without the home folder, the drives or the system bus. No crash or hang.
+- Not verified: the size estimates, which come from reading the code.
+
 ### 2026-12-26 — W-290 Release v0.4.0
 
 - The maintainer asked for the release and for an update of all documents on 2026-12-26.
