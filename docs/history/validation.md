@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-27 — W-293 Deep test of version 0.4.0
+
+- 24 runs of `rust-tc explore` and about 40 tasks by the agent, on throwaway files in the sandbox. The defects and what held are in docs/v0.5.0-ideas.md.
+- F-01 (Space sorts after a rename) and F-02 (the filter is missing in the status line) were seen again on the release build in an isolated KWin session.
+- A damaged session.toml was kept and reported there.
+- Moves of 50 files of 16 MiB from XFS to tmpfs were stopped or killed at 4 moments. All 50 files stayed whole. One kill left a partial folder (F-04).
+- Not verified: administrator mode, remote folders, drags with Ctrl or Shift, a full disk, drags between applications, and the trash speed of a release build.
+
 ### 2026-12-27 — W-292 Exploratory testing in a sandbox
 
 - `tests/ui/explore.py` starts a debug build in bubblewrap without the home folder, drives, buses or network of the machine. It drives the build through RUNE's inspector and compares the screen with the files on the disk.
