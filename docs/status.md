@@ -34,7 +34,7 @@ The maintainer decides:
 
 The v0.4.0 scope (D-055) is released, but for W-205, which is open on RUNE. The list below comes next.
 
-The ideas for v0.5.0 are in [v0.5.0-ideas.md](v0.5.0-ideas.md). The maintainer chooses from them later. They include 19 defects: I-01, where a copy loses tags and access lists, and F-01 to F-18 from the deep test (W-293).
+The ideas for v0.5.0 are in [v0.5.0-ideas.md](v0.5.0-ideas.md). On 2026-12-27 the maintainer approved all fixes for v0.5.0, after more rounds of tests. The other ideas wait for a choice. The fixes are 25 defects: I-01, where a copy loses tags and access lists, and F-01 to F-24 from 2 rounds of tests (W-293, W-294). F-19 ends the application.
 
 The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole comparison in [history/plans.md](history/plans.md#luciole-and-rustphin-feature-comparison). Do them in order. Give each item a new W number when you start it.
 

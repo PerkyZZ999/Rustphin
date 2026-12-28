@@ -268,5 +268,5 @@ toolchain-help:
 explore seconds="45" *seeds="1 2 3 4":
     cargo build --quiet --target-dir target/explore/build --package rustphin --features tools \
         --config 'profile.dev.package.rune-render-fx.debug-assertions=false'
-    cargo build --quiet --target-dir target/explore/build --package rustphin-platform --example fake_udisks2
+    cargo build --quiet --target-dir target/explore/build --package rustphin-platform --example fake_udisks2 --example fake_admin_helper
     /usr/bin/python3 -I tests/ui/explore.py {{seconds}} {{seeds}}

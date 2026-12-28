@@ -11,12 +11,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 OUT = ROOT + "/target/explore"
 BINARY = OUT + "/build/debug/rustphin"
 DRIVES = OUT + "/build/debug/examples/fake_udisks2"
+ADMIN = OUT + "/build/debug/examples/fake_admin_helper"
 HOME = "/home/tester"
 BUS = """<busconfig><type>%s</type><listen>unix:path=/tmp/%s</listen><auth>EXTERNAL</auth>
 <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>"""
 START = """dbus-daemon --config-file=/opt/system.conf --fork; dbus-daemon --config-file=/opt/session.conf --fork
 export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/tmp/system DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/session
 /opt/drives /home/tester/.drives > /sock/drives.log 2>&1 & sleep 0.3
+RUST_BACKTRACE=1 /opt/admin /home/tester/Files > /sock/admin.log 2>&1 &
 exec /opt/rustphin "$@" """
 # Buttons that may lose data by design. The random user never presses them, so any lost content is a bug.
 DESTRUCTIVE = re.compile(r"replace|for good|empty the trash|delete permanently|overwrite|merge|remember|apply to all", re.I)
@@ -35,7 +37,7 @@ class Lost(Exception):
 class App:
     """One Rustphin in a sandbox. `path(p)` is the host's path of `~/p` in it."""
 
-    def __init__(self, folder, size=(1000, 700), args=("Files",), text_scale=1.0, env=(), fresh=True):
+    def __init__(self, folder, size=(1000, 700), args=("Files",), text_scale=1.0, env=(), fresh=True, small=False):
         self.dir, self.size, self.args, self.scale, self.env = os.path.abspath(folder), size, args, text_scale, env
         if fresh:
             unlock(self.dir)
@@ -43,6 +45,7 @@ class App:
         for sub in ("home/Files", "other", "sock", "run"):
             os.makedirs(f"{self.dir}/{sub}", mode=0o700, exist_ok=True)
         os.makedirs(OUT + "/shaders", exist_ok=True)
+        self.small = small
         self.process, self.calls, self.actions = None, 0, []
 
     def path(self, inside="Files"):
@@ -53,17 +56,21 @@ class App:
             open(f"{self.dir}/{bus}.conf", "w").write(BUS % (bus, bus))
         if os.path.lexists(self.dir + "/sock/rune"):
             os.unlink(self.dir + "/sock/rune")
-        os.makedirs(self.path("Other drive"), exist_ok=True)
+        for drive in ["Other drive"] + ["Small drive"] * self.small:
+            os.makedirs(self.path(drive), exist_ok=True)
         ro = lambda a, b: ["--ro-bind", a, b]
         command = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", *ro("/usr", "/usr"), *ro("/etc", "/etc"), *ro("/sys", "/sys"), *ro("/var/cache/fontconfig", "/var/cache/fontconfig"),
                    "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64",
                    "--proc", "/proc", "--dev", "/dev", "--dev-bind", "/dev/dri", "/dev/dri", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/home",
                    "--bind", self.dir + "/home", HOME, "--bind", self.dir + "/other", HOME + "/Other drive",
                    "--bind", self.dir + "/run", "/run/user/1000", "--bind", self.dir + "/sock", "/sock", "--bind", OUT + "/shaders", "/shaders",
-                   *ro(BINARY, "/opt/rustphin"), *ro(DRIVES, "/opt/drives"), *ro(self.dir + "/system.conf", "/opt/system.conf"),
+                   *ro(BINARY, "/opt/rustphin"), *ro(DRIVES, "/opt/drives"), *ro(ADMIN, "/opt/admin"),
+                   *ro(self.dir + "/system.conf", "/opt/system.conf"),
                    *ro(self.dir + "/session.conf", "/opt/session.conf"), "--chdir", "/sock", "--clearenv"]
+        if self.small:  # A drive of 4 MB, to fill. This side cannot see its files, so random users do not get it.
+            command[-3:-3] = ["--size", "4000000", "--tmpfs", HOME + "/Small drive"]
         for name, value in {"PATH": "/usr/bin", "HOME": HOME, "XDG_RUNTIME_DIR": "/run/user/1000", "LANG": "C.UTF-8", "RUST_BACKTRACE": "1",
-                            "RUSTPHIN_LOG": "info", "NO_COLOR": "1", "MESA_SHADER_CACHE_DIR": "/shaders", **dict(self.env)}.items():
+                            "RUSTPHIN_LOG": "info", "RUSTPHIN_ADMIN_BUS": "session", "NO_COLOR": "1", "MESA_SHADER_CACHE_DIR": "/shaders", **dict(self.env)}.items():
             command += ["--setenv", name, value]
         command += ["sh", "-c", START, "sh", *(a if a.startswith("/") else f"{HOME}/{a}" for a in self.args), "--rune", "--inspect-socket", "/sock/rune",
                     "--realtime", "--size", "%dx%d" % self.size, "--text-scale", str(self.scale)]
@@ -213,6 +220,12 @@ def fixture(app, files=14):
     locked = app.path("Files/locked")
     os.makedirs(locked)
     os.chmod(locked, 0)
+    # A picture, a Git repository with changes, and a damaged picture.
+    open(app.path("Files/pics/red.ppm"), "wb").write(b"P6 64 64 255\n" + bytes([200, 0, 0]) * 4096)
+    open(app.path("Files/pics/damaged.png"), "wb").write(b"\x89PNG\r\n\x1a\n" + bytes(40))
+    git = ["git", "-C", app.path("Files/docs"), "-c", "user.name=t", "-c", "user.email=t@localhost"]
+    for step in (["init", "-q"], ["add", "inside.txt"], ["commit", "-qm", "x"]):
+        subprocess.run(git + step, check=False, env={"PATH": "/usr/bin", "HOME": app.dir})
     shutil.make_archive(app.path("Files/packed"), "zip", app.path("Files/docs"))
     shutil.make_archive(app.path("Files/packed"), "gztar", app.path("Files/docs"))
     open(app.dir + "/other/there.txt", "w").write(f"TOKEN-{len(paths):04}-other\n")
@@ -244,9 +257,13 @@ def tokens(app):
     return found, left
 
 
+def split(nodes):
+    return any("checked" in n.get("states", []) for n in nodes if n.get("key") == "toolbar/split") or len([n for n in nodes if re.fullmatch(r"pane/\d+/status", n.get("key") or "")]) != 1
+
+
 def shown_folder(nodes):
     """The host-independent path in the location bar, where it is whole and the pane is alone and plain."""
-    if len([n for n in nodes if re.fullmatch(r"pane/\d+/list", n.get("key") or "")]) != 1:
+    if split(nodes) or "(administrator)" in nodes[0].get("name", ""):  # The helper cannot watch a folder.
         return None
     crumbs = [n for n in nodes if (n.get("key") or "").startswith("toolbar/crumb-")]
     if not crumbs or crumbs[0]["key"] != "toolbar/crumb-0":
@@ -262,7 +279,29 @@ class Walk:
         size = self.random.choice([(1000, 700), (1000, 700), (1600, 900), (480, 320), (640, 480)])
         self.app = App(f"{OUT}/{seed}", size, text_scale=self.random.choice([1.0, 1.0, 1.0, 1.5]))
         fixture(self.app)
+        self.settings()
         self.findings, self.seen, self.steps, self.kinds = [], set(), 0, collections.Counter()
+
+    def settings(self):
+        """Each seed starts in another look: the view, groups, panels and animations."""
+        r, yes = self.random, lambda: self.random.choice(["true", "false"])
+        os.makedirs(self.app.path(".config/rustphin"))
+        with open(self.app.path(".config/rustphin/settings.toml"), "w") as f:
+            f.write(f"""version = 3
+[appearance]
+text_size = "{r.choice(["normal", "large"])}"
+animations = "{r.choice(["follow-kde", "full", "off"])}"
+[confirm]
+trash = {yes()}
+[view]
+mode = "{r.choice(["details", "icons", "compact", "columns"])}"
+sort = "{r.choice(["name", "size", "modified", "type"])}"
+descending = {yes()}
+groups = {yes()}
+per_folder = {yes()}
+show_hidden = {yes()}
+preview_panel = {yes()}
+""")
 
     def report(self, kind, detail):
         if (kind, str(detail)[:80]) in self.seen:
@@ -398,10 +437,10 @@ class Walk:
         began = time.time()
         self.app.send(*events, window=window)
         took = time.time() - began - 0.2 * (kind == "drag")
-        if took > 1.5:
+        if took > 1.5 and kind != "type":  # A long text takes its time.
             self.report("slow", f"{took:.1f} s for {kind}")
 
-    def check(self, wanted):
+    def check(self, wanted, opened=None):
         app = self.app
         def settled():
             have, left = tokens(app)
@@ -415,7 +454,7 @@ class Walk:
                 self.report("temporary file left", left)
         def agrees():
             nodes = app.nodes()
-            folder = shown_folder(nodes)
+            folder = shown_folder(nodes) or (not split(nodes) and "(administrator)" not in nodes[0].get("name", "") and opened)
             if not folder or not (folder + "/").startswith(HOME + "/") or any(re.search(r"filter|search|dialog|menu", n.get("key") or "") for n in nodes if not (n.get("key") or "").startswith("toolbar")):
                 return "not checked"
             rest = folder[len(HOME):]
@@ -453,7 +492,8 @@ class Walk:
                 if self.steps % 60 == 0:
                     self.home()
                 if self.steps % 15 == 0:
-                    self.check(wanted)
+                    # A narrow window shortens the path, but here it is known.
+                    self.check(wanted, HOME + "/Files" if self.steps % 60 == 0 else None)
             except ValueError as error:
                 if "unknown window" not in str(error).lower() and "no window" not in str(error).lower():
                     self.report("inspector", str(error)[:300])

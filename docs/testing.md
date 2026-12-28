@@ -72,9 +72,11 @@ The random user mixes single actions with whole tasks, such as copy, change fold
 
 Each run writes `target/explore/<seed>/`: `report.json` with the findings, `actions.json`, the log and a picture for each finding in `sock/`. Confirm a finding by hand before you record it.
 
+Each seed starts with other settings: the view, groups, panels, text size and animations. The stand-in helper answers administrator mode. `App(small=True)` adds a drive of 4 MB, to fill.
+
 An agent can also write a task with the `App` class: `click`, `key`, `type`, `drag`, `rows`, `snap` and `path`. Compare the disk with what the window says.
 
-Limits: the headless window has no compositor. It does not show blur, drags between applications, the shared clipboard or the single-instance service. Use the scenarios of this document for those. The inspector's breadcrumbs are short in a narrow window, so the count of entries is not compared there.
+Limits: the headless window has no compositor. It does not show blur, drags between applications, the shared clipboard or the single-instance service. Use the scenarios of this document for those. The breadcrumbs are short in a narrow window, so the count of entries is compared there only each 60 actions.
 
 ## Expected fixture listing
 

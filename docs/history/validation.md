@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-12-27 — W-294 Second round of tests of version 0.4.0
+
+- 52 runs of `rust-tc explore` with about 90,000 actions, and about 45 tasks by the agent. The defects and what held are in docs/v0.5.0-ideas.md.
+- F-19: a random user found it (seed 53). A test that changes folders in Icons with groups repeated it. A probe that compared the kept layout with a new one logged 9 wrong layouts in 5 runs. Without the reuse, 5 runs did not end. The probe is out of the code.
+- F-20 was seen on the release build in an isolated KWin session, and so were drags to and from Dolphin.
+- F-07 was measured with a release build of the engine: 5,000 files on XFS and on Btrfs.
+- The harness got other start settings, the stand-in administrator helper, a 4 MB drive and a stricter list check. 2 planted bugs were found in all 6 runs after that, and are out of the code.
+- False findings from the harness, now corrected: a split view with an empty side, administrator mode (the helper cannot watch a folder), and a drive that the harness cannot see.
+- Not verified: the real kio-admin helper, remote folders, real USB drives, drags with Ctrl or Shift.
+
 ### 2026-12-27 — W-293 Deep test of version 0.4.0
 
 - 24 runs of `rust-tc explore` and about 40 tasks by the agent, on throwaway files in the sandbox. The defects and what held are in docs/v0.5.0-ideas.md.
