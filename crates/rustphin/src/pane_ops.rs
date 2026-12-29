@@ -265,6 +265,25 @@ pub fn paste(s: &mut Ui) {
     }
 }
 
+/// Puts the selected entries in the tray.
+pub fn add_to_tray(s: &mut Ui) {
+    if s.pane().trash_dir().is_none() {
+        let (paths, _) = listed_selection(s);
+        hub::collect(paths);
+    }
+}
+
+/// Copies, or moves, the tray's entries into the folder shown.
+pub fn empty_tray(s: &mut Ui, moving: bool) {
+    if let Some(folder) = s
+        .pane()
+        .location()
+        .filter(|_| s.pane().trash_dir().is_none())
+    {
+        hub::empty_tray(folder, moving, s.admin());
+    }
+}
+
 /// Makes links to the clipboard's files in the folder shown.
 pub fn paste_links(s: &mut Ui) {
     if s.pane().trash_dir().is_some() || s.admin() {
@@ -328,6 +347,7 @@ pub fn drop_at(s: &mut Ui, picked: Option<&str>, dropped: crate::desktop::Droppe
         }
         Target::Pane { serial, entry } => (serial, entry),
         // A tab opens when the drag rests on it; the drop goes in there.
+        Target::Tray => return hub::collect(dropped.paths),
         Target::Hidden(_) | Target::Tab(_) | Target::Elsewhere => return,
     };
     let Some(pane) = s.tabs.all_mut().find(|pane| pane.serial() == serial) else {
@@ -404,7 +424,7 @@ pub fn spring_open(s: &mut Ui, picked: Option<&str>) {
             }
             return;
         }
-        Target::Place(_) | Target::Elsewhere => return,
+        Target::Place(_) | Target::Tray | Target::Elsewhere => return,
     };
     let Some(pane) = s.tabs.all_mut().find(|pane| pane.serial() == serial) else {
         return;

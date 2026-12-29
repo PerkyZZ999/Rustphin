@@ -1077,7 +1077,7 @@ fn requests_that_cannot_work_are_refused_before_anything_changes() {
         OpError::AlreadyThere(path) if path == ok
     ));
     assert!(matches!(
-        refused(copy(&[ok.clone(), d.dst.join("ok.txt")], &d.src.join("folder"))),
+        refused(copy(&[ok.clone(), ok.clone()], &d.src.join("folder"))),
         OpError::DuplicateName(name) if name == "ok.txt"
     ));
     assert!(matches!(
@@ -1835,6 +1835,34 @@ fn an_archive_that_would_be_empty_is_refused() {
     let error = run(&RealFs, &NoTrash, &NoForeignReader, &request, &mut script).unwrap_err();
     assert!(matches!(error, OpError::NothingToCompress(_)));
     assert!(names(&d.dst).is_empty());
+}
+
+/// I-20: a tray holds entries of several folders, some with one name.
+#[test]
+fn entries_of_one_name_from_two_folders_are_both_kept() {
+    let requests = [copy as fn(&[PathBuf], &Path) -> Request, move_];
+    // Many files take another way through the engine than few.
+    for others in [0, 20] {
+        for request in requests {
+            let d = dirs();
+            file(d.src.join("a/x.txt"), "one");
+            file(d.src.join("b/x.txt"), "two");
+            file(d.src.join("a/sub/in"), "one");
+            file(d.src.join("b/sub/in"), "two");
+            let mut sources: Vec<PathBuf> = ["a/x.txt", "b/x.txt", "a/sub", "b/sub"]
+                .map(|name| d.src.join(name))
+                .into();
+            for n in 0..others {
+                file(d.src.join(format!("f{n}")), "f");
+                sources.push(d.src.join(format!("f{n}")));
+            }
+            run_on(&RealFs, request(&sources, &d.dst));
+            assert_eq!(read(d.dst.join("x.txt")), "one");
+            assert_eq!(read(d.dst.join("x (1).txt")), "two");
+            assert_eq!(read(d.dst.join("sub/in")), "one");
+            assert_eq!(read(d.dst.join("sub (1)/in")), "two");
+        }
+    }
 }
 
 /// The access list "user 65534 may read", as the kernel stores it beside the

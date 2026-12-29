@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-29 — W-305 The tray
+
+- A window test adds a file by command, drops 2 more on the tray, takes 1 out, and moves the others to a third folder.
+- Entries of one name from different folders both arrive; the second gets a free name. The engine refused such a request before. That test failed when the rule was taken out.
+- What an operation leaves out stays in the tray. The tray holds paths in memory only.
+- Not verified yet: its look in a KWin window (TR1, planned for the replay at the end).
+
 ### 2026-12-29 — W-304 Drops on the location bar, tabs and archives
 
 - 4 new window tests drag, rest and drop. 3 failed when their code was taken out.

@@ -58,6 +58,8 @@ pub enum Target {
     Hidden(usize),
     /// The tab with this key.
     Tab(u32),
+    /// The tray.
+    Tray,
     /// Anything else.
     Elsewhere,
 }
@@ -93,6 +95,9 @@ pub fn target(path: &str) -> Target {
             Some(at) => at.parse().map_or(Target::Elsewhere, Target::Hidden),
             None => at.parse().map_or(Target::Elsewhere, Target::Crumb),
         };
+    }
+    if parts.contains(&"tray") {
+        return Target::Tray;
     }
     let tab = |pair: &[&str]| (pair[0] == "tabs").then(|| pair[1].parse().ok())?;
     if let Some(key) = parts.windows(2).find_map(tab) {
@@ -152,6 +157,7 @@ mod tests {
             Target::Tab(7)
         );
         assert_eq!(picked("tabs/new"), Target::Elsewhere);
+        assert_eq!(picked("tray/clear"), Target::Tray);
     }
 
     /// RUNE writes a key holding `/` as one escaped segment (since its

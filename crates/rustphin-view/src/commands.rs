@@ -98,6 +98,8 @@ pub enum PaneCommand {
     Paste,
     /// Make links to the clipboard's files in the folder shown.
     PasteLink,
+    /// Put the selection in the tray, to copy or move it later (I-20).
+    AddToTray,
     /// Put the selection's location on the clipboard as text.
     CopyLocation,
     /// Copy the selection beside itself (D-021).
@@ -991,6 +993,12 @@ pub const COMMANDS: &[Command] = &[
         id: "paste-link",
         label: "Files: Paste as link",
         action: Action::Pane(PaneCommand::PasteLink),
+        keys: &[],
+    },
+    Command {
+        id: "add-to-tray",
+        label: "Files: Add selection to the tray",
+        action: Action::Pane(PaneCommand::AddToTray),
         keys: &[],
     },
     Command {
@@ -2097,6 +2105,7 @@ mod tests {
         ("New tab", &["new-tab"]),
         ("New window", &["new-window"]),
         ("Paste as link", &["paste-link"]),
+        ("Add to tray", &["add-to-tray"]),
         ("Close tab", &["close-tab"]),
         ("Next / previous tab", &["next-tab", "previous-tab"]),
         (

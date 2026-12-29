@@ -409,6 +409,49 @@ pub fn drop_files(sources: Vec<PathBuf>, into: PathBuf, copy: bool, admin: bool)
     });
 }
 
+/// Puts `paths` in the tray, which every window shows.
+pub fn collect(paths: Vec<PathBuf>) {
+    with(|hub| {
+        hub.board.collect(paths);
+        changed(hub);
+        wake(&hub.wakers);
+    });
+}
+
+/// Takes `path` out of the tray, or everything.
+pub fn put_back(path: Option<&Path>) {
+    with(|hub| {
+        match path {
+            Some(path) => hub.board.put_back(path),
+            None => hub.board.clear_tray(),
+        }
+        changed(hub);
+        wake(&hub.wakers);
+    });
+}
+
+/// Copies, or moves, the tray's entries into `into`. They leave the tray
+/// once they are there.
+pub fn empty_tray(into: PathBuf, moving: bool, admin: bool) {
+    with(|hub| {
+        let taken = hub.board.tray().to_vec();
+        match hub.board.empty_tray(into, moving, admin) {
+            Some(launch) => {
+                let id = hub.runner(launch.admin).start(launch.request);
+                hub.board.takes_tray(id, taken);
+            }
+            None => {
+                let expiry = hub.board.say(
+                    "The entries in the tray are already in this folder.".to_owned(),
+                    false,
+                );
+                hub.schedule(expiry);
+            }
+        }
+        changed(hub);
+    });
+}
+
 /// Hands a runner's events to the hub, waking the windows.
 fn forward(events: flume::Receiver<OpEvent>, into: flume::Sender<OpEvent>, wakers: Wakers) {
     let forwarded = std::thread::Builder::new()

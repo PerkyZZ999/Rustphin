@@ -1417,6 +1417,11 @@ Focus places and fill the button with `selection`.
 Close on Escape, scrim press, folder change or return to wide mode.
 Preserve the wide window preference.
 
+**Tray** (W-305). Show one 40 px line above the operations line while the tray holds entries.
+Use `surface-chrome-raised`, the muted `list-plus` icon and “Tray: 3”. Name up to 40 entries as `surface-content` chips in a row that scrolls.
+Each chip has “Take out of the tray” and shows the folder in its tooltip.
+End with “Copy here”, “Move here” and “Empty the tray”. Outline the line with `border-accent` while files are over it.
+
 **Folders panel** (W-242). Start with the tree off. F7 or the palette toggles it.
 Show it below places or alone if places are hidden.
 

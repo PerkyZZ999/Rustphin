@@ -129,6 +129,7 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
         P::Cut => pane_ops::pick_up(s, true),
         P::Paste => pane_ops::paste(s),
         P::PasteLink => pane_ops::paste_links(s),
+        P::AddToTray => pane_ops::add_to_tray(s),
         P::CopyLocation => pane_ops::copy_location(s),
         P::Properties => pane_ops::properties(s),
         P::RecoverRenames => {

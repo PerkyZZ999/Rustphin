@@ -587,6 +587,7 @@ pub fn run(
         progress: Progress::default(),
         for_all: None,
         left_out: HashSet::new(),
+        namesakes: HashSet::new(),
         bare: Arc::default(),
     };
     let completed = match request {
@@ -794,6 +795,9 @@ struct Engine<'a> {
     for_all: Option<ConflictChoice>,
     /// Source entries that were not transferred and so must stay.
     left_out: HashSet<PathBuf>,
+    /// Entries of a request whose name an earlier one, from another folder,
+    /// has too. They get a free name without a question.
+    namesakes: HashSet<PathBuf>,
     /// [`Outcome::bare`], which the copying threads count too.
     bare: Arc<AtomicUsize>,
 }
@@ -1246,12 +1250,17 @@ impl Engine<'_> {
             return Err(OpError::NotADirectory(into.to_owned()));
         }
         let mut names: HashSet<&OsStr> = HashSet::with_capacity(sources.len());
+        let mut given: HashSet<&PathBuf> = HashSet::with_capacity(sources.len());
         let mut plan = Vec::new();
         for source in sources {
             let name = file_name(source)?;
             if !names.insert(name) {
-                return Err(OpError::DuplicateName(name.to_owned()));
+                if !given.insert(source) {
+                    return Err(OpError::DuplicateName(name.to_owned()));
+                }
+                self.namesakes.insert(source.clone());
             }
+            given.insert(source);
             if into.starts_with(source) {
                 return Err(OpError::IntoItself(source.clone()));
             }
@@ -1955,7 +1964,9 @@ impl Engine<'_> {
     /// Puts `node` at `target` in an existing directory, settling a name
     /// conflict first.
     fn place(&mut self, node: Node, target: PathBuf, moving: bool) -> Result<(), Stop> {
-        self.place_beside(node, target, moving, None)
+        // Never over the entry of the same name that just went there.
+        let chosen = self.namesakes.contains(&node.path).then(|| target.clone());
+        self.place_beside(node, target, moving, chosen)
     }
 
     /// As [`Self::place`]. With `chosen` the engine picked the name `target`

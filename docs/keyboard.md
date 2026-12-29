@@ -93,6 +93,7 @@ the current folder. Settings uses its own page search.
 | Delete permanently | Shift+Delete | Shift+Delete (confirmed) | Q8 |
 | Cut / Copy / Paste | Ctrl+X / Ctrl+C / Ctrl+V | same | C1 |
 | Paste as link | (none) | Menu of empty space, command palette: a symbolic link to each file copied (W-284) | LK1 |
+| Add to tray | (none) | Menu of an entry, command palette: collects entries from any folder, to copy or move together (W-305) | TR1 |
 | Undo | Ctrl+Z | Ctrl+Z | — |
 | Redo | Ctrl+Shift+Z | Ctrl+Shift+Z: what the last undo took back, until another operation changes something | — |
 | Properties | Alt+Enter | Alt+Enter (nothing selected: the folder shown, as in Dolphin) | I5 |

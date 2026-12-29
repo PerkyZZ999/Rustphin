@@ -155,6 +155,8 @@ pub enum MenuCommand {
     Paste,
     /// Make links to the clipboard's files in the folder shown.
     PasteLink,
+    /// Put the selection in the tray.
+    AddToTray,
     /// Paste the clipboard into the one selected folder (Dolphin's "Paste
     /// Into Folder").
     PasteInto,
@@ -301,6 +303,7 @@ impl MenuCommand {
             Self::Copy => P::Copy,
             Self::Paste => P::Paste,
             Self::PasteLink => P::PasteLink,
+            Self::AddToTray => P::AddToTray,
             Self::CopyLocation => P::CopyLocation,
             Self::Duplicate => P::Duplicate,
             Self::Rename => P::Rename,
@@ -362,6 +365,7 @@ impl MenuCommand {
             Self::Paste | Self::PasteInto => I::ClipboardPaste,
             Self::AddToPlaces => I::BookmarkPlus,
             Self::CopyLocation | Self::PasteLink => I::Link,
+            Self::AddToTray => I::ListPlus,
             Self::Duplicate => I::CopyPlus,
             Self::Rename => I::Pencil,
             Self::MoveToTrash | Self::EmptyTrash | Self::OpenTrash(_) => I::Trash,
@@ -717,6 +721,7 @@ fn selection_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
     entries.push(MenuEntry::Separator);
     entries.push(item("Cut", MenuCommand::Cut, !facts.in_trash));
     entries.push(item("Copy", MenuCommand::Copy, true));
+    entries.push(item("Add to tray", MenuCommand::AddToTray, !facts.in_trash));
     // On one folder, Paste goes into it, as in Dolphin: the cut entries
     // often come from the folder shown, where a move would do nothing.
     let (label, paste) = if one && facts.single_container {
@@ -1483,6 +1488,7 @@ pub(crate) mod tests {
                 "",
                 "Cut",
                 "Copy",
+                "Add to tray",
                 "Paste",
                 "Copy location",
                 "Duplicate here",

@@ -24,8 +24,8 @@ use rustphin_platform::clipboard::FileClip;
 
 use crate::{
     operations::{
-        Listed, Notice, Problems, activity, activity_icon, activity_verb, cut_sets, fraction, past,
-        pick_up_notice, plain, result_notice, upper_first,
+        Listed, Notice, Problems, activity, activity_icon, activity_verb, cut_sets, droppable,
+        fraction, past, pick_up_notice, plain, result_notice, upper_first,
     },
     questions::{self, Answer, Question},
     reports::{Report, Reports, again},
@@ -189,6 +189,10 @@ pub struct OperationBoard {
     cut_folders: HashSet<PathBuf>,
     clip_serial: u64,
     told_unshared: bool,
+    /// Entries that the user collected from any folder (I-20).
+    tray: Vec<PathBuf>,
+    /// The operation that takes the tray's entries, and which.
+    emptying: HashMap<OpId, Vec<PathBuf>>,
     /// The serial of the last notice about a saved file.
     kept: u64,
     /// The serial of the last notice that said why an operation was refused.
@@ -279,6 +283,9 @@ impl OperationBoard {
 
     fn finish(&mut self, id: OpId, result: &Finished, now: Instant) -> Option<Expiry> {
         self.changes += 1;
+        if let Some(taken) = self.emptying.remove(&id) {
+            self.untray(&taken, result);
+        }
         let cut = self.moving.remove(&id);
         if matches!(result, Finished::Refused(_)) && self.clip.is_none() && !self.clip_image {
             self.refused_cut = cut;
@@ -674,6 +681,69 @@ impl OperationBoard {
         } else {
             Launch::plain(Request::Copy { sources, into }, admin)
         }
+    }
+
+    /// The entries in the tray, in the order they came.
+    pub fn tray(&self) -> &[PathBuf] {
+        &self.tray
+    }
+
+    /// Puts `paths` in the tray, each once.
+    pub fn collect(&mut self, paths: Vec<PathBuf>) {
+        let mut held: HashSet<PathBuf> = self.tray.iter().cloned().collect();
+        let new = paths.into_iter().filter(|path| held.insert(path.clone()));
+        self.tray.extend(new);
+    }
+
+    /// Takes `path` out of the tray; the entry itself stays where it is.
+    pub fn put_back(&mut self, path: &Path) {
+        self.tray.retain(|held| held != path);
+    }
+
+    /// Empties the tray; the entries stay where they are.
+    pub fn clear_tray(&mut self) {
+        self.tray.clear();
+    }
+
+    /// What moving or copying the tray's entries into `into` starts, or
+    /// `None` when none of them can go there.
+    pub fn empty_tray(&self, into: PathBuf, moving: bool, admin: bool) -> Option<Launch> {
+        let sources = droppable(self.tray.clone(), &into);
+        let request = match moving {
+            _ if sources.is_empty() => return None,
+            true => Request::Move { sources, into },
+            false => Request::Copy { sources, into },
+        };
+        Some(Launch::plain(request, admin))
+    }
+
+    /// The operation `id` takes the entries `taken` of the tray.
+    pub fn takes_tray(&mut self, id: OpId, taken: Vec<PathBuf>) {
+        self.emptying.insert(id, taken);
+    }
+
+    /// Takes out of the tray what went through; what was left out stays.
+    fn untray(&mut self, taken: &[PathBuf], result: &Finished) {
+        let Finished::Done(outcome) = result else {
+            return;
+        };
+        let moved: HashSet<&Path> = outcome
+            .changes
+            .iter()
+            .filter_map(|change| match change {
+                Change::Moved { from, .. } => Some(from.as_path()),
+                _ => None,
+            })
+            .collect();
+        let gone = |path: &PathBuf| {
+            let left_out = outcome
+                .skipped
+                .iter()
+                .any(|left| left.path.starts_with(path));
+            let done = outcome.completed || moved.contains(path.as_path());
+            done && !left_out && taken.contains(path)
+        };
+        self.tray.retain(|path| !gone(path));
     }
 
     /// The paste `id` moves the cut files `clip`.
@@ -1323,6 +1393,46 @@ mod tests {
         );
         assert!(!board.is_cut(Path::new("/a/report.pdf")));
         assert!(!board.can_paste());
+    }
+
+    #[test]
+    fn the_tray_keeps_what_an_operation_left_out() {
+        let paths = |names: &[&str]| names.iter().map(PathBuf::from).collect::<Vec<_>>();
+        let mut board = OperationBoard::new();
+        board.collect(paths(&["/a/x", "/b/dir"]));
+        board.collect(paths(&["/a/x", "/c/z", "/b/here"]));
+        assert_eq!(board.tray(), paths(&["/a/x", "/b/dir", "/c/z", "/b/here"]));
+
+        let launch = board.empty_tray("/b".into(), false, false).unwrap();
+        let taken = paths(&["/a/x", "/c/z"]);
+        assert_eq!(
+            launch.request,
+            Request::Copy {
+                sources: taken.clone(),
+                into: "/b".into()
+            },
+            "what is there already does not go"
+        );
+
+        // Part of a folder was left out, and another entry refused.
+        let now = Instant::now();
+        let end = |board: &mut OperationBoard, taken: Vec<PathBuf>, event| {
+            board.takes_tray(id(1), taken);
+            let _ = board.on_event(started(id(1), copy("/x")), now);
+            let _ = board.on_event(event, now);
+        };
+        let all = board.tray().to_vec();
+        let left_out = finished(id(1), Vec::new(), &["/b/dir/deep", "/c/z"]);
+        end(&mut board, all, left_out);
+        assert_eq!(board.tray(), paths(&["/b/dir", "/c/z"]));
+
+        let result = Finished::Refused("no".to_owned());
+        end(&mut board, taken, OpEvent::Finished { id: id(1), result });
+        assert_eq!(board.tray().len(), 2, "nothing went");
+        board.put_back(Path::new("/c/z"));
+        assert_eq!(board.tray(), paths(&["/b/dir"]));
+        board.clear_tray();
+        assert!(board.tray().is_empty() && board.empty_tray("/q".into(), true, false).is_none());
     }
 
     /// F-05: the refusal stayed after the next name was free.

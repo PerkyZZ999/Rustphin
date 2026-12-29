@@ -983,6 +983,9 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if let Some(line) = notice_line {
         window = window.child(line);
     }
+    if let Some(tray) = crate::tray::view(s) {
+        window = window.child(tray);
+    }
     // What the file operations are doing and the latest notice.
     if let Some(bar) = crate::ops_view::notice_bar(s) {
         window = window.child(bar);
@@ -5695,6 +5698,50 @@ mod tests {
         assert_eq!(pull(200.0), (true, 1));
         assert_eq!(pull(200.0), (false, 1), "the only tab stays");
         assert_eq!(rt.state.tearing, None);
+    }
+
+    /// I-20: entries of 2 folders go to a third together.
+    #[test]
+    fn the_tray_collects_from_several_folders_and_moves_them_together() {
+        let (dir, mut rt) = window();
+        fs::write(dir.path().join("Documents/notes.txt"), "other").unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.settle_all();
+        let shown = |rt: &Runtime<Ui>, key: &str| {
+            let mut all = rt.elements().into_iter();
+            all.any(|e| e.key.as_deref() == Some(key))
+        };
+        assert!(!shown(&rt, "tray"), "nothing collected");
+        select_named(&mut rt, "notes.txt");
+        run_pane(&mut rt, rustphin_view::commands::PaneCommand::AddToTray);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(shown(&rt, "tray"));
+        let all = rune::DragOperations::COPY | rune::DragOperations::MOVE;
+        let at = middle_of(&rt, "tray/names");
+        let second = dir.path().join("Documents/notes.txt");
+        let wrong = dir.path().join("Documents");
+        drop_files(&mut rt, vec![second, wrong.clone()], at, None, all);
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Pictures")));
+        until(&mut rt, |s| s.title == "Pictures");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "tray/2/out");
+        assert_eq!(crate::hub::with(|hub| hub.board.tray().len()), 2);
+        assert!(wrong.exists(), "out of the tray, not deleted");
+        click(&mut rt, "tray/move");
+        let pictures = dir.path().join("Pictures");
+        until(&mut rt, |_| pictures.join("notes (1).txt").exists());
+        assert_eq!(fs::read(pictures.join("notes.txt")).unwrap(), b"x");
+        assert_eq!(fs::read(pictures.join("notes (1).txt")).unwrap(), b"other");
+        assert!(!dir.path().join("notes.txt").exists());
+        until(&mut rt, |_| {
+            crate::hub::with(|hub| hub.board.tray().is_empty())
+        });
+        rt.update(|_, _| {});
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(!shown(&rt, "tray"));
     }
 
     /// W-213: a plain drag became a copy. Without Shift or Ctrl a small

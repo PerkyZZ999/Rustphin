@@ -31,6 +31,7 @@ python3 ~/.agents/skills/documentation/agent-ste/scripts/agent_ste_lint.py --glo
 | paused | stopped, suspended | The state of a copy or a move that waits until the user resumes it. Stop ends an operation. |
 | Git status mark | badge, overlay | The icon beside an entry that is changed, new, ignored or in conflict in its Git repository. |
 | contents search | full-text search, content index | The search for text inside files. It reads the files and keeps no index. |
+| tray | drawer, shelf, basket | The line that holds entries from any folder, to copy or move them together (W-305). |
 | own key | custom shortcut, override | A key that the user gives a command in Settings, Shortcuts. |
 | gate | checks (alone) | `rust-tc doctor`. A task is complete only when the gate passes. |
 | isolated session | test desktop | A KWin session that kwin-mcp starts with its own home folder and session bus. |

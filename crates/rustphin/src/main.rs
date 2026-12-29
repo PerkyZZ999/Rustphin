@@ -53,6 +53,7 @@ mod tabs_view;
 mod target;
 mod theme;
 mod toolbar;
+mod tray;
 mod types;
 mod widgets;
 
