@@ -10,7 +10,7 @@
 Dolphin's habits, a dark frosted-glass look, a command palette,<br>
 quick preview, search inside files, place groups and safe batch rename.
 
-![Version 0.5.0](https://img.shields.io/badge/version-0.5.0-305cde)
+![Version 0.5.1](https://img.shields.io/badge/version-0.5.1-305cde)
 ![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-305cde)
 ![Rust 1.100+](https://img.shields.io/badge/rust-1.100%2B-305cde)
 ![KDE Plasma 6 · Wayland](https://img.shields.io/badge/KDE%20Plasma%206-Wayland-305cde)
@@ -24,7 +24,7 @@ quick preview, search inside files, place groups and safe batch rename.
 ![Rustphin showing a Pictures folder in the Icons view with thumbnails of photos, a video and a PDF, and two photos selected; the places panel on the left lists the usual folders and the drives with their free space](docs/screenshots/rustphin.png)
 
 > [!NOTE]
-> **0.5.0 is released** ([release notes](docs/releases/v0.5.0.md)): tags that Dolphin can read, duplicate files, a tray, encrypted drives, KDE Connect, and fixes from deep testing.
+> **0.5.1 is released** ([release notes](docs/releases/v0.5.1.md)). It fixes a false message at launch in [0.5.0](docs/releases/v0.5.0.md), which brought tags that Dolphin can read, duplicate files, a tray, encrypted drives, KDE Connect, and fixes from deep testing.
 > The maintainer uses Rustphin as their only file manager. Read the
 > [roadmap](#roadmap) for what is still open before you trust it with important work.
 
@@ -338,6 +338,7 @@ and how to clear it.
 | **0.3.0** | Released 2026-12-14 | The origami crab logo, accent toolbar separators, faster listing, sorting and archives, fixes from a full code review |
 | **0.4.0** | Released 2026-12-26 | Search inside files, Disk Usage, Git status marks, PDF and video thumbnails, pause and resume, redo, notifications, your own shortcuts, links, pasted pictures, permissions for a folder's contents, half the dependencies |
 | **0.5.0** | Released 2026-12-29 | Fixes from deep testing, tags that Dolphin can read, encrypted drives, duplicate files, a tray to collect files, drops on the path bar, tabs that drag out into a window, KDE Connect |
+| **0.5.1** | Released 2026-12-29 | A phone from KDE Connect no longer causes a false message about an interrupted rename at launch |
 | **Later** | Ideas | Translations, a light theme, an embedded terminal |
 
 Still open: checks on real hardware (USB drives, the frosted glass on a real

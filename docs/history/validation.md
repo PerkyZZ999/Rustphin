@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-29 — W-320 Release v0.5.1
+
+- The version is 0.5.1 in the workspace, the locks and the PKGBUILD.
+- The first run of the gate failed: `entries_show_what_git_says_and_a_commit_clears_it` found no mark on the new file. The test waited for Git's marks but not for the list, which is read again 100 ms after a change. With that delay raised to 3 s and a Git reading started first, the old test failed in the same way and the corrected one passed. The application is not at fault: a mark shows as soon as its row does.
+- `rust-tc doctor`, its parts side by side: pass, 1,748 tests passed, 3 skipped. `rust-tc build`: pass.
+
 ### 2026-12-29 — W-319 False rename recovery in a phone's folder
 
 - Report from the maintainer: at launch, a notice said that recovery of an interrupted rename could not finish in a KDE Connect folder.

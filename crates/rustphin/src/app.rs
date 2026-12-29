@@ -4689,8 +4689,11 @@ mod tests {
         fs::write(dir.path().join("notes.txt"), "something else").unwrap();
         fs::write(dir.path().join("fresh.txt"), "").unwrap();
         let mark = |s: &Ui, name: &str| s.pane().git.of(&s.pane().location()?, name.as_bytes());
+        // Git can see the new file before the list does.
         until(&mut rt, |s| {
-            mark(s, "notes.txt").is_some() && mark(s, "fresh.txt").is_some()
+            s.pane().status().starts_with("4 items")
+                && mark(s, "notes.txt").is_some()
+                && mark(s, "fresh.txt").is_some()
         });
         use rustphin_view::layout::ViewMode;
         for mode in [ViewMode::Details, ViewMode::Icons, ViewMode::Compact] {
