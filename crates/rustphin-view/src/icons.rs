@@ -106,6 +106,7 @@ macro_rules! for_each_icon {
             ShieldOff,
             SkipForward,
             SlidersHorizontal,
+            Smartphone,
             Square,
             SquareArrowOutUpRight,
             SquareCheck,

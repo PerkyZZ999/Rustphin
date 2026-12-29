@@ -381,6 +381,12 @@ fn facts(s: &Ui, pane: At, on_selection: bool) -> MenuFacts {
             .is_some_and(|snapshot| crate::remote::address_of(snapshot.path()).is_some()),
         extract_folder,
         compress_names,
+        phones: match snapshot {
+            Some(snapshot) if !rows.iter().any(|&row| snapshot.is_container(row)) => {
+                crate::phones::known()
+            }
+            _ => Vec::new(),
+        },
         services: Default::default(),
     }
 }
@@ -500,6 +506,11 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                     }
                     MenuCommand::FolderDiskUsage => {
                         crate::pane_ops::folder_disk_usage(s);
+                        true
+                    }
+                    MenuCommand::SendTo(phone) => {
+                        let files = crate::pane_ops::selected_paths(s);
+                        crate::phones::send_to(s, phone, files);
                         true
                     }
                     MenuCommand::FolderDuplicates => {

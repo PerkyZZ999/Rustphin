@@ -1433,6 +1433,8 @@ Fill chosen files with `selection`. Outline the file with the keyboard. Choose n
 The status line says what the extra copies use, that hidden files are left out, and what is chosen.
 The footer has Stop, or Choose all but the oldest / Choose none, then Show in Folder, Move to trash (primary) and Close.
 
+**Send to** (W-312). Before “Tags and rating…”, show “Send to “Pixel”” with the `smartphone` icon when KDE Connect reaches one device, or a “Send to” menu for several. Show nothing otherwise.
+
 **Unlock** (W-311). A locked encrypted drive says “Locked” and has an Unlock button in place of Mount. Unlock opens a 480 px dialog with the `lock-keyhole` icon and a hidden Passphrase field.
 Say “Not unlocked: the passphrase is not right.” in `danger` below the field, empty the field and keep the keyboard in it.
 

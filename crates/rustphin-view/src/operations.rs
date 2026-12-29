@@ -483,6 +483,15 @@ pub fn plain(text: &str) -> String {
     out + rest
 }
 
+/// What is said once KDE Connect took `files` for the device `phone`.
+pub fn sending(files: &[PathBuf], phone: &str) -> String {
+    format!(
+        "Sending {} to {} with KDE Connect.",
+        what(files),
+        quoted(std::ffi::OsStr::new(phone))
+    )
+}
+
 /// `text` with its first letter in upper case.
 pub fn upper_first(text: &str) -> String {
     let mut chars = text.chars();

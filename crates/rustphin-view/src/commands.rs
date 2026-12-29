@@ -2049,6 +2049,7 @@ mod tests {
             remote: false,
             extract_folder: None,
             compress_names: ["a.zip".to_owned(), "a.tar.gz".to_owned()],
+            phones: Vec::new(),
             services: Default::default(),
         };
         vec![

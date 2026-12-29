@@ -570,6 +570,7 @@ pub fn window_focus(key: u64, focused: bool) {
         if focused {
             now.set(Some(key));
             FOCUS_GAINS.with(|gains| gains.set(gains.get().wrapping_add(1)));
+            crate::phones::refresh();
         } else if now.get() == Some(key) {
             now.set(None);
         }

@@ -31,6 +31,7 @@ pub mod marks;
 pub mod memory;
 pub mod mime;
 pub mod notify;
+pub mod phones;
 pub mod places;
 pub mod preview;
 mod preview_process;

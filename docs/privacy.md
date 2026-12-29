@@ -57,6 +57,8 @@ Extract Selected To… (W-234) asks the FileChooser portal of the desktop, over 
 
 Disk Usage (W-276) reads the names, the kinds and the block counts of everything below one local folder. The result stays in memory until the dialog closes. Disk Usage writes nothing. Show in Folder on a hidden entry turns hidden files on in the view of that folder, as Ctrl+H does. Move to trash is an operation as in the pane (W-307).
 
+Send to a device (W-312) asks KDE Connect on the session bus for the names of the paired devices that it can reach, when a window gets the keyboard and when a menu opens. When the user chooses a device, Rustphin gives KDE Connect the paths of the selected files. KDE Connect sends them. Rustphin opens no network connection and does not start KDE Connect.
+
 The passphrase of an encrypted drive (W-311) goes to the UDisks2 service on the system bus and nowhere else. Rustphin does not save it or write it to a log. The dialog drops it when it closes.
 
 Tags, ratings and comments (W-309) are extended attributes of the files themselves, as Dolphin writes them. Rustphin writes them only when the user saves the dialog. They go with the file when it is copied.

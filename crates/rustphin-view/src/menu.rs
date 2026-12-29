@@ -183,6 +183,8 @@ pub enum MenuCommand {
     DiskUsage,
     /// The tags, the rating and the comment of the selection.
     EditTags,
+    /// Send the selected files to this device with KDE Connect (I-22).
+    SendTo(rustphin_platform::phones::Phone),
     /// Files with the same content in the selected folder.
     FindDuplicates,
     /// The same in the folder shown.
@@ -336,6 +338,7 @@ impl MenuCommand {
             | Self::AddToPlaces
             | Self::FolderDiskUsage
             | Self::FolderDuplicates
+            | Self::SendTo(_)
             | Self::FolderProperties => return None,
         })
     }
@@ -383,6 +386,7 @@ impl MenuCommand {
             Self::DiskUsage | Self::FolderDiskUsage => I::ChartColumn,
             Self::FindDuplicates | Self::FolderDuplicates => I::Copy,
             Self::EditTags => I::Bookmark,
+            Self::SendTo(_) => I::Smartphone,
             Self::BrowseArchive => I::Archive,
             Self::Extract(ExtractHow::Here) => I::PackageOpen,
             Self::Extract(ExtractHow::NewFolder) => I::FolderArchive,
@@ -633,6 +637,9 @@ pub struct MenuFacts {
     pub extract_folder: Option<String>,
     /// The files Compress's two quick entries make, ZIP then TAR.GZ.
     pub compress_names: [String; 2],
+    /// The devices KDE Connect can send to; none when a folder is selected,
+    /// which it does not send.
+    pub phones: Vec<rustphin_platform::phones::Phone>,
     /// What service menus offer for the selection (S15).
     pub services: crate::service_menus::ServiceRows,
 }
@@ -766,6 +773,24 @@ fn selection_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
     if one && facts.single_container && !facts.in_trash && !facts.remote {
         entries.push(item("Disk Usage", MenuCommand::DiskUsage, true));
         entries.push(item("Find duplicates", MenuCommand::FindDuplicates, true));
+    }
+    let send = |phone: &rustphin_platform::phones::Phone, label: String| {
+        item(&label, MenuCommand::SendTo(phone.clone()), true)
+    };
+    match facts.phones.as_slice() {
+        [] => {}
+        [phone] => entries.push(send(
+            phone,
+            format!("Send to \u{201c}{}\u{201d}", phone.name),
+        )),
+        phones => entries.push(MenuEntry::Submenu {
+            label: "Send to".to_owned(),
+            icon: crate::icons::Icon::Smartphone,
+            items: phones
+                .iter()
+                .map(|phone| send(phone, phone.name.clone()))
+                .collect(),
+        }),
     }
     entries.push(item(
         "Tags and rating\u{2026}",
@@ -1159,6 +1184,7 @@ pub(crate) mod tests {
             remote: false,
             extract_folder: None,
             compress_names: ["notes.zip".into(), "notes.tar.gz".into()],
+            phones: Vec::new(),
             services: Default::default(),
         };
         change(&mut facts);
@@ -1493,6 +1519,27 @@ pub(crate) mod tests {
             MenuCommand::Copy.row_icon(),
             RowIcon::Symbol(crate::icons::Icon::Copy)
         );
+    }
+
+    #[test]
+    fn files_can_be_sent_to_each_device_that_kde_connect_reaches() {
+        let phone = |name: &str| rustphin_platform::phones::Phone {
+            id: name.to_lowercase(),
+            name: name.to_owned(),
+        };
+        let menu = |phones: Vec<_>| context_menu(&facts(|facts| facts.phones.clone_from(&phones)));
+        assert!(
+            !labels(&menu(Vec::new()))
+                .iter()
+                .any(|label| label.starts_with("Send"))
+        );
+        assert!(labels(&menu(vec![phone("Pixel")])).contains(&"Send to \u{201c}Pixel\u{201d}"));
+        let two = menu(vec![phone("Pixel"), phone("Tablet")]);
+        let items = two.iter().find_map(|entry| match entry {
+            MenuEntry::Submenu { label, items, .. } if label == "Send to" => Some(items),
+            _ => None,
+        });
+        assert_eq!(labels(items.unwrap()), ["Pixel", "Tablet"]);
     }
 
     #[test]

@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-29 — W-312 Send to a phone
+
+- Against a stand-in for the daemon: the paired devices in reach are listed, and the files go to the chosen one as URLs. A device without the share plugin gives an error.
+- The method names and signatures were read from the running KDE Connect. Its list of devices was asked for once, without a change to it.
+- The menu shows the row only for files, with one device or several.
+- Not verified: a file that arrives on a real phone (KC1, for the maintainer).
+
 ### 2026-12-29 — W-311 Unlock encrypted drives
 
 - Against a stand-in for UDisks2: a locked container is listed, a wrong passphrase is told apart, the right one mounts the volume, and an unmount locks the container.

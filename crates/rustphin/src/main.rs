@@ -35,6 +35,7 @@ mod palette;
 mod pane;
 mod pane_ops;
 mod pane_thumbs;
+mod phones;
 mod place_icon_view;
 mod places;
 mod post;
