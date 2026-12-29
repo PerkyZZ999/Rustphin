@@ -47,6 +47,10 @@ pub fn pair(token: tokens::Spring) -> SpringPair {
 /// Applies Settings › Appearance › Animations (with KDE's speed under
 /// *Follow KDE*) to this commit of a window.
 pub fn follow_setting<S>(cx: &mut Cx<S>) {
+    // RUNE loads the shaders of scaled layers when an element with such a
+    // transition is made. The Split view button also needs them, and a debug
+    // build ended there when no menu had opened before (F-17).
+    drop(rune::el().transition(menu()));
     let motion = crate::prefs::with(|store| store.motion());
     if motion.reduced {
         cx.reduced_motion(true);

@@ -613,13 +613,22 @@ mod tests {
         if !tools.iter().all(|tool| Path::new(tool).is_file()) {
             return;
         }
+        use std::io::Write as _;
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("film.avi");
-        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.avi");
+        let file = dir.path().join("film.mp4");
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.mp4");
         std::fs::copy(clip, &file).unwrap();
-        // A hole after the film: 200 MiB that take no space.
-        let opened = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
-        opened.set_len(200 << 20).unwrap();
+        // A free block of 200 MiB after the film, a hole on the disk. FFmpeg
+        // jumps over it, as over the pictures of a real film.
+        let mut opened = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap();
+        let block = 200_u32 << 20;
+        opened.write_all(&block.to_be_bytes()).unwrap();
+        opened.write_all(b"free").unwrap();
+        let end = opened.metadata().unwrap().len() + u64::from(block) - 8;
+        opened.set_len(end).unwrap();
         let still = |limit| video_still(&file, limit, (64, 64), &AtomicBool::new(false));
         assert_eq!(still(100 << 20).unwrap_err(), RenderError::TooLarge);
         let picture = still(500 << 20).unwrap();

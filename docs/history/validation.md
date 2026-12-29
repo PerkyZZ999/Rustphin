@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-29 — W-315 The Split view crash, again
+
+- W-297 recorded F-17 as gone with the new RUNE. It was not: `rust-tc explore` ended 5 of 6 users on the same assertion of RUNE's layer effects.
+- A throwaway copy of RUNE that prints the layer showed a scaled layer. Presses on Split view alone repeated it. Rustphin now makes RUNE load those shaders with each window's first frame, as the first menu did.
+- After the change the same presses pass, and 6 users did 29,553 actions with 0 findings and 355 lists compared with the disk.
+- A release build has no such assertion. What it drew there before was not examined.
+- The test of a 200 MiB video took 1.0 s of a limit of 1.5 s and failed once in the gate. FFmpeg read the hole after the film. The film is an MP4 with a free block now, and the test takes 0.06 s.
+
 ### 2026-12-29 — W-314 Settings from outside
 
 - Tests: another program's change is taken once; a file half-way, a newer file and a text that Rustphin saved itself are not. The tests failed when those rules were taken out.
