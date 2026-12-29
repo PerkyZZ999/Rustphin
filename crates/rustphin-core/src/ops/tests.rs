@@ -1921,6 +1921,16 @@ fn tags_are_set_and_undone_unless_they_changed_since() {
     assert_eq!(tag("a").unwrap(), b"by Dolphin");
 }
 
+/// The question said "You do not have permission" to the owner of a link.
+#[test]
+fn a_link_says_that_it_holds_no_tags() {
+    let d = dirs();
+    std::os::unix::fs::symlink("nowhere", d.src.join("link")).unwrap();
+    let refused = RealFs.set_attribute(&d.src.join("link"), TAG, Some(b"x"));
+    let words = refused.unwrap_err().to_string();
+    assert!(words.contains("only files and folders"), "{words}");
+}
+
 /// The access list "user 65534 may read", as the kernel stores it beside the
 /// mode 0640.
 const READ_FOR_NOBODY: [u8; 44] = [

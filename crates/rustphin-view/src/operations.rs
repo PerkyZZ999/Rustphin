@@ -456,8 +456,13 @@ pub fn plain(text: &str) -> String {
         ("Device or resource busy", "it is in use"),
         ("Input/output error", "the drive could not read or write it"),
     ];
+    // The ZIP library's words for a file that ends too soon.
+    let text = text.replace(
+        "invalid Zip archive: Could not find EOCD",
+        "a part of it is missing, or it is no ZIP archive",
+    );
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
+    let mut rest = text.as_str();
     while let Some((before, after)) = rest.split_once(" (os error ") {
         let Some((number, tail)) = after.split_once(')') else {
             break;

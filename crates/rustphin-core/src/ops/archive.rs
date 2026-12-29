@@ -559,6 +559,10 @@ impl Engine<'_> {
                     }
                     relative
                 }
+                Err(archive::NO_NAME) if meta.is_dir => {
+                    self.finished(1);
+                    continue;
+                }
                 Err(reason) => {
                     self.skipped.push(Skipped {
                         path: shown,
@@ -946,6 +950,10 @@ impl Engine<'_> {
                         }
                     }
                     relative
+                }
+                Err(archive::NO_NAME) if entry.is_directory => {
+                    self.finished(1);
+                    continue;
                 }
                 Err(reason) => {
                     self.skipped.push(Skipped {
@@ -1622,6 +1630,7 @@ impl Engine<'_> {
                             }
                             Some(relative)
                         }
+                        Err(archive::NO_NAME) if header.kind == Kind::Directory => None,
                         Err(reason) => {
                             if selection.is_some() {
                                 return Ok(ControlFlow::Continue(()));

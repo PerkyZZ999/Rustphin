@@ -1886,3 +1886,21 @@ fn upgraded_streaming_pipeline_handles_large_files_and_conflicts() {
     assert!(d.dst.join("pipe/slot").is_dir());
     assert_eq!(read(d.dst.join("pipe/filedir")), "orig");
 }
+
+/// `tar -c .` writes a first entry `./`. The notice said "with problems".
+#[test]
+fn the_archive_s_own_top_folder_is_not_left_out() {
+    let d = dirs();
+    let tar = raw_tar(&[
+        (b"./", tar::EntryType::Directory, b""),
+        (b"./a.txt", tar::EntryType::Regular, b"a"),
+    ]);
+    let outcome = extract_tar(&d, tar);
+    assert!(outcome.skipped.is_empty(), "{:?}", outcome.skipped);
+    let d = dirs();
+    let empty_name = raw_tar(&[
+        (b"./", tar::EntryType::Regular, b"lost"),
+        (b"./b.txt", tar::EntryType::Regular, b"b"),
+    ]);
+    assert_eq!(extract_tar(&d, empty_name).skipped.len(), 1, "a file is");
+}

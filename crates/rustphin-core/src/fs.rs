@@ -1011,6 +1011,17 @@ impl Fs for RealFs {
                 io::ErrorKind::Unsupported,
                 "this drive does not store tags, ratings and comments",
             ),
+            // The kernel says the same as for a missing permission.
+            Errno::PERM
+                if name.starts_with("user.")
+                    && std::fs::symlink_metadata(path)
+                        .is_ok_and(|meta| !meta.is_file() && !meta.is_dir()) =>
+            {
+                io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "only files and folders can have tags, ratings and comments",
+                )
+            }
             error => error.into(),
         })
     }

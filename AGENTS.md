@@ -119,7 +119,7 @@ Rules:
   - Delete means move to the trash.
 - File names are bytes. Never assume UTF-8. Never `unwrap` a name conversion. Paths stay `PathBuf` and names stay `Vec<u8>` through the interface. Lossy text is for display only.
 - Rustphin writes its own files through `config::write_atomic`: a private temporary file, sync, rename.
-- A saved file can be unreadable, damaged or from a newer format. Then Rustphin keeps the file unchanged for the whole run and tells the user. `saved_file` does this for settings, place groups and folder views. `session` does it for the saved tabs. `docs/privacy.md` lists each such file.
+- A saved file can be unreadable, damaged or from a newer format. Then Rustphin keeps the file unchanged for the whole run and tells the user. A `settings.toml` that is damaged while Rustphin runs is kept until it is repaired (W-317). `saved_file` does this for settings, place groups and folder views. `session` does it for the saved tabs. `docs/privacy.md` lists each such file.
 - The file clipboard is in `rustphin-platform` behind a trait, with runtime detection and a fallback (D-010).
 - Rustphin asks for blur with `ext-background-effect-v1` on RUNE's Wayland surface (`rustphin-platform::wayland`). If KWin offers no blur, Rustphin uses the opaque theme.
 - Rustphin stores place groups in its own configuration, never in KDE's `user-places.xbel` (D-008).

@@ -99,7 +99,7 @@ Rustphin writes its own files through `config::write_atomic`:
 
 Parent folders that Rustphin creates follow the umask of the process. Rustphin encrypts none of these files.
 
-Rustphin keeps one of its own files unchanged for the whole run when the file is unreadable, damaged or from a newer Rustphin. Rustphin does not save that file until the next start, and it tells the user which file and why. This applies to `settings.toml`, `place-groups.toml` and `views.toml` (W-140, W-143), `window.toml` (W-160) and `session.toml` (W-077g). Rustphin creates a missing file at the first save.
+Rustphin keeps one of its own files unchanged for the whole run when the file is unreadable, damaged or from a newer Rustphin. Rustphin does not save that file until the next start, and it tells the user which file and why. This applies to `settings.toml`, `place-groups.toml` and `views.toml` (W-140, W-143), `window.toml` (W-160) and `session.toml` (W-077g). Rustphin creates a missing file at the first save. If you damage `settings.toml` while Rustphin runs, Rustphin also keeps it. It saves settings again after you repair the file.
 
 ### Rustphin's own files
 

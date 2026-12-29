@@ -117,7 +117,7 @@ flowchart LR
 
 #### Saved files that cannot be used (W-077g, W-140, W-143)
 
-- `settings.toml`, `place-groups.toml` and `views.toml` (`saved_file`), and `session.toml` (`session`), are each kept exactly as they are for the whole run when they cannot be read, are damaged, or carry a newer format version. Saving that file is turned off for the run and the user is told which file and why; the defaults (or the folders given at launch) are used meanwhile. A missing file is not an issue: it is created on the first save.
+- `settings.toml`, `place-groups.toml` and `views.toml` (`saved_file`), and `session.toml` (`session`), are each kept exactly as they are for the whole run when they cannot be read, are damaged, or carry a newer format version. Saving that file is turned off for the run and the user is told which file and why; the defaults (or the folders given at launch) are used meanwhile. A missing file is not an issue: it is created on the first save. A `settings.toml` that another program damages while Rustphin runs is also kept; saving goes on once it is repaired (W-317).
 - Within a readable settings file, an unknown or invalid single value falls back to its default without stopping saves (`settings` reads leniently).
 
 #### Session publication ordering (W-077e)

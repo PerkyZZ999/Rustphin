@@ -391,7 +391,19 @@ impl Devices for UDisks2 {
             error => error,
         })?;
         let volume: OwnedObjectPath = reply.body().deserialize()?;
-        let reply = self.call(volume.as_str(), FILESYSTEM, "Mount")?;
+        let mounted = self.call(volume.as_str(), FILESYSTEM, "Mount");
+        // Left open, it would show nowhere, and no second try could unlock it.
+        if mounted.is_err()
+            && let Err(error) = self.call(&device.id, ENCRYPTED, "Lock")
+        {
+            eprintln!("rustphin: an encrypted volume stays unlocked: {error}");
+        }
+        let reply = mounted.map_err(|error| match error {
+            DeviceError::Other(words) if words.contains(FILESYSTEM) => {
+                DeviceError::Other("there is nothing in it that can be opened".to_owned())
+            }
+            error => error,
+        })?;
         let path: String = reply.body().deserialize()?;
         Ok(PathBuf::from(path))
     }
@@ -524,6 +536,11 @@ mod tests {
             passphrase: &str,
             _options: HashMap<String, OwnedValue>,
         ) -> Result<OwnedObjectPath, MockError> {
+            if passphrase == "of an empty volume" {
+                let path = format!("{ROOT}/block_devices/empty");
+                *self.cleartext.lock().unwrap() = Some(path.clone());
+                return Ok(ObjectPath::try_from(path).unwrap().into());
+            }
             if passphrase != "sesame" {
                 let words =
                     "Error unlocking /dev/sdc1: Failed to activate device: Incorrect passphrase";
@@ -833,6 +850,11 @@ mod tests {
             mock.client.unlock(&vault, "open"),
             Err(DeviceError::WrongPassphrase)
         );
+        // UDisks2 leaves it unlocked, and then it showed nowhere.
+        mock.client
+            .unlock(&vault, "of an empty volume")
+            .unwrap_err();
+        assert_eq!(*cleartext.lock().unwrap(), None, "locked again");
         let path = mock.client.unlock(&vault, "sesame").unwrap();
         assert_eq!(path, PathBuf::from("/run/media/u/STICK"));
         assert!(find("VAULT").is_none(), "its volume shows instead");

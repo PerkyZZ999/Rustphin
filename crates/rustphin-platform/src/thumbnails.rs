@@ -1284,6 +1284,11 @@ mod tests {
             .filter(|pixel| pixel[0] < 100)
             .count();
         assert!((50..2_000).contains(&dark), "2 letters on white: {dark}");
+        // A font without these letters showed 2 empty boxes.
+        let other = Path::new("/usr/share/fonts/noto/NotoSansOgham-Regular.ttf");
+        if other.is_file() {
+            assert!(made(&f, other, Original::Font).is_none());
+        }
     }
 
     /// A PDF of one empty page, as small as Poppler takes.

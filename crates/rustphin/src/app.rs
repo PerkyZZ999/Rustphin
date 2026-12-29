@@ -5860,6 +5860,16 @@ mod tests {
         assert_eq!(count(&rt), (4, 2), "the third stays");
         rt.frame(1.0 / 60.0);
         click(&mut rt, "duplicates/trash");
+        // Another operation waits for an answer meanwhile.
+        fs::write(dir.path().join("Documents/notes.txt"), "other").unwrap();
+        let request = rustphin_core::ops::Request::Copy {
+            sources: vec![dir.path().join("notes.txt")],
+            into: dir.path().join("Documents"),
+        };
+        crate::hub::start(request, false);
+        until(&mut rt, |_| {
+            crate::hub::with(|hub| hub.board.question(&jiff::tz::TimeZone::UTC).is_some())
+        });
         let left = || {
             let names = ["Documents/a.bin", "Documents/b.bin", "Pictures/c.bin"];
             names
@@ -5876,6 +5886,10 @@ mod tests {
                     .unwrap()
                     .lines()
                     .is_empty()
+        });
+        press_key(&mut rt, Key::Escape);
+        until(&mut rt, |_| {
+            crate::hub::with(|hub| hub.board.running_count()) == 0
         });
         run_window(&mut rt, WindowCommand::Undo);
         until(&mut rt, |_| left() == 3);
@@ -5923,6 +5937,62 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(!shown(&rt, "tray"));
+    }
+
+    /// A second press while the first copy ran asked "already exists".
+    #[test]
+    fn a_double_click_on_copy_here_copies_the_tray_once() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        crate::hub::collect(vec![dir.path().join("notes.txt")]);
+        let pictures = dir.path().join("Pictures");
+        crate::hub::empty_tray(pictures.clone(), false, false);
+        crate::hub::empty_tray(pictures.clone(), false, false);
+        assert!(crate::hub::with(|hub| hub.board.notice().is_none()));
+        until(&mut rt, |_| {
+            crate::hub::with(|hub| hub.board.tray().is_empty() && hub.board.running_count() == 0)
+        });
+        let names: Vec<_> = fs::read_dir(&pictures).unwrap().flatten().collect();
+        assert_eq!(names.len(), 1, "{names:?}");
+        // The folder shown is the one collected.
+        crate::hub::collect(vec![pictures.clone()]);
+        crate::hub::empty_tray(pictures, false, false);
+        let said = crate::hub::with(|hub| hub.board.notice().unwrap().text.clone());
+        assert_eq!(said, "Nothing in the tray can go into this folder.");
+    }
+
+    /// Files let go on a tab at once went nowhere, without a word.
+    #[test]
+    fn files_dropped_on_a_tab_go_into_its_folder() {
+        use rune::{DragOperation, DragOperations as Ops};
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let first = rt.state.tabs.workspace().active().key();
+        rt.update(|s, _| s.tabs.open(dir.path().join("Pictures"), true));
+        until(&mut rt, |s| s.title == "Pictures");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("a.txt"), "a").unwrap();
+        let at = middle_of(&rt, &format!("tabs/{first}"));
+        let paths = vec![outside.path().join("a.txt")];
+        let all = Ops::COPY | Ops::MOVE | Ops::ASK;
+        drop_files(&mut rt, paths, at, Some(DragOperation::Copy), all);
+        until(&mut rt, |_| dir.path().join("a.txt").exists());
+        assert_eq!(rt.state.title, "Pictures", "the tab in front stays");
+    }
+
+    /// The command palette offers it there too, and nothing happened.
+    #[test]
+    fn tags_as_administrator_say_why_not() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|s, _| {
+            crate::admin::grant(s.admin_window(), std::sync::Arc::new(Unwatched), None)
+        });
+        run_pane(&mut rt, rustphin_view::commands::PaneCommand::EditTags);
+        let said = crate::hub::with(|hub| hub.board.notice().unwrap().text.clone());
+        assert!(said.contains("administrator"), "{said}");
     }
 
     /// W-213: a plain drag became a copy. Without Shift or Ctrl a small

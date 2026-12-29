@@ -411,11 +411,17 @@ fn field(s: &Ui, field: Field, label: &str, editing: &TextEdit) -> El {
     if field == Field::Passphrase {
         input = input.secure();
     }
+    // KDE's applications write comments of several lines.
+    let more = match field {
+        Field::Comment => editing.text.lines().count().clamp(1, 6) - 1,
+        _ => 0,
+    };
+    let line = rustphin_view::metrics::size::PREVIEW_LINE * t.text_scale;
     crate::widgets::field_box::<Ui>(row(), field.key())
         .grow(1.0)
         .shrink()
         .min_w(size::PROPERTIES_ROW_LABEL)
-        .h(size::BUTTON)
+        .h(size::BUTTON + more as f32 * line)
         .px(space::SM)
         .center_y()
         .squircle(size::RADIUS)

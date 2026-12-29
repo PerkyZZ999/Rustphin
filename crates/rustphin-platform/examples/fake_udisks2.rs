@@ -4,12 +4,16 @@
 //! It claims `org.freedesktop.UDisks2` on the bus `DBUS_SYSTEM_BUS_ADDRESS`
 //! names, which must be a private bus started for the test: it refuses to
 //! start without that variable, so it never stands beside the machine's
-//! real service. Rustphin started with the same variable lists its five
+//! real service. Rustphin started with the same variable lists its six
 //! volumes and sends it every Mount, Unmount and PowerOff, which it prints.
 //! Nothing is mounted or powered off for real: a "mount point" is a folder
 //! under the folder given, created at start.
 //!
-//! With `--plug-after SECONDS` it adds a sixth volume, "LATE" (vfat,
+//! One is an encrypted container without a name (512 GB). The passphrase
+//! "sesame" unlocks its volume "VAULT"; "empty" unlocks one that holds
+//! nothing to mount.
+//!
+//! With `--plug-after SECONDS` it adds a seventh volume, "LATE" (vfat,
 //! removable, not mounted), that many seconds after it starts, as plugging
 //! in a stick does (W-252).
 //!
@@ -175,6 +179,87 @@ impl Filesystem {
             volume.mounted = false;
         }
         self.mount_points_changed(&emitter).await?;
+        Ok(())
+    }
+}
+
+/// The encrypted container, and the volume in it while it is unlocked.
+struct Encrypted {
+    /// Where its volume is mounted.
+    mount_at: PathBuf,
+    open: bool,
+}
+
+const VAULT: &str = "/org/freedesktop/UDisks2/block_devices/sdd1";
+const VAULT_OPEN: &str = "/org/freedesktop/UDisks2/block_devices/dm_2d7";
+
+#[interface(name = "org.freedesktop.UDisks2.Encrypted")]
+impl Encrypted {
+    #[zbus(property)]
+    fn cleartext_device(&self) -> zbus::fdo::Result<OwnedObjectPath> {
+        object_path(if self.open { VAULT_OPEN } else { "/" })
+    }
+
+    async fn unlock(
+        &mut self,
+        passphrase: &str,
+        _options: HashMap<String, OwnedValue>,
+        #[zbus(object_server)] server: &zbus::ObjectServer,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> Result<OwnedObjectPath, Refusal> {
+        log("Unlock VAULT");
+        if self.open {
+            return Err(Refusal::Failed(
+                "Device /dev/sdd1 is already unlocked as /dev/dm-7".into(),
+            ));
+        }
+        if !["sesame", "empty"].contains(&passphrase) {
+            return Err(Refusal::Failed(
+                "Error unlocking /dev/sdd1: Failed to activate device: Incorrect passphrase".into(),
+            ));
+        }
+        let (label, id_type) = match passphrase {
+            "sesame" => ("VAULT", "ext4"),
+            _ => ("", ""),
+        };
+        let block = Block {
+            label,
+            size: 512_000_000_000,
+            drive: "/",
+            id_type,
+            crypto_backing: VAULT,
+            device: "/dev/dm-7",
+            uuid: "",
+            read_only: false,
+        };
+        server.at(VAULT_OPEN, block).await?;
+        if passphrase == "sesame" {
+            let volume = Volume {
+                name: "VAULT",
+                mount_at: self.mount_at.clone(),
+                mounted: false,
+                fixed_mount: false,
+            };
+            server
+                .at(VAULT_OPEN, Filesystem(Arc::new(Mutex::new(volume))))
+                .await?;
+        }
+        self.open = true;
+        self.cleartext_device_changed(&emitter).await?;
+        object_path(VAULT_OPEN).map_err(|error| Refusal::Failed(error.to_string()))
+    }
+
+    async fn lock(
+        &mut self,
+        _options: HashMap<String, OwnedValue>,
+        #[zbus(object_server)] server: &zbus::ObjectServer,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> Result<(), Refusal> {
+        log("Lock VAULT");
+        let _ = server.remove::<Filesystem, _>(VAULT_OPEN).await;
+        let _ = server.remove::<Block, _>(VAULT_OPEN).await;
+        self.open = false;
+        self.cleartext_device_changed(&emitter).await?;
         Ok(())
     }
 }
@@ -347,7 +432,7 @@ fn plug_later(
         drive: STICK,
         id_type: "vfat",
         crypto_backing: "/",
-        device: "/dev/sdd1",
+        device: "/dev/sde1",
         uuid: "5E6F-7A8B",
         read_only: false,
     };
@@ -355,7 +440,7 @@ fn plug_later(
         .name("plug".into())
         .spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(seconds));
-            let path = format!("{ROOT}/block_devices/sdd1");
+            let path = format!("{ROOT}/block_devices/sde1");
             let server = connection.object_server();
             let added = zbus::block_on(async {
                 server.at(path.as_str(), block).await?;
@@ -397,6 +482,22 @@ async fn serve(root: &Path) -> Result<zbus::Connection, Box<dyn std::error::Erro
             .serve_at(path.clone(), spec.block)
             .serve_at(path, Filesystem(volume));
     }
+    let vault = Block {
+        label: "",
+        size: 512_000_000_000,
+        drive: DISK,
+        id_type: "crypto_LUKS",
+        crypto_backing: "/",
+        device: "/dev/sdd1",
+        uuid: "",
+        read_only: false,
+    };
+    let mount_at = root.join("VAULT");
+    std::fs::create_dir_all(&mount_at)?;
+    let open = false;
+    builder = builder
+        .serve_at(VAULT, vault)
+        .serve_at(VAULT, Encrypted { mount_at, open });
     for (path, name, removable, can_power_off, vendor, model, bus, rotation) in [
         (NVME, "nvme", false, false, "", "Example NVMe SSD", "", 0),
         (

@@ -705,10 +705,18 @@ impl OperationBoard {
         self.tray.clear();
     }
 
-    /// What moving or copying the tray's entries into `into` starts, or
-    /// `None` when none of them can go there.
+    /// The entries in the tray that no operation takes yet: a second press
+    /// must not copy them again.
+    pub fn waiting_in_tray(&self) -> Vec<PathBuf> {
+        let taken: HashSet<&PathBuf> = self.emptying.values().flatten().collect();
+        let waiting = self.tray.iter().filter(|path| !taken.contains(path));
+        waiting.cloned().collect()
+    }
+
+    /// What moving or copying the tray's waiting entries into `into` starts,
+    /// or `None` when none of them can go there.
     pub fn empty_tray(&self, into: PathBuf, moving: bool, admin: bool) -> Option<Launch> {
-        let sources = droppable(self.tray.clone(), &into);
+        let sources = droppable(self.waiting_in_tray(), &into);
         let request = match moving {
             _ if sources.is_empty() => return None,
             true => Request::Move { sources, into },

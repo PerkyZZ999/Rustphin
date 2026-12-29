@@ -124,7 +124,13 @@ pub fn adopt_outside() {
         .unwrap_or_else(PoisonError::into_inner)
         .take();
     if let Some(outside) = outside {
-        with(|store| store.adopt(&outside));
+        let kept = with(|store| {
+            store.adopt(&outside);
+            store.take_kept_notice()
+        });
+        if let Some((notice, problem)) = kept {
+            crate::hub::say(notice, problem);
+        }
         // Also for another icon theme, which the store does not know.
         changed();
     }

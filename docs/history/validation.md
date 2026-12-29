@@ -1,5 +1,29 @@
 # Validation evidence
 
+### 2026-12-29 — W-317 Test of the new features of v0.5.0
+
+- Method: scripts with `tests/ui/explore.py` on awkward files, 1 task for each new feature; a KWin session; the real UDisks2 in a virtual machine; 2 real KDE Connect daemons in private networks. Each result was compared with the disk.
+- Defects found, each fixed. The new tests failed without the fixes:
+  - A double click on Copy here in the tray copied twice, and asked "already exists". The tray's words were wrong for a folder that is in the tray itself.
+  - Files dropped on a tab at once went nowhere. They go into the tab's folder, as in Dolphin.
+  - Find duplicates stayed locked after Move to trash while another operation ran.
+  - A `settings.toml` damaged by hand while Rustphin runs was replaced at the next change, without a word. It is kept, the user is told, and saving goes on once it is repaired.
+  - A right passphrase for an encrypted volume with nothing to mount left it unlocked, and it showed nowhere. It is locked again, and the dialog says why.
+  - `tar -c .` archives said "with problems … it has no name" for their own top folder.
+  - `*.otf` files were formula templates: the shared database gives the ending to 2 types. They are fonts now, with a sample.
+  - A font without Latin letters showed 2 empty boxes. It keeps its icon.
+  - EPUB books with a DOCTYPE, or whose cover is named by its file, had no cover.
+  - A comment of several lines was cut to 1 line in the dialog.
+  - Plain words for: tags on a link, tags as administrator, a phone that went away, a ZIP file that ends too soon.
+- UDisks2 2.12.1 in the virtual machine, kernel 6.18, LUKS1 and LUKS2, ext4 and FAT, a passphrase with "é" and an emoji: wrong and empty refused, unlock, mount, eject while in use refused, eject, locked again. The stand-in `fake_udisks2` has an encrypted volume now, and the dialog was used on screen with it.
+- KDE Connect: 2 paired daemons. Files with spaces, "é", an emoji, "#" and "%" in the name, an empty one and one of 3 MB arrived, the last one byte for byte. A name that is not UTF-8 did not arrive, and KDE Connect said nothing.
+- KWin: a file dropped on a tab moved after the choice, and a tab pulled down got a window. Dolphin's Information panel showed the tags, 4 stars and the comment of the attributes that Rustphin uses.
+- Large selections: Properties and tags of 20,000 files, each step 0.1 s or less in a debug build. The tray took 1.3 s.
+- `rust-tc doctor`, its parts side by side: pass, 1,747 tests passed, 3 skipped.
+- `rust-tc fuzz ebook`: 1,394,306 runs in 31 s, no finding.
+- 8 random users did 10,873 actions, 95 lists compared, 0 findings.
+- Not verified: a real phone and a real encrypted stick on the maintainer's desktop, blur there, administrator mode with the real helper, screen-reader roles over AT-SPI.
+
 ### 2026-12-29 — W-316 Replay of v0.5.0 in KWin, and the Tags heading
 
 - Isolated KWin session, release build, opaque, invented files. Each result was compared with the disk.

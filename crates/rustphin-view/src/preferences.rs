@@ -154,6 +154,13 @@ pub struct Store {
     issue: Option<FileIssue>,
     told: bool,
     writer: Option<Writer>,
+    /// The writer, while the file that another program changed cannot be
+    /// used: nothing is saved over it until it is repaired.
+    paused: Option<Writer>,
+    /// That file's text.
+    kept_for: Option<String>,
+    /// What to tell the user of it, and whether it is a problem.
+    kept_notice: Option<(String, bool)>,
     saved: bool,
     kde_single_click: bool,
     kde_animation_factor: Option<f32>,
@@ -197,6 +204,9 @@ impl Store {
             settings: loaded.settings,
             issue: loaded.issue,
             told: false,
+            paused: None,
+            kept_for: None,
+            kept_notice: None,
             saved: loaded.saved,
             kde_single_click: loaded.kde_single_click,
             kde_animation_factor: loaded.kde_animation_factor,
@@ -220,20 +230,42 @@ impl Store {
 
     /// Takes up what another program changed. True when something did. A text
     /// that this process saved is not taken: a later change can be on its way
-    /// to the file. Nor is one that cannot be used: an editor may be half-way.
+    /// to the file. Nor is one that cannot be used: that file is kept, and
+    /// nothing is saved, until it is repaired.
     pub fn adopt(&mut self, outside: &Outside) -> bool {
         let kde = (outside.kde_single_click, outside.kde_animation_factor);
         let mut changed = kde != (self.kde_single_click, self.kde_animation_factor);
         (self.kde_single_click, self.kde_animation_factor) = kde;
         // Without a writer the file is kept as it was at the start.
+        // While nothing is saved here, any text is another program's.
+        let writer = self.writer.as_ref();
         let theirs = outside.settings.as_ref().filter(|text| {
-            self.writer
-                .as_ref()
-                .is_some_and(|writer| !writer.wrote(text))
+            self.paused.is_some() || writer.is_some_and(|writer| !writer.wrote(text))
         });
         if let Some(text) = theirs {
             let (settings, issue) = Settings::read(Ok(Some(text.clone())));
-            if issue.is_none() && !settings.is_from_newer_version() && settings != self.settings {
+            if let Some(issue) = issue {
+                if let Some(writer) = self.writer.take() {
+                    self.paused = Some(writer);
+                }
+                let notice = match &issue {
+                    FileIssue::Damaged(_) => "Settings are damaged. Saving settings is off; the file was kept. Repair settings.toml to go on.".to_owned(),
+                    issue => issue.notice(SavedFile::Settings),
+                };
+                if self.kept_for.as_ref() != Some(text) {
+                    self.kept_for = Some(text.clone());
+                    self.kept_notice = Some((notice, true));
+                }
+                self.issue = Some(issue);
+                return changed;
+            }
+            if let Some(writer) = self.paused.take() {
+                self.writer = Some(writer);
+                self.issue = None;
+                self.kept_for = None;
+                self.kept_notice = Some(("Settings are saved again.".to_owned(), false));
+            }
+            if settings != self.settings {
                 self.settings = settings;
                 self.saved = true;
                 self.view_epoch += 1;
@@ -242,6 +274,12 @@ impl Store {
             }
         }
         changed
+    }
+
+    /// Why the settings file is kept as another program left it, or that it
+    /// is saved again; and whether that is a problem. Once.
+    pub fn take_kept_notice(&mut self) -> Option<(String, bool)> {
+        self.kept_notice.take()
     }
 
     /// Whether one click opens entries: the choice in Settings, or KDE's.
@@ -541,12 +579,30 @@ mod tests {
         assert!(store.adopt(&read()));
         assert_eq!(store.settings().previews().limit_mb, 10);
         assert!(!store.adopt(&read()), "once");
-        // Half-way, or from a newer Rustphin: what is used stays.
+        // Damaged, or from a newer Rustphin: what is used stays, and so does
+        // the file, which the next change here replaced.
+        for text in ["[view", "version = 999\n"] {
+            std::fs::write(&path, text).unwrap();
+            assert!(!store.adopt(&read()));
+            assert_eq!(store.settings().previews().limit_mb, 10);
+            assert!(store.path().is_none(), "nothing is saved over it");
+            let (notice, problem) = store.take_kept_notice().unwrap();
+            assert!(problem && notice.contains("settings.toml"), "{notice}");
+            assert!(!store.adopt(&read()));
+            assert!(store.take_kept_notice().is_none(), "said once");
+        }
+        theirs(20);
+        assert!(store.adopt(&read()), "repaired");
+        assert_eq!(store.path(), Some(path.as_path()));
+        assert!(!store.take_kept_notice().unwrap().1);
+        // Also with a text that came from here.
+        let ours = store.settings().to_toml();
+        let _ = store.writer.as_ref().unwrap().job(ours.clone());
         std::fs::write(&path, "[view").unwrap();
-        assert!(!store.adopt(&read()));
-        std::fs::write(&path, "version = 999\n").unwrap();
-        assert!(!store.adopt(&read()));
-        assert_eq!(store.settings().previews().limit_mb, 10);
+        assert!(!store.adopt(&read()) && store.path().is_none());
+        std::fs::write(&path, ours).unwrap();
+        store.adopt(&read());
+        assert!(store.path().is_some());
         std::fs::write(dir.path().join("kdeglobals"), "[KDE]\nSingleClick=true\n").unwrap();
         assert!(store.adopt(&read()));
         assert!(store.kde_single_click());

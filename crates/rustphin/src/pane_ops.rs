@@ -346,9 +346,22 @@ pub fn drop_at(s: &mut Ui, picked: Option<&str>, dropped: crate::desktop::Droppe
             return;
         }
         Target::Pane { serial, entry } => (serial, entry),
-        // A tab opens when the drag rests on it; the drop goes in there.
         Target::Tray => return hub::collect(dropped.paths),
-        Target::Hidden(_) | Target::Tab(_) | Target::Elsewhere => return,
+        // As in Dolphin. A tab also opens when the drag rests on it.
+        Target::Tab(key) => {
+            let workspace = s.tabs.workspace();
+            let tab = workspace.row_of(key).and_then(|row| workspace.tab(row));
+            let into = tab.and_then(|tab| {
+                let side = tab.active_pane();
+                let pane = s.tabs.at(At { tab: key, side });
+                pane.location().filter(|_| pane.trash_dir().is_none())
+            });
+            if let Some(into) = into {
+                drop_into(s, into, dropped);
+            }
+            return;
+        }
+        Target::Hidden(_) | Target::Elsewhere => return,
     };
     let Some(pane) = s.tabs.all_mut().find(|pane| pane.serial() == serial) else {
         return;
@@ -606,7 +619,11 @@ pub fn properties(s: &mut Ui) {
 /// helper sets no attributes.
 pub fn edit_tags(s: &mut Ui) {
     let (paths, _) = listed_selection(s);
-    if s.pane().trash_dir().is_some() || s.admin() {
+    if s.pane().trash_dir().is_some() {
+        return;
+    }
+    if s.admin() {
+        s.say("Tags cannot be changed as administrator.".to_owned(), false);
         return;
     }
     if paths.is_empty() {

@@ -185,7 +185,14 @@ pub fn follow_trash(s: &mut Ui) {
     let Some(finder) = &mut s.duplicates else {
         return;
     };
-    if finder.trashing.is_empty() || crate::hub::with(|hub| hub.board.running_count()) > 0 {
+    // Another operation can run for long: the files count once they are gone.
+    if finder.trashing.is_empty()
+        || crate::hub::with(|hub| hub.board.running_count()) > 0
+            && finder
+                .trashing
+                .iter()
+                .any(|path| path.symlink_metadata().is_ok())
+    {
         return;
     }
     let gone: HashSet<PathBuf> = std::mem::take(&mut finder.trashing)

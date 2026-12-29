@@ -72,7 +72,12 @@ fn each(file: &Path, visit: &mut dyn FnMut(&Header, &mut dyn io::Read) -> bool) 
 /// The name in the archive of the cover that the package document `text`,
 /// called `package`, gives: EPUB 3's `cover-image`, else EPUB 2's `cover`.
 pub fn cover_name(package: &str, text: &str) -> Option<Vec<u8>> {
-    let document = roxmltree::Document::parse(text).ok()?;
+    // Older books have a DOCTYPE. The parser itself bounds what entities make.
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    let document = roxmltree::Document::parse_with_options(text, options).ok()?;
     let items = || {
         let named = |node: &roxmltree::Node<'_, '_>| node.tag_name().name() == "item";
         document.descendants().filter(named)
@@ -88,7 +93,9 @@ pub fn cover_name(package: &str, text: &str) -> Option<Vec<u8>> {
             node.tag_name().name() == "meta" && node.attribute("name") == Some("cover")
         })?;
         let id = meta.attribute("content")?;
-        items().find(|item| item.attribute("id") == Some(id))
+        let named = |by: &'static str| items().find(|item| item.attribute(by) == Some(id));
+        // Some books give the file itself.
+        named("id").or_else(|| named("href"))
     })?;
     // From the folder of the package document.
     let mut path: Vec<Vec<u8>> = package
@@ -177,6 +184,12 @@ pub(crate) mod tests {
         let epub_2 = "<metadata><meta name='cover' content='c'/></metadata>\
             <manifest><item id='c' href='../OEBPS/./my images/front.png'/></manifest>";
         assert_eq!(cover_name("OEBPS/content.opf", &package(epub_2)), wanted);
+        // Some books name the file instead of the item, some have a DOCTYPE.
+        let by_file = "<meta name='cover' content='my images/front.png'/>\
+            <item id='c' href='my images/front.png'/>";
+        assert_eq!(cover_name("OEBPS/content.opf", &package(by_file)), wanted);
+        let old = format!("<!DOCTYPE package PUBLIC 'a' 'b'>{}", package(epub_2));
+        assert_eq!(cover_name("OEBPS/content.opf", &old), wanted);
         let outside = "<item properties='cover-image' href='../../etc/passwd'/>";
         assert_eq!(cover_name("OEBPS/content.opf", &package(outside)), None);
         assert_eq!(cover_name("content.opf", "<package/>"), None);

@@ -281,7 +281,8 @@ pub fn album_cover(
 }
 
 /// "Aa" in the font `file`, dark on white, through FFmpeg in the preview
-/// sandbox, which gets a copy of the font.
+/// sandbox, which gets a copy of the font. [`RenderError::Unreadable`] for a
+/// font without these letters, such as one of Arabic only.
 pub fn font_sample(
     file: &Path,
     limit: u64,
@@ -290,18 +291,26 @@ pub fn font_sample(
 ) -> Result<Picture, RenderError> {
     let edge = render_edge(room);
     let bind = ["--ro-bind-data", "0", "/font"];
-    let mut command = renderer_with(file, limit.min(READ_WHOLE), FFMPEG, &bind)?;
-    command
-        .args([FFMPEG, "-hide_banner", "-nostdin", "-v", "error"])
-        .args(["-filter_threads", "1", "-threads", "1", "-f", "lavfi", "-i"])
-        .arg(format!("color=c=white:s={edge}x{edge}"))
-        .args(["-frames:v", "1", "-vf"])
-        .arg(format!(
-            "drawtext=fontfile=/font:text=Aa:fontsize={}:fontcolor=0x1A1A1A:x=(w-text_w)/2:y=(h-text_h)/2",
-            edge * 11 / 20
-        ))
-        .args(["-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"]);
-    rendered_picture(command, edge, cancelled)
+    let drawn = |letters: &str| {
+        let mut command = renderer_with(file, limit.min(READ_WHOLE), FFMPEG, &bind)?;
+        command
+            .args([FFMPEG, "-hide_banner", "-nostdin", "-v", "error"])
+            .args(["-filter_threads", "1", "-threads", "1", "-f", "lavfi", "-i"])
+            .arg(format!("color=c=white:s={edge}x{edge}"))
+            .args(["-frames:v", "1", "-vf"])
+            .arg(format!(
+                "drawtext=fontfile=/font:text={letters}:fontsize={}:fontcolor=0x1A1A1A:x=(w-text_w)/2:y=(h-text_h)/2",
+                edge * 11 / 20
+            ))
+            .args(["-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"]);
+        rendered_picture(command, edge, cancelled)
+    };
+    let sample = drawn("Aa")?;
+    // No font has these 2: a font draws the same for each letter it lacks.
+    if sample == drawn("\u{FFFE}\u{FFFE}")? {
+        return Err(RenderError::Unreadable);
+    }
+    Ok(sample)
 }
 
 /// FFmpeg's filter that makes a picture fit a square of `edge` pixels.

@@ -171,7 +171,9 @@ impl MimeDb {
             let entry = table
                 .entry(key.to_lowercase())
                 .or_insert((0, String::new()));
-            if entry.1.is_empty() || weight > entry.0 {
+            // Fonts share *.otf with formula templates, which hardly anyone has.
+            let font = weight == entry.0 && mime == "font/otf";
+            if entry.1.is_empty() || weight > entry.0 || font {
                 *entry = (weight, mime.to_owned());
             }
         }
@@ -346,6 +348,8 @@ mod tests {
              60:text/markdown:*.md\n\
              50:application/x-sharedlib:*.so.[0-9]*\n\
              0:model/materialx:__NOGLOBS__\n\
+             50:application/vnd.oasis.opendocument.formula-template:*.otf\n\
+             50:font/otf:*.otf\n\
              not a valid line\n",
         )
         .unwrap();
@@ -393,6 +397,13 @@ mod tests {
         let (_dir, db) = database();
         assert_eq!(db.mime_type(b"notes.txt", false), "text/plain");
         assert_eq!(db.mime_type(b"NOTES.TXT", false), "text/plain");
+    }
+
+    /// The shared database gives the ending to 2 types: fonts were templates.
+    #[test]
+    fn an_otf_file_is_a_font() {
+        let (_dir, db) = database();
+        assert_eq!(db.mime_type(b"Inter.otf", false), "font/otf");
     }
 
     #[test]

@@ -440,7 +440,10 @@ pub fn put_back(path: Option<&Path>) {
 /// once they are there.
 pub fn empty_tray(into: PathBuf, moving: bool, admin: bool) {
     with(|hub| {
-        let taken = hub.board.tray().to_vec();
+        let taken = hub.board.waiting_in_tray();
+        if taken.is_empty() {
+            return;
+        }
         match hub.board.empty_tray(into, moving, admin) {
             Some(launch) => {
                 let id = hub.runner(launch.admin).start(launch.request);
@@ -448,7 +451,7 @@ pub fn empty_tray(into: PathBuf, moving: bool, admin: bool) {
             }
             None => {
                 let expiry = hub.board.say(
-                    "The entries in the tray are already in this folder.".to_owned(),
+                    "Nothing in the tray can go into this folder.".to_owned(),
                     false,
                 );
                 hub.schedule(expiry);

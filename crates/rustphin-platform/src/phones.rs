@@ -21,8 +21,30 @@ pub struct Phone {
 
 /// Why nothing was sent.
 #[derive(Debug, thiserror::Error)]
-#[error("KDE Connect did not take the files: {0}")]
-pub struct PhoneError(#[from] zbus::Error);
+pub enum PhoneError {
+    /// It went out of reach, or was unpaired, since the menu opened.
+    #[error("the device is out of reach")]
+    Gone,
+    /// KDE Connect refused.
+    #[error("KDE Connect did not take the files: {0}")]
+    Refused(zbus::Error),
+}
+
+impl From<zbus::Error> for PhoneError {
+    fn from(error: zbus::Error) -> Self {
+        match error {
+            zbus::Error::FDO(error) if matches!(*error, zbus::fdo::Error::UnknownObject(_)) => {
+                Self::Gone
+            }
+            zbus::Error::MethodError(name, ..)
+                if name.as_str() == "org.freedesktop.DBus.Error.UnknownObject" =>
+            {
+                Self::Gone
+            }
+            error => Self::Refused(error),
+        }
+    }
+}
 
 /// The devices to send to, by name; none when KDE Connect does not run. Call
 /// off the UI thread: it waits for the bus.
@@ -139,6 +161,7 @@ mod tests {
             got.recv().unwrap(),
             ["file:///a/b%20c.txt", "file:///a/%C3%A9"]
         );
-        assert!(zbus::block_on(share(&client, SERVICE, &phones[1], &files)).is_err());
+        let gone = zbus::block_on(share(&client, SERVICE, &phones[1], &files));
+        assert!(matches!(gone, Err(PhoneError::Gone)), "{gone:?}");
     }
 }

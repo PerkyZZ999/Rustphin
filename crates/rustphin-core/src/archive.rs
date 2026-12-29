@@ -353,6 +353,11 @@ pub fn detect(name: &[u8], head: &[u8]) -> Option<Format> {
     }
 }
 
+/// Why [`entry_path`] refuses a name with nothing in it. A folder with such a
+/// name is the archive's own top, `./`, as `tar -c .` writes it: nothing is
+/// left out with it.
+pub const NO_NAME: &str = "it has no name";
+
 /// Where an entry called `raw` goes, relative to the destination, or why it
 /// may not be written. `.` parts are dropped; an absolute name, a `..` part,
 /// a NUL byte or an empty name is refused, so nothing can be written
@@ -373,7 +378,7 @@ pub fn entry_path(raw: &[u8]) -> Result<PathBuf, &'static str> {
         }
     }
     if path.as_os_str().is_empty() {
-        return Err("it has no name");
+        return Err(NO_NAME);
     }
     Ok(path)
 }

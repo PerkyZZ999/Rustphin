@@ -558,7 +558,7 @@ stand-in and nothing else:
 3. `DBUS_SYSTEM_BUS_ADDRESS=unix:path=<short dir>/sb
    target/debug/examples/fake_udisks2 <home>/drives` (`cargo build -p
    rustphin-platform --example fake_udisks2`). It refuses to start without
-   `DBUS_SYSTEM_BUS_ADDRESS`, serves five volumes and prints every request:
+   `DBUS_SYSTEM_BUS_ADDRESS`, serves six volumes and prints every request:
    "System" (no label, mounted at `/`, fixed), "Data" (btrfs, encrypted,
    fixed, mounted at `<home>/drives/Data`), "STICK" (exfat, removable, can
    power off, mounted at `<home>/drives/STICK`), "BACKUP" (ext4, removable,
@@ -912,9 +912,11 @@ Use an isolated home with a folder of generated files: two large folders, a hidd
 | FD1 | Right-click a folder with copies of some files, Find duplicates; choose files with Space and with clicks, Move to trash; Esc, Ctrl+Z | Groups by wasted space, nothing chosen, no hidden files. The last file of a group cannot be chosen. The chosen files leave the list; the undo brings them back |
 | TG1 | Settings › Views, turn the Tags column on; Tags and rating… on 2 files; Ctrl+F, `tag:sea rating:4`; then Ctrl+Z | The column shows the stars and the tags. The search finds the files. One undo removes the tags. Dolphin shows the same tags |
 | TH1 | Open a folder with songs with and without a cover, an EPUB book and fonts, in Icons | Covers, the book's cover and "Aa" in each font. Songs without a cover keep their icon |
-| LU1 | On the maintainer's desktop only, with an encrypted stick: press Unlock, type a wrong passphrase, then the right one; then Eject | The dialog says that the passphrase is not right. The drive opens. After Eject it can be unplugged |
+| LU1 | With `fake_udisks2` (passphrase `sesame`; `empty` for a volume with nothing in it), or an encrypted stick on the maintainer's desktop: press Unlock, type a wrong passphrase, then the right one; then Eject | The dialog says that the passphrase is not right, or that nothing in it can be opened. The drive opens. After Eject it is locked and can be unplugged |
 | KC1 | On the maintainer's desktop only, with a paired phone in reach: right-click a file | “Send to” the phone is in the menu, and the file arrives on the phone. Without KDE Connect, or with a folder selected, the row is not there |
 | ST1 | With Rustphin open, change `thumbnail_limit_mb` or `mode` in `settings.toml`; then change `Theme=` under `[Icons]` in `kdeglobals` | The open window and Settings show the change within a second. The file icons are those of the other theme |
+| ST2 | With Rustphin open, add a line `x = = y` to `settings.toml`; change a setting in Rustphin; repair the file | A notice says that the settings are damaged. The file stays as it is. After the repair: "Settings are saved again." |
+| DT1 | Drag a file onto the tab of another folder and let go | The drop menu asks. The file goes into that tab's folder |
 | DU5 | Open Disk Usage on a tree of several hundred thousand files. Choose Stop while it measures. | The largest entry stays at the top as sizes come in. After Stop, the line says how many folders are done and that the sizes are partial. |
 
 ## Small file actions (W-277)
