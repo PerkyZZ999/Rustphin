@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-27.
+Last updated: 2026-12-29.
 
 Read this file before you start work. Update it when you finish a task.
 
@@ -32,9 +32,9 @@ The maintainer decides:
 
 ## Work queue
 
-The v0.4.0 scope (D-055) is released, but for W-205, which is open on RUNE. The list below comes next.
+The v0.4.0 scope (D-055) is released, but for W-205, which is open on RUNE. The v0.5.0 plan comes next. Of the list below, item 8 and the open parts of item 7 are in that plan.
 
-The ideas for v0.5.0 are in [v0.5.0-ideas.md](v0.5.0-ideas.md). On 2026-12-27 the maintainer approved all fixes for v0.5.0, after more rounds of tests. The other ideas wait for a choice. The fixes are 25 defects: I-01, where a copy loses tags and access lists, and F-01 to F-24 from 2 rounds of tests (W-293, W-294). F-19 ends the application.
+The scope of v0.5.0 is approved (D-057): 25 fixes and 13 features. [v0.5.0-ideas.md](v0.5.0-ideas.md) has the items and the order of work. Do them in that order, and start with F-19, which ends the application.
 
 The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole comparison in [history/plans.md](history/plans.md#luciole-and-rustphin-feature-comparison). Do them in order. Give each item a new W number when you start it.
 

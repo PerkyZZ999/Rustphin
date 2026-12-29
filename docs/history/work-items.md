@@ -336,6 +336,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-292 — Exploratory testing: `rust-tc explore` runs random users and agent tasks on a sandboxed Rustphin through RUNE's inspector (docs/testing.md) (2026-12-27).
 - [x] W-293 — Deep test of version 0.4.0: 18 defects in docs/v0.5.0-ideas.md, F-01 to F-18, none fixed yet (2026-12-27).
 - [x] W-294 — Second round of tests of version 0.4.0: 6 more defects, F-19 to F-24. The maintainer approved all fixes for v0.5.0 (2026-12-27).
+- [x] W-295 — The scope of v0.5.0: 25 fixes and 13 features (D-057), with 5 ideas from Cajonera (2026-12-29).
 - [x] W-268 — New brand logo, an origami crab in royal blue: the brand kit's SVGs in `assets/brand/`; `assets/rustphin.svg` and the hicolor PNGs (16 to 512 px) from its app icon; the title bar and the Settings About page draw it; `assets/rustphin-small.svg` removed; the README shows the dark or light lockup (2026-12-14).
 - [x] W-266 — Toolbar separators drawn as a 1 × 16 px `primary-bright` line centred in the 12 px gap, in the toolbar and the Settings preview (`widgets::tool_separator`); DESIGN.md updated (2026-12-14).
 - [x] W-265 — Release v0.2.1: version 0.2.1 in Cargo.toml, both lock files and the PKGBUILD; release notes `docs/releases/v0.2.1.md`; README and status updated; pushed with tag `v0.2.1` and installed (2026-12-14).

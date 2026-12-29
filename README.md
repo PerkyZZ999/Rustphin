@@ -321,7 +321,7 @@ and how to clear it.
 | **0.2.1** | Released 2026-12-14 | A toolbar that fits the window, one look for tabs and places, a quieter palette and preview, Obsidian greys with royal blue `#305CDE` |
 | **0.3.0** | Released 2026-12-14 | The origami crab logo, accent toolbar separators, faster listing, sorting and archives, fixes from a full code review |
 | **0.4.0** | Released 2026-12-26 | Search inside files, Disk Usage, Git status marks, PDF and video thumbnails, pause and resume, redo, notifications, your own shortcuts, links, pasted pictures, permissions for a folder's contents, half the dependencies |
-| **Next** | Planned | Unlock of encrypted drives, drag a tab out into its own window, extract on drop |
+| **0.5.0** | Planned | Fixes from deep testing, tags that Dolphin can read, encrypted drives, duplicate files, a tray to collect files, drops on the path bar, tabs that drag out into a window, KDE Connect |
 | **Later** | Ideas | Translations, a light theme, an embedded terminal |
 
 Still open: checks on real hardware (USB drives, the frosted glass on a real

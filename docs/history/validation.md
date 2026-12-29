@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-29 — W-295 Scope of v0.5.0
+
+- The agent read the code and documents of Cajonera at `ece9c57` and compared them with Rustphin's code. Cajonera did not run.
+- A script checked that each of the 38 items is once in the order of work and has a row in the plan.
+- Not verified: the sizes, which are estimates.
+
 ### 2026-12-27 — W-294 Second round of tests of version 0.4.0
 
 - 52 runs of `rust-tc explore` with about 90,000 actions, and about 45 tasks by the agent. The defects and what held are in docs/v0.5.0-ideas.md.
