@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-29 — W-301 Nothing is left behind, and no cut is lost
+
+- The names of temporary entries now say which computer and process made them. Entries of a process that runs, of another computer and of a batch rename stay.
+- A window test cuts a folder, pastes it into itself, then pastes it elsewhere.
+- Both tests failed when the fix was taken out.
+- A copy merged into a folder that was never opened is not found. Leftovers of 0.4.0 have no computer in their name and stay.
+- Not verified: a killed copy in a KWin window (planned for the replay at the end).
+
 ### 2026-12-29 — W-300 The trash is fast and always finds a place
 
 - 5,000 empty files with a release build: 0.48 s on Btrfs (20 s before) and 1.2 s on XFS (6.4 s before).

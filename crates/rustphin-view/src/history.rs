@@ -95,24 +95,67 @@ pub fn recovery_candidates(
     folders
 }
 
-/// The folders where a batch rename was interrupted and left its journal
-/// (D-020): the saved tabs' and the recent folders', read from disk (call
-/// off the UI thread). None while another Rustphin named `program` runs,
-/// which recovers them itself.
-pub fn interrupted_renames(program: &str) -> Vec<std::path::PathBuf> {
+/// What an earlier Rustphin left behind when it was ended.
+#[derive(Debug, Default)]
+pub struct Interrupted {
+    /// The folders where a batch rename left its journal (D-020).
+    pub renames: Vec<std::path::PathBuf>,
+    /// The unfinished copies (F-04).
+    pub copies: Vec<std::path::PathBuf>,
+}
+
+/// What an earlier Rustphin left in the saved tabs' and the recent folders,
+/// read from disk (call off the UI thread). Nothing while another Rustphin
+/// named `program` runs, which looks itself.
+///
+/// shortcut: a copy merged into a folder that was never opened is not
+/// found; keep a list of running operations if users meet that.
+pub fn interrupted(program: &str) -> Interrupted {
     if rustphin_platform::process::others_running(program) {
         tracing::info!("another Rustphin is running; rename recovery left to it");
-        return Vec::new();
+        return Interrupted::default();
     }
     let session = config::state_dir()
         .map(|dir| dir.join("session.toml"))
         .and_then(|path| config::read(&path).ok().flatten())
         .and_then(|text| crate::session::Session::parse(&text).ok())
         .unwrap_or_default();
-    recovery_candidates(&session, saved_locations(RECENT_FOLDERS_CHECKED))
-        .into_iter()
-        .filter(|folder| rustphin_core::ops::has_rename_journal(&rustphin_core::RealFs, folder))
-        .collect()
+    let folders = recovery_candidates(&session, saved_locations(RECENT_FOLDERS_CHECKED));
+    let fs = rustphin_core::RealFs;
+    Interrupted {
+        copies: folders
+            .iter()
+            .flat_map(|folder| rustphin_core::ops::unfinished_copies(&fs, folder))
+            .collect(),
+        renames: folders
+            .into_iter()
+            .filter(|folder| rustphin_core::ops::has_rename_journal(&fs, folder))
+            .collect(),
+    }
+}
+
+/// The operation that moves the unfinished `copies` to the trash, with what
+/// its progress line and its lasting notice say.
+pub fn clearing(
+    copies: Vec<std::path::PathBuf>,
+) -> (rustphin_core::ops::Request, crate::operation_board::Words) {
+    let count = copies.len();
+    let what = format!(
+        "{} unfinished {}",
+        crate::format::count(count),
+        crate::format::plural(count, "copy", "copies")
+    );
+    tracing::warn!(count, "moving unfinished copies to the trash");
+    (
+        rustphin_core::ops::Request::Trash { paths: copies },
+        crate::operation_board::Words {
+            label: format!("Moving {what} to the trash"),
+            done: format!(
+                "moved {what} to the trash. Rustphin was ended while it copied; the originals are where they were"
+            ),
+            lasting: true,
+        },
+    )
 }
 
 /// The operation that puts back the original names in `directory`, with
@@ -223,6 +266,22 @@ mod tests {
 
     fn folder(path: &str) -> Location {
         Location::Folder(PathBuf::from(path))
+    }
+
+    #[test]
+    fn unfinished_copies_go_to_the_trash_and_the_notice_says_why() {
+        let copies = vec![std::path::PathBuf::from("/a/.rustphin-part-x")];
+        let (request, words) = clearing(copies.clone());
+        assert_eq!(
+            request,
+            rustphin_core::ops::Request::Trash { paths: copies }
+        );
+        assert!(
+            words
+                .done
+                .starts_with("moved 1 unfinished copy to the trash")
+        );
+        assert!(words.done.contains("originals") && words.lasting);
     }
 
     #[test]

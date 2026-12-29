@@ -234,6 +234,12 @@ impl Hub {
         }
     }
 
+    /// [`Self::launch`] for a paste that moves the cut files `clip`.
+    fn launch_cut(&mut self, launch: Launch, clip: FileClip) {
+        let id = self.runner(launch.admin).start(launch.request);
+        self.board.moves_cut(id, clip);
+    }
+
     /// [`Self::launch`], and views select what it made.
     fn launch_shown(&mut self, launch: Launch) {
         let id = self.runner(launch.admin).start(launch.request);
@@ -251,6 +257,13 @@ impl Hub {
             expiry,
         } = self.board.on_event(event, Instant::now());
         tell_news(self);
+        if let Some(clip) = self.board.take_refused_cut() {
+            let clipboard = Arc::clone(&self.clipboard);
+            self.spawn(
+                move || clipboard.write(&clip).is_ok(),
+                |hub, _| hub.refresh_clip(),
+            );
+        }
         if let Some(delay) = redraw_after {
             self.timers.push((Instant::now() + delay, Timer::Redraw));
         }
@@ -767,8 +780,12 @@ pub fn paste(into: PathBuf, admin: bool) {
             },
             move |hub, read| match read {
                 Ok(Some(clip)) => {
-                    let launch = hub.board.paste(clip, into, admin);
-                    hub.launch(launch);
+                    let launch = hub.board.paste(clip.clone(), into, admin);
+                    if clip.cut {
+                        hub.launch_cut(launch, clip);
+                    } else {
+                        hub.launch(launch);
+                    }
                 }
                 Ok(None) => paste_image(hub, into, admin),
                 Err(error) => unreadable(hub, &error),

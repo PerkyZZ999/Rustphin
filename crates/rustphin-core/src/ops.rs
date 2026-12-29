@@ -835,10 +835,53 @@ fn file_name(path: &Path) -> Result<&OsStr, OpError> {
 fn temp_name() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     format!(
-        "{TEMP_PREFIX}{}-{}",
+        "{TEMP_PREFIX}{}-{}-{}",
+        machine(),
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     )
+}
+
+/// A short mark of this computer, made from its machine id. A shared folder
+/// can hold the temporary entries of another computer.
+fn machine() -> &'static str {
+    static MARK: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    MARK.get_or_init(|| {
+        let id = std::fs::read("/etc/machine-id").unwrap_or_default();
+        // FNV-1a: the same in every version of Rustphin.
+        let hash = id.iter().fold(0x811c_9dc5_u32, |hash, byte| {
+            (hash ^ u32::from(*byte)).wrapping_mul(0x0100_0193)
+        });
+        format!("{hash:08x}")
+    })
+}
+
+/// The unfinished copies in `directory` that a Rustphin on this computer
+/// left when it was ended (F-04). They are never the only copy: an original
+/// goes only after its copy has its own name. The entries of a batch rename
+/// are not among them; [`recover_rename_batch`] is for those.
+pub fn unfinished_copies(fs: &dyn Fs, directory: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs.read_dir(directory) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| {
+            owner(&entry.name).is_some_and(|pid| !Path::new("/proc").join(pid).exists())
+        })
+        .map(|entry| directory.join(OsStr::from_bytes(&entry.name)))
+        .collect()
+}
+
+/// The process of this computer that made the temporary entry `name`.
+fn owner(name: &[u8]) -> Option<&str> {
+    let rest = std::str::from_utf8(name).ok()?.strip_prefix(TEMP_PREFIX)?;
+    let (pid, serial) = rest
+        .strip_prefix(machine())?
+        .strip_prefix('-')?
+        .split_once('-')?;
+    let number = |text: &str| text.parse::<u64>().is_ok();
+    (number(pid) && number(serial)).then_some(pid)
 }
 
 /// The name of a duplicate, as Dolphin gives it: " copy" before the

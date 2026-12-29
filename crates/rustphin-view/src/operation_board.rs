@@ -188,6 +188,10 @@ pub struct OperationBoard {
     cut_folders: HashSet<PathBuf>,
     clip_serial: u64,
     told_unshared: bool,
+    /// The cut files of a paste that was refused.
+    refused_cut: Option<FileClip>,
+    /// The cut files that running pastes move.
+    moving: HashMap<OpId, FileClip>,
 }
 
 impl OperationBoard {
@@ -267,6 +271,10 @@ impl OperationBoard {
 
     fn finish(&mut self, id: OpId, result: &Finished, now: Instant) -> Option<Expiry> {
         self.changes += 1;
+        let cut = self.moving.remove(&id);
+        if matches!(result, Finished::Refused(_)) && self.clip.is_none() && !self.clip_image {
+            self.refused_cut = cut;
+        }
         if self.reveal.remove(&id)
             && let Finished::Done(outcome) = result
         {
@@ -633,6 +641,17 @@ impl OperationBoard {
         } else {
             Launch::plain(Request::Copy { sources, into }, admin)
         }
+    }
+
+    /// The paste `id` moves the cut files `clip`.
+    pub fn moves_cut(&mut self, id: OpId, clip: FileClip) {
+        self.moving.insert(id, clip);
+    }
+
+    /// The cut files of a paste that was refused, once: nothing moved, so
+    /// they belong on the clipboard again (F-14).
+    pub fn take_refused_cut(&mut self) -> Option<FileClip> {
+        self.refused_cut.take()
     }
 
     fn set_clip(&mut self, clip: Option<FileClip>) {
@@ -1271,6 +1290,44 @@ mod tests {
         );
         assert!(!board.is_cut(Path::new("/a/report.pdf")));
         assert!(!board.can_paste());
+    }
+
+    /// F-14: the next paste said that the clipboard holds no files.
+    #[test]
+    fn a_refused_paste_gives_the_cut_files_back() {
+        let cut = FileClip {
+            paths: vec!["/a/docs".into()],
+            cut: true,
+        };
+        let paste = |board: &mut OperationBoard, result| {
+            let launch = board.paste(cut.clone(), "/a/docs".into(), false);
+            board.moves_cut(id(1), cut.clone());
+            let now = Instant::now();
+            let _ = board.on_event(started(id(1), launch.request), now);
+            let _ = board.on_event(OpEvent::Finished { id: id(1), result }, now);
+        };
+        let refused = || Finished::Refused("no".to_owned());
+
+        let mut board = OperationBoard::new();
+        paste(&mut board, refused());
+        assert_eq!(board.take_refused_cut(), Some(cut.clone()));
+        assert_eq!(board.take_refused_cut(), None, "once");
+
+        paste(&mut board, Finished::Done(Outcome::default()));
+        assert_eq!(board.take_refused_cut(), None, "it ran");
+
+        // What another program copied since then stays.
+        let launch = board.paste(cut.clone(), "/a/docs".into(), false);
+        board.moves_cut(id(2), cut.clone());
+        let _ = board.on_event(started(id(2), launch.request), Instant::now());
+        let other = FileClip {
+            paths: vec!["/other".into()],
+            cut: false,
+        };
+        board.clip_read(Some(other), false);
+        let result = refused();
+        let _ = board.on_event(OpEvent::Finished { id: id(2), result }, Instant::now());
+        assert_eq!(board.take_refused_cut(), None);
     }
 
     #[test]

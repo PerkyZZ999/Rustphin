@@ -427,7 +427,7 @@ pub fn setup(s: &mut Ui, waker: Waker) {
     }
     if s.history {
         crate::history::start();
-        recover_interrupted_renames(s);
+        recover_interrupted(s);
         // A saved file kept as it is (damaged, unreadable, newer) is said
         // once, at the first window, as the place groups and tabs are.
         for notice in crate::prefs::with(rustphin_view::preferences::Store::take_notices) {
@@ -453,10 +453,10 @@ pub fn adopt_settings(s: &mut Ui) -> bool {
     true
 }
 
-/// Once per process, at its first window: a batch rename interrupted in a
-/// saved tab's or a recent folder puts back the original names (D-020), as
-/// the Qt build does at start.
-fn recover_interrupted_renames(s: &Ui) {
+/// Once per process, at its first window: in the saved tabs' and the recent
+/// folders, an interrupted batch rename puts back the original names (D-020),
+/// and unfinished copies go to the trash (F-04).
+fn recover_interrupted(s: &Ui) {
     static CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if CHECKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
@@ -469,11 +469,15 @@ fn recover_interrupted_renames(s: &Ui) {
         })
         .unwrap_or_else(|| "rustphin".to_owned());
     s.poster().spawn(
-        "rustphin-rename-recovery",
-        move || rustphin_view::history::interrupted_renames(&program),
+        "rustphin-recovery",
+        move || rustphin_view::history::interrupted(&program),
         |_, found| {
-            for directory in found {
+            for directory in found.renames {
                 let (request, words) = rustphin_view::history::recovery(directory);
+                crate::hub::start_lasting(request, words);
+            }
+            if !found.copies.is_empty() {
+                let (request, words) = rustphin_view::history::clearing(found.copies);
                 crate::hub::start_lasting(request, words);
             }
         },
@@ -4215,6 +4219,24 @@ mod tests {
         assert!(keyboard_on(&mut rt).is_some_and(|on| on == "Filter"));
         press_key(&mut rt, Key::Escape);
         assert_eq!(keyboard_on(&mut rt), None);
+    }
+
+    /// F-14: a folder cut and pasted into itself left an empty clipboard.
+    #[test]
+    fn cut_files_can_be_pasted_again_after_a_refused_paste() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let documents = dir.path().join("Documents");
+        crate::hub::pick_up(vec![documents.clone()], true);
+        until(&mut rt, |_| crate::hub::is_cut(&documents));
+        crate::hub::paste(documents.clone(), false);
+        until(&mut rt, |s| {
+            s.notice()
+                .is_some_and(|(words, _)| words.contains("itself"))
+        });
+        until(&mut rt, |_| crate::hub::is_cut(&documents));
+        crate::hub::paste(dir.path().join("Pictures"), false);
+        until(&mut rt, |_| dir.path().join("Pictures/Documents").is_dir());
     }
 
     /// F-02: the wording was there, but the pane never gave it the filter.

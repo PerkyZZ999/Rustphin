@@ -1767,6 +1767,22 @@ fn a_restore_that_is_skipped_stays_in_the_trash() {
     assert_eq!(read(d.src.join("a.txt")), "new");
 }
 
+/// F-04: a killed copy left a hidden folder, and nobody said so.
+#[test]
+fn unfinished_copies_are_found_unless_their_owner_still_runs_or_is_elsewhere() {
+    let d = dirs();
+    // Above the largest process number of Linux.
+    let left = format!("{TEMP_PREFIX}{}-4194305-7", machine());
+    file(d.dst.join(&left).join("half"), "x");
+    // This process still runs.
+    file(d.dst.join(temp_name()), "x");
+    for name in ["00000000-4194305-7", "rename-3", "4194305-7", "x"] {
+        file(d.dst.join(format!("{TEMP_PREFIX}{name}")), "x");
+    }
+    file(d.dst.join("notes.txt"), "x");
+    assert_eq!(unfinished_copies(&RealFs, &d.dst), [d.dst.join(left)]);
+}
+
 /// The access list "user 65534 may read", as the kernel stores it beside the
 /// mode 0640.
 const READ_FOR_NOBODY: [u8; 44] = [
