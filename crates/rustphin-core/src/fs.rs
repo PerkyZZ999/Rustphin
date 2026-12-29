@@ -638,11 +638,70 @@ pub type WatchGuard = Box<dyn Send>;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RealFs;
 
+/// The longest path that the kernel takes in one call, less room for the
+/// start that [`reach`] puts before it.
+const LONG_PATH: usize = 4000;
+
+/// The most folders above an entry that a path may have. Below them, trees
+/// are read and removed by recursion, which needs stack for each level.
+const DEEPEST: usize = 2048;
+
+/// A path that the kernel can take, with the open folder that it starts at.
+struct Reached<'a> {
+    path: std::borrow::Cow<'a, Path>,
+    _start: Option<rustix::fd::OwnedFd>,
+}
+
+impl std::ops::Deref for Reached<'_> {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.path
+    }
+}
+
+/// `path` as the kernel takes it. One of 4,096 bytes or more is refused, so
+/// the folders on its way are opened in steps and the rest starts at the
+/// last of them (F-23).
+fn reach(path: &Path) -> io::Result<Reached<'_>> {
+    use rustix::{
+        fd::AsRawFd as _,
+        fs::{CWD, Mode, OFlags, openat},
+    };
+    if path.as_os_str().len() < LONG_PATH || path.components().count() > DEEPEST {
+        return Ok(Reached {
+            path: path.into(),
+            _start: None,
+        });
+    }
+    let mut start: Option<rustix::fd::OwnedFd> = None;
+    let mut rest = PathBuf::new();
+    for part in path.components() {
+        if rest.as_os_str().len() + part.as_os_str().len() >= LONG_PATH {
+            let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
+            start = Some(match &start {
+                Some(from) => openat(from, &rest, flags, Mode::empty())?,
+                None => openat(CWD, &rest, flags, Mode::empty())?,
+            });
+            rest = PathBuf::new();
+        }
+        rest.push(part);
+    }
+    let from = start.as_ref().map_or(0, |fd| fd.as_raw_fd());
+    Ok(Reached {
+        path: Path::new(&format!("/proc/self/fd/{from}"))
+            .join(rest)
+            .into(),
+        _start: start,
+    })
+}
+
 impl Fs for RealFs {
     fn read_dir(
         &self,
         path: &Path,
     ) -> io::Result<Box<dyn Iterator<Item = io::Result<RawEntry>> + '_>> {
+        let path = &*reach(path)?;
         let dir_fd = rustix::fs::open(
             path,
             rustix::fs::OFlags::RDONLY
@@ -660,6 +719,7 @@ impl Fs for RealFs {
         on_chunk: &mut dyn FnMut(Chunk),
     ) -> io::Result<usize> {
         use rustix::fs::{AtFlags, FileType, Mode, OFlags, RawDir, open, readlinkat, statat};
+        let path = &*reach(path)?;
 
         let dir_fd = open(
             path,
@@ -737,6 +797,7 @@ impl Fs for RealFs {
     }
 
     fn metadata(&self, path: &Path) -> io::Result<Metadata> {
+        let path = &*reach(path)?;
         if let Ok(metadata) = fs::metadata(path) {
             return Ok(Metadata::of(&metadata, metadata.len()));
         }
@@ -752,6 +813,7 @@ impl Fs for RealFs {
     }
 
     fn open_dir_metadata(&self, path: &Path) -> Option<Box<dyn DirMetadata>> {
+        let path = &*reach(path).ok()?;
         let dir_fd = rustix::fs::open(
             path,
             rustix::fs::OFlags::RDONLY
@@ -786,7 +848,7 @@ impl Fs for RealFs {
     }
 
     fn read_dir_info(&self, path: &Path) -> Option<io::Result<Vec<DirEntryInfo>>> {
-        Some(read_dir_info_real(path))
+        Some(reach(path).and_then(|path| read_dir_info_real(&path)))
     }
 
     fn remove_leaves_in_dir(
@@ -795,7 +857,7 @@ impl Fs for RealFs {
         names: &[&[u8]],
         stop: &AtomicBool,
     ) -> Option<io::Result<RemovedLeaves>> {
-        Some(remove_leaves_in_dir_real(dir, names, stop))
+        Some(reach(dir).and_then(|dir| remove_leaves_in_dir_real(&dir, names, stop)))
     }
 
     fn remove_dir_all_fast(&self, path: &Path) -> bool {
@@ -832,14 +894,17 @@ impl Fs for RealFs {
     }
 
     fn info(&self, path: &Path) -> io::Result<FileInfo> {
+        let path = &*reach(path)?;
         fs::symlink_metadata(path).map(|metadata| FileInfo::from(&metadata))
     }
 
     fn create_dir(&self, path: &Path, mode: u32) -> io::Result<()> {
+        let path = &*reach(path)?;
         fs::DirBuilder::new().mode(mode).create(path)
     }
 
     fn create_file(&self, path: &Path) -> io::Result<()> {
+        let path = &*reach(path)?;
         fs::File::create_new(path).map(drop)
     }
 
@@ -853,33 +918,42 @@ impl Fs for RealFs {
     }
 
     fn read_link(&self, path: &Path) -> io::Result<PathBuf> {
+        let path = &*reach(path)?;
         fs::read_link(path)
     }
 
     fn symlink(&self, target: &Path, link: &Path) -> io::Result<()> {
+        let link = &*reach(link)?;
         std::os::unix::fs::symlink(target, link)
     }
 
     fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
         use rustix::fs::{CWD, RenameFlags, renameat_with};
+        let from = &*reach(from)?;
+        let to = &*reach(to)?;
         // Without kernel no-replace support, fail closed. A stat followed by
         // ordinary rename could overwrite an entry created between the calls.
         Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
     }
 
     fn rename_over(&self, from: &Path, to: &Path) -> io::Result<()> {
+        let from = &*reach(from)?;
+        let to = &*reach(to)?;
         fs::rename(from, to)
     }
 
     fn remove_file(&self, path: &Path) -> io::Result<()> {
+        let path = &*reach(path)?;
         fs::remove_file(path)
     }
 
     fn remove_dir(&self, path: &Path) -> io::Result<()> {
+        let path = &*reach(path)?;
         fs::remove_dir(path)
     }
 
     fn set_mode(&self, path: &Path, mode: u32) -> io::Result<()> {
+        let path = &*reach(path)?;
         fs::set_permissions(path, fs::Permissions::from_mode(mode & 0o7777))
     }
 
@@ -892,11 +966,12 @@ impl Fs for RealFs {
     }
 
     fn sync_directory(&self, path: &Path) -> io::Result<()> {
+        let path = &*reach(path)?;
         open_directory(path)?.sync_all()
     }
 
     fn keep_attributes(&self, from: &Path, to: &Path) -> bool {
-        keep_attributes(from, to)
+        matches!((reach(from), reach(to)), (Ok(from), Ok(to)) if keep_attributes(&from, &to))
     }
 
     fn set_attributes(&self, path: &Path, info: &FileInfo) -> io::Result<()> {
@@ -909,6 +984,7 @@ impl Fs for RealFs {
         mode: u32,
         modified_ns: Option<i128>,
     ) -> io::Result<()> {
+        let path = &*reach(path)?;
         let directory = open_directory(path)?;
         directory.set_permissions(fs::Permissions::from_mode(mode))?;
         if let Some(ns) = modified_ns {
@@ -919,6 +995,7 @@ impl Fs for RealFs {
     }
 
     fn sync_filesystem(&self, path: &Path) -> io::Result<()> {
+        let path = &*reach(path)?;
         let directory = open_directory(path)?;
         match rustix::fs::syncfs(&directory) {
             Ok(()) => Ok(()),
@@ -975,6 +1052,7 @@ impl Fs for RealFs {
     }
 
     fn held(&self, path: &Path) -> io::Result<u64> {
+        let path = &*reach(path)?;
         Ok(fs::symlink_metadata(path)?.blocks() * 512)
     }
 
@@ -1254,7 +1332,7 @@ impl RealStagedCopier {
             dir
         };
         let fd = Arc::new(rustix::fs::open(
-            open_path,
+            &*reach(open_path)?,
             rustix::fs::OFlags::RDONLY
                 | rustix::fs::OFlags::DIRECTORY
                 | rustix::fs::OFlags::CLOEXEC,
@@ -1691,6 +1769,7 @@ pub(crate) fn set_attributes_with_sync(
     before_sync: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
     use rustix::fs::{AtFlags, CWD, futimens, utimensat};
+    let path = &*reach(path)?;
     let times = modification_times(info.modified_ns);
     if info.kind == EntryKind::Directory {
         let directory = open_directory(path)?;
@@ -1783,6 +1862,7 @@ pub(crate) fn copy_file_with_sync(
     progress: &mut dyn FnMut(u64) -> ControlFlow<()>,
     before_sync: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
+    let (from, to) = (&*reach(from)?, &*reach(to)?);
     let mut source = fs::File::open(from)?;
     let metadata = source.metadata()?;
     if !metadata.is_file() {

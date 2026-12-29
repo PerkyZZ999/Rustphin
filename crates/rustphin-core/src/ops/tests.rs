@@ -1783,6 +1783,45 @@ fn unfinished_copies_are_found_unless_their_owner_still_runs_or_is_elsewhere() {
     assert_eq!(unfinished_copies(&RealFs, &d.dst), [d.dst.join(left)]);
 }
 
+/// `levels` folders with names of 200 bytes, one in the other in `top`, with
+/// 20 files in the last. Made in steps, as the kernel takes no longer path.
+fn deep(top: &Path, levels: usize) -> PathBuf {
+    let mut path = top.to_owned();
+    for _ in 0..levels {
+        path.push("d".repeat(200));
+        RealFs.create_dir(&path, 0o755).unwrap();
+    }
+    for n in 0..20 {
+        RealFs.create_file(&path.join(format!("f{n}"))).unwrap();
+    }
+    path
+}
+
+/// F-23: 30 such folders could go to the trash, but not be copied or
+/// deleted for good.
+#[test]
+fn a_tree_deeper_than_the_longest_path_is_copied_moved_and_deleted() {
+    let d = dirs();
+    let bottom = deep(&d.src, 30);
+    assert!(bottom.as_os_str().len() > 6_000);
+    let top = d.src.join("d".repeat(200));
+    let there = d.dst.join(bottom.strip_prefix(&d.src).unwrap());
+
+    run_on(&RealFs, copy(std::slice::from_ref(&top), &d.dst));
+    assert_eq!(RealFs.read_dir(&there).unwrap().count(), 20);
+
+    let delete = |path: PathBuf| Request::Delete { paths: vec![path] };
+    let outcome = run_on(&RealFs, delete(d.dst.join("d".repeat(200))));
+    assert!(outcome.skipped.is_empty());
+    assert!(names(&d.dst).is_empty());
+
+    let across = FaultFs::new().with_device(&d.dst);
+    run_on(&across, move_(&[top], &d.dst));
+    assert_eq!(RealFs.read_dir(&there).unwrap().count(), 20);
+    assert!(names(&d.src).is_empty());
+    run_on(&RealFs, delete(d.dst.join("d".repeat(200))));
+}
+
 /// The access list "user 65534 may read", as the kernel stores it beside the
 /// mode 0640.
 const READ_FOR_NOBODY: [u8; 44] = [

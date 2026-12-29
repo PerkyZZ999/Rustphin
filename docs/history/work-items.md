@@ -343,6 +343,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-299 — Copies and moves keep tags and access lists (I-01), check the free space first (F-21), go on without entries that are gone (F-12), and pick another free name when an earlier paste takes theirs (F-24) (2026-12-29).
 - [x] W-300 — The trash: one sync for many records (F-07), Keep both on restore (F-08), a trash for a folder that is mounted twice (F-09), the home trash in a new home folder (F-11) (2026-12-29).
 - [x] W-301 — The next start moves unfinished copies to the trash and says so (F-04); cut files are on the clipboard again after a refused paste (F-14) (2026-12-29).
+- [x] W-302 — Folders with paths over 4,096 bytes are copied, moved and deleted for good (F-23) (2026-12-29).
 - [x] W-268 — New brand logo, an origami crab in royal blue: the brand kit's SVGs in `assets/brand/`; `assets/rustphin.svg` and the hicolor PNGs (16 to 512 px) from its app icon; the title bar and the Settings About page draw it; `assets/rustphin-small.svg` removed; the README shows the dark or light lockup (2026-12-14).
 - [x] W-266 — Toolbar separators drawn as a 1 × 16 px `primary-bright` line centred in the 12 px gap, in the toolbar and the Settings preview (`widgets::tool_separator`); DESIGN.md updated (2026-12-14).
 - [x] W-265 — Release v0.2.1: version 0.2.1 in Cargo.toml, both lock files and the PKGBUILD; release notes `docs/releases/v0.2.1.md`; README and status updated; pushed with tag `v0.2.1` and installed (2026-12-14).

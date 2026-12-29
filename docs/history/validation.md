@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-29 — W-302 Folders deeper than the longest path
+
+- 30 folders with names of 200 bytes and 20 files in the last: copied, deleted for good, and moved to another drive. The test failed when the engine gave the kernel the whole path.
+- The engine opens the folders on the way in steps. A path with more than 2,048 folders is still refused, because the engine reads and removes trees by recursion.
+- Not verified: watching such a folder for changes, and administrator mode.
+
 ### 2026-12-29 — W-301 Nothing is left behind, and no cut is lost
 
 - The names of temporary entries now say which computer and process made them. Entries of a process that runs, of another computer and of a batch rename stay.
