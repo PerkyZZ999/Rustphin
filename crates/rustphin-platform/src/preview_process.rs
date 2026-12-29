@@ -72,8 +72,11 @@ pub(crate) fn namespace(executable: &str) -> Command {
     command
 }
 
-pub fn sandbox(executable: &str) -> Command {
+/// [`namespace`] with the system's fonts and with limits on time, memory and
+/// files, ready for the command. `namespace_arguments` bind what else it reads.
+pub(crate) fn sandbox(executable: &str, namespace_arguments: &[&str]) -> Command {
     let mut command = namespace(executable);
+    command.args(namespace_arguments);
     command.args([
         "--ro-bind",
         "/usr/bin/prlimit",

@@ -18,6 +18,7 @@ pub mod devices;
 pub mod directory_completion;
 pub mod disk_usage;
 pub mod duplicates;
+pub mod ebook;
 pub mod file_manager;
 mod file_read;
 pub mod filename_search;

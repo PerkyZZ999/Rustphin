@@ -216,7 +216,6 @@ pub fn video_still(
     room: (u32, u32),
     cancelled: &AtomicBool,
 ) -> Result<Picture, RenderError> {
-    const FFMPEG: &str = "/usr/bin/ffmpeg";
     let edge = render_edge(room);
     let mut command = renderer(file, limit, FFMPEG)?;
     command
@@ -251,13 +250,64 @@ pub fn video_still(
             "1",
             "-vf",
         ])
+        .arg(fit_in(edge))
+        .args(["-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"]);
+    rendered_picture(command, edge, cancelled)
+}
+
+/// The cover in a music file, through FFmpeg in the preview sandbox.
+pub fn album_cover(
+    file: &Path,
+    limit: u64,
+    room: (u32, u32),
+    cancelled: &AtomicBool,
+) -> Result<Picture, RenderError> {
+    let edge = render_edge(room);
+    let mut command = renderer(file, limit, FFMPEG)?;
+    command
+        .args([FFMPEG, "-hide_banner", "-nostdin", "-v", "error"])
+        .args(["-max_alloc", "67108864", "-filter_threads", "1"])
+        .args(["-threads", "1", "-protocol_whitelist", "fd"])
+        .arg("-format_whitelist")
+        .arg(format!("{AUDIO_FORMATS},{VIDEO_FORMATS}"))
+        .args(["-i", "fd:", "-map", "0:v:0", "-an", "-frames:v", "1"])
+        .arg("-vf")
+        .arg(fit_in(edge))
+        .args(["-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"]);
+    rendered_picture(command, edge, cancelled)
+}
+
+/// "Aa" in the font `file`, dark on white, through FFmpeg in the preview
+/// sandbox, which gets a copy of the font.
+pub fn font_sample(
+    file: &Path,
+    limit: u64,
+    room: (u32, u32),
+    cancelled: &AtomicBool,
+) -> Result<Picture, RenderError> {
+    let edge = render_edge(room);
+    let bind = ["--ro-bind-data", "0", "/font"];
+    let mut command = renderer_with(file, limit, FFMPEG, &bind)?;
+    command
+        .args([FFMPEG, "-hide_banner", "-nostdin", "-v", "error"])
+        .args(["-filter_threads", "1", "-threads", "1", "-f", "lavfi", "-i"])
+        .arg(format!("color=c=white:s={edge}x{edge}"))
+        .args(["-frames:v", "1", "-vf"])
         .arg(format!(
-            "scale=w='min(iw,{edge})':h='min(ih,{edge})':force_original_aspect_ratio=decrease"
+            "drawtext=fontfile=/font:text=Aa:fontsize={}:fontcolor=0x1A1A1A:x=(w-text_w)/2:y=(h-text_h)/2",
+            edge * 11 / 20
         ))
         .args(["-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"]);
     rendered_picture(command, edge, cancelled)
 }
 
+/// FFmpeg's filter that makes a picture fit a square of `edge` pixels.
+fn fit_in(edge: u32) -> String {
+    format!("scale=w='min(iw,{edge})':h='min(ih,{edge})':force_original_aspect_ratio=decrease")
+}
+
+const FFMPEG: &str = "/usr/bin/ffmpeg";
+const AUDIO_FORMATS: &str = "mp3,wav,flac,aac,aiff,au,ac3,ape,wv";
 // Containers that store their own media. Playlist and network protocols cannot open other files.
 const VIDEO_FORMATS: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,ogg,flv";
 
@@ -289,7 +339,6 @@ fn probe_media(
         return None;
     }
     const FFPROBE: &str = "/usr/bin/ffprobe";
-    const AUDIO_FORMATS: &str = "mp3,wav,flac,aac,aiff,au,ac3,ape,wv";
     let (which, entries, formats) = match stream {
         Stream::Video => ("V:0", "codec_name,width,height", VIDEO_FORMATS.to_owned()),
         Stream::Audio => (
@@ -368,6 +417,16 @@ fn renderer(
     limit: u64,
     executable: &str,
 ) -> Result<std::process::Command, RenderError> {
+    renderer_with(file, limit, executable, &[])
+}
+
+/// [`renderer`] with more arguments for the sandbox's namespace.
+fn renderer_with(
+    file: &Path,
+    limit: u64,
+    executable: &str,
+    namespace: &[&str],
+) -> Result<std::process::Command, RenderError> {
     let file = open_regular(file).map_err(|_| RenderError::Unreadable)?;
     if file.metadata().map_err(|_| RenderError::Unreadable)?.len() > limit.min(128 * 1024 * 1024) {
         return Err(RenderError::TooLarge);
@@ -377,7 +436,7 @@ fn renderer(
             return Err(RenderError::Unavailable);
         }
     }
-    let mut command = crate::preview_process::sandbox(executable);
+    let mut command = crate::preview_process::sandbox(executable, namespace);
     command.stdin(Stdio::from(file));
     Ok(command)
 }

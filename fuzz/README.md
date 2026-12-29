@@ -11,6 +11,7 @@ rust-tc fuzz admin_entry
 rust-tc fuzz archive_entry
 rust-tc fuzz service_menu
 rust-tc fuzz git_status
+rust-tc fuzz ebook
 ```
 
 Each campaign defaults to 30 seconds after compilation, a 4,096-byte input
@@ -53,6 +54,7 @@ optional second argument changes the campaign duration, for example
 - `git_status`: the answer of `git status` (W-288), whose paths come from the
   repository. The first line of the input is the folder. A path with a slash is
   never an entry of it. Seed: an answer with each kind of record.
+- `ebook`: the package document of an EPUB book (W-310), which names the cover.
 
 Reviewed starting inputs live in `seeds/`. The command copies them into the
 ignored mutable `corpus/`; libFuzzer discoveries and crashes stay in ignored

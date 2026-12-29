@@ -72,3 +72,10 @@ path = "fuzz_targets/git_status.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "ebook"
+path = "fuzz_targets/ebook.rs"
+test = false
+doc = false
+bench = false

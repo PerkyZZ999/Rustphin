@@ -3,7 +3,8 @@
 use rustphin_platform::thumbnails::Original;
 
 /// What the thumbnail of a file of type `mime` is made from, when it can
-/// have one: a picture, a PDF's first page or a video's first frame.
+/// have one: a picture, a PDF's first page, a video's first frame, the cover
+/// of an album or a book, or a sample of a font (I-23).
 pub fn original(mime: &str) -> Option<Original> {
     if has_thumbnail(mime) {
         Some(Original::Picture)
@@ -11,9 +12,20 @@ pub fn original(mime: &str) -> Option<Original> {
         Some(Original::Pdf)
     } else if mime.starts_with("video/") {
         Some(Original::Video)
+    } else if mime.starts_with("audio/") && !is_playlist(mime) {
+        Some(Original::Audio)
+    } else if mime == "application/epub+zip" {
+        Some(Original::Ebook)
+    } else if mime.starts_with("font/") || mime.starts_with("application/x-font-") {
+        Some(Original::Font)
     } else {
         None
     }
+}
+
+/// A list of songs, not a song.
+fn is_playlist(mime: &str) -> bool {
+    matches!(mime, "audio/x-mpegurl" | "audio/x-scpls" | "audio/midi")
 }
 
 /// Which pictures may be shown small instead of their type's icon: those the
@@ -42,7 +54,10 @@ mod tests {
         assert_eq!(original("image/webp"), Some(Original::Picture));
         assert_eq!(original("application/pdf"), Some(Original::Pdf));
         assert_eq!(original("video/x-matroska"), Some(Original::Video));
-        assert_eq!(original("audio/mpeg"), None);
+        assert_eq!(original("audio/mpeg"), Some(Original::Audio));
+        assert_eq!(original("audio/x-mpegurl"), None);
+        assert_eq!(original("application/epub+zip"), Some(Original::Ebook));
+        assert_eq!(original("font/ttf"), Some(Original::Font));
         assert_eq!(original("application/zip"), None);
     }
 }

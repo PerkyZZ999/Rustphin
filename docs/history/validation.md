@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-29 — W-310 Album covers, book covers and fonts
+
+- Platform tests: a red cover in an MP3, an MP3 without one, a font, and a book made with the archive writer. The package document of EPUB 2 and EPUB 3, and a path that leaves the archive.
+- `rust-tc fuzz ebook 30` found nothing. The target is new.
+- One picture took about 0.1 s in the sandbox (trial with FFmpeg, 256 px).
+- Not verified yet: a folder of songs, books and fonts in a KWin window (TH1), and MOBI books, which are not supported.
+
 ### 2026-12-29 — W-309 Tags, ratings and comments
 
 - The engine sets extended attributes, with undo. An undo is refused when another program changed the tag since.

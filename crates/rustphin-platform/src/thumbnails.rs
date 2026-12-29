@@ -38,6 +38,12 @@ pub enum Original {
     Pdf,
     /// A video: its first frame, from the sandboxed renderer (D-051).
     Video,
+    /// Music: the cover in the file, from the same renderer (I-23).
+    Audio,
+    /// A font: a sample of it, from the same renderer.
+    Font,
+    /// An EPUB book: its cover, decoded here.
+    Ebook,
 }
 
 /// A thumbnail size class of the cache.
@@ -485,6 +491,21 @@ impl ThumbnailCache {
         let room = (size.pixels(), size.pixels());
         let picture = match original {
             Original::Picture => return Self::render(file, size),
+            Original::Ebook => {
+                if fs::metadata(file)?.len() > max_bytes.min(MAX_FILE_BYTES) {
+                    return Err(ThumbError::TooLarge);
+                }
+                let cover = crate::ebook::cover(file)
+                    .ok_or_else(|| ThumbError::Unreadable("the book has no cover".to_owned()))?;
+                let image = decode_from(io::Cursor::new(cover), true)?;
+                return Self::shrink(image, size).map(|made| RenderedThumb {
+                    // Not the book's: other programs would take it for a picture.
+                    original: None,
+                    ..made
+                });
+            }
+            Original::Audio => preview::album_cover(file, max_bytes, room, cancelled),
+            Original::Font => preview::font_sample(file, max_bytes, room, cancelled),
             Original::Pdf => preview::pdf(file, max_bytes, room, cancelled),
             Original::Video => preview::video_still(file, max_bytes, room, cancelled),
         }
@@ -507,7 +528,11 @@ impl ThumbnailCache {
     /// Decodes `file` within the limits and scales it down to fit `size`,
     /// preserving RGB8 without alpha expansion when the source is opaque RGB8.
     fn render(file: &Path, size: ThumbSize) -> Result<RenderedThumb, ThumbError> {
-        let image = decode(file, MAX_FILE_BYTES, false)?;
+        Self::shrink(decode(file, MAX_FILE_BYTES, false)?, size)
+    }
+
+    /// Scales `image` down to fit `size`.
+    fn shrink(image: image::DynamicImage, size: ThumbSize) -> Result<RenderedThumb, ThumbError> {
         let original = (image.width(), image.height());
         let edge = size.pixels();
         let (target_w, target_h) = fit_within(original.0, original.1, edge);
@@ -854,7 +879,6 @@ pub(crate) fn decode(
     max_bytes: u64,
     upright: bool,
 ) -> Result<image::DynamicImage, ThumbError> {
-    use image::ImageDecoder as _;
     use std::os::unix::fs::OpenOptionsExt as _;
     // Opened without waiting, and checked on the open file: a pipe named
     // like a picture would otherwise block this worker for good.
@@ -869,11 +893,20 @@ pub(crate) fn decode(
     if facts.len() > max_bytes.min(MAX_FILE_BYTES) {
         return Err(ThumbError::TooLarge);
     }
+    decode_from(io::BufReader::with_capacity(64 * 1024, opened), upright)
+}
+
+/// [`decode`] for a picture that `source` gives.
+fn decode_from(
+    source: impl io::BufRead + io::Seek,
+    upright: bool,
+) -> Result<image::DynamicImage, ThumbError> {
+    use image::ImageDecoder as _;
     let unreadable = |error: image::ImageError| match error {
         image::ImageError::Limits(_) => ThumbError::TooLarge,
         other => ThumbError::Unreadable(other.to_string()),
     };
-    let mut reader = image::ImageReader::new(io::BufReader::with_capacity(64 * 1024, opened))
+    let mut reader = image::ImageReader::new(source)
         .with_guessed_format()
         .map_err(ThumbError::Io)?;
     let mut limits = image::Limits::default();
@@ -1185,6 +1218,72 @@ mod tests {
 
         assert!(matches!(error, ThumbError::TooLarge), "{error:?}");
         assert!(f.cache.has_failed(&bomb, mtime));
+    }
+
+    /// The thumbnail of `file`, 64 points a side.
+    fn made(f: &Fixture, file: &Path, original: Original) -> Option<crate::preview::Picture> {
+        let revision = Revision::read(file).unwrap();
+        let cancelled = AtomicBool::new(false);
+        f.cache.get_picture_revision(
+            file,
+            original,
+            ThumbSize::Normal,
+            64,
+            u64::MAX,
+            revision,
+            &cancelled,
+        )
+    }
+
+    /// I-23: only pictures, PDFs and videos had one.
+    #[test]
+    fn a_book_shows_its_cover() {
+        let f = fixture();
+        picture(&f.dir.join("cover.png"), 300, 600);
+        let cover = fs::read(f.dir.join("cover.png")).unwrap();
+        let package = "<item properties='cover-image' href='my images/front.png'/>";
+        let book = crate::ebook::tests::book(&f.dir, package, &cover);
+        let shown = made(&f, &book, Original::Ebook).unwrap();
+        assert_eq!((shown.width, shown.height), (32, 64));
+    }
+
+    #[test]
+    fn music_shows_its_album_cover_and_a_font_a_sample() {
+        let tools = ["/usr/bin/bwrap", "/usr/bin/prlimit", "/usr/bin/ffmpeg"];
+        if !tools.iter().all(|tool| Path::new(tool).is_file()) {
+            return;
+        }
+        let f = fixture();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let song = f.dir.join("song.mp3");
+        fs::copy(fixtures.join("cover.mp3"), &song).unwrap();
+        let shown = made(&f, &song, Original::Audio).unwrap();
+        assert_eq!((shown.width, shown.height), (64, 64));
+        assert!(
+            shown.pixels[0] > 200 && shown.pixels[1] < 60,
+            "the red cover"
+        );
+        let bare = f.dir.join("bare.mp3");
+        fs::copy(fixtures.join("no-cover.mp3"), &bare).unwrap();
+        assert!(made(&f, &bare, Original::Audio).is_none());
+
+        let font = f.dir.join("font.ttf");
+        let bundled = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rustphin/fonts");
+        let any = fs::read_dir(bundled)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path());
+        let any = any
+            .into_iter()
+            .find(|path| path.extension().is_some_and(|end| end == "ttf"));
+        fs::copy(any.unwrap(), &font).unwrap();
+        let shown = made(&f, &font, Original::Font).unwrap();
+        let dark = shown
+            .pixels
+            .chunks(4)
+            .filter(|pixel| pixel[0] < 100)
+            .count();
+        assert!((50..2_000).contains(&dark), "2 letters on white: {dark}");
     }
 
     /// A PDF of one empty page, as small as Poppler takes.
