@@ -601,6 +601,12 @@ pub trait Fs: Send + Sync + 'static {
         Err(io::ErrorKind::Unsupported.into())
     }
 
+    /// As [`Self::write_new`], but may leave the sync to one
+    /// [`Self::sync_filesystem`] for many files.
+    fn write_new_unsynced(&self, path: &Path, content: &[u8]) -> io::Result<()> {
+        self.write_new(path, content)
+    }
+
     /// Creates the file `path` with `content`, with the permissions any new
     /// file of the user gets, and syncs it. Fails with
     /// [`io::ErrorKind::AlreadyExists`] when something is there.
@@ -1033,13 +1039,11 @@ impl Fs for RealFs {
     }
 
     fn write_new(&self, path: &Path, content: &[u8]) -> io::Result<()> {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)?;
-        file.write_all(content)?;
-        file.sync_all()
+        write_private(path, content)?.sync_all()
+    }
+
+    fn write_new_unsynced(&self, path: &Path, content: &[u8]) -> io::Result<()> {
+        write_private(path, content).map(drop)
     }
 
     fn create_file_with(&self, path: &Path, content: &[u8]) -> io::Result<()> {
@@ -1698,6 +1702,17 @@ pub(crate) fn set_attributes_with_sync(
         fs::set_permissions(path, fs::Permissions::from_mode(info.mode))?;
         Ok(utimensat(CWD, path, &times, AtFlags::empty())?)
     }
+}
+
+/// Creates the file `path`, for the user only, with `content`.
+fn write_private(path: &Path, content: &[u8]) -> io::Result<fs::File> {
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    file.write_all(content)?;
+    Ok(file)
 }
 
 /// The access lists, which the kernel keeps beside the user's own attributes.

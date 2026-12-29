@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-29 — W-300 The trash is fast and always finds a place
+
+- 5,000 empty files with a release build: 0.48 s on Btrfs (20 s before) and 1.2 s on XFS (6.4 s before).
+- 10 entries together with a crash at each of 64 steps: each entry is where it was, or in the trash with its record. With an error at each of 32 steps, no record stays without its entry.
+- A restore to a name in use asks once for all: Keep both, Skip or Stop. It never replaces an entry.
+- The tests for F-09 and F-11 failed when the fix was taken out.
+- Not verified: a real bind mount (a test filesystem refuses the rename as the kernel does), and a power cut.
+
 ### 2026-12-29 — W-299 Copies and moves lose nothing
 
 - Extended attributes of the user and POSIX access lists: files and folders, 1 and 40 files, a move to another drive, a read-only file. 3 of 4 tests failed when the engine did not keep them. A drive that stores none takes the files, and the notice says so.

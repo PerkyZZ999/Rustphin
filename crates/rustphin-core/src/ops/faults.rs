@@ -47,6 +47,9 @@ pub struct FaultFs {
     /// Directories that behave as separate filesystems: a rename from inside
     /// one to outside it fails with `CrossesDevices`.
     devices: Vec<PathBuf>,
+    /// The device numbers of `devices` show in [`Fs::info`]. Those of a
+    /// folder that is mounted in a second place do not.
+    hidden: bool,
     /// Called before each changing call with its number, to play another
     /// program acting at that moment.
     meddler: Option<Box<dyn Fn(usize) + Send + Sync>>,
@@ -108,6 +111,14 @@ impl FaultFs {
     pub fn with_device(mut self, root: &Path) -> Self {
         self.devices.push(root.to_owned());
         self
+    }
+
+    /// Treats `root` as a folder of the same filesystem that is mounted a
+    /// second time: nothing can be renamed into or out of it.
+    pub fn with_bind_mount(self, root: &Path) -> Self {
+        let mut fs = self.with_device(root);
+        fs.hidden = true;
+        fs
     }
 
     /// Runs `meddler` right before each changing call.
@@ -221,7 +232,7 @@ impl Fs for FaultFs {
     fn info(&self, path: &Path) -> io::Result<FileInfo> {
         self.alive()?;
         let mut info = RealFs.info(path)?;
-        if let Some(device) = self.device(path) {
+        if let Some(device) = self.device(path).filter(|_| !self.hidden) {
             // A device number of its own for each pretended filesystem.
             info.device = u64::MAX - device as u64;
         }
@@ -394,6 +405,11 @@ impl Fs for FaultFs {
     fn write_new(&self, path: &Path, content: &[u8]) -> io::Result<()> {
         self.plain_step()?;
         RealFs.write_new(path, content)
+    }
+
+    fn write_new_unsynced(&self, path: &Path, content: &[u8]) -> io::Result<()> {
+        self.plain_step()?;
+        RealFs.write_new_unsynced(path, content)
     }
 
     fn create_file_with(&self, path: &Path, content: &[u8]) -> io::Result<()> {

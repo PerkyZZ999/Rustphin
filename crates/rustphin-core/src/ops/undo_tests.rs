@@ -171,7 +171,7 @@ fn restoring_from_the_trash_puts_entries_back_and_its_undo_trashes_them_again() 
     // Something took the place of the second entry.
     file(d.src.join("b.txt"), "newcomer");
 
-    let mut script = Script::failures(&[Recovery::Skip]);
+    let mut script = Script::conflicts(&[(ConflictChoice::Skip, false)]);
     let outcome = run(
         &RealFs,
         &trash,

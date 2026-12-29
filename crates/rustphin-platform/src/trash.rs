@@ -41,6 +41,18 @@ pub struct FreedesktopTrash {
     home_trash: PathBuf,
     uid: u32,
     now: fn() -> String,
+    /// The kernel's list of mounts.
+    mountinfo: PathBuf,
+}
+
+/// The trash directory for an entry, and the folder its recorded path is
+/// relative to: none for the home trash, which records full paths.
+type Bin = (PathBuf, Option<PathBuf>);
+
+/// An entry whose record is written and that has yet to move.
+struct Recorded {
+    record: PathBuf,
+    content: PathBuf,
 }
 
 fn local_time() -> String {
@@ -72,6 +84,7 @@ impl FreedesktopTrash {
             home_trash,
             uid,
             now: local_time,
+            mountinfo: "/proc/self/mountinfo".into(),
         }
     }
 
@@ -86,10 +99,20 @@ impl FreedesktopTrash {
         Ok(self.home_trash.join("files"))
     }
 
-    /// Creates `dir` and its `files` and `info` subdirectories if missing.
+    /// Creates `dir` and its `files` and `info` subdirectories if missing,
+    /// and the folders above them: a new home has no `~/.local/share` (F-11).
     fn prepare(&self, dir: &Path) -> io::Result<()> {
-        for path in [dir.to_owned(), dir.join("files"), dir.join("info")] {
-            match self.fs.create_dir(&path, 0o700) {
+        let mut missing: Vec<&Path> = dir
+            .ancestors()
+            .skip(1)
+            .take_while(|above| {
+                matches!(self.fs.info(above), Err(error) if error.kind() == io::ErrorKind::NotFound)
+            })
+            .collect();
+        missing.reverse();
+        let (files, info) = (dir.join("files"), dir.join("info"));
+        for path in missing.into_iter().chain([dir, &files, &info]) {
+            match self.fs.create_dir(path, 0o700) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
@@ -101,13 +124,11 @@ impl FreedesktopTrash {
     /// Picks the trash directory for an entry on `device` located in the
     /// directory `parent`, and the directory its recorded path is relative to
     /// (none for the home trash, which records absolute paths).
-    fn trash_dir_for(&self, parent: &Path, device: u64) -> io::Result<(PathBuf, Option<PathBuf>)> {
-        if let Some(data_home) = self.home_trash.parent()
-            && self
-                .fs
-                .info(data_home)
-                .is_ok_and(|info| info.device == device)
-        {
+    fn trash_dir_for(&self, parent: &Path, device: u64) -> io::Result<Bin> {
+        // The first folder that exists: `prepare` makes the others in it.
+        let home = self.home_trash.ancestors().skip(1);
+        let home = home.filter_map(|dir| self.fs.info(dir).ok()).next();
+        if home.is_some_and(|info| info.device == device) {
             self.prepare(&self.home_trash)?;
             return Ok((self.home_trash.clone(), None));
         }
@@ -117,6 +138,26 @@ impl FreedesktopTrash {
             .take_while(|dir| self.fs.info(dir).is_ok_and(|info| info.device == device))
             .last()
             .ok_or_else(|| refuse("the top of its volume could not be found"))?;
+        self.volume_trash(top)
+    }
+
+    /// The trash of the mount that holds the folder `parent`. A folder that
+    /// is mounted in a second place has its volume's device number, but
+    /// nothing can be renamed out of the mount (F-09).
+    fn mount_trash(&self, parent: &Path) -> io::Result<Bin> {
+        let top = self
+            .fs
+            .read(&self.mountinfo)
+            .map(|text| mount_points(&text))?
+            .into_iter()
+            .filter(|top| parent.starts_with(top))
+            .max_by_key(|top| top.components().count())
+            .ok_or_else(|| refuse("the top of its volume could not be found"))?;
+        self.volume_trash(&top)
+    }
+
+    /// The trash at `top`, the highest folder of a volume or a mount.
+    fn volume_trash(&self, top: &Path) -> io::Result<Bin> {
         // An administrator-provided `.Trash` is used only if it is a real
         // folder with the sticky bit, as the specification demands.
         let shared = top.join(".Trash");
@@ -228,7 +269,7 @@ impl FreedesktopTrash {
         let mut dirs = vec![self.home_trash.clone()];
         let mounts = self
             .fs
-            .read(Path::new("/proc/self/mountinfo"))
+            .read(&self.mountinfo)
             .map(|text| mount_points(&text))
             .unwrap_or_default();
         for top in mounts {
@@ -296,9 +337,12 @@ impl FreedesktopTrash {
     }
 }
 
-impl Trash for FreedesktopTrash {
-    fn trash(&self, path: &Path) -> io::Result<TrashedItem> {
-        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+impl FreedesktopTrash {
+    /// Checks that `path` can go to a trash, and finds which. Returns its
+    /// folder with the links in it resolved, so that the volume's top is
+    /// found by walking real folders. The entry itself is never followed.
+    fn bin_for(&self, path: &Path) -> io::Result<(PathBuf, Bin)> {
+        let (Some(parent), Some(_)) = (path.parent(), path.file_name()) else {
             return Err(refuse("it has no name of its own"));
         };
         if !path.is_absolute() {
@@ -308,56 +352,145 @@ impl Trash for FreedesktopTrash {
             return Err(refuse("it contains the trash itself"));
         }
         let info = self.fs.info(path)?;
-        // Resolve links in the folder's path so the volume's top is found by
-        // walking real folders. The entry itself is never followed.
         let parent = std::fs::canonicalize(parent)?;
-        let (dir, relative_to) = self.trash_dir_for(&parent, info.device)?;
-        if parent.starts_with(&dir) {
+        let bin = self.trash_dir_for(&parent, info.device)?;
+        if parent.starts_with(&bin.0) {
             return Err(refuse("it is already in the trash"));
         }
-        let recorded = match &relative_to {
+        Ok((parent, bin))
+    }
+
+    /// Writes the record of the entry `name` in `parent`, which reserves its
+    /// name in the trash, from the `attempt`-th name on. Without `sync` the
+    /// caller syncs it before the entry moves.
+    fn record(
+        &self,
+        parent: &Path,
+        name: &OsStr,
+        (dir, relative_to): &Bin,
+        attempts: &mut std::ops::Range<u32>,
+        sync: bool,
+    ) -> io::Result<Recorded> {
+        let recorded = match relative_to {
             Some(top) => parent
                 .strip_prefix(top)
                 .map_err(|_| refuse("it is outside its volume"))?
                 .join(name),
             None => parent.join(name),
         };
-        let record_text = format!(
+        let text = format!(
             "[Trash Info]\nPath={}\nDeletionDate={}\n",
             percent_encode(recorded.as_os_str().as_bytes()),
             (self.now)()
         );
-
-        for attempt in 0..10_000 {
+        for attempt in attempts {
             let stored = stored_name(name, attempt);
             let mut record_name = stored.clone();
             record_name.push(".trashinfo");
             let record = dir.join("info").join(record_name);
-            let content = dir.join("files").join(&stored);
-            // The record is written first and reserves the name.
-            match self.fs.write_new(&record, record_text.as_bytes()) {
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(error) => return Err(error),
-            }
-            match self.fs.rename_new(path, &content) {
+            let written = if sync {
+                self.fs.write_new(&record, text.as_bytes())
+            } else {
+                self.fs.write_new_unsynced(&record, text.as_bytes())
+            };
+            match written {
                 Ok(()) => {
-                    return Ok(TrashedItem {
-                        original: path.to_owned(),
-                        content,
-                        record,
-                    });
+                    let content = dir.join("files").join(&stored);
+                    return Ok(Recorded { record, content });
                 }
-                Err(error) => {
-                    // Our own record of something that did not happen.
-                    let _ = self.fs.remove_file(&record);
-                    if error.kind() != io::ErrorKind::AlreadyExists {
-                        return Err(error);
-                    }
-                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
             }
         }
         Err(refuse("no free name could be found in the trash"))
+    }
+
+    /// Moves `path` to where its record says. After a failure the record of
+    /// what did not happen is gone.
+    fn put(&self, path: &Path, recorded: Recorded) -> io::Result<TrashedItem> {
+        let Recorded { record, content } = recorded;
+        if let Err(error) = self.fs.rename_new(path, &content) {
+            let _ = self.fs.remove_file(&record);
+            return Err(error);
+        }
+        Ok(TrashedItem {
+            original: path.to_owned(),
+            content,
+            record,
+        })
+    }
+
+    /// Moves `path` into `bin`, under the first name that is free there.
+    fn trash_into(&self, path: &Path, parent: &Path, bin: &Bin) -> io::Result<TrashedItem> {
+        let name = path.file_name().unwrap_or_default();
+        let mut attempts = 0..10_000;
+        loop {
+            let recorded = self.record(parent, name, bin, &mut attempts, true)?;
+            match self.put(path, recorded) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                done => return done,
+            }
+        }
+    }
+}
+
+impl Trash for FreedesktopTrash {
+    fn trash(&self, path: &Path) -> io::Result<TrashedItem> {
+        let (parent, bin) = self.bin_for(path)?;
+        match self.trash_into(path, &parent, &bin) {
+            Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+                self.trash_into(path, &parent, &self.mount_trash(&parent)?)
+            }
+            done => done,
+        }
+    }
+
+    /// One sync for the records of all: a sync for each took 1.3 to 4 ms
+    /// (F-07).
+    fn trash_many(&self, paths: &[&Path]) -> Vec<io::Result<TrashedItem>> {
+        let one_by_one = || paths.iter().map(|path| self.trash(path)).collect();
+        if paths.len() < 8 {
+            return one_by_one();
+        }
+        let mut infos: Vec<PathBuf> = Vec::new();
+        let recorded: Vec<io::Result<Recorded>> = paths
+            .iter()
+            .map(|path| {
+                let (parent, bin) = self.bin_for(path)?;
+                let name = path.file_name().unwrap_or_default();
+                let recorded = self.record(&parent, name, &bin, &mut (0..10_000), false)?;
+                let info = bin.0.join("info");
+                if !infos.contains(&info) {
+                    infos.push(info);
+                }
+                Ok(recorded)
+            })
+            .collect();
+        if infos
+            .iter()
+            .any(|info| self.fs.sync_filesystem(info).is_err())
+        {
+            for recorded in recorded.into_iter().flatten() {
+                let _ = self.fs.remove_file(&recorded.record);
+            }
+            return one_by_one();
+        }
+        paths
+            .iter()
+            .zip(recorded)
+            .map(|(path, recorded)| match self.put(path, recorded?) {
+                // Another name, or the mount's own trash.
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::AlreadyExists | io::ErrorKind::CrossesDevices
+                    ) =>
+                {
+                    self.trash(path)
+                }
+                done => done,
+            })
+            .collect()
     }
 
     fn restore(&self, item: &TrashedItem) -> io::Result<()> {
@@ -802,6 +935,91 @@ mod tests {
             first_success.is_some_and(|step| step >= 4),
             "trashing first succeeded at step {first_success:?}"
         );
+    }
+
+    /// Ten files in the work folder, trashed together on `fs`.
+    fn trash_ten(h: &Home, fs: FaultFs) -> Vec<io::Result<TrashedItem>> {
+        let paths: Vec<PathBuf> = (0..10).map(|n| h.work.join(format!("f{n}"))).collect();
+        for path in &paths {
+            file(path, "content");
+        }
+        let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+        FreedesktopTrash::new(Arc::new(fs), h.trash_dir.clone(), 1000).trash_many(&paths)
+    }
+
+    /// F-07: the records of many entries share a sync. No entry may be in
+    /// the trash without its record, whenever the machine stops.
+    #[test]
+    fn many_entries_are_each_where_they_were_or_whole_in_the_trash_after_a_crash() {
+        let mut finished = false;
+        for step in 0..64 {
+            let h = home();
+            let results = trash_ten(&h, FaultFs::failing_at(step, Fault::Crash));
+            let done = results.iter().filter(|result| result.is_ok()).count();
+            assert_eq!(
+                fs::read_dir(&h.work).unwrap().count(),
+                10 - done,
+                "step {step}"
+            );
+            assert_eq!(
+                trash_on(&h, RealFs).list_home().unwrap().len(),
+                done,
+                "step {step}"
+            );
+            finished |= done == 10;
+        }
+        assert!(finished);
+    }
+
+    #[test]
+    fn many_entries_leave_no_record_of_one_that_stayed() {
+        for step in 0..32 {
+            let h = home();
+            let results = trash_ten(&h, FaultFs::failing_at(step, Fault::Error));
+            let done = results.iter().filter(|result| result.is_ok()).count();
+            let records = fs::read_dir(h.trash_dir.join("info")).map_or(0, Iterator::count);
+            assert_eq!(records, done, "step {step}");
+        }
+    }
+
+    /// F-09: a folder mounted in a second place has its volume's device
+    /// number, but nothing can be renamed out of it.
+    #[test]
+    fn an_entry_in_a_bind_mount_goes_to_the_mount_s_own_trash() {
+        let h = home();
+        let mount = h.work.join("mount");
+        fs::create_dir_all(mount.join("sub")).unwrap();
+        let path = file(&mount.join("sub/a.txt"), "content");
+        let mounts = h.root.join("mountinfo");
+        let line = |at: &Path| format!("36 25 0:31 / {} rw - ext4 /dev/sda1 rw\n", at.display());
+        fs::write(&mounts, line(Path::new("/")) + &line(&mount)).unwrap();
+        let mut trash = trash_on(&h, FaultFs::new().with_bind_mount(&mount));
+        trash.mountinfo = mounts;
+
+        let item = trash.trash(&path).unwrap();
+
+        let own = mount.join(".Trash-1000");
+        assert_eq!(item.content, own.join("files/a.txt"));
+        assert!(trash.dirs().contains(&own));
+        assert_eq!(fs::read_dir(h.trash_dir.join("info")).unwrap().count(), 0);
+        trash
+            .restore(&trash.list_dir(&own).unwrap()[0].item)
+            .unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "content");
+    }
+
+    /// F-11: entries went to a trash at the top of the volume.
+    #[test]
+    fn a_new_home_without_a_data_folder_gets_its_home_trash() {
+        let h = home();
+        fs::remove_dir(h.root.join("data")).unwrap();
+        let dir = h.root.join("data/share/Trash");
+        let trash = FreedesktopTrash::new(Arc::new(RealFs), dir.clone(), 1000);
+        let item = trash
+            .trash(&file(&h.work.join("a.txt"), "content"))
+            .unwrap();
+        assert_eq!(item.content, dir.join("files/a.txt"));
+        assert_eq!(trash.home_files_dir().unwrap(), dir.join("files"));
     }
 
     #[test]

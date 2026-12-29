@@ -1720,6 +1720,53 @@ fn a_name_the_engine_chose_gives_way_when_another_operation_takes_it() {
     }
 }
 
+/// `name` in `d.src` in the trash, and a new entry with its old name.
+fn trashed_and_taken(d: &Dirs, trash: &FolderTrash, name: &str) -> TrashedItem {
+    file(d.src.join(name), "old");
+    let item = trash.trash(&d.src.join(name)).unwrap();
+    file(d.src.join(name), "new");
+    item
+}
+
+/// F-08: the question offered only Stop, Skip and Try again.
+#[test]
+fn a_restore_to_a_name_in_use_can_keep_both() {
+    let d = dirs();
+    let trash = FolderTrash::new(&d.dst);
+    let items = ["a.txt", "b.txt"].map(|name| trashed_and_taken(&d, &trash, name));
+    let mut script = Script::conflicts(&[(ConflictChoice::KeepBoth, true)]);
+    let request = Request::Restore {
+        items: items.to_vec(),
+    };
+    let outcome = run(&RealFs, &trash, &NoForeignReader, &request, &mut script).unwrap();
+    assert_eq!(script.asked.len(), 1, "asked once for all");
+    assert!(!script.asked[0].can_overwrite, "a restore replaces nothing");
+    assert_eq!(read(d.src.join("a.txt")), "new");
+    assert_eq!(read(d.src.join("a (1).txt")), "old");
+    assert_eq!(read(d.src.join("b (1).txt")), "old");
+    assert_eq!(
+        outcome.changes[0],
+        Change::Restored {
+            original: d.src.join("a (1).txt")
+        }
+    );
+}
+
+#[test]
+fn a_restore_that_is_skipped_stays_in_the_trash() {
+    let d = dirs();
+    let trash = FolderTrash::new(&d.dst);
+    let item = trashed_and_taken(&d, &trash, "a.txt");
+    let mut script = Script::conflicts(&[(ConflictChoice::Skip, false)]);
+    let request = Request::Restore {
+        items: vec![item.clone()],
+    };
+    let outcome = run(&RealFs, &trash, &NoForeignReader, &request, &mut script).unwrap();
+    assert_eq!(outcome.skipped.len(), 1);
+    assert_eq!(read(&item.content), "old");
+    assert_eq!(read(d.src.join("a.txt")), "new");
+}
+
 /// The access list "user 65534 may read", as the kernel stores it beside the
 /// mode 0640.
 const READ_FOR_NOBODY: [u8; 44] = [

@@ -212,6 +212,12 @@ pub trait Trash: Send + Sync {
     /// filesystem, it fails and the entry stays.
     fn trash(&self, path: &Path) -> io::Result<TrashedItem>;
 
+    /// As [`Self::trash`] for each of `paths`, in order. A trash that syncs
+    /// its records can sync them together here.
+    fn trash_many(&self, paths: &[&Path]) -> Vec<io::Result<TrashedItem>> {
+        paths.iter().map(|path| self.trash(path)).collect()
+    }
+
     /// Moves `item` back to where it was. Fails with
     /// [`io::ErrorKind::AlreadyExists`] when something else is there now.
     fn restore(&self, item: &TrashedItem) -> io::Result<()>;
@@ -1312,15 +1318,36 @@ impl Engine<'_> {
     }
 
     fn trash_all(&mut self, plan: Vec<Node>) -> Result<(), Stop> {
+        /// Entries between two looks at Cancel and Pause.
+        const TOGETHER: usize = 500;
         let trash = self.trash;
-        for node in plan {
-            self.checkpoint(&node.path)?;
-            match self.attempt(&node.path, |_| Ok(trash.trash(&node.path)))? {
-                Ok(item) => {
-                    self.changes.push(Change::Trashed { item });
-                    self.finished(1);
+        for nodes in plan.chunks(TOGETHER) {
+            self.checkpoint(&nodes[0].path)?;
+            let paths: Vec<&Path> = nodes.iter().map(|node| node.path.as_path()).collect();
+            // All are recorded before any question, as all are in the trash.
+            let mut failed = Vec::new();
+            for (node, trashed) in nodes.iter().zip(trash.trash_many(&paths)) {
+                match trashed {
+                    Ok(item) => {
+                        self.changes.push(Change::Trashed { item });
+                        self.finished(1);
+                    }
+                    Err(error) => failed.push((node, error)),
                 }
-                Err(reason) => self.skip(&node, reason),
+            }
+            for (node, error) in failed {
+                self.checkpoint(&node.path)?;
+                let mut first = Some(error);
+                let trashed = self.attempt(&node.path, |_| {
+                    Ok(first.take().map_or_else(|| trash.trash(&node.path), Err))
+                })?;
+                match trashed {
+                    Ok(item) => {
+                        self.changes.push(Change::Trashed { item });
+                        self.finished(1);
+                    }
+                    Err(reason) => self.skip(node, reason),
+                }
             }
         }
         Ok(())
@@ -1330,7 +1357,10 @@ impl Engine<'_> {
         let trash = self.trash;
         for item in items {
             self.checkpoint(&item.original)?;
-            match self.attempt(&item.original, |_| Ok(trash.restore(item)))? {
+            let Some(item) = self.place_to_restore(item)? else {
+                continue;
+            };
+            match self.attempt(&item.original, |_| Ok(trash.restore(&item)))? {
                 Ok(()) => self.changes.push(Change::Restored {
                     original: item.original.clone(),
                 }),
@@ -1342,6 +1372,50 @@ impl Engine<'_> {
             self.finished(1);
         }
         Ok(())
+    }
+
+    /// `item` with the name it gets back: another one when its own is in use
+    /// and the user keeps both (F-08). `None` leaves it in the trash. Nothing
+    /// is ever replaced here.
+    fn place_to_restore(&mut self, item: &TrashedItem) -> Result<Option<TrashedItem>, Stop> {
+        let (Ok(target_info), Ok(source_info)) =
+            (self.fs.info(&item.original), self.fs.info(&item.content))
+        else {
+            return Ok(Some(item.clone()));
+        };
+        let keep_both = self.free_name(&item.original);
+        let choice = match self.for_all {
+            Some(choice) => choice,
+            None => {
+                let resolution = self.controller.conflict(&Conflict {
+                    source: item.content.clone(),
+                    target: item.original.clone(),
+                    source_info,
+                    target_info,
+                    keep_both: keep_both.clone(),
+                    can_overwrite: false,
+                });
+                if resolution.apply_to_all {
+                    self.for_all = Some(resolution.choice);
+                }
+                resolution.choice
+            }
+        };
+        match choice {
+            ConflictChoice::Cancel => Err(Stop),
+            ConflictChoice::KeepBoth => Ok(Some(TrashedItem {
+                original: keep_both,
+                ..item.clone()
+            })),
+            ConflictChoice::Skip | ConflictChoice::Overwrite => {
+                self.skipped.push(Skipped {
+                    path: item.original.clone(),
+                    reason: "an entry with this name already exists".to_owned(),
+                });
+                self.finished(1);
+                Ok(None)
+            }
+        }
     }
 
     fn delete_all(&mut self, plan: Vec<Node>) -> Result<(), Stop> {
