@@ -4696,6 +4696,7 @@ mod tests {
                             path: left.clone(),
                             reason: "Permission denied".to_owned(),
                         }],
+                        bare: 0,
                     }),
                 },
                 now,

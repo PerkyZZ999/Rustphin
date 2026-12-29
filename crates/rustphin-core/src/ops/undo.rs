@@ -122,6 +122,7 @@ pub fn undo(
         progress: Progress::default(),
         for_all: None,
         left_out: Default::default(),
+        bare: std::sync::Arc::default(),
     };
     for (index, change) in changes.iter().enumerate().rev() {
         if !reverted(&change) {

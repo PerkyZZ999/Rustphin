@@ -54,12 +54,20 @@ pub struct FaultFs {
     free_space: Option<u64>,
     /// Files opened with `open_read` fail to read past this many bytes.
     read_limit: Option<u64>,
+    /// The drive stores no extended attributes, as FAT.
+    plain: bool,
 }
 
 impl FaultFs {
     /// No faults.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A drive that stores no extended attributes and no access lists.
+    pub fn without_attributes(mut self) -> Self {
+        self.plain = true;
+        self
     }
 
     /// Reports `bytes` as the free space everywhere.
@@ -314,6 +322,10 @@ impl Fs for FaultFs {
         RealFs.sync_directory(path)
     }
 
+    fn keep_attributes(&self, from: &Path, to: &Path) -> bool {
+        !self.plain && RealFs.keep_attributes(from, to)
+    }
+
     fn set_attributes(&self, path: &Path, info: &FileInfo) -> io::Result<()> {
         self.plain_step()?;
         crate::fs::set_attributes_with_sync(path, info, || self.directory_sync_step())
@@ -354,6 +366,14 @@ impl Fs for FaultFs {
             Some(bytes) => Ok(bytes),
             None => RealFs.free_space(path),
         }
+    }
+
+    fn held(&self, path: &Path) -> io::Result<u64> {
+        RealFs.held(path)
+    }
+
+    fn same_storage(&self, a: &Path, b: &Path) -> bool {
+        self.device(a) == self.device(b)
     }
 
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {

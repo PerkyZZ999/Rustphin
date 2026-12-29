@@ -81,6 +81,8 @@ Conventions:
   - [x] A move across filesystems removes the source only after the copy is complete and verified by size.
   - [x] Delete sends to trash by default; permanent delete requires explicit confirmation.
   - [x] Copies use reflink or `copy_file_range` where the filesystem supports it.
+  - [x] Copies and moves keep the user's extended attributes (tags, comments) and access lists. When a drive does not store them, the notice says for how many entries. (W-299)
+  - [x] A copy or a move that does not fit the drive says so before it writes. (W-299)
 - **Validation:** test (property and fault-injection tests in temporary directories), manual
 
 #### R-008 — Undo

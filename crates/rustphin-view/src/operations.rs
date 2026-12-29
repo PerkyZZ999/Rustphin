@@ -362,9 +362,18 @@ pub fn activity_icon(request: &Request) -> crate::icons::Icon {
 pub fn outcome_notice(done: &str, outcome: &Outcome) -> Option<Notice> {
     let quiet = done.starts_with("created") || done.starts_with("renamed");
     let left_out = outcome.skipped.len();
+    // The drive took the entries but not all that belongs to them (I-01).
+    let bare = match outcome.bare {
+        0 => String::new(),
+        n => format!(
+            " This drive does not store the tags or access lists of {} {}.",
+            count(n),
+            plural(n, "entry", "entries")
+        ),
+    };
     if left_out == 0 && outcome.completed {
         return (!quiet).then(|| Notice {
-            text: format!("{}.", upper_first(done)),
+            text: format!("{}.{bare}", upper_first(done)),
             is_error: false,
             // Only what the history keeps: see `History::push`.
             offers_undo: rustphin_core::ops::undoable(&outcome.changes),
@@ -407,6 +416,7 @@ pub fn outcome_notice(done: &str, outcome: &Outcome) -> Option<Notice> {
             first.reason
         ));
     }
+    text.push_str(&bare);
     Some(Notice {
         text,
         is_error: left_out > 0,
@@ -581,7 +591,23 @@ mod tests {
                     reason: (*reason).to_owned(),
                 })
                 .collect(),
+            bare: 0,
         })
+    }
+
+    #[test]
+    fn a_drive_without_tags_and_access_lists_is_named_after_a_copy() {
+        let copied = Finished::Done(Outcome {
+            completed: true,
+            bare: 1_200,
+            ..Outcome::default()
+        });
+        assert_eq!(
+            result_notice("copied “trip” to “STICK”", false, &copied)
+                .unwrap()
+                .text,
+            "Copied “trip” to “STICK”. This drive does not store the tags or access lists of 1,200 entries."
+        );
     }
 
     #[test]
@@ -613,6 +639,7 @@ mod tests {
             completed: false,
             changes: Vec::new(),
             skipped: Vec::new(),
+            bare: 0,
         });
         assert_eq!(
             result_notice("copied x", false, &stopped).unwrap().icon(),
@@ -635,6 +662,7 @@ mod tests {
             completed: true,
             changes: Vec::new(),
             skipped: Vec::new(),
+            bare: 0,
         });
         assert_eq!(
             result_notice(&done, false, &finished).unwrap().text,
@@ -649,6 +677,7 @@ mod tests {
                 reason: "Recovery could not finish: the record is damaged. Nothing was replaced."
                     .to_owned(),
             }],
+            bare: 0,
         });
         let notice = result_notice(&done, false, &failed).unwrap();
         assert_eq!(
@@ -749,6 +778,7 @@ mod tests {
                 original: "/a".into(),
             }],
             skipped: Vec::new(),
+            bare: 0,
         };
         let notice = result_notice("moved “a” to the trash", false, &Finished::Done(outcome));
         assert!(notice.unwrap().offers_undo);
@@ -757,6 +787,7 @@ mod tests {
             completed: true,
             changes: vec![rustphin_core::ops::Change::Deleted { path: "/a".into() }],
             skipped: Vec::new(),
+            bare: 0,
         };
         let notice = result_notice("deleted “a”", false, &Finished::Done(deleted));
         assert!(!notice.unwrap().offers_undo);

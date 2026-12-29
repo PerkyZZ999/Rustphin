@@ -22,7 +22,7 @@ use std::{
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::Duration,
@@ -284,12 +284,12 @@ pub enum OpError {
     /// The password was wrong every time it was asked for.
     #[error("the password for \"{}\" was not right", .0.display())]
     WrongPassword(PathBuf),
-    /// The archive declares more than the destination has free.
-    #[error("not enough free space in \"{}\": {needed} bytes are needed and {free} are free", path.display())]
+    /// The destination has less free than is needed.
+    #[error("not enough free space in \"{}\": {} needed, {} free", path.display(), amount(*needed), amount(*free))]
     NotEnoughSpace {
         /// The destination.
         path: PathBuf,
-        /// Bytes the archive holds.
+        /// Bytes to write.
         needed: u64,
         /// Bytes free.
         free: u64,
@@ -302,6 +302,19 @@ pub enum OpError {
         /// The underlying error.
         source: io::Error,
     },
+}
+
+/// `bytes` in the largest binary unit that keeps it at 1 or more.
+fn amount(bytes: u64) -> String {
+    let mut value = bytes as f64;
+    for unit in ["B", "KiB", "MiB", "GiB"] {
+        if value < 1024.0 {
+            let places = usize::from(unit != "B");
+            return format!("{value:.places$} {unit}");
+        }
+        value /= 1024.0;
+    }
+    format!("{value:.1} TiB")
 }
 
 /// An entry to copy or move would land on an existing one.
@@ -527,7 +540,7 @@ pub struct Skipped {
 }
 
 /// How an operation ended.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Outcome {
     /// False when the operation was cancelled before it finished.
     pub completed: bool,
@@ -535,6 +548,9 @@ pub struct Outcome {
     pub changes: Vec<Change>,
     /// Entries left out by choice or after a failure.
     pub skipped: Vec<Skipped>,
+    /// Entries copied or moved without all their extended attributes and
+    /// access lists, because the destination does not store them.
+    pub bare: usize,
 }
 
 /// Runs `request` to its end. Returns `Err` when the request is refused
@@ -557,6 +573,7 @@ pub fn run(
         progress: Progress::default(),
         for_all: None,
         left_out: HashSet::new(),
+        bare: Arc::default(),
     };
     let completed = match request {
         Request::CreateDir { parent, name } => {
@@ -663,6 +680,7 @@ pub fn run(
         completed,
         changes: engine.changes,
         skipped: engine.skipped,
+        bare: engine.bare.load(Ordering::Relaxed),
     })
 }
 
@@ -762,6 +780,35 @@ struct Engine<'a> {
     for_all: Option<ConflictChoice>,
     /// Source entries that were not transferred and so must stay.
     left_out: HashSet<PathBuf>,
+    /// [`Outcome::bare`], which the copying threads count too.
+    bare: Arc<AtomicUsize>,
+}
+
+/// Gives the copy `to` what [`Fs::keep_attributes`] keeps, and counts it in
+/// `bare` when something was lost.
+fn keep(fs: &dyn Fs, from: &Path, to: &Path, bare: &AtomicUsize) {
+    if !fs.keep_attributes(from, to) {
+        bare.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Leaves `path` out of a request for `count` entries when it is no longer
+/// there, so that the others still go (F-12). Any other error, or the only
+/// entry gone, refuses the request.
+fn gone(
+    skipped: &mut Vec<Skipped>,
+    path: &Path,
+    error: io::Error,
+    count: usize,
+) -> Result<(), OpError> {
+    if error.kind() != io::ErrorKind::NotFound || skipped.len() + 1 >= count {
+        return Err(io_error(path)(error));
+    }
+    skipped.push(Skipped {
+        path: path.to_owned(),
+        reason: "it is no longer there".to_owned(),
+    });
+    Ok(())
 }
 
 fn io_error(path: &Path) -> impl FnOnce(io::Error) -> OpError + '_ {
@@ -1157,14 +1204,21 @@ impl Engine<'_> {
             let node = if moving {
                 // A move within a filesystem is one rename; the contents are
                 // only read if it turns out to cross filesystems.
-                Node {
-                    info: self.fs.info(source).map_err(io_error(source))?,
+                self.fs.info(source).map(|info| Node {
+                    info,
                     path: source.clone(),
                     children: Vec::new(),
                     unreadable: None,
-                }
+                })
             } else {
-                self.scan(source.clone()).map_err(io_error(source))?
+                self.scan(source.clone())
+            };
+            let node = match node {
+                Ok(node) => node,
+                Err(error) => {
+                    gone(&mut self.skipped, source, error, sources.len())?;
+                    continue;
+                }
             };
             // A rename moves no bytes; they are counted if the move turns out
             // to need a copy.
@@ -1173,7 +1227,46 @@ impl Engine<'_> {
             self.progress.bytes_total += bytes;
             plan.push(node);
         }
+        if !moving {
+            self.fits(&plan, into)?;
+        }
         Ok(plan)
+    }
+
+    /// Refuses to copy `nodes` into `into` when they do not fit there. A copy
+    /// on the same storage can share its blocks and is never refused.
+    fn fits(&self, nodes: &[Node], into: &Path) -> Result<(), OpError> {
+        let Ok(free) = self.fs.free_space(into) else {
+            return Ok(());
+        };
+        if nodes.iter().map(|node| node.count().1).sum::<u64>() <= free {
+            return Ok(());
+        }
+        // The sizes say too much for files with holes: ask what they hold.
+        let needed: u64 = nodes
+            .iter()
+            .filter(|node| !self.fs.same_storage(&node.path, into))
+            .map(|node| self.held(node))
+            .sum();
+        if needed <= free {
+            return Ok(());
+        }
+        Err(OpError::NotEnoughSpace {
+            path: into.to_owned(),
+            needed,
+            free,
+        })
+    }
+
+    /// The bytes that the files in `node` hold on the disk.
+    fn held(&self, node: &Node) -> u64 {
+        match node.info.kind {
+            EntryKind::File => {
+                let held = self.fs.held(&node.path).unwrap_or(node.info.size);
+                held.min(node.info.size)
+            }
+            _ => node.children.iter().map(|child| self.held(child)).sum(),
+        }
     }
 
     /// Checks a trash or delete request and reads what a delete has to remove.
@@ -1196,13 +1289,20 @@ impl Engine<'_> {
                 continue;
             }
             let node = if deep {
-                self.scan(path.clone()).map_err(io_error(path))?
+                self.scan(path.clone())
             } else {
-                Node {
-                    info: self.fs.info(path).map_err(io_error(path))?,
+                self.fs.info(path).map(|info| Node {
+                    info,
                     path: path.clone(),
                     children: Vec::new(),
                     unreadable: None,
+                })
+            };
+            let node = match node {
+                Ok(node) => node,
+                Err(error) => {
+                    gone(&mut self.skipped, path, error, paths.len())?;
+                    continue;
                 }
             };
             self.progress.items_total += node.count().0;
@@ -1376,7 +1476,7 @@ impl Engine<'_> {
                     Err(error) if error.kind() == io::ErrorKind::NotFound
                 )
             }));
-            self.place(node, target, false)?;
+            self.place_beside(node, target.clone(), false, Some(target))?;
         }
         Ok(())
     }
@@ -1461,6 +1561,8 @@ impl Engine<'_> {
         let next_ref = &next_idx;
         let stop_ref = &stop;
         let merged_ref = &merged;
+        let bare = Arc::clone(&self.bare);
+        let bare = &*bare;
 
         let gate = &self.controller.gate();
         // Threads of its own, not the shared pool's: a paused copy keeps
@@ -1522,6 +1624,7 @@ impl Engine<'_> {
                         };
                         match copied {
                             Ok(info) if !stop_ref.load(Ordering::Relaxed) => {
+                                keep(fs, &node.path, temp, bare);
                                 local.push((idx, Ok(info)));
                                 pending_bytes += entry_bytes;
                                 pending_items += 1;
@@ -1726,7 +1829,20 @@ impl Engine<'_> {
 
     /// Puts `node` at `target` in an existing directory, settling a name
     /// conflict first.
-    fn place(&mut self, node: Node, mut target: PathBuf, moving: bool) -> Result<(), Stop> {
+    fn place(&mut self, node: Node, target: PathBuf, moving: bool) -> Result<(), Stop> {
+        self.place_beside(node, target, moving, None)
+    }
+
+    /// As [`Self::place`]. With `chosen` the engine picked the name `target`
+    /// itself, beside the name `chosen`: when another operation takes it
+    /// first, the next free one does as well and nobody is asked (F-24).
+    fn place_beside(
+        &mut self,
+        node: Node,
+        mut target: PathBuf,
+        moving: bool,
+        mut chosen: Option<PathBuf>,
+    ) -> Result<(), Stop> {
         self.checkpoint(&node.path)?;
         let mut replace = false;
         loop {
@@ -1741,7 +1857,10 @@ impl Engine<'_> {
             // A copy next to its source needs no question: there is nothing to
             // replace but the source itself.
             if target == node.path {
-                target = self.free_name(&target);
+                chosen = Some(target.clone());
+            }
+            if let Some(name) = &chosen {
+                target = self.free_name(name);
                 continue;
             }
             let both_dirs =
@@ -1776,7 +1895,11 @@ impl Engine<'_> {
                     self.skip(&node, "an entry with this name already exists");
                     return Ok(());
                 }
-                ConflictChoice::KeepBoth => target = self.free_name(&target),
+                ConflictChoice::KeepBoth => {
+                    let name = target;
+                    target = self.free_name(&name);
+                    chosen = Some(name);
+                }
                 ConflictChoice::Overwrite if both_dirs => {
                     return self.merge(node, &target, moving);
                 }
@@ -1798,7 +1921,7 @@ impl Engine<'_> {
             match placed {
                 Ok(Placed::Done | Placed::LeftOut) => return Ok(()),
                 // Something took the name in the meantime: settle it like any conflict.
-                Ok(Placed::NameTaken) => return self.place(node, target, moving),
+                Ok(Placed::NameTaken) => return self.place_beside(node, target, moving, chosen),
                 Err(error) => {
                     if let Some(reason) = self.ask(&node.path, error)? {
                         self.skip(&node, reason);
@@ -1976,6 +2099,9 @@ impl Engine<'_> {
         if stopped {
             return Err(Stop);
         }
+        if copied.is_ok() {
+            keep(fs, &node.path, to, &self.bare);
+        }
         Ok(copied)
     }
 
@@ -2036,6 +2162,8 @@ impl Engine<'_> {
                     self.copy_tree_sequential(child, &to.join(name), created)?;
                 }
             }
+            // Last, so that nothing made inside inherits the access list.
+            keep(fs, &node.path, to, &self.bare);
             if let Err(reason) = self.attempt(to, |_| Ok(fs.set_attributes(to, &node.info)))? {
                 // A directory whose entries/attributes could not be synced must
                 // never authorise deletion of any part of its source tree.
@@ -2082,6 +2210,8 @@ impl Engine<'_> {
             let next_ref = &next_idx;
             let stop_ref = &stop;
             let merged_ref = &merged;
+            let bare = Arc::clone(&self.bare);
+            let bare = &*bare;
 
             let gate = &self.controller.gate();
             // As in `copy_file_run`: never on the shared pool.
@@ -2144,6 +2274,7 @@ impl Engine<'_> {
                             };
                             match copied {
                                 Ok(()) if !stop_ref.load(Ordering::Relaxed) => {
+                                    keep(fs, &node.path, dest, bare);
                                     local.push((idx, Ok(())));
                                     pending_bytes += entry_bytes;
                                     pending_items += 1;
@@ -2252,6 +2383,9 @@ impl Engine<'_> {
         for level in dirs_by_depth.into_iter().rev() {
             if self.controller.cancelled() {
                 return Err(Stop);
+            }
+            for (dir_node, dest) in &level {
+                keep(fs, &dir_node.path, dest, &self.bare);
             }
             let failures: Vec<(usize, io::Error)> = if level.len() >= 2 {
                 use rayon::prelude::*;
@@ -2440,6 +2574,10 @@ impl Engine<'_> {
             Ok(scanned) => scanned,
             Err(error) => return Ok(Err(error)),
         };
+        let into = target.parent().unwrap_or_else(|| Path::new("."));
+        if let Err(full) = self.fits(std::slice::from_ref(&scanned), into) {
+            return Ok(Err(io::Error::new(io::ErrorKind::StorageFull, full)));
+        }
         let (items, bytes) = scanned.count();
         self.progress.items_total += items - 1;
         self.progress.bytes_total += bytes;

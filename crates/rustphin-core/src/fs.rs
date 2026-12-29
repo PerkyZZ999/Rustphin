@@ -510,6 +510,14 @@ pub trait Fs: Send + Sync + 'static {
         Err(io::ErrorKind::Unsupported.into())
     }
 
+    /// Gives the copy `to` the extended attributes of the user and the access
+    /// lists (ACLs) of `from`, such as Dolphin's tags. Returns false when some
+    /// could not be kept, as on a drive that stores none; the copy is good all
+    /// the same. Follows no link. What it sets is on the disk when it returns.
+    fn keep_attributes(&self, _from: &Path, _to: &Path) -> bool {
+        true
+    }
+
     /// Sets a staged directory's permission bits and optional modification
     /// time (nanoseconds since Unix epoch) without forcing a per-directory
     /// `fsync` barrier.
@@ -557,6 +565,18 @@ pub trait Fs: Send + Sync + 'static {
     /// Bytes free for this user on the filesystem holding `path`.
     fn free_space(&self, _path: &Path) -> io::Result<u64> {
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// The bytes that the file at `path` holds on the disk: fewer than its
+    /// size when it has holes.
+    fn held(&self, path: &Path) -> io::Result<u64> {
+        self.info(path).map(|info| info.size)
+    }
+
+    /// Whether `a` and `b` are on the same storage, so that a copy between
+    /// them may share its blocks. Two subvolumes of one Btrfs are.
+    fn same_storage(&self, a: &Path, b: &Path) -> bool {
+        matches!((self.info(a), self.info(b)), (Ok(a), Ok(b)) if a.device == b.device)
     }
 
     /// Reads a whole small file, such as a trash record.
@@ -869,6 +889,10 @@ impl Fs for RealFs {
         open_directory(path)?.sync_all()
     }
 
+    fn keep_attributes(&self, from: &Path, to: &Path) -> bool {
+        keep_attributes(from, to)
+    }
+
     fn set_attributes(&self, path: &Path, info: &FileInfo) -> io::Result<()> {
         set_attributes_with_sync(path, info, || Ok(()))
     }
@@ -942,6 +966,21 @@ impl Fs for RealFs {
     fn free_space(&self, path: &Path) -> io::Result<u64> {
         let stats = rustix::fs::statvfs(path)?;
         Ok(stats.f_bavail.saturating_mul(stats.f_frsize))
+    }
+
+    fn held(&self, path: &Path) -> io::Result<u64> {
+        Ok(fs::symlink_metadata(path)?.blocks() * 512)
+    }
+
+    fn same_storage(&self, a: &Path, b: &Path) -> bool {
+        // Subvolumes have a device number each, but count the same blocks.
+        let counts = |path: &Path| {
+            let stats = rustix::fs::statvfs(path.parent().unwrap_or(path)).ok()?;
+            Some((stats.f_blocks, stats.f_frsize))
+        };
+        let device = |path: &Path| fs::metadata(path).map(|meta| meta.dev());
+        matches!((device(a), device(b)), (Ok(a), Ok(b)) if a == b)
+            || counts(a).is_some_and(|of_a| counts(&b.join("x")) == Some(of_a))
     }
 
     fn read_bounded(&self, path: &Path, limit: usize) -> io::Result<Vec<u8>> {
@@ -1659,6 +1698,67 @@ pub(crate) fn set_attributes_with_sync(
         fs::set_permissions(path, fs::Permissions::from_mode(info.mode))?;
         Ok(utimensat(CWD, path, &times, AtFlags::empty())?)
     }
+}
+
+/// The access lists, which the kernel keeps beside the user's own attributes.
+const ACCESS_LISTS: [&[u8]; 2] = [b"system.posix_acl_access", b"system.posix_acl_default"];
+
+/// [`Fs::keep_attributes`] on the real filesystem. Attributes of the system,
+/// such as capabilities and security labels, are not the user's to copy.
+fn keep_attributes(from: &Path, to: &Path) -> bool {
+    use rustix::{fs, io::Errno};
+    // Twice at most: the list can grow between the two calls.
+    let mut names = Vec::new();
+    for _ in 0..2 {
+        match fs::llistxattr_query(from) {
+            Ok(0) | Err(Errno::OPNOTSUPP | Errno::NOSYS) => return true,
+            Ok(size) => names.resize(size, 0),
+            Err(_) => return false,
+        }
+        match fs::llistxattr(from, &mut names[..]) {
+            Ok(size) => {
+                names.truncate(size);
+                break;
+            }
+            Err(Errno::RANGE) => names.clear(),
+            Err(_) => return false,
+        }
+    }
+    let mut wanted = names
+        .split(|&byte| byte == 0)
+        .filter(|name| name.starts_with(b"user.") || ACCESS_LISTS.contains(name))
+        .peekable();
+    if wanted.peek().is_none() {
+        return true;
+    }
+    // The user's attributes need the write permission, which a copy of a
+    // read-only file lacks. The access list sets the mode again itself.
+    let mode = std::fs::symlink_metadata(to).map(|meta| meta.mode() & 0o7777);
+    let locked = mode.as_ref().is_ok_and(|mode| mode & 0o200 == 0);
+    let set_mode = |mode| std::fs::set_permissions(to, std::fs::Permissions::from_mode(mode));
+    if let (true, Ok(mode)) = (locked, &mode) {
+        let _ = set_mode(mode | 0o200);
+    }
+    let mut kept = true;
+    for name in wanted {
+        let value = fs::lgetxattr_query(from, name).and_then(|size| {
+            let mut value = vec![0; size];
+            let size = fs::lgetxattr(from, name, &mut value[..])?;
+            value.truncate(size);
+            Ok(value)
+        });
+        kept &= value
+            .and_then(|value| fs::lsetxattr(to, name, &value, fs::XattrFlags::empty()))
+            .is_ok();
+    }
+    if let (true, Ok(mode)) = (locked, mode) {
+        kept &= set_mode(mode).is_ok();
+    }
+    // A move across drives removes the original next.
+    std::fs::File::open(to)
+        .and_then(|file| file.sync_all())
+        .is_ok()
+        && kept
 }
 
 /// Copies through the same open destination, with an injectable sync boundary.

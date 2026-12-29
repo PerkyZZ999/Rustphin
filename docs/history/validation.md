@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-29 — W-299 Copies and moves lose nothing
+
+- Extended attributes of the user and POSIX access lists: files and folders, 1 and 40 files, a move to another drive, a read-only file. 3 of 4 tests failed when the engine did not keep them. A drive that stores none takes the files, and the notice says so.
+- The free space: refused before anything changes, with sizes in words. A copy on the same storage and a file with holes are not refused.
+- The tests for F-12, F-21 and F-24 failed when each fix was taken out.
+- An older test expected that 1 missing entry refuses the whole request. It now covers a request with nothing left.
+- Not verified: a real FAT or NTFS drive, administrator mode, and copies to a remote folder.
+
 ### 2026-12-29 — W-298 The keyboard stays with the list, and the status line
 
 - RUNE's `keyboard_focus_only` keeps clicks from giving a button the keyboard. A field that closes gives it back to the list.

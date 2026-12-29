@@ -934,6 +934,7 @@ mod tests {
                         reason: "Permission denied".to_owned(),
                     })
                     .collect(),
+                bare: 0,
             }),
         }
     }
@@ -945,6 +946,7 @@ mod tests {
                 completed: false,
                 changes: Vec::new(),
                 skipped: Vec::new(),
+                bare: 0,
             }),
         }
     }
@@ -1404,6 +1406,7 @@ mod tests {
                 completed: true,
                 changes: vec![],
                 skipped: vec![],
+                bare: 0,
             }),
         };
         let mut ends = |event: OpEvent, after: Duration| {

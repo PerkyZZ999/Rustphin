@@ -1081,7 +1081,7 @@ fn requests_that_cannot_work_are_refused_before_anything_changes() {
         OpError::DuplicateName(name) if name == "ok.txt"
     ));
     assert!(matches!(
-        refused(copy(&[ok.clone(), d.src.join("missing")], &d.dst)),
+        refused(copy(&[d.src.join("missing")], &d.dst)),
         OpError::Io { path, .. } if path == d.src.join("missing")
     ));
     assert_eq!((tree(&d.src), tree(&d.dst)), (before_src, before_dst));
@@ -1585,6 +1585,246 @@ fn assert_nothing_lost(
     } else {
         assert_eq!(&src, original, "{context}: a copy changed its source");
     }
+}
+
+/// Runs `request` on `fs`, with nothing to ask.
+fn run_on(fs: &dyn Fs, request: Request) -> Outcome {
+    run(
+        fs,
+        &NoTrash,
+        &NoForeignReader,
+        &request,
+        &mut Script::default(),
+    )
+    .unwrap()
+}
+
+/// F-21: only an extraction looked at the free space first.
+#[test]
+fn a_copy_that_does_not_fit_another_drive_is_refused_before_it_starts() {
+    let d = dirs();
+    file(d.src.join("big"), &"x".repeat(100_000));
+    let fs = FaultFs::new().with_device(&d.dst).with_free_space(50_000);
+    let error = run(
+        &fs,
+        &NoTrash,
+        &NoForeignReader,
+        &copy(&[d.src.join("big")], &d.dst),
+        &mut Script::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "not enough free space in \"{}\": 97.7 KiB needed, 48.8 KiB free",
+            d.dst.display()
+        )
+    );
+    assert!(names(&d.dst).is_empty());
+}
+
+/// A reflink or a rename takes no space.
+#[test]
+fn a_copy_on_the_same_drive_is_not_refused_for_its_size() {
+    let d = dirs();
+    file(d.src.join("big"), &"x".repeat(100_000));
+    let fs = FaultFs::new().with_free_space(50_000);
+    run_on(&fs, copy(&[d.src.join("big")], &d.dst));
+    assert_eq!(names(&d.dst), ["big"]);
+}
+
+/// A file with holes needs what it holds, not its size.
+#[test]
+fn a_sparse_file_larger_than_the_free_space_is_copied() {
+    let d = dirs();
+    let sparse = fs::File::create(d.src.join("disk.img")).unwrap();
+    sparse.set_len(1 << 20).unwrap();
+    let fs = FaultFs::new().with_device(&d.dst).with_free_space(50_000);
+    run_on(&fs, copy(&[d.src.join("disk.img")], &d.dst));
+    assert_eq!(names(&d.dst), ["disk.img"]);
+}
+
+#[test]
+fn a_move_that_does_not_fit_another_drive_asks_with_the_sizes_and_keeps_the_file() {
+    let d = dirs();
+    file(d.src.join("big"), &"x".repeat(100_000));
+    let fs = FaultFs::new().with_device(&d.dst).with_free_space(50_000);
+    let mut script = Script::failures(&[Recovery::Skip]);
+    let outcome = run(
+        &fs,
+        &NoTrash,
+        &NoForeignReader,
+        &move_(&[d.src.join("big")], &d.dst),
+        &mut script,
+    )
+    .unwrap();
+    assert!(outcome.skipped[0].reason.contains("97.7 KiB needed"));
+    assert!(d.src.join("big").exists());
+    assert!(names(&d.dst).is_empty());
+}
+
+/// F-12: one file deleted since Ctrl+C stopped the whole paste.
+#[test]
+fn entries_that_are_gone_do_not_stop_the_others() {
+    for request in [copy, move_] {
+        let d = dirs();
+        file(d.src.join("here"), "x");
+        let sources = [d.src.join("gone"), d.src.join("here")];
+        let outcome = run_on(&RealFs, request(&sources, &d.dst));
+        assert_eq!(names(&d.dst), ["here"]);
+        assert_eq!(outcome.skipped.len(), 1);
+        assert_eq!(outcome.skipped[0].path, sources[0]);
+        assert_eq!(outcome.skipped[0].reason, "it is no longer there");
+    }
+}
+
+#[test]
+fn a_request_for_entries_that_are_all_gone_is_refused() {
+    let d = dirs();
+    let request = copy(&[d.src.join("a"), d.src.join("b")], &d.dst);
+    let mut script = Script::default();
+    let error = run(&RealFs, &NoTrash, &NoForeignReader, &request, &mut script).unwrap_err();
+    assert_eq!(io_kind(&error), Some(io::ErrorKind::NotFound));
+}
+
+/// F-24: two quick pastes chose the same free name, and the second asked.
+#[test]
+fn a_name_the_engine_chose_gives_way_when_another_operation_takes_it() {
+    let chosen = [
+        (
+            copy as fn(&[PathBuf], &Path) -> Request,
+            "a (1).txt",
+            "a (2).txt",
+        ),
+        (
+            |sources, _| Request::Duplicate {
+                sources: sources.to_vec(),
+            },
+            "a copy.txt",
+            "a copy (1).txt",
+        ),
+    ];
+    for (request, taken, next) in chosen {
+        let d = dirs();
+        file(d.src.join("a.txt"), "mine");
+        let rival = d.src.join(taken);
+        let fs = FaultFs::new().with_meddler(move |_| {
+            // Another operation publishes while this one copies.
+            if !rival.exists() {
+                fs::write(&rival, "theirs").unwrap();
+            }
+        });
+        run_on(&fs, request(&[d.src.join("a.txt")], &d.src));
+        assert_eq!(read(d.src.join(taken)), "theirs");
+        assert_eq!(read(d.src.join(next)), "mine");
+    }
+}
+
+/// The access list "user 65534 may read", as the kernel stores it beside the
+/// mode 0640.
+const READ_FOR_NOBODY: [u8; 44] = [
+    2, 0, 0, 0, // version
+    1, 0, 6, 0, 255, 255, 255, 255, // owner rw
+    2, 0, 4, 0, 254, 255, 0, 0, // user 65534 r
+    4, 0, 4, 0, 255, 255, 255, 255, // group r
+    16, 0, 4, 0, 255, 255, 255, 255, // mask r
+    32, 0, 0, 0, 255, 255, 255, 255, // others nothing
+];
+
+const TAG: &str = "user.xdg.tags";
+const ACCESS: &str = "system.posix_acl_access";
+
+fn give(path: &Path, name: &str, value: &[u8]) {
+    rustix::fs::setxattr(path, name, value, rustix::fs::XattrFlags::empty()).unwrap();
+}
+
+fn held(path: &Path, name: &str) -> Option<Vec<u8>> {
+    let mut value = vec![0; 256];
+    let size = rustix::fs::getxattr(path, name, &mut value[..]).ok()?;
+    value.truncate(size);
+    Some(value)
+}
+
+/// `count` files with a tag and an access list in a folder with a tag.
+fn tagged(folder: &Path, count: usize) -> Vec<PathBuf> {
+    let files: Vec<PathBuf> = (0..count)
+        .map(|n| folder.join(format!("f{n:02}")))
+        .collect();
+    for path in &files {
+        file(path, "content");
+        give(path, TAG, b"holiday");
+        give(path, ACCESS, &READ_FOR_NOBODY);
+    }
+    give(folder, TAG, b"trip");
+    files
+}
+
+/// I-01: a copy lost Dolphin's tags and the access lists. Few and many files
+/// take different ways through the engine.
+#[test]
+fn a_copy_keeps_tags_and_access_lists() {
+    for count in [1, 40] {
+        let d = dirs();
+        let folder = d.src.join("trip");
+        let files = tagged(&folder, count);
+        run_on(&RealFs, copy(std::slice::from_ref(&folder), &d.dst));
+        run_on(&RealFs, copy(&files, &d.dst));
+        assert_eq!(held(&d.dst.join("trip"), TAG).unwrap(), b"trip");
+        for path in files {
+            let name = path.file_name().unwrap();
+            for copied in [d.dst.join("trip").join(name), d.dst.join(name)] {
+                assert_eq!(held(&copied, TAG).unwrap(), b"holiday", "{count} files");
+                assert_eq!(held(&copied, ACCESS).unwrap(), READ_FOR_NOBODY);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_move_to_another_drive_keeps_tags_and_access_lists() {
+    let d = dirs();
+    let folder = d.src.join("trip");
+    tagged(&folder, 2);
+    let outcome = run_on(
+        &FaultFs::new().with_device(&d.dst),
+        move_(std::slice::from_ref(&folder), &d.dst),
+    );
+    assert_eq!(outcome.bare, 0);
+    assert!(!folder.exists());
+    assert_eq!(held(&d.dst.join("trip"), TAG).unwrap(), b"trip");
+    assert_eq!(held(&d.dst.join("trip/f01"), TAG).unwrap(), b"holiday");
+    assert_eq!(
+        held(&d.dst.join("trip/f01"), ACCESS).unwrap(),
+        READ_FOR_NOBODY
+    );
+}
+
+#[test]
+fn a_read_only_file_keeps_its_tags_and_its_mode() {
+    let d = dirs();
+    let source = d.src.join("locked.txt");
+    file(&source, "x");
+    give(&source, TAG, b"holiday");
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o444)).unwrap();
+    run_on(&RealFs, copy(&[source], &d.dst));
+    let copied = d.dst.join("locked.txt");
+    assert_eq!(held(&copied, TAG).unwrap(), b"holiday");
+    assert_eq!(fs::metadata(&copied).unwrap().mode() & 0o7777, 0o444);
+}
+
+/// The content is what counts, so the copy is good. But it is said.
+#[test]
+fn a_drive_that_stores_no_attributes_takes_the_files_and_counts_them() {
+    let d = dirs();
+    let folder = d.src.join("trip");
+    tagged(&folder, 2);
+    let outcome = run_on(
+        &FaultFs::new().without_attributes(),
+        copy(&[folder], &d.dst),
+    );
+    assert!(outcome.completed && outcome.skipped.is_empty());
+    assert_eq!(outcome.bare, 3);
+    assert_eq!(read(d.dst.join("trip/f00")), "content");
 }
 
 /// Runs the fixture operation once per changing filesystem call, with that
