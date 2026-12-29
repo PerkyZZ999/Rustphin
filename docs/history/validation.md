@@ -8,6 +8,7 @@
 - SP1: Properties of 2 files. FD1: Choose all but the oldest and Move to trash kept 1 copy of each, and Ctrl+Z put 3 files back. DU6: Delete moved the selected file to the trash, and the list followed.
 - Found: the heading Tags was at the right of its column and the tags at the left. A test failed before the fix and passes after it.
 - W-304, replayed on 2026-12-29 before its commit: the notice of an unfinished copy, an Arabic name at the left, a drop on the location bar and on a tab, Extract here, and a tab that was dragged out.
+- The W-316 build was installed on 2026-12-29: idle check 57950 → 57950 CPU ticks, backup `rustphin.pre-w316-backup`, `cmp` equal, running again with `--background`.
 - Not verified: Dolphin beside Rustphin with the same tags, screen-reader roles over AT-SPI, LU1 and KC1.
 
 ### 2026-12-29 — W-315 The Split view crash, again
