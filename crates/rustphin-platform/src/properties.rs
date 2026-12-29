@@ -121,7 +121,7 @@ pub struct Group {
 }
 
 /// The size of everything inside a folder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FolderSize {
     /// Bytes in files that could be read, a file with several hard links
     /// once. A symbolic link is not followed and adds its own length, as

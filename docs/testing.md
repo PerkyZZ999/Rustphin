@@ -165,6 +165,7 @@ Details view, name order, hidden files off: folders Documents, empty, locked, on
 | G9 | Drop a ZIP on a folder, choose Extract here | Its content is in the folder; the ZIP stays |
 | G10 | With 2 tabs, pull one down into the list and let go | The tab fades, then opens in its own window |
 | TR1 | Right-click a file, Add to tray; drop 2 files of another folder on the tray; open a third folder, Move here | The tray shows each entry. All are in the third folder; entries of one name are both kept. The tray goes away |
+| SP1 | Select 2 files and a folder, Alt+Enter; choose a class, Apply; then Ctrl+Z | One dialog with the count, the total size and the shared access, "Varies" where it differs. One undo restores each entry |
 | K1 | In a fresh isolated home, look at the left panel | The title "PLACES" with one "New group" button (tooltip "New group (Ctrl+Shift+G)"), and "No places yet. Add the folder shown with Ctrl+Shift+D, or drag a folder here." |
 | K2 | Ctrl+Shift+D; enter a folder; Ctrl+Shift+D | Both folders are listed; the one being shown has the selection fill with a royal-blue edge; `<isolated home>/.local/share/user-places.xbel` holds two `<bookmark>` elements |
 | K3 | Tab (focus the panel), Ctrl+Shift+G, type `Work`, Return, Up, G | A heading "Work" with an arrow; the place above it moves under the heading, indented; `<isolated home>/.config/rustphin/place-groups.toml` lists the group with that place's identifier |

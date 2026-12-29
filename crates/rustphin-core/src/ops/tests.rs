@@ -1865,6 +1865,26 @@ fn entries_of_one_name_from_two_folders_are_both_kept() {
     }
 }
 
+#[test]
+fn several_modes_are_set_in_one_operation_that_can_be_undone() {
+    let d = dirs();
+    let mode = |name: &str| fs::metadata(d.src.join(name)).unwrap().mode() & 0o7777;
+    for name in ["a", "b"] {
+        file(d.src.join(name), "x");
+        fs::set_permissions(d.src.join(name), fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    std::os::unix::fs::symlink("a", d.src.join("link")).unwrap();
+    let modes = [("a", 0o600), ("link", 0o600), ("b", 0o640)];
+    let modes = modes.map(|(name, mode)| (d.src.join(name), mode)).to_vec();
+    let mut script = Script::failures(&[Recovery::Skip]);
+    let request = Request::SetModes { modes };
+    let outcome = run(&RealFs, &NoTrash, &NoForeignReader, &request, &mut script).unwrap();
+    assert_eq!((mode("a"), mode("b")), (0o600, 0o640));
+    assert_eq!(outcome.skipped.len(), 1, "the link");
+    undo(&RealFs, &NoTrash, &outcome.changes, &mut Script::default()).unwrap();
+    assert_eq!((mode("a"), mode("b")), (0o644, 0o644));
+}
+
 /// The access list "user 65534 may read", as the kernel stores it beside the
 /// mode 0640.
 const READ_FOR_NOBODY: [u8; 44] = [

@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-29 — W-306 Properties of several entries
+
+- A window test selects 2 folders and a file, forbids access to others and applies it. One undo restores each mode.
+- Core test: links and failures are left out, the others change.
+- Looked at in a headless window with 33 entries, together with the tray.
+- Not included: the group and the Execute box for several entries. Not verified: administrator mode.
+
 ### 2026-12-29 — W-305 The tray
 
 - A window test adds a file by command, drops 2 more on the tray, takes 1 out, and moves the others to a third folder.

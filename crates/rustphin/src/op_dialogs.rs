@@ -6,13 +6,21 @@
 //! operation engine (D-011).
 
 use crate::widgets::Squircle;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+};
+
 use rune::{
     El, FileDialogOptions, Key, KeyEvent, TextEdit, Tx, col, el, icon, row, text, text_input,
 };
 use rustphin_core::CaseChange;
+use rustphin_platform::properties::{FolderSize, folder_size};
 use rustphin_view::{
     dialogs::{BatchRename, Compress, FORMATS, LEVELS, Mode, NetworkFolder, SelectPattern},
     metrics::{size, space},
+    properties_several::{CLASSES, Several},
+    properties_window::ACCESS_CHOICES,
     questions::Style,
     selection_actions::{Dialog, ExtractTo},
 };
@@ -69,6 +77,69 @@ pub enum Open {
     Network(Box<NetworkFolder>, Box<[TextEdit; 2]>),
     /// Select by pattern…, with the pattern's editor.
     Select(Box<SelectPattern>, Box<TextEdit>),
+    /// The Properties of several entries; the flag stops their count.
+    Several(Box<Several>, Counting),
+}
+
+/// Stops the count of what is in folders when its dialog closes.
+pub struct Counting(Arc<AtomicBool>);
+
+impl Drop for Counting {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Opens the Properties of `paths` together. They are read, and what is in
+/// their folders counted, off the UI thread.
+pub fn open_several(s: &mut Ui, paths: Vec<std::path::PathBuf>) {
+    use rustphin_core::Fs as _;
+    let stop = Arc::new(AtomicBool::new(false));
+    let read = move || {
+        let read = |path: std::path::PathBuf| {
+            let info = rustphin_core::RealFs.info(&path);
+            (path, info)
+        };
+        Several::new(paths.into_iter().map(read).collect())
+    };
+    s.poster()
+        .spawn("rustphin-several", read, move |ui, several| {
+            let folders = several.to_measure();
+            ui.dialogs.open = Some(Open::Several(
+                Box::new(several),
+                Counting(Arc::clone(&stop)),
+            ));
+            if folders.is_empty() {
+                return;
+            }
+            let count = {
+                let stop = Arc::clone(&stop);
+                move || {
+                    let (mut all, seen) = (FolderSize::default(), AtomicU64::new(0));
+                    for folder in folders {
+                        match folder_size(&folder, &stop, &seen) {
+                            Ok(inside) => {
+                                all.bytes += inside.bytes;
+                                all.unreadable += inside.unreadable;
+                                all.items += inside.items;
+                                all.cancelled |= inside.cancelled;
+                            }
+                            Err(_) => all.unreadable += 1,
+                        }
+                    }
+                    all
+                }
+            };
+            ui.poster()
+                .spawn("rustphin-several-size", count, move |ui, all| {
+                    // Another dialog may be open by now.
+                    if let Some(Open::Several(several, counting)) = &mut ui.dialogs.open
+                        && Arc::ptr_eq(&counting.0, &stop)
+                    {
+                        several.measured(all);
+                    }
+                });
+        });
 }
 
 /// The dialog open, and an editor lent while none is.
@@ -205,10 +276,12 @@ pub fn accept(s: &mut Ui) {
     let request = match &s.dialogs.open {
         Some(Open::Batch(state, _)) => state.request(),
         Some(Open::Compress(state, _)) => state.request(),
+        Some(Open::Several(several, _)) => several.request(),
         Some(Open::Network(..) | Open::Select(..)) | None => None,
     };
     if let Some(request) = request {
-        hub::start(request, false);
+        let admin = matches!(s.dialogs.open, Some(Open::Several(..))) && s.admin();
+        hub::start(request, admin);
         s.dialogs.open = None;
     }
 }
@@ -397,6 +470,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         Open::Compress(state, name) => Some(compress(s, state, name, window)),
         Open::Network(state, fields) => Some(network(s, state, fields, window)),
         Open::Select(state, pattern) => Some(select(s, state, pattern, window)),
+        Open::Several(state, _) => Some(several(s, state, window)),
     }
 }
 
@@ -744,6 +818,69 @@ fn select(s: &Ui, state: &SelectPattern, pattern: &TextEdit, window: [f32; 2]) -
             description: "",
             action: ("Select (Enter)", &icons::SQUARE_CHECK, ready),
             width,
+        },
+        body,
+    )
+}
+
+fn several(s: &Ui, state: &Several, window: [f32; 2]) -> El {
+    let t = &s.theme;
+    let line = |label: &str, value: El| {
+        row()
+            .w_full()
+            .gap(space::SM)
+            .center_y()
+            .child(
+                el().w(size::PROPERTIES_LABEL)
+                    .child(text(label.to_owned()).font(t.body()).color(t.text_muted)),
+            )
+            .child(value)
+    };
+    let mut body = col().w_full().px(space::LG).gap(space::MD);
+    for (label, value) in state.facts(&jiff::tz::TimeZone::system()) {
+        let shown = text(value.clone()).font(t.data()).color(t.text).wrap();
+        body = body.child(
+            line(label, shown.grow(1.0).shrink())
+                .role("group")
+                .label(format!("{label}: {value}")),
+        );
+    }
+    if state.has_permissions() {
+        body = body
+            .child(widgets::divider(t))
+            .child(text("Permissions").font(t.strong()).color(t.text));
+        let choices = ACCESS_CHOICES.map(|choice| choice.label(false));
+        for (class, who) in (0u8..).zip(CLASSES) {
+            let shared = state.shared(class);
+            let mut value = row().gap(space::SM).center_y().child(segments(
+                s,
+                &format!("several/access-{class}"),
+                who,
+                &choices,
+                shared.unwrap_or(usize::MAX),
+                move |s: &mut Ui, at| {
+                    if let Some(Open::Several(state, _)) = &mut s.dialogs.open {
+                        state.choose(class, at);
+                    }
+                },
+            ));
+            if shared.is_none() {
+                value = value.child(text("Varies").font(t.body()).color(t.text_muted));
+            }
+            body = body.child(line(who, value));
+        }
+        body = body.child(text(state.note()).font(t.body()).color(t.text_muted).wrap());
+    }
+    let title = format!("{} \u{2014} Properties", state.title());
+    frame(
+        s,
+        Frame {
+            key: "several",
+            glyph: &icons::INFO,
+            title: &title,
+            description: "",
+            action: ("Apply (Enter)", &icons::CHECK, state.request().is_some()),
+            width: size::RENAME_DIALOG.min(window[0] - 2.0 * space::LG),
         },
         body,
     )

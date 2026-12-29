@@ -183,6 +183,12 @@ pub enum Request {
         /// [`crate::mode_inside`] says. Links are left alone.
         inside: bool,
     },
+    /// Give each of several entries its own permission bits. Links and
+    /// entries that fail are left out.
+    SetModes {
+        /// Each entry, and its new bits as in [`Self::SetMode`].
+        modes: Vec<(PathBuf, u32)>,
+    },
     /// Give `path` to another group (W-170); the owner stays.
     SetGroup {
         /// The entry to change.
@@ -667,6 +673,11 @@ pub fn run(
         Request::SetMode { path, mode, inside } => {
             engine.set_attribute(path, Attribute::Mode(*mode), *inside)?
         }
+        Request::SetModes { modes } => {
+            engine.progress.items_total = modes.len() as u64;
+            engine.controller.progress(&engine.progress);
+            engine.set_modes(modes).is_ok()
+        }
         Request::SetGroup {
             path,
             group,
@@ -1150,6 +1161,21 @@ impl Engine<'_> {
             });
         }
         self.finished(1);
+        Ok(())
+    }
+
+    /// Gives each entry its own permission bits.
+    fn set_modes(&mut self, modes: &[(PathBuf, u32)]) -> Result<(), Stop> {
+        for (path, mode) in modes {
+            self.checkpoint(path)?;
+            if let Err(reason) = self.attempt(path, |engine| Ok(engine.set_mode(path, *mode)))? {
+                self.skipped.push(Skipped {
+                    path: path.clone(),
+                    reason,
+                });
+            }
+            self.finished(1);
+        }
         Ok(())
     }
 

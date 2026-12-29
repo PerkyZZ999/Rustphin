@@ -589,13 +589,16 @@ pub fn create_from_template(s: &mut Ui, index: usize) {
     );
 }
 
-/// Properties: the first selected entry's, in a window of its own; with
-/// nothing selected the folder's that is shown, as in Dolphin.
+/// Properties: the selected entry's, in a window of its own; those of several
+/// together in a dialog (I-03); with nothing selected the folder's that is shown, as in Dolphin.
 pub fn properties(s: &mut Ui) {
     let (paths, _) = listed_selection(s);
-    match paths.into_iter().next() {
-        Some(path) => crate::properties::open(s, path),
-        None => folder_properties(s),
+    match paths.len() {
+        0 => folder_properties(s),
+        1 => paths
+            .into_iter()
+            .for_each(|path| crate::properties::open(s, path)),
+        _ => crate::op_dialogs::open_several(s, paths),
     }
 }
 

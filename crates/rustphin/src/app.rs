@@ -5700,6 +5700,48 @@ mod tests {
         assert_eq!(rt.state.tearing, None);
     }
 
+    /// I-03: the menu had no Properties for more than one entry.
+    #[test]
+    fn several_entries_share_a_properties_dialog_and_one_undo() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (dir, mut rt) = window();
+        fs::write(dir.path().join("Documents/in.txt"), "12345").unwrap();
+        let mode = |name: &str| {
+            let meta = fs::metadata(dir.path().join(name)).unwrap();
+            meta.permissions().mode() & 0o777
+        };
+        let set = |name: &str, mode| {
+            let permissions = fs::Permissions::from_mode(mode);
+            fs::set_permissions(dir.path().join(name), permissions).unwrap();
+        };
+        set("notes.txt", 0o644);
+        set("Documents", 0o750);
+        set("Pictures", 0o755);
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|s, _| s.pane_mut().select_all());
+        run_pane(&mut rt, rustphin_view::commands::PaneCommand::Properties);
+        let said = |s: &Ui| match &s.dialogs.open {
+            Some(crate::op_dialogs::Open::Several(several, _)) => {
+                format!("{:?}", several.facts(&jiff::tz::TimeZone::UTC))
+            }
+            _ => String::new(),
+        };
+        until(&mut rt, |s| said(s).contains("(\"Size\", \"6 "));
+        assert!(said(&rt.state).contains("1 file, 2 folders"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "several/access-2/2");
+        click(&mut rt, "several/accept");
+        until(&mut rt, |_| mode("Pictures") == 0o750);
+        assert_eq!((mode("notes.txt"), mode("Documents")), (0o640, 0o750));
+        assert!(rt.state.dialogs.open.is_none());
+        until(&mut rt, |s| s.notice().is_some());
+        run_window(&mut rt, WindowCommand::Undo);
+        until(&mut rt, |_| {
+            mode("Pictures") == 0o755 && mode("notes.txt") == 0o644
+        });
+    }
+
     /// I-20: entries of 2 folders go to a third together.
     #[test]
     fn the_tray_collects_from_several_folders_and_moves_them_together() {

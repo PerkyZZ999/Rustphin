@@ -183,6 +183,11 @@ pub fn activity(request: &Request, undo: bool) -> String {
                 and_inside(*inside)
             )
         }
+        Request::SetModes { modes } => format!(
+            "Changing permissions of {} {}",
+            count(modes.len()),
+            plural(modes.len(), "item", "items")
+        ),
         Request::SetGroup { path, inside, .. } => {
             format!(
                 "Changing the group of {}{}",
@@ -249,6 +254,11 @@ pub fn past(request: &Request) -> String {
                 and_inside(*inside)
             )
         }
+        Request::SetModes { modes } => format!(
+            "changed permissions of {} {}",
+            count(modes.len()),
+            plural(modes.len(), "item", "items")
+        ),
         Request::SetGroup { path, inside, .. } => {
             format!(
                 "changed the group of {}{}",

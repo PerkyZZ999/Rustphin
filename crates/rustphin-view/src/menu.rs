@@ -755,7 +755,7 @@ fn selection_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
     if one && facts.single_container && !facts.in_trash && !facts.remote {
         entries.push(item("Disk Usage", MenuCommand::DiskUsage, true));
     }
-    entries.push(item("Properties", MenuCommand::Properties, one));
+    entries.push(item("Properties", MenuCommand::Properties, true));
     entries
 }
 
@@ -1801,12 +1801,11 @@ pub(crate) mod tests {
                 ..
             }
         ));
-        // Up wraps to the last row that can be chosen: Compress
-        // (Properties is for one entry only).
+        // Up wraps to the last row that can be chosen.
         assert_eq!(on_key(&entries, &mut state, MenuKey::Up), MenuEffect::Stay);
         assert!(matches!(
             &entries[state.cursor],
-            MenuEntry::Submenu { label, .. } if label == "Compress"
+            MenuEntry::Item { label, .. } if label == "Properties"
         ));
         let single = context_menu(&facts(|_| {}));
         let mut state = initial(&single).unwrap();

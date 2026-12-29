@@ -39,6 +39,7 @@ pub mod preferences;
 pub mod preview;
 pub mod properties;
 pub mod properties_entry;
+pub mod properties_several;
 pub mod properties_window;
 pub mod questions;
 pub mod remote;
