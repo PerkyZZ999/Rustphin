@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-29 — W-319 False rename recovery in a phone's folder
+
+- Report from the maintainer: at launch, a notice said that recovery of an interrupted rename could not finish in a KDE Connect folder.
+- Cause, seen on the mounted phone, read only: kio-fuse answers `stat` for any name in the phone's top folder with a folder. An invented name gave the same answer as `.rustphin-rename-journal`. The check at launch asked only whether the name exists.
+- Fix: only a regular file counts as the record. The new test failed without the fix.
+- `rust-tc doctor`, its parts side by side: pass, 1,748 tests passed, 3 skipped. `rust-tc build`: pass.
+
 ### 2026-12-29 — W-318 Release v0.5.0
 
 - The version is 0.5.0 in the workspace, the locks and the PKGBUILD.

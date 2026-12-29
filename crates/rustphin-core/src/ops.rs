@@ -777,8 +777,11 @@ pub fn recover_rename_batch(fs: &dyn Fs, directory: &Path) -> Result<usize, OpEr
 
 /// Whether `directory` holds the record of an unfinished batch rename, which
 /// [`recover_rename_batch`] can restore (D-020: checked at startup).
+/// Only a regular file counts: kio-fuse shows a folder for any name asked of
+/// a phone's top folder.
 pub fn has_rename_journal(fs: &dyn Fs, directory: &Path) -> bool {
-    fs.info(&directory.join(RENAME_JOURNAL)).is_ok()
+    fs.info(&directory.join(RENAME_JOURNAL))
+        .is_ok_and(|info| info.kind == EntryKind::File)
 }
 
 /// The operation was cancelled; unwind to the top.

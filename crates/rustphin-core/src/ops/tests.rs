@@ -2683,6 +2683,16 @@ fn interrupted_batch_recovery_restores_a_swap_and_is_idempotent() {
     assert_eq!(recover_rename_batch(&RealFs, &d.src).unwrap(), 0);
 }
 
+/// kio-fuse shows a folder for every name asked of a phone's top folder.
+#[test]
+fn only_a_regular_file_counts_as_the_record_of_an_unfinished_rename() {
+    let d = dirs();
+    fs::create_dir(d.dst.join(RENAME_JOURNAL)).unwrap();
+    assert!(!has_rename_journal(&RealFs, &d.dst));
+    interrupted_batch(&d);
+    assert!(has_rename_journal(&RealFs, &d.src));
+}
+
 #[test]
 fn recovery_refuses_a_taken_original_name_without_touching_anything() {
     let d = dirs();
