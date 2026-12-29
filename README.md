@@ -10,7 +10,7 @@
 Dolphin's habits, a dark frosted-glass look, a command palette,<br>
 quick preview, search inside files, place groups and safe batch rename.
 
-![Version 0.4.0](https://img.shields.io/badge/version-0.4.0-305cde)
+![Version 0.5.0](https://img.shields.io/badge/version-0.5.0-305cde)
 ![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-305cde)
 ![Rust 1.100+](https://img.shields.io/badge/rust-1.100%2B-305cde)
 ![KDE Plasma 6 · Wayland](https://img.shields.io/badge/KDE%20Plasma%206-Wayland-305cde)
@@ -24,7 +24,7 @@ quick preview, search inside files, place groups and safe batch rename.
 ![Rustphin showing a Pictures folder in the Icons view with thumbnails of photos, a video and a PDF, and two photos selected; the places panel on the left lists the usual folders and the drives with their free space](docs/screenshots/rustphin.png)
 
 > [!NOTE]
-> **0.4.0 is released** ([release notes](docs/releases/v0.4.0.md)): search inside files, Disk Usage, Git status marks, pause and resume, redo and your own shortcuts.
+> **0.5.0 is released** ([release notes](docs/releases/v0.5.0.md)): tags that Dolphin can read, duplicate files, a tray, encrypted drives, KDE Connect, and fixes from deep testing.
 > The maintainer uses Rustphin as their only file manager. Read the
 > [roadmap](#roadmap) for what is still open before you trust it with important work.
 
@@ -120,6 +120,16 @@ desktop behind its window.
 <td width="50%" align="center">
 <img src="docs/screenshots/disk-usage.png" alt="Disk Usage of a home folder drawn as a map: Videos is the largest area, then Downloads and Music">
 <br><sub><b>Disk Usage.</b> What fills a folder, as a map or a ranked list.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center">
+<img src="docs/screenshots/tags.png" alt="A folder of a coast trip with the Tags column: stars and tags beside the photos, and the tray at the bottom with three collected files">
+<br><sub><b>Tags and the tray.</b> The same tags and ratings as in Dolphin. The tray collects files from any folder.</sub>
+</td>
+<td width="50%" align="center">
+<img src="docs/screenshots/duplicates.png" alt="Find duplicates over a Pictures folder: three groups of files with the same content, with all but one of each group chosen">
+<br><sub><b>Find duplicates.</b> You choose what goes to the trash. One copy of each file always stays.</sub>
 </td>
 </tr>
 </table>
@@ -327,7 +337,7 @@ and how to clear it.
 | **0.2.1** | Released 2026-12-14 | A toolbar that fits the window, one look for tabs and places, a quieter palette and preview, Obsidian greys with royal blue `#305CDE` |
 | **0.3.0** | Released 2026-12-14 | The origami crab logo, accent toolbar separators, faster listing, sorting and archives, fixes from a full code review |
 | **0.4.0** | Released 2026-12-26 | Search inside files, Disk Usage, Git status marks, PDF and video thumbnails, pause and resume, redo, notifications, your own shortcuts, links, pasted pictures, permissions for a folder's contents, half the dependencies |
-| **0.5.0** | Built, not released | Fixes from deep testing, tags that Dolphin can read, encrypted drives, duplicate files, a tray to collect files, drops on the path bar, tabs that drag out into a window, KDE Connect |
+| **0.5.0** | Released 2026-12-29 | Fixes from deep testing, tags that Dolphin can read, encrypted drives, duplicate files, a tray to collect files, drops on the path bar, tabs that drag out into a window, KDE Connect |
 | **Later** | Ideas | Translations, a light theme, an embedded terminal |
 
 Still open: checks on real hardware (USB drives, the frosted glass on a real

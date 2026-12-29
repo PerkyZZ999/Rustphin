@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-29 — W-318 Release v0.5.0
+
+- The version is 0.5.0 in the workspace, the locks and the PKGBUILD.
+- The pictures `tags.png` and `duplicates.png` come from a headless window with invented files and the stand-in drives.
+- `rust-tc doctor`, its parts side by side: pass, 1,747 tests passed, 3 skipped. `rust-tc build`: pass.
+
 ### 2026-12-29 — W-317 Test of the new features of v0.5.0
 
 - Method: scripts with `tests/ui/explore.py` on awkward files, 1 task for each new feature; a KWin session; the real UDisks2 in a virtual machine; 2 real KDE Connect daemons in private networks. Each result was compared with the disk.

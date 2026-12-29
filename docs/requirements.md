@@ -813,8 +813,8 @@ change in RUNE (W-205).
 
 ### v0.5.0
 
-Built on 2026-12-29 and not released. It holds the scope of D-057 (W-296 to
-W-316); [v0.5.0-ideas.md](v0.5.0-ideas.md) lists each item with its work item:
+Released on 2026-12-29. It holds the scope of D-057 (W-296 to
+W-317); [v0.5.0-ideas.md](v0.5.0-ideas.md) lists each item with its work item:
 
 - 25 fixes from deep testing. Copies keep tags and ACLs, the trash is fast, and
   the free space is checked before a copy.

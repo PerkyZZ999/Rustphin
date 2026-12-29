@@ -8,11 +8,11 @@ Read this file before you start work. Update it when you finish a task.
 
 | Item | Value |
 | --- | --- |
-| Version | 0.4.0, released 2026-12-26 (tag `v0.4.0`, notes in `docs/releases/v0.4.0.md`): W-270 to W-290. 0.3.0, 0.2.1 and 0.2.0 were released on 2026-12-14; 0.1.0 on 2026-11-15. |
+| Version | 0.5.0, released 2026-12-29 (tag `v0.5.0`, notes in `docs/releases/v0.5.0.md`): W-291 to W-318. 0.4.0 was released on 2026-12-26; 0.3.0, 0.2.1 and 0.2.0 were released on 2026-12-14; 0.1.0 on 2026-11-15. |
 | Phase | Implement. Slices S1 to S12, S15 and S16 are done. S13 (fixes and hardening) and S14 (the Arch package) are open. |
 | Interface | RUNE (D-042), pinned to `dev` at `b07b1955` (W-297). |
-| Trial build | v0.4.0 with the v0.5.0 scope (W-317). The maintainer uses it as the default file manager. |
-| Pushed | `main` up to W-290, 2026-12-26, with the tag `v0.4.0`. The tags `v0.2.0`, `v0.2.1` and `v0.3.0`, 2026-12-14. The maintainer asks for each push (D-037). |
+| Trial build | v0.5.0 (W-318). The maintainer uses it as the default file manager. |
+| Pushed | `main` up to W-318, 2026-12-29, with the tag `v0.5.0`. The tag `v0.4.0`, 2026-12-26. The tags `v0.2.0`, `v0.2.1` and `v0.3.0`, 2026-12-14. The maintainer asks for each push (D-037). |
 | Success signal | The maintainer uses Rustphin in place of Dolphin for 2 weeks. A 500,000-entry folder opens, sorts and scrolls without a visible stall. |
 
 ## Authority
@@ -34,7 +34,7 @@ The maintainer decides:
 
 The v0.4.0 scope (D-055) is released, but for W-205, which is open on RUNE.
 
-The v0.5.0 scope (D-057) is built: W-296 to W-316. [v0.5.0-ideas.md](v0.5.0-ideas.md) lists its items. Open: the maintainer's trial, then the push, the version number and the release, which need the maintainer's word.
+The v0.5.0 scope (D-057) is released: W-296 to W-318. [v0.5.0-ideas.md](v0.5.0-ideas.md) lists its items and the later candidates.
 
 The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole comparison in [history/plans.md](history/plans.md#luciole-and-rustphin-feature-comparison). Do them in order. Give each item a new W number when you start it.
 

@@ -359,6 +359,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-315 — The Split view button no longer ends a debug build before the first menu (F-17, second cause); the test film of W-313 is quick (2026-12-29).
 - [x] W-316 — The Tags heading stands over the tags; the documents describe v0.5.0 (2026-12-29).
 - [x] W-317 — The defects that a test of every new feature of v0.5.0 found (2026-12-29).
+- [x] W-318 — Release v0.5.0: version, release notes, README with 2 new pictures (2026-12-29).
 - [x] W-268 — New brand logo, an origami crab in royal blue: the brand kit's SVGs in `assets/brand/`; `assets/rustphin.svg` and the hicolor PNGs (16 to 512 px) from its app icon; the title bar and the Settings About page draw it; `assets/rustphin-small.svg` removed; the README shows the dark or light lockup (2026-12-14).
 - [x] W-266 — Toolbar separators drawn as a 1 × 16 px `primary-bright` line centred in the 12 px gap, in the toolbar and the Settings preview (`widgets::tool_separator`); DESIGN.md updated (2026-12-14).
 - [x] W-265 — Release v0.2.1: version 0.2.1 in Cargo.toml, both lock files and the PKGBUILD; release notes `docs/releases/v0.2.1.md`; README and status updated; pushed with tag `v0.2.1` and installed (2026-12-14).
