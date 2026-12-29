@@ -181,7 +181,7 @@ fn load_groups(ui: &mut Ui) {
             // Another window's change may still be on its way to the file.
             let groups = shared_groups().or(groups);
             if let Some(issue) = issue {
-                ui.say(issue.notice(SavedFile::Groups), true);
+                crate::hub::say_kept(issue.notice(SavedFile::Groups));
             }
             if let Some(groups) = groups {
                 let effects = ui.places.panel.set_groups(groups);

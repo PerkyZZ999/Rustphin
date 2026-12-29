@@ -394,7 +394,11 @@ pub fn outcome_notice(done: &str, outcome: &Outcome) -> Option<Notice> {
             success: false,
         });
     }
-    let mut text = if outcome.completed {
+    let mut text = if outcome.completed && outcome.changes.is_empty() {
+        // F-06: it said "Copied" when each entry was left out.
+        let did = done.split(' ').next().unwrap_or("done");
+        format!("Nothing was {did}.")
+    } else if outcome.completed {
         format!("{}, with problems.", upper_first(done))
     } else if outcome.changes.is_empty() {
         // A folder copy is published only when complete (D-011), so a
@@ -424,6 +428,47 @@ pub fn outcome_notice(done: &str, outcome: &Outcome) -> Option<Notice> {
         offers_redo: false,
         success: false,
     })
+}
+
+/// `text` with the operating system's own words for common errors in plain
+/// ones, and without its error numbers (F-16).
+pub fn plain(text: &str) -> String {
+    const WORDS: [(&str, &str); 9] = [
+        ("No such file or directory", "it is no longer there"),
+        ("Permission denied", "you do not have permission"),
+        ("Operation not permitted", "you do not have permission"),
+        ("No space left on device", "the drive is full"),
+        ("Read-only file system", "the drive is read-only"),
+        ("Directory not empty", "the folder is not empty"),
+        ("File name too long", "the name or the path is too long"),
+        ("Device or resource busy", "it is in use"),
+        ("Input/output error", "the drive could not read or write it"),
+    ];
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once(" (os error ") {
+        let Some((number, tail)) = after.split_once(')') else {
+            break;
+        };
+        if number.parse::<i32>().is_err() {
+            out.push_str(before);
+            out.push_str(" (os error ");
+            rest = after;
+            continue;
+        }
+        let known = WORDS
+            .iter()
+            .find_map(|(raw, words)| Some((before.strip_suffix(raw)?, words)));
+        match known {
+            Some((head, words)) => {
+                out.push_str(head);
+                out.push_str(words);
+            }
+            None => out.push_str(before),
+        }
+        rest = tail;
+    }
+    out + rest
 }
 
 /// `text` with its first letter in upper case.
@@ -596,6 +641,29 @@ mod tests {
     }
 
     #[test]
+    fn the_system_s_errors_are_put_in_plain_words() {
+        for (raw, words) in [
+            (
+                "it could not be written: No space left on device (os error 28)",
+                "it could not be written: the drive is full",
+            ),
+            (
+                "“a”: No such file or directory (os error 2). Go on.",
+                "“a”: it is no longer there. Go on.",
+            ),
+            ("Strange thing (os error 199)", "Strange thing"),
+            // A name may look like one.
+            (
+                "“x (os error y).txt” is gone",
+                "“x (os error y).txt” is gone",
+            ),
+            ("“(os error 2” is gone", "“(os error 2” is gone"),
+        ] {
+            assert_eq!(plain(raw), words);
+        }
+    }
+
+    #[test]
     fn a_drive_without_tags_and_access_lists_is_named_after_a_copy() {
         let copied = Finished::Done(Outcome {
             completed: true,
@@ -744,7 +812,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             notice.text,
-            "Copied 3 items to “x”, with problems. 2 entries were left out; “locked.txt”: permission denied."
+            "Nothing was copied. 2 entries were left out; “locked.txt”: permission denied."
         );
         assert!(notice.is_error);
 

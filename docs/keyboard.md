@@ -151,6 +151,8 @@ Ctrl+Shift+G (new group) is a window shortcut. It works from anywhere and moves 
 "List or hide hidden places" has no key. The panel's menu and the palette have it.
 Change icon… is in the places menu. In its dialog, the arrow keys choose, Enter applies and Escape cancels (W-209).
 
+Tab goes to the active tab of the tab strip. Left and Right go from tab to tab, and Space shows the tab (W-303).
+
 ## Not offered yet
 
 - These commands have no key. Use the menus, the toolbar or the palette:

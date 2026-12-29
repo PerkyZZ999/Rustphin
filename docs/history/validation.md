@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-29 — W-303 Clear messages and names
+
+- A refusal goes when the next operation succeeds. A copy that left everything out says "Nothing was copied". Each damaged saved file is named. An archive that would be empty is refused.
+- System errors show in plain words without their numbers. Messages name an entry, not its full path. A damaged picture no longer shows the decoder's words.
+- U+202E and 15 other invisible marks show as U+FFFD in the list, dialogs and messages. The joiners of emoji and of Persian text stay.
+- 6 tests failed when their fix was taken out. The archive password field already had its name.
+- Not verified yet: a name in Arabic starting at the left of its column, and the roles over AT-SPI (planned for the replay at the end).
+
 ### 2026-12-29 — W-302 Folders deeper than the longest path
 
 - 30 folders with names of 200 bytes and 20 files in the last: copied, deleted for good, and moved to another drive. The test failed when the engine gave the kernel the whole path.

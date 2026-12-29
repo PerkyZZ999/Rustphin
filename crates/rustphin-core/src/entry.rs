@@ -183,9 +183,23 @@ impl EntryStore {
 ///
 /// Invalid UTF-8 becomes U+FFFD and control characters become their visible
 /// "control picture" symbols, so a hostile name cannot disturb the layout.
+/// Marks that show nothing but change the order of the text or hide in it
+/// become U+FFFD: with U+202E, `invoice…gnp.exe` reads "invoiceexe.png".
+/// The joiners of emoji and of Persian and Indic text stay.
 pub fn display_name(name: &[u8]) -> Cow<'_, str> {
+    let hidden = |c: char| {
+        matches!(
+            c,
+            '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{2060}' | '\u{feff}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+        )
+    };
     let text = String::from_utf8_lossy(name);
-    if !text.chars().any(char::is_control) {
+    if text.is_ascii() && !text.bytes().any(|byte| byte.is_ascii_control()) {
+        return text;
+    }
+    if !text.chars().any(|c| c.is_control() || hidden(c)) {
         return text;
     }
     Cow::Owned(
@@ -193,7 +207,7 @@ pub fn display_name(name: &[u8]) -> Cow<'_, str> {
             .map(|c| match c {
                 '\u{0}'..='\u{1f}' => char::from_u32(0x2400 + c as u32).unwrap_or('\u{fffd}'),
                 '\u{7f}' => '\u{2421}',
-                c if c.is_control() => '\u{fffd}',
+                c if c.is_control() || hidden(c) => '\u{fffd}',
                 c => c,
             })
             .collect(),
@@ -261,6 +275,17 @@ mod tests {
 
     #[test]
     fn display_name_is_safe() {
+        // F-22: a program that looks like a picture.
+        assert_eq!(
+            display_name("invoice\u{202e}gnp.exe".as_bytes()),
+            "invoice\u{fffd}gnp.exe"
+        );
+        assert_eq!(
+            display_name("a\u{200b}b\u{2066}".as_bytes()),
+            "a\u{fffd}b\u{fffd}"
+        );
+        let family = "\u{1f468}\u{200d}\u{1f469}";
+        assert_eq!(display_name(family.as_bytes()), family);
         assert_eq!(display_name(b"plain.txt"), "plain.txt");
         assert_eq!(display_name(b"bad\xff.txt"), "bad\u{fffd}.txt");
         assert_eq!(

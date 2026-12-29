@@ -803,6 +803,14 @@ pub fn say(text: String, is_error: bool) {
     });
 }
 
+/// Says why a saved file is kept as it is, after what was said of others.
+pub fn say_kept(text: String) {
+    with(|hub| {
+        hub.board.say_kept(text);
+        changed(hub);
+    });
+}
+
 /// Dismisses the message being shown.
 pub fn dismiss_notice() {
     with(|hub| {

@@ -203,12 +203,15 @@ pub fn picture_failed(error: &ThumbError) -> String {
             "This picture is over the preview limit (Settings \u{203a} Views). Open it to see it."
                 .to_owned()
         }
-        ThumbError::Unreadable(reason) => format!(
-            "This picture could not be read: {}. It may be damaged.",
-            reason.trim_end_matches('.')
-        ),
+        // The decoder's own words say nothing to the user (F-16).
+        ThumbError::Unreadable(_) => {
+            "This picture could not be read. It may be damaged.".to_owned()
+        }
         ThumbError::Unfinished => TOO_SLOW.to_owned(),
-        ThumbError::Io(error) => format!("This picture could not be read: {error}."),
+        ThumbError::Io(error) => format!(
+            "This picture could not be read: {}.",
+            crate::operations::plain(&error.to_string())
+        ),
     }
 }
 
@@ -330,9 +333,6 @@ mod tests {
     #[test]
     fn a_damaged_picture_says_it_could_not_be_read() {
         let said = picture_failed(&ThumbError::Unreadable("bad header".into()));
-        assert_eq!(
-            said,
-            "This picture could not be read: bad header. It may be damaged."
-        );
+        assert_eq!(said, "This picture could not be read. It may be damaged.");
     }
 }

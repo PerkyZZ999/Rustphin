@@ -682,7 +682,7 @@ fn navigation(s: &SettingsUi, narrow: bool) -> El {
         }
         list
     };
-    nav.role("list")
+    nav.role("listbox")
         .label("Settings pages")
         .focusable(true)
         .on_key(
@@ -742,9 +742,9 @@ fn page_row(s: &SettingsUi, number: usize, narrow: bool) -> El {
         .key(format!("settings/page/{}", page.title()))
         .h(size::SETTING_ROW)
         .squircle(size::RADIUS)
-        .role("listitem")
+        .role("option")
         .label(page.title())
-        .checked(chosen)
+        .focus_selected(chosen)
         .on_press(move |s: &mut SettingsUi| s.choose(page));
     if chosen {
         out.fill(t.selection)

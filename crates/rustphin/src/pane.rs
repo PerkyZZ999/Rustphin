@@ -2356,15 +2356,18 @@ fn list(s: &Ui, cx: &mut Cx<Ui>, at: At) -> El {
     let rows = match grouped {
         Some(sections) if pane.mode == ViewMode::Icons => {
             let (height, heading) = (layout.row_height, size::GROUP_HEADING);
-            rows.virtual_row_heights(move |_: &Ui, line| match sections.line(line) {
-                Line::Heading(_) => heading,
-                Line::Entries(_) => height,
-            })
+            rows.virtual_row_set_pos(|_| None)
+                .virtual_row_heights(move |_: &Ui, line| match sections.line(line) {
+                    Line::Heading(_) => heading,
+                    Line::Entries(_) => height,
+                })
         }
         Some(sections) => rows.virtual_row_set_pos(move |line| match sections.line(line) {
             Line::Entries(rows) => Some((rows.start + 1, Some(count))),
             Line::Heading(_) => None,
         }),
+        // A line of icons is no entry, so the lines are not the list's size.
+        None if pane.mode == ViewMode::Icons => rows.virtual_row_set_pos(|_| None),
         None => rows,
     };
     let mut shown = col().w_full().grow(1.0).min_h(0.0).fill(t.content);
@@ -2569,7 +2572,7 @@ fn compact_cell(s: &Ui, at: At, i: usize) -> El {
     };
     let layout = pane.layout();
     let id = snapshot.entry_id(i);
-    let name = String::from_utf8_lossy(snapshot.name(i)).into_owned();
+    let name = rustphin_core::display_name(snapshot.name(i)).into_owned();
     let selected = pane.state.selection().contains(snapshot, i);
     let focused = pane.state.selection().is_focused(snapshot, i);
     let fill = match (selected, focused) {
@@ -2609,6 +2612,8 @@ fn compact_cell(s: &Ui, at: At, i: usize) -> El {
         ))
         .child(name_or_field(s, at, i, || {
             text(name)
+                // An Arabic name starts at the left too, with its ending last.
+                .dir(rune::Direction::Ltr)
                 .font(rune::TextStyle::new(layout.name_text * t.text_scale, 400.0))
                 .color(if selected { t.on_selection } else { t.text })
                 .truncate_middle()
@@ -2800,7 +2805,7 @@ fn icon_cell(s: &Ui, at: At, i: usize) -> El {
     let layout = pane.layout();
     let cell = layout.cell_width.unwrap_or(layout.row_height);
     let id = snapshot.entry_id(i);
-    let name = String::from_utf8_lossy(snapshot.name(i)).into_owned();
+    let name = rustphin_core::display_name(snapshot.name(i)).into_owned();
     let selected = pane.state.selection().contains(snapshot, i);
     let focused = pane.state.selection().is_focused(snapshot, i);
     let fill = match (selected, focused) {
@@ -2843,6 +2848,8 @@ fn icon_cell(s: &Ui, at: At, i: usize) -> El {
         ))
         .child(name_or_field(s, at, i, || {
             text(name)
+                // An Arabic name starts at the left too, with its ending last.
+                .dir(rune::Direction::Ltr)
                 .font(rune::TextStyle::new(layout.name_text * t.text_scale, 400.0))
                 .color(if selected { t.on_selection } else { t.text })
                 .align(rune::Align::Center)
@@ -2916,7 +2923,7 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
     };
     let id = snapshot.entry_id(i);
     // Names are bytes; this lossy text is for drawing only.
-    let name = String::from_utf8_lossy(snapshot.name(i)).into_owned();
+    let name = rustphin_core::display_name(snapshot.name(i)).into_owned();
     let folder = snapshot.is_container(i);
     let selected = pane.state.selection().contains(snapshot, i);
     let focused = pane.state.selection().is_focused(snapshot, i);
@@ -2999,6 +3006,8 @@ fn entry_row(s: &Ui, at: At, i: usize) -> El {
         .child(glyph)
         .child(name_or_field(s, at, i, || {
             text(name)
+                // An Arabic name starts at the left too, with its ending last.
+                .dir(rune::Direction::Ltr)
                 .font(rune::TextStyle::new(layout.name_text * t.text_scale, 400.0))
                 .color(ink)
                 .truncate_middle()

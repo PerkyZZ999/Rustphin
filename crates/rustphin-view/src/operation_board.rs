@@ -18,13 +18,14 @@ use std::{
 use jiff::{Timestamp, tz::TimeZone};
 use rustphin_core::ops::{
     Change, ConflictChoice, Finished, OpEvent, OpId, Progress, Recovery, Request, Resolution,
+    Skipped,
 };
 use rustphin_platform::clipboard::FileClip;
 
 use crate::{
     operations::{
         Listed, Notice, Problems, activity, activity_icon, activity_verb, cut_sets, fraction, past,
-        pick_up_notice, result_notice, upper_first,
+        pick_up_notice, plain, result_notice, upper_first,
     },
     questions::{self, Answer, Question},
     reports::{Report, Reports, again},
@@ -188,6 +189,10 @@ pub struct OperationBoard {
     cut_folders: HashSet<PathBuf>,
     clip_serial: u64,
     told_unshared: bool,
+    /// The serial of the last notice about a saved file.
+    kept: u64,
+    /// The serial of the last notice that said why an operation was refused.
+    refused: u64,
     /// The cut files of a paste that was refused.
     refused_cut: Option<FileClip>,
     /// The cut files that running pastes move.
@@ -253,8 +258,11 @@ impl OperationBoard {
                 FollowUp::default()
             }
             OpEvent::Failed { id, path, message } => {
-                self.questions
-                    .push_back(Question::Failed { id, path, message });
+                self.questions.push_back(Question::Failed {
+                    id,
+                    path,
+                    message: plain(&message),
+                });
                 FollowUp::default()
             }
             OpEvent::Password { id, archive, wrong } => {
@@ -318,12 +326,11 @@ impl OperationBoard {
             self.reports.push(report);
         }
         let Some(notice) = notice else {
-            // Undo and Redo on an earlier notice would now act on this one.
-            if self
-                .notice
-                .as_ref()
-                .is_some_and(|notice| notice.offers_undo || notice.offers_redo)
-            {
+            // Undo and Redo on an earlier notice would now act on this one,
+            // and a refusal is over once the next try worked (F-05).
+            if self.notice.as_ref().is_some_and(|notice| {
+                notice.offers_undo || notice.offers_redo || self.refused == self.notice_serial
+            }) {
                 self.dismiss();
             }
             return None;
@@ -334,17 +341,28 @@ impl OperationBoard {
                     .as_ref()
                     .map(|running| running.label.clone())
                     .unwrap_or_default(),
-                entries: outcome.skipped.clone(),
+                entries: outcome
+                    .skipped
+                    .iter()
+                    .map(|left| Skipped {
+                        path: left.path.clone(),
+                        reason: plain(&left.reason),
+                    })
+                    .collect(),
             }),
             _ => None,
         };
         let expires = !notice.is_error && !lasting;
         let expiry = self.present(notice, expires);
+        if matches!(result, Finished::Refused(_)) {
+            self.refused = self.notice_serial;
+        }
         self.problems = problems;
         expiry
     }
 
-    fn present(&mut self, notice: Notice, expires: bool) -> Option<Expiry> {
+    fn present(&mut self, mut notice: Notice, expires: bool) -> Option<Expiry> {
+        notice.text = plain(&notice.text);
         self.notice_serial += 1;
         self.problems = None;
         self.notice = Some(notice);
@@ -372,6 +390,21 @@ impl OperationBoard {
             },
             !is_error,
         )
+    }
+
+    /// Says why a saved file is kept as it is. Several such files are named
+    /// one after the other, not only the last (F-10).
+    pub fn say_kept(&mut self, text: String) {
+        let earlier = self
+            .notice
+            .as_ref()
+            .filter(|_| self.kept == self.notice_serial);
+        let text = match earlier {
+            Some(notice) => format!("{} {text}", notice.text),
+            None => text,
+        };
+        let _lasts = self.say(text, true);
+        self.kept = self.notice_serial;
     }
 
     /// Shows `text`, which reports no error, until [`Self::withdraw`] is
@@ -1290,6 +1323,37 @@ mod tests {
         );
         assert!(!board.is_cut(Path::new("/a/report.pdf")));
         assert!(!board.can_paste());
+    }
+
+    /// F-05: the refusal stayed after the next name was free.
+    #[test]
+    fn a_refusal_goes_when_the_next_operation_succeeds_quietly() {
+        let now = Instant::now();
+        let rename = || Request::Rename {
+            path: "/a/x".into(),
+            new_name: "y".into(),
+        };
+        let mut board = OperationBoard::new();
+        let _ = board.on_event(started(id(1), rename()), now);
+        let result = Finished::Refused("“y” already exists".to_owned());
+        let _ = board.on_event(OpEvent::Finished { id: id(1), result }, now);
+        assert!(board.notice().is_some());
+        let _ = board.on_event(started(id(2), rename()), now);
+        let _ = board.on_event(finished(id(2), Vec::new(), &[]), now);
+        assert!(board.notice().is_none());
+    }
+
+    /// F-10: the last of them hid the others.
+    #[test]
+    fn each_saved_file_that_is_kept_is_named() {
+        let mut board = OperationBoard::new();
+        let _ = board.say("Something else.".to_owned(), true);
+        board.say_kept("The settings are damaged.".to_owned());
+        board.say_kept("The place groups are damaged.".to_owned());
+        assert_eq!(
+            board.notice().unwrap().text,
+            "The settings are damaged. The place groups are damaged."
+        );
     }
 
     /// F-14: the next paste said that the clipboard holds no files.

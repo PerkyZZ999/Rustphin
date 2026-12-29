@@ -247,7 +247,7 @@ impl Trash for NoTrash {
 #[derive(Debug, thiserror::Error)]
 pub enum OpError {
     /// The name cannot be used for an entry.
-    #[error("\"{}\" cannot be used as a name: {reason}", crate::display_name(name.as_bytes()))]
+    #[error("\u{201c}{}\u{201d} cannot be used as a name: {reason}", crate::display_name(name.as_bytes()))]
     InvalidName {
         /// The refused name.
         name: OsString,
@@ -255,32 +255,35 @@ pub enum OpError {
         reason: &'static str,
     },
     /// Something already has the requested name.
-    #[error("\"{}\" already exists", .0.display())]
+    #[error("\u{201c}{}\u{201d} already exists", shown(.0))]
     AlreadyExists(PathBuf),
     /// A folder was to be copied or moved into itself or a folder inside it.
-    #[error("\"{}\" cannot be put inside itself", .0.display())]
+    #[error("\u{201c}{}\u{201d} cannot be put inside itself", shown(.0))]
     IntoItself(PathBuf),
     /// An entry was to be moved into the folder it is already in.
-    #[error("\"{}\" is already in that folder", .0.display())]
+    #[error("\u{201c}{}\u{201d} is already in that folder", shown(.0))]
     AlreadyThere(PathBuf),
     /// Two of the entries to copy or move have the same name.
-    #[error("two of the selected entries are named \"{}\"", crate::display_name(.0.as_bytes()))]
+    #[error("two of the selected entries are named \u{201c}{}\u{201d}", crate::display_name(.0.as_bytes()))]
     DuplicateName(OsString),
     /// The destination is not a directory.
-    #[error("\"{}\" is not a folder", .0.display())]
+    #[error("\u{201c}{}\u{201d} is not a folder", shown(.0))]
     NotADirectory(PathBuf),
     /// A symbolic link's permissions or group were to change: the change
     /// would reach what it points to, and its undo could not put that back.
-    #[error("\"{}\" is a link; change what it points to instead", .0.display())]
+    #[error("\u{201c}{}\u{201d} is a link; change what it points to instead", shown(.0))]
     IsALink(PathBuf),
     /// Rustphin cannot open or make this kind of archive itself.
-    #[error("\"{}\" is not an archive Rustphin can open", .0.display())]
+    #[error("\u{201c}{}\u{201d} is not an archive Rustphin can open", shown(.0))]
     NotAnArchive(PathBuf),
+    /// None of the entries can be in an archive.
+    #[error("\u{201c}{}\u{201d} would be empty: an archive cannot hold devices, pipes and sockets", shown(.0))]
+    NothingToCompress(PathBuf),
     /// The selected members came from an earlier version of this archive.
-    #[error("\"{}\" changed since it was listed. Reopen Browse Archive to choose its members again", .0.display())]
+    #[error("\u{201c}{}\u{201d} changed since it was listed. Reopen Browse Archive to choose its members again", shown(.0))]
     ArchiveChanged(PathBuf),
     /// The archive is damaged or not what it claims to be.
-    #[error("\"{}\" is damaged: {reason}", path.display())]
+    #[error("\u{201c}{}\u{201d} is damaged: {reason}", shown(path))]
     Damaged {
         /// The archive.
         path: PathBuf,
@@ -288,10 +291,10 @@ pub enum OpError {
         reason: String,
     },
     /// The password was wrong every time it was asked for.
-    #[error("the password for \"{}\" was not right", .0.display())]
+    #[error("the password for \u{201c}{}\u{201d} was not right", shown(.0))]
     WrongPassword(PathBuf),
     /// The destination has less free than is needed.
-    #[error("not enough free space in \"{}\": {} needed, {} free", path.display(), amount(*needed), amount(*free))]
+    #[error("not enough free space in \u{201c}{}\u{201d}: {} needed, {} free", shown(path), amount(*needed), amount(*free))]
     NotEnoughSpace {
         /// The destination.
         path: PathBuf,
@@ -301,13 +304,18 @@ pub enum OpError {
         free: u64,
     },
     /// The filesystem refused.
-    #[error("\"{}\": {source}", path.display())]
+    #[error("\u{201c}{}\u{201d}: {source}", shown(path))]
     Io {
         /// What was being accessed.
         path: PathBuf,
         /// The underlying error.
         source: io::Error,
     },
+}
+
+/// The name of `path` for a message, or all of a path without a name.
+fn shown(path: &Path) -> std::borrow::Cow<'_, str> {
+    crate::display_name(path.file_name().unwrap_or(path.as_os_str()).as_bytes())
 }
 
 /// `bytes` in the largest binary unit that keeps it at 1 or more.

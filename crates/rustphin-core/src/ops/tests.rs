@@ -1615,10 +1615,7 @@ fn a_copy_that_does_not_fit_another_drive_is_refused_before_it_starts() {
     .unwrap_err();
     assert_eq!(
         error.to_string(),
-        format!(
-            "not enough free space in \"{}\": 97.7 KiB needed, 48.8 KiB free",
-            d.dst.display()
-        )
+        "not enough free space in \u{201c}dst\u{201d}: 97.7 KiB needed, 48.8 KiB free"
     );
     assert!(names(&d.dst).is_empty());
 }
@@ -1820,6 +1817,24 @@ fn a_tree_deeper_than_the_longest_path_is_copied_moved_and_deleted() {
     assert_eq!(RealFs.read_dir(&there).unwrap().count(), 20);
     assert!(names(&d.src).is_empty());
     run_on(&RealFs, delete(d.dst.join("d".repeat(200))));
+}
+
+/// F-13: an empty archive was made, and "Compressed" said.
+#[test]
+fn an_archive_that_would_be_empty_is_refused() {
+    let d = dirs();
+    let socket = d.src.join("socket");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let request = Request::Compress {
+        sources: vec![socket],
+        archive: d.dst.join("socket.zip"),
+        format: crate::archive::Format::Zip,
+        level: crate::archive::Level::default(),
+    };
+    let mut script = Script::default();
+    let error = run(&RealFs, &NoTrash, &NoForeignReader, &request, &mut script).unwrap_err();
+    assert!(matches!(error, OpError::NothingToCompress(_)));
+    assert!(names(&d.dst).is_empty());
 }
 
 /// The access list "user 65534 may read", as the kernel stores it beside the

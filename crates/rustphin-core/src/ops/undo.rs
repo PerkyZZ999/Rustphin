@@ -5,32 +5,32 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{Change, Controller, Engine, Node, Placed, Progress, Request, Trash};
+use super::{Change, Controller, Engine, Node, Placed, Progress, Request, Trash, shown};
 use crate::{EntryKind, Fs};
 
 /// Why an operation cannot be undone, or why undoing it stopped.
 #[derive(Debug, thiserror::Error)]
 pub enum UndoError {
     /// The operation replaced a file; its previous content no longer exists.
-    #[error("it replaced \"{}\", and the replaced file's content is gone", .0.display())]
+    #[error("it replaced \u{201c}{}\u{201d}, and the replaced file's content is gone", shown(.0))]
     Replaced(PathBuf),
     /// The operation deleted something for good.
-    #[error("\"{}\" was deleted for good", .0.display())]
+    #[error("\u{201c}{}\u{201d} was deleted for good", shown(.0))]
     Deleted(PathBuf),
     /// A move left part of the source behind.
-    #[error("\"{}\" was only partly moved; move the rest by hand", .0.display())]
+    #[error("\u{201c}{}\u{201d} was only partly moved; move the rest by hand", shown(.0))]
     PartlyMoved(PathBuf),
     /// An entry the operation made or moved was modified afterwards.
-    #[error("\"{}\" has changed since", .0.display())]
+    #[error("\u{201c}{}\u{201d} has changed since", shown(.0))]
     Changed(PathBuf),
     /// An entry the operation made or moved is gone.
-    #[error("\"{}\" is no longer there", .0.display())]
+    #[error("\u{201c}{}\u{201d} is no longer there", shown(.0))]
     Missing(PathBuf),
     /// Something now occupies the place an entry has to go back to.
-    #[error("something else is now at \"{}\"", .0.display())]
+    #[error("something else is now at \u{201c}{}\u{201d}", shown(.0))]
     Occupied(PathBuf),
     /// The filesystem or the trash refused.
-    #[error("\"{}\": {source}", path.display())]
+    #[error("\u{201c}{}\u{201d}: {source}", shown(path))]
     Io {
         /// What was being accessed.
         path: PathBuf,

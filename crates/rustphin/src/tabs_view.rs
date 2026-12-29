@@ -54,6 +54,8 @@ pub fn strip(s: &Ui, cx: &mut Cx<Ui>) -> El {
         .h(size::TABS)
         .fill(t.chrome_raised)
         .role("tablist")
+        // One Tab stop; the arrow keys go from tab to tab, Space shows it.
+        .focus_group()
         .label("Tabs")
         .child(row().w_full().grow(1.0).child(tabs).child(add))
         .child(crate::widgets::divider(t))
@@ -162,6 +164,7 @@ fn tab_el(s: &Ui, tab: &WorkspaceTab, current: bool, width: f32) -> El {
         .role("tab")
         .label(title)
         .focus_selected(current)
+        .focusable(true)
         .on_press(move |s: &mut Ui| {
             if let Some(row) = s.tabs.workspace().row_of(key) {
                 s.tabs.activate(row);

@@ -2322,6 +2322,9 @@ impl Engine<'_> {
             let node = self.scan(source.clone()).map_err(io_error(source))?;
             self.collect(&node, base.as_bytes().to_vec(), &mut entries);
         }
+        if entries.is_empty() {
+            return Err(OpError::NothingToCompress(archive.to_owned()));
+        }
         self.progress = Progress {
             items_total: entries.len() as u64,
             bytes_total: entries.iter().map(|entry| entry.size).sum(),

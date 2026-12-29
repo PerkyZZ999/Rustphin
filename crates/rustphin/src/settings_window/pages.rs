@@ -821,6 +821,8 @@ pub fn about(s: &SettingsUi) -> El {
                 .child(match &s.icons {
                     Some(icons) => el()
                         .key("settings/about/logo")
+                        .role("img")
+                        .label("Rustphin's logo")
                         .size(size::ABOUT_LOGO, size::ABOUT_LOGO)
                         .pixels(icons.mark(size::ABOUT_LOGO, s.scale.get()).pixels()),
                     None => icon(&icons::FOLDER_OPEN, size::ABOUT_LOGO).color(t.accent),

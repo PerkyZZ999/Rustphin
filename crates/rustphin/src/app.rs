@@ -431,7 +431,7 @@ pub fn setup(s: &mut Ui, waker: Waker) {
         // A saved file kept as it is (damaged, unreadable, newer) is said
         // once, at the first window, as the place groups and tabs are.
         for notice in crate::prefs::with(rustphin_view::preferences::Store::take_notices) {
-            crate::hub::say(notice, true);
+            crate::hub::say_kept(notice);
         }
     }
 }
@@ -4237,6 +4237,54 @@ mod tests {
         until(&mut rt, |_| crate::hub::is_cut(&documents));
         crate::hub::paste(dir.path().join("Pictures"), false);
         until(&mut rt, |_| dir.path().join("Pictures/Documents").is_dir());
+    }
+
+    /// F-18: a screen reader heard no tab that it could go to.
+    #[test]
+    fn the_arrow_keys_go_from_tab_to_tab() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|s, _| s.tabs.duplicate(0));
+        rt.settle_all();
+        let keys: Vec<u32> = rt
+            .state
+            .tabs
+            .workspace()
+            .tabs()
+            .map(|tab| tab.key())
+            .collect();
+        let on = |rt: &Runtime<Ui>| {
+            let on = rt.elements().into_iter().find(|e| e.focused);
+            on.and_then(|e| e.key)
+        };
+        let title = rt.state.title.clone();
+        tab_to(&mut rt, &title);
+        let active = rt.state.tabs.workspace().active().key();
+        assert_eq!(on(&rt), Some(format!("tabs/{active}")));
+        press_key(
+            &mut rt,
+            if active == keys[0] {
+                Key::Right
+            } else {
+                Key::Left
+            },
+        );
+        let other = keys.into_iter().find(|key| *key != active).unwrap();
+        assert_eq!(on(&rt), Some(format!("tabs/{other}")));
+        press_key(&mut rt, Key::Text(" ".into()));
+        assert_eq!(rt.state.tabs.workspace().active().key(), other);
+    }
+
+    /// F-22: the row showed a name that the system runs as a program.
+    #[test]
+    fn a_name_with_a_hidden_mark_shows_the_mark() {
+        let (dir, mut rt) = window();
+        fs::write(dir.path().join("invoice\u{202e}gnp.exe"), "x").unwrap();
+        until(&mut rt, |s| s.pane().status().starts_with("4 items"));
+        rt.settle_all();
+        let labels: Vec<_> = rt.elements().into_iter().filter_map(|e| e.label).collect();
+        assert!(labels.iter().any(|label| label == "invoice\u{fffd}gnp.exe"));
+        assert!(!labels.iter().any(|label| label.contains('\u{202e}')));
     }
 
     /// F-02: the wording was there, but the pane never gave it the filter.
