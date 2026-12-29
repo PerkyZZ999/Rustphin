@@ -387,6 +387,7 @@ pub fn question(s: &Ui) -> Option<El> {
                             .key(PASSWORD)
                             .single_line()
                             .secure()
+                            .autofocus()
                             .grow(1.0)
                             .color(t.text)
                             .label("Archive password")
@@ -467,7 +468,13 @@ pub fn question(s: &Ui) -> Option<El> {
     let card = widgets::dialog_card(t, "question", width, shown.title.clone(), content)
         .description(shown.description.clone())
         .on_key(move |s: &mut Ui, ev: &KeyEvent, _: &mut Tx| question_key(s, ev));
-    let card = widgets::modal(card).modal(false, |_: &mut Ui| {});
+    // The password field starts with the keyboard, else the card does (F-20).
+    let card = if shown.password {
+        el().child(card)
+    } else {
+        widgets::modal(card)
+    };
+    let card = card.modal(false, |_: &mut Ui| {});
     Some(widgets::on_scrim(t, "question/scrim", card))
 }
 

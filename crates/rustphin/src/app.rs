@@ -4132,6 +4132,29 @@ mod tests {
         });
     }
 
+    /// F-20: the field looked ready while the card had the keyboard, and
+    /// Enter then stopped the extraction.
+    #[test]
+    fn an_archive_password_can_be_typed_at_once() {
+        let (dir, mut rt) = window();
+        let archive = dir.path().join("locked.zip");
+        fs::write(&archive, include_bytes!("../tests/fixtures/locked.zip")).unwrap();
+        crate::hub::start(
+            rustphin_core::ops::Request::Extract {
+                archive,
+                into: dir.path().to_owned(),
+                layout: rustphin_core::ops::Layout::Here,
+                trash_archive: false,
+            },
+            false,
+        );
+        until(&mut rt, crate::ops_view::asking);
+        rt.settle_all();
+        type_text(&mut rt, "sesame");
+        press_key(&mut rt, Key::Enter);
+        until(&mut rt, |_| dir.path().join("inside.txt").exists());
+    }
+
     /// W-202: in the dialogs with an Enter default and in those without.
     #[test]
     fn enter_presses_a_dialog_s_focused_button() {

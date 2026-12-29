@@ -27,7 +27,7 @@ use rustphin_view::{
         status_parts,
     },
     pane_state::PaneState,
-    sections::{Line, RowFacts, Sections},
+    sections::{Laid, Line, RowFacts, Sections},
 };
 
 use crate::{app::Ui, icons, pane_thumbs::Thumbs, tabs::At, theme::Theme};
@@ -146,9 +146,8 @@ pub struct Pane {
     filter_spare: TextEdit,
     /// The sections of a snapshot, made with it on the model's thread.
     sections: (std::sync::Weak<Snapshot>, Arc<Sections>),
-    /// The sections laid out at the icons to a line last drawn, with the
-    /// address of the sections they came from.
-    laid: std::cell::RefCell<(usize, Arc<Sections>)>,
+    /// The sections laid out at the icons to a line last drawn.
+    laid: std::cell::RefCell<Laid>,
     type_ahead: TypeAhead,
     options: ViewOptions,
     zone: TimeZone,
@@ -1504,12 +1503,7 @@ impl Pane {
         if lanes == 1 {
             return Some(Arc::clone(sections));
         }
-        let mut laid = self.laid.borrow_mut();
-        let from = Arc::as_ptr(sections) as usize;
-        if laid.0 != from || laid.1.lanes() != lanes {
-            *laid = (from, Arc::new(sections.as_ref().clone().in_lanes(lanes)));
-        }
-        Some(Arc::clone(&laid.1))
+        Some(self.laid.borrow_mut().of(sections, lanes))
     }
 
     /// A heading's height: a row's in Details, shorter in Icons.

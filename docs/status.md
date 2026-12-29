@@ -34,7 +34,7 @@ The maintainer decides:
 
 The v0.4.0 scope (D-055) is released, but for W-205, which is open on RUNE. The v0.5.0 plan comes next. Of the list below, item 8 and the open parts of item 7 are in that plan.
 
-The scope of v0.5.0 is approved (D-057): 25 fixes and 13 features. [v0.5.0-ideas.md](v0.5.0-ideas.md) has the items and the order of work. Do them in that order, and start with F-19, which ends the application.
+The scope of v0.5.0 is approved (D-057): 25 fixes, 13 features and 3 polish items. [v0.5.0-ideas.md](v0.5.0-ideas.md) has the items and the order of work. Do them in that order, and start with F-19, which ends the application.
 
 The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole comparison in [history/plans.md](history/plans.md#luciole-and-rustphin-feature-comparison). Do them in order. Give each item a new W number when you start it.
 

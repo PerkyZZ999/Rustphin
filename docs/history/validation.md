@@ -1,5 +1,10 @@
 # Validation evidence
 
+### 2026-12-29 — W-296 The crash in Icons with groups, and the archive password
+
+- `Laid` in `rustphin-view` keeps the groups that it laid out, not their address. The new test fails on the old way with 8 lines in place of 2, the numbers of the probe in W-294.
+- A window test types a password into the question and presses Enter. It timed out before the fix and passes after it.
+
 ### 2026-12-29 — W-295 Scope of v0.5.0
 
 - The agent read the code and documents of Cajonera at `ece9c57` and compared them with Rustphin's code. Cajonera did not run.

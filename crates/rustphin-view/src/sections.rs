@@ -2,7 +2,10 @@
 //! entries, as in Dolphin, and the lines of a list that has a heading above
 //! each section.
 
-use std::ops::{Range, RangeInclusive};
+use std::{
+    ops::{Range, RangeInclusive},
+    sync::Arc,
+};
 
 use jiff::{Timestamp, tz::TimeZone};
 use rustphin_core::{Metadata, SortKey, UNKNOWN_TIME};
@@ -544,6 +547,27 @@ fn category(
     }
 }
 
+/// The sections of a list at the icons to a line last drawn. It holds the
+/// sections it was made from: an address alone can come back for others once
+/// the first are freed (F-19).
+#[derive(Debug, Default)]
+pub struct Laid {
+    from: Arc<Sections>,
+    laid: Arc<Sections>,
+}
+
+impl Laid {
+    /// `sections` with `lanes` entries to a line, made again only when either
+    /// changed.
+    pub fn of(&mut self, sections: &Arc<Sections>, lanes: usize) -> Arc<Sections> {
+        if !Arc::ptr_eq(&self.from, sections) || self.laid.lanes() != lanes.max(1) {
+            self.laid = Arc::new(sections.as_ref().clone().in_lanes(lanes));
+            self.from = Arc::clone(sections);
+        }
+        Arc::clone(&self.laid)
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -578,6 +602,41 @@ mod tests {
 
     fn at(date: &str) -> i64 {
         format!("{date}Z").parse::<Timestamp>().unwrap().as_second()
+    }
+
+    /// Sections by name of `names`, on their own allocation.
+    fn by_name(names: &[&str]) -> Arc<Sections> {
+        let rows = names.iter().map(|name| file(name, 0));
+        Arc::new(Sections::of(
+            rows,
+            SortKey::Name,
+            true,
+            &TimeZone::UTC,
+            now(),
+        ))
+    }
+
+    /// F-19: freed sections give their address to the next ones, so an
+    /// address does not say that a layout still fits.
+    #[test]
+    fn a_layout_is_never_reused_for_the_sections_of_another_folder() {
+        let mut laid = Laid::default();
+        let long = by_name(&["a", "b", "c", "d"]);
+        let of_one = by_name(&["x"]).as_ref().clone();
+        assert_eq!(laid.of(&long, 3).lines(), 8);
+        // The allocator gives the freed block to the next one of its size.
+        drop(long);
+        let short = Arc::new(of_one);
+        assert_eq!(laid.of(&short, 3).lines(), 2);
+    }
+
+    #[test]
+    fn a_layout_is_made_once_for_the_same_sections_and_width() {
+        let mut laid = Laid::default();
+        let sections = by_name(&["a", "a2", "a3", "a4"]);
+        let first = laid.of(&sections, 2);
+        assert!(Arc::ptr_eq(&first, &laid.of(&sections, 2)));
+        assert_eq!(laid.of(&sections, 4).lines(), 2);
     }
 
     #[test]

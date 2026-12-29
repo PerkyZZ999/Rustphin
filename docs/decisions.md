@@ -585,11 +585,12 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Status:** locked
 - **Date:** 2026-12-29
 - **Context:** 2 rounds of tests found 24 defects in v0.4.0 (W-293, W-294), and a copy loses tags and access lists. The maintainer approved all fixes on 2026-12-27. On 2026-12-29 the maintainer chose the features from the agent's list, from Cajonera, and their own idea.
-- **Decision:** v0.5.0 contains the 38 items of the order of work in [v0.5.0-ideas.md](v0.5.0-ideas.md). The fixes come first.
+- **Decision:** v0.5.0 contains the 41 items of the order of work in [v0.5.0-ideas.md](v0.5.0-ideas.md). The fixes come first.
   - 25 fixes: I-01 and F-01 to F-24.
   - 7 features from the agent's list: I-02 to I-08.
   - The maintainer's idea: I-09, drops on the location bar.
   - 5 ideas from Cajonera: I-10 and I-20 to I-23.
+  - 3 polish items: I-17 to I-19, added by the maintainer on the same day.
 - **Consequences:** L-010 (tags, ratings and comments) moves into the release. The release itself, its push and its tag still need the maintainer's word (D-037).
 - **Confirmed by / date:** the maintainer, 2026-12-29
 - **Supersedes / superseded by:** —
