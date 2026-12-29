@@ -26,6 +26,7 @@ pub mod icons;
 pub mod instance;
 pub mod kdeglobals;
 pub mod libarchive;
+pub mod marks;
 pub mod memory;
 pub mod mime;
 pub mod notify;

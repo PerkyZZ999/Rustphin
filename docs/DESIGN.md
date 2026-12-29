@@ -1433,6 +1433,10 @@ Fill chosen files with `selection`. Outline the file with the keyboard. Choose n
 The status line says what the extra copies use, that hidden files are left out, and what is chosen.
 The footer has Stop, or Choose all but the oldest / Choose none, then Show in Folder, Move to trash (primary) and Close.
 
+**Tags and rating** (W-309). Use a 560 px dialog titled “Tags of “a.txt””. Show Tags as a field, Rating as segments None and 1 to 5, and Comment as a field.
+For entries that differ, choose no rating and say “Varies”. Disable Save until something would change.
+The Tags column is off at first. Show a 12 px `star` with the number of stars, then the tags. Put the comment in the tooltip.
+
 **Folders panel** (W-242). Start with the tree off. F7 or the palette toggles it.
 Show it below places or alone if places are hidden.
 

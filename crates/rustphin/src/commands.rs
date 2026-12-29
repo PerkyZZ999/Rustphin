@@ -117,6 +117,7 @@ fn pane(s: &mut Ui, command: PaneCommand, tx: &mut Tx) -> bool {
         P::MoveToTrash => return pane_ops::act(s, SelectionAction::MoveToTrash),
         P::DeletePermanently => return pane_ops::act(s, SelectionAction::DeletePermanently),
         P::DiskUsage => pane_ops::disk_usage(s),
+        P::EditTags => pane_ops::edit_tags(s),
         P::FindDuplicates => pane_ops::find_duplicates(s),
         P::BrowseArchive => crate::archive_browser::open(s),
         P::Extract(how) => return pane_ops::act(s, SelectionAction::Extract(how)),

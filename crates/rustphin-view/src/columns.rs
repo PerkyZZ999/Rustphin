@@ -27,11 +27,13 @@ pub enum Column {
     Group,
     /// The entries directly inside a folder (W-241).
     Items,
+    /// The rating and the tags (I-05).
+    Tags,
 }
 
 impl Column {
     /// Every column, in the order Settings lists those that are off.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Type,
         Self::Size,
         Self::Modified,
@@ -41,11 +43,17 @@ impl Column {
         Self::Owner,
         Self::Group,
         Self::Items,
+        Self::Tags,
     ];
 
     /// How settings name it.
     pub fn id(self) -> &'static str {
-        self.sort().map_or("items", sort_id)
+        match self {
+            Self::Items => "items",
+            Self::Tags => "tags",
+            // Every other column sorts.
+            _ => self.sort().map_or("", sort_id),
+        }
     }
 
     /// The column settings name `id`.
@@ -65,6 +73,7 @@ impl Column {
             Self::Owner => "column-owner",
             Self::Group => "column-group",
             Self::Items => "column-items",
+            Self::Tags => "column-tags",
         }
     }
 
@@ -80,10 +89,11 @@ impl Column {
             Self::Owner => "Owner",
             Self::Group => "Group",
             Self::Items => "Items",
+            Self::Tags => "Tags",
         }
     }
 
-    /// What its heading sorts by; Items sorts by nothing.
+    /// What its heading sorts by; Items and Tags sort by nothing.
     pub fn sort(self) -> Option<SortKey> {
         Some(match self {
             Self::Type => SortKey::Type,
@@ -94,14 +104,14 @@ impl Column {
             Self::Permissions => SortKey::Permissions,
             Self::Owner => SortKey::Owner,
             Self::Group => SortKey::Group,
-            Self::Items => return None,
+            Self::Items | Self::Tags => return None,
         })
     }
 
     /// Its width.
     pub fn width(self) -> f32 {
         match self {
-            Self::Type => size::COLUMN_TYPE,
+            Self::Type | Self::Tags => size::COLUMN_TYPE,
             Self::Size | Self::Items => size::COLUMN_SIZE,
             Self::Modified | Self::Created | Self::Accessed => size::COLUMN_DATE,
             Self::Permissions => size::COLUMN_PERMISSIONS,

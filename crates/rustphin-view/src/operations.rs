@@ -183,6 +183,7 @@ pub fn activity(request: &Request, undo: bool) -> String {
                 and_inside(*inside)
             )
         }
+        Request::SetAttributes { paths, .. } => format!("Changing tags of {}", what(paths)),
         Request::SetModes { modes } => format!(
             "Changing permissions of {} {}",
             count(modes.len()),
@@ -254,6 +255,7 @@ pub fn past(request: &Request) -> String {
                 and_inside(*inside)
             )
         }
+        Request::SetAttributes { paths, .. } => format!("changed tags of {}", what(paths)),
         Request::SetModes { modes } => format!(
             "changed permissions of {} {}",
             count(modes.len()),

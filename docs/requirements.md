@@ -391,7 +391,7 @@ Conventions:
 - L-007 — Quick preview (Space). Done as slice S16 (W-181, R-023).
 - L-008 — Native network protocols (beyond kio-fuse paths)
 - L-009 — Light theme and following the system colour scheme
-- L-010 — Tags, ratings and comments
+- L-010 — Tags, ratings and comments. Done as I-05 (W-309): the attributes that KDE uses (`user.xdg.tags`, `user.baloo.rating`, `user.xdg.comment`), a Tags column, and `tag:` and `rating:` in the search.
 - L-011 — Archive browsing and compress/extract actions. Compress and extract done as R-021 (W-111, W-119). W-233 adds Browse Archive for one selected local archive, including folders implied by member names. The browser reads headers in the background. W-234 extracts marked members and folder subtrees into a new archive-named folder in the chosen destination. It stages and records the operation through the usual engine and checks whether the source archive changed. To extract members of an archive reached through a symbolic link, open the original archive. W-239 browses archives inside the archive, in memory. Opening members with an application remains in the approved follow-on queue.
 - L-012 — Packaging (Arch package, Flatpak)
 - L-013 — Translations

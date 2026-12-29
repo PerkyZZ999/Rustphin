@@ -75,6 +75,7 @@ the current folder. Settings uses its own page search.
 | Browse Archive | (external archive opener) | Choose Browse Archive from the file menu or command palette. In the browser, use Up / Down, Home / End, Enter to open a folder, Backspace to go up, and Esc to close | AB1 |
 | Extract selected archive members | (external archive opener) | Space checks or unchecks the current member. Use Tab to reach Extract Selected To… and Enter to choose the destination | AB4 |
 | Disk Usage | (Filelight) | Choose Disk Usage from the menu of a folder, a place or a drive, or from the command palette. In the dialog, use Up / Down (all 4 arrows on the map), Home / End, Enter to open a folder, Backspace to go up, Delete to move the entry to the trash, F5 to measure again and Esc to close | DU2 |
+| Edit tags, rating and comment | (Information panel) | Tags and rating… in the menu of the selection, or the command palette (W-309) | TG1 |
 | Find duplicates | (none) | Choose Find duplicates from the menu of a folder or of empty space, or from the command palette. In the dialog, use Up / Down, Home / End, Space to choose a file, Delete to move the chosen files to the trash and Esc to close (W-308) | FD1 |
 | Quick preview | not offered | Space (while a name is being typed it goes to the name) | QP1 |
 | Show hidden files | Ctrl+H, Alt+. | Ctrl+H, Alt+. | — |

@@ -602,6 +602,20 @@ pub fn properties(s: &mut Ui) {
     }
 }
 
+/// Tags and rating…: the dialog for the selected entries. KDE's administrator
+/// helper sets no attributes.
+pub fn edit_tags(s: &mut Ui) {
+    let (paths, _) = listed_selection(s);
+    if s.pane().trash_dir().is_some() || s.admin() {
+        return;
+    }
+    if paths.is_empty() {
+        s.say("Select what to tag.".to_owned(), false);
+        return;
+    }
+    crate::op_dialogs::open_tags(s, paths);
+}
+
 /// The Properties of the folder the active pane shows; a trash has none.
 pub fn folder_properties(s: &mut Ui) {
     let pane = s.pane();

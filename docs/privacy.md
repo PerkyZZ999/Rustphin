@@ -57,6 +57,8 @@ Extract Selected To… (W-234) asks the FileChooser portal of the desktop, over 
 
 Disk Usage (W-276) reads the names, the kinds and the block counts of everything below one local folder. The result stays in memory until the dialog closes. Disk Usage writes nothing. Show in Folder on a hidden entry turns hidden files on in the view of that folder, as Ctrl+H does. Move to trash is an operation as in the pane (W-307).
 
+Tags, ratings and comments (W-309) are extended attributes of the files themselves, as Dolphin writes them. Rustphin writes them only when the user saves the dialog. They go with the file when it is copied.
+
 Find duplicates (W-308) reads the names, the sizes and, for files of the same size, the content of the files below one local folder. The result stays in memory until the dialog closes. Before chosen files go to the trash, it reads them again.
 
 Git status marks (W-288): in a folder of a local Git repository, Rustphin runs `/usr/bin/git status` to mark new, changed, ignored and conflicted entries. Git runs in a bubblewrap sandbox with no network and no writable folder. It sees the repository and the user's `git/ignore` file, no other file of the user. A program that the repository names in its settings can thus change nothing. The marks stay in memory. Without Git or bubblewrap there are no marks.

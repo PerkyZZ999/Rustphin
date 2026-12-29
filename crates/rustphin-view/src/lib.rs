@@ -13,6 +13,7 @@ pub mod dialogs;
 pub mod disk_usage;
 pub mod drive_properties;
 pub mod duplicates;
+pub mod edit_marks;
 pub mod filename_search;
 pub mod folder_tree;
 pub mod folder_views;

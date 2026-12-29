@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-29 — W-309 Tags, ratings and comments
+
+- The engine sets extended attributes, with undo. An undo is refused when another program changed the tag since.
+- A window test types tags, chooses 4 stars, sees them in the column, finds the file with `tag:sea rating:4` and undoes it.
+- Half stars from KDE stay until the user chooses another rating. For several entries, only what changed is written.
+- Looked at: the menu and the dialog. Not verified yet: the column's look, and the same tags in Dolphin (TG1, planned for the replay).
+
 ### 2026-12-29 — W-308 Find duplicates
 
 - Platform tests: files that differ in the last byte, hard links, links, empty files and hidden files are no duplicates. The last copy stays when all were chosen, when the copy that stays changed at the same size, and when it became a hard link of the other. Both rules were proved by taking them out.

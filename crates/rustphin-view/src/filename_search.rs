@@ -187,17 +187,47 @@ impl Filters {
     /// text when a filter is set: all videos over 100 MB is a search. `now`
     /// is in seconds since 1970; `of_type` answers for [`Self::kind`].
     pub fn query<'a>(self, text: &str, now: i64, of_type: OfType<'a>) -> Option<Query<'a>> {
-        let text = text.trim();
+        let (text, tags, stars) = without_marks(text);
+        let marked = !tags.is_empty() || stars.is_some();
         let query = Query {
-            name: NameFilter::new(text).filter(|_| !self.contents),
-            contents: Contents::new(text).filter(|_| self.contents),
+            name: NameFilter::new(&text).filter(|_| !self.contents),
+            contents: Contents::new(&text).filter(|_| self.contents),
+            tags,
+            stars,
             of_type: (self.kind != Kind::Any).then_some(of_type),
             size: self.size.bytes(),
             since: self.age.since(now),
         };
-        (query.name.is_some() || query.contents.is_some() || !self.contents && self.narrow())
+        (query.name.is_some()
+            || query.contents.is_some()
+            || !self.contents && (self.narrow() || marked))
             .then_some(query)
     }
+}
+
+/// `text` without its words such as `tag:sea` and `rating:4`, and what they
+/// ask for: tags in lower case, and the least stars.
+fn without_marks(text: &str) -> (String, Vec<String>, Option<u8>) {
+    let (mut rest, mut tags, mut stars) = (Vec::new(), Vec::new(), None);
+    for word in text.split_whitespace() {
+        let asked = |start: &str| {
+            let (name, value) = word.split_once(':')?;
+            (name.eq_ignore_ascii_case(start) && !value.is_empty()).then_some(value)
+        };
+        let rating = asked("rating").and_then(|stars| stars.parse::<u8>().ok());
+        if let Some(tag) = asked("tag") {
+            tags.push(tag.to_lowercase());
+        } else if let Some(rating @ 1..=5) = rating {
+            stars = Some(rating);
+        } else {
+            rest.push(word);
+        }
+    }
+    if tags.is_empty() && stars.is_none() {
+        // As typed: a name can hold 2 spaces.
+        return (text.trim().to_owned(), tags, stars);
+    }
+    (rest.join(" "), tags, stars)
 }
 
 /// One of the filters' menus.
@@ -271,7 +301,7 @@ pub fn status(query: &str, filters: Filters, count: usize, end: Option<End>) -> 
         return if filters.contents {
             "Type a word or phrase to look for inside the files of this folder and its subfolders."
         } else {
-            "Type part of a name to search this folder and its subfolders."
+            "Type part of a name, or tag:sea or rating:4, to search this folder and its subfolders."
         }
         .to_owned();
     }
@@ -305,6 +335,26 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_800_000_000;
+
+    #[test]
+    fn words_can_ask_for_tags_and_stars() {
+        let parts = |text: &str| without_marks(text);
+        let tags = |tags: &[&str]| tags.iter().map(|tag| (*tag).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            parts(" two  spaces "),
+            ("two  spaces".to_owned(), vec![], None)
+        );
+        assert_eq!(
+            parts("img Tag:Sea rating:4 tag:sun jpg"),
+            ("img jpg".to_owned(), tags(&["sea", "sun"]), Some(4))
+        );
+        assert_eq!(
+            parts("tag: rating:9 a:b"),
+            ("tag: rating:9 a:b".to_owned(), vec![], None)
+        );
+        let any = |_: &[u8], _: bool| true;
+        assert!(Filters::default().query("tag:sea", NOW, &any).is_some());
+    }
 
     #[test]
     fn a_search_needs_text_or_for_names_a_filter() {

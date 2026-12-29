@@ -3115,6 +3115,9 @@ fn column_cell(
         _ => Some(column.words(folder, metadata, &pane.zone)),
     }
     .unwrap_or_default();
+    if column == Column::Tags {
+        return tags_cell(t, pane, snapshot, i, data_size, ink);
+    }
     // Words take the body face at the data size; figures the data face.
     let style = rune::TextStyle::new(data_size * t.text_scale, 400.0);
     let font = if column == Column::Type {
@@ -3143,6 +3146,50 @@ fn column_cell(
     } else {
         el().w(column.width()).px(space::SM).child(shown.truncate())
     }
+}
+
+/// The stars, as a number beside one star, and the tags of entry `i`.
+fn tags_cell(
+    t: &Theme,
+    pane: &Pane,
+    snapshot: &Snapshot,
+    i: usize,
+    data_size: f32,
+    ink: Color,
+) -> El {
+    let cell = row()
+        .w(Column::Tags.width())
+        .px(space::SM)
+        .gap(space::XS)
+        .center_y();
+    let Some(wake) = &pane.wake else {
+        return cell;
+    };
+    let path = snapshot.entry_path(i);
+    let marks = crate::marks_shown::of(pane.serial, snapshot.generation(), path, wake);
+    let (stars, tags) = rustphin_view::edit_marks::cell(&marks);
+    let style = rune::TextStyle::new(data_size * t.text_scale, 400.0);
+    let said = match stars {
+        Some(1) => format!("1 star. {tags}"),
+        Some(stars) => format!("{stars} stars. {tags}"),
+        None => tags.clone(),
+    };
+    let cell = cell.children(stars.map(|stars| {
+        row()
+            .gap(space::XS)
+            .center_y()
+            .child(icon(&icons::STAR, size::ICON_SMALL).color(ink))
+            .child(text(stars.to_string()).font(style.mono()).color(ink))
+    }));
+    if marks.is_empty() {
+        return cell;
+    }
+    let comment = marks.comment.trim();
+    let help = if comment.is_empty() { &said } else { comment };
+    cell.role("group")
+        .label(said.clone())
+        .help(help.to_owned())
+        .child(text(tags).font(style).color(ink).truncate().shrink())
 }
 
 /// What counts folders for every pane of the process (D-046).

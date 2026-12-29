@@ -189,6 +189,14 @@ pub enum Request {
         /// Each entry, and its new bits as in [`Self::SetMode`].
         modes: Vec<(PathBuf, u32)>,
     },
+    /// Give each of `paths` these extended attributes, such as Dolphin's
+    /// tags. Entries that fail are left out.
+    SetAttributes {
+        /// The entries to change.
+        paths: Vec<PathBuf>,
+        /// Each attribute's name, and its value or `None` to remove it.
+        values: Vec<(&'static str, Option<Vec<u8>>)>,
+    },
     /// Give `path` to another group (W-170); the owner stays.
     SetGroup {
         /// The entry to change.
@@ -529,6 +537,17 @@ pub enum Change {
         /// The entry right after the change.
         info: FileInfo,
     },
+    /// An extended attribute was set or removed.
+    AttributeSet {
+        /// The entry.
+        path: PathBuf,
+        /// The attribute's name.
+        name: &'static str,
+        /// Its value before the change, so it can be undone.
+        previous: Option<Vec<u8>>,
+        /// Its value right after the change.
+        value: Option<Vec<u8>>,
+    },
     /// A folder that was empty after its contents were merged into another
     /// folder by a move, and was removed.
     RemovedEmptyDir {
@@ -677,6 +696,11 @@ pub fn run(
             engine.progress.items_total = modes.len() as u64;
             engine.controller.progress(&engine.progress);
             engine.set_modes(modes).is_ok()
+        }
+        Request::SetAttributes { paths, values } => {
+            engine.progress.items_total = paths.len() as u64;
+            engine.controller.progress(&engine.progress);
+            engine.set_attributes(paths, values).is_ok()
         }
         Request::SetGroup {
             path,
@@ -1173,6 +1197,50 @@ impl Engine<'_> {
                     path: path.clone(),
                     reason,
                 });
+            }
+            self.finished(1);
+        }
+        Ok(())
+    }
+
+    /// Gives each entry the extended attributes `values`.
+    fn set_attributes(
+        &mut self,
+        paths: &[PathBuf],
+        values: &[(&'static str, Option<Vec<u8>>)],
+    ) -> Result<(), Stop> {
+        let fs = self.fs;
+        for path in paths {
+            self.checkpoint(path)?;
+            for (name, value) in values {
+                let changed = self.attempt(path, |engine| {
+                    let set = || -> io::Result<Option<Vec<u8>>> {
+                        let previous = fs.attribute(path, name)?;
+                        if previous != *value {
+                            fs.set_attribute(path, name, value.as_deref())?;
+                        }
+                        Ok(previous)
+                    };
+                    let done = set();
+                    if let Ok(previous) = &done
+                        && previous != value
+                    {
+                        engine.changes.push(Change::AttributeSet {
+                            path: path.clone(),
+                            name,
+                            previous: previous.clone(),
+                            value: value.clone(),
+                        });
+                    }
+                    Ok(done)
+                })?;
+                if let Err(reason) = changed {
+                    self.skipped.push(Skipped {
+                        path: path.clone(),
+                        reason,
+                    });
+                    break;
+                }
             }
             self.finished(1);
         }

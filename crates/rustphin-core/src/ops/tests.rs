@@ -1885,6 +1885,42 @@ fn several_modes_are_set_in_one_operation_that_can_be_undone() {
     assert_eq!((mode("a"), mode("b")), (0o644, 0o644));
 }
 
+/// I-05: tags are changed as files are, so they can be undone.
+#[test]
+fn tags_are_set_and_undone_unless_they_changed_since() {
+    let d = dirs();
+    for name in ["a", "b"] {
+        file(d.src.join(name), "x");
+    }
+    give(&d.src.join("a"), TAG, b"old");
+    let paths = vec![d.src.join("a"), d.src.join("gone"), d.src.join("b")];
+    let request = Request::SetAttributes {
+        paths,
+        values: vec![(TAG, Some(b"new".to_vec())), ("user.xdg.comment", None)],
+    };
+    let mut script = Script::failures(&[Recovery::Skip]);
+    let outcome = run(&RealFs, &NoTrash, &NoForeignReader, &request, &mut script).unwrap();
+    let tag = |name: &str| held(&d.src.join(name), TAG);
+    assert_eq!(
+        (tag("a"), tag("b")),
+        (Some(b"new".to_vec()), Some(b"new".to_vec()))
+    );
+    assert_eq!((outcome.changes.len(), outcome.skipped.len()), (2, 1));
+    undo(&RealFs, &NoTrash, &outcome.changes, &mut Script::default()).unwrap();
+    assert_eq!((tag("a"), tag("b")), (Some(b"old".to_vec()), None));
+
+    let again = run_on(
+        &RealFs,
+        Request::SetAttributes {
+            paths: vec![d.src.join("a")],
+            values: vec![(TAG, None)],
+        },
+    );
+    give(&d.src.join("a"), TAG, b"by Dolphin");
+    undo(&RealFs, &NoTrash, &again.changes, &mut Script::default()).unwrap_err();
+    assert_eq!(tag("a").unwrap(), b"by Dolphin");
+}
+
 /// The access list "user 65534 may read", as the kernel stores it beside the
 /// mode 0640.
 const READ_FOR_NOBODY: [u8; 44] = [

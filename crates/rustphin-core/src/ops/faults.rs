@@ -333,6 +333,16 @@ impl Fs for FaultFs {
         RealFs.sync_directory(path)
     }
 
+    fn attribute(&self, path: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
+        self.alive()?;
+        RealFs.attribute(path, name)
+    }
+
+    fn set_attribute(&self, path: &Path, name: &str, value: Option<&[u8]>) -> io::Result<()> {
+        self.plain_step()?;
+        RealFs.set_attribute(path, name, value)
+    }
+
     fn keep_attributes(&self, from: &Path, to: &Path) -> bool {
         !self.plain && RealFs.keep_attributes(from, to)
     }

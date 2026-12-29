@@ -910,6 +910,7 @@ Use an isolated home with a folder of generated files: two large folders, a hidd
 | DU4 | Select the hidden folder and choose Show in Folder. | The dialog closes. Hidden files show, and the folder is selected and in view. |
 | DU6 | Select a file, Delete; close the dialog, Ctrl+Z | The file leaves the ranking and the total gets smaller. The undo brings the file back |
 | FD1 | Right-click a folder with copies of some files, Find duplicates; choose files with Space and with clicks, Move to trash; Esc, Ctrl+Z | Groups by wasted space, nothing chosen, no hidden files. The last file of a group cannot be chosen. The chosen files leave the list; the undo brings them back |
+| TG1 | Settings › Views, turn the Tags column on; Tags and rating… on 2 files; Ctrl+F, `tag:sea rating:4`; then Ctrl+Z | The column shows the stars and the tags. The search finds the files. One undo removes the tags. Dolphin shows the same tags |
 | DU5 | Open Disk Usage on a tree of several hundred thousand files. Choose Stop while it measures. | The largest entry stays at the top as sizes come in. After Stop, the line says how many folders are done and that the sizes are partial. |
 
 ## Small file actions (W-277)

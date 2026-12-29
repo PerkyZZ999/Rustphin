@@ -238,6 +238,17 @@ fn check(fs: &dyn Fs, change: &Change) -> Result<(), UndoError> {
                 _ => expect_unchanged(fs, path, info),
             }
         }
+        // Another tag may have been set since.
+        Change::AttributeSet {
+            path, name, value, ..
+        } => match fs.attribute(path, name) {
+            Ok(now) if now == *value => Ok(()),
+            Ok(_) => Err(UndoError::Changed(path.clone())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Err(UndoError::Missing(path.clone()))
+            }
+            Err(error) => Err(io_error(path)(error)),
+        },
         Change::RemovedEmptyDir { path, .. } => expect_free(fs, path),
         Change::Restored { original } => match fs.info(original) {
             Ok(_) => Ok(()),
@@ -310,6 +321,16 @@ fn revert(engine: &mut Engine<'_>, change: &Change) -> Result<(), UndoError> {
         } => {
             expect_unchanged(fs, path, info)?;
             fs.set_group(path, *previous).map_err(io_error(path))
+        }
+        Change::AttributeSet {
+            path,
+            name,
+            previous,
+            ..
+        } => {
+            check(fs, change)?;
+            fs.set_attribute(path, name, previous.as_deref())
+                .map_err(io_error(path))
         }
         Change::RemovedEmptyDir { path, mode } => {
             fs.create_dir(path, *mode).map_err(io_error(path))

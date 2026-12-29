@@ -106,6 +106,8 @@ pub enum PaneCommand {
     Duplicate,
     /// What takes the space in the selected folder, or in the folder shown.
     DiskUsage,
+    /// Edit the tags, the rating and the comment of the selection (I-05).
+    EditTags,
     /// Find files with the same content below the folder (I-10).
     FindDuplicates,
     /// Browse the selected archive's members.
@@ -1019,6 +1021,12 @@ pub const COMMANDS: &[Command] = &[
         id: "disk-usage",
         label: "Files: Disk Usage",
         action: Action::Pane(PaneCommand::DiskUsage),
+        keys: &[],
+    },
+    Command {
+        id: "edit-tags",
+        label: "Files: Edit tags, rating and comment",
+        action: Action::Pane(PaneCommand::EditTags),
         keys: &[],
     },
     Command {

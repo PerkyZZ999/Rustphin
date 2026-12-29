@@ -510,6 +510,17 @@ pub trait Fs: Send + Sync + 'static {
         Err(io::ErrorKind::Unsupported.into())
     }
 
+    /// The extended attribute `name` of the entry itself, never of what a
+    /// link points to. `None` when it has none, or the drive stores none.
+    fn attribute(&self, _path: &Path, _name: &str) -> io::Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+
+    /// Sets the extended attribute `name` of the entry, or removes it.
+    fn set_attribute(&self, _path: &Path, _name: &str, _value: Option<&[u8]>) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
     /// Gives the copy `to` the extended attributes of the user and the access
     /// lists (ACLs) of `from`, such as Dolphin's tags. Returns false when some
     /// could not be kept, as on a drive that stores none; the copy is good all
@@ -968,6 +979,40 @@ impl Fs for RealFs {
     fn sync_directory(&self, path: &Path) -> io::Result<()> {
         let path = &*reach(path)?;
         open_directory(path)?.sync_all()
+    }
+
+    fn attribute(&self, path: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
+        use rustix::{fs::lgetxattr, io::Errno};
+        let path = &*reach(path)?;
+        // The most that Linux stores in one attribute.
+        let mut value = vec![0; 64 * 1024];
+        match lgetxattr(path, name, &mut value[..]) {
+            Ok(size) => {
+                value.truncate(size);
+                Ok(Some(value))
+            }
+            Err(Errno::NODATA | Errno::OPNOTSUPP) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn set_attribute(&self, path: &Path, name: &str, value: Option<&[u8]>) -> io::Result<()> {
+        use rustix::{fs, io::Errno};
+        let path = &*reach(path)?;
+        let done = match value {
+            Some(value) => fs::lsetxattr(path, name, value, fs::XattrFlags::empty()),
+            None => match fs::lremovexattr(path, name) {
+                Err(Errno::NODATA) => Ok(()),
+                done => done,
+            },
+        };
+        done.map_err(|error| match error {
+            Errno::OPNOTSUPP => io::Error::new(
+                io::ErrorKind::Unsupported,
+                "this drive does not store tags, ratings and comments",
+            ),
+            error => error.into(),
+        })
     }
 
     fn keep_attributes(&self, from: &Path, to: &Path) -> bool {

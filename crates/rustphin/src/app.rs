@@ -30,6 +30,8 @@ pub struct Ui {
     blur_note_dismissed: bool,
     /// The view was built with the desktop's types read.
     types_drawn: bool,
+    /// The answers of the Tags column that were drawn.
+    marks_seen: u64,
     /// Device pixels per point, as the last view saw them.
     pub scale: std::cell::Cell<f32>,
     /// Whether `RUSTPHIN_OPAQUE` switched the glass off for this run.
@@ -223,6 +225,7 @@ impl Ui {
             icons: None,
             blur_note_dismissed: false,
             types_drawn: false,
+            marks_seen: 0,
             scale: std::cell::Cell::new(1.0),
             forced_opaque,
             title: "Rustphin".to_owned(),
@@ -523,6 +526,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     }
     let mut changed = posted;
     changed |= crate::types::arrived(&mut s.types_drawn);
+    changed |= crate::marks_shown::arrived(&mut s.marks_seen);
     // The operations: their events, the workers' answers, their timers.
     let (operations, next) = crate::hub::poll(std::time::Instant::now());
     changed |= operations;
@@ -5751,6 +5755,35 @@ mod tests {
         until(&mut rt, |_| {
             mode("Pictures") == 0o755 && mode("notes.txt") == 0o644
         });
+    }
+
+    /// I-05: tags as Dolphin has them: set, shown, found and undone.
+    #[test]
+    fn tags_and_a_rating_are_saved_shown_in_the_column_and_found() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.set_viewport((1600.0, 700.0), 1.0);
+        let mut facts = rustphin_view::settings_form::Facts::default();
+        crate::settings::set("column-tags", "true", &mut facts, None);
+        select_named(&mut rt, "notes.txt");
+        run_pane(&mut rt, rustphin_view::commands::PaneCommand::EditTags);
+        until(&mut rt, |s| s.dialogs.open.is_some());
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        type_text(&mut rt, "Sea, sun");
+        click(&mut rt, "marks/stars/4");
+        press_key(&mut rt, Key::Enter);
+        let noted = || rustphin_platform::marks::read(&dir.path().join("notes.txt"));
+        until(&mut rt, |_| noted().rating == 8);
+        assert_eq!(noted().tags, ["Sea", "sun"]);
+        until_said(&mut rt, "Sea, sun");
+        run_window(&mut rt, WindowCommand::SearchNames);
+        rt.settle_all();
+        type_text(&mut rt, "tag:sea rating:4");
+        until(&mut rt, |s| s.search.done() && s.search.matches() == 1);
+        press_key(&mut rt, Key::Escape);
+        run_window(&mut rt, WindowCommand::Undo);
+        until(&mut rt, |_| noted().is_empty());
     }
 
     /// I-10: chosen copies go, and one of each always stays.

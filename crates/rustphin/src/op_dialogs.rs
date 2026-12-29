@@ -18,6 +18,7 @@ use rustphin_core::CaseChange;
 use rustphin_platform::properties::{FolderSize, folder_size};
 use rustphin_view::{
     dialogs::{BatchRename, Compress, FORMATS, LEVELS, Mode, NetworkFolder, SelectPattern},
+    edit_marks::{EditMarks, STARS},
     metrics::{size, space},
     properties_several::{CLASSES, Several},
     properties_window::ACCESS_CHOICES,
@@ -46,6 +47,10 @@ pub enum Field {
     Address,
     /// Its name.
     PlaceName,
+    /// The tags, with commas between them.
+    Tags,
+    /// The comment.
+    Comment,
     /// Select by pattern…'s pattern.
     Names,
 }
@@ -63,6 +68,8 @@ impl Field {
             Field::Address => "network/address",
             Field::PlaceName => "network/name",
             Field::Names => "select/pattern",
+            Field::Tags => "marks/tags",
+            Field::Comment => "marks/comment",
         }
     }
 }
@@ -77,6 +84,8 @@ pub enum Open {
     Network(Box<NetworkFolder>, Box<[TextEdit; 2]>),
     /// Select by pattern…, with the pattern's editor.
     Select(Box<SelectPattern>, Box<TextEdit>),
+    /// Tags, rating and comment, with the editors of the tags and the comment.
+    Marks(Box<EditMarks>, Box<[TextEdit; 2]>),
     /// The Properties of several entries; the flag stops their count.
     Several(Box<Several>, Counting),
 }
@@ -88,6 +97,26 @@ impl Drop for Counting {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Relaxed);
     }
+}
+
+/// Opens Tags and rating… for `paths`, once what is noted on them is read.
+pub fn open_tags(s: &mut Ui, paths: Vec<std::path::PathBuf>) {
+    s.poster().spawn(
+        "rustphin-tags-read",
+        move || {
+            let noted = |path: std::path::PathBuf| {
+                let marks = rustphin_platform::marks::read(&path);
+                (path, marks)
+            };
+            EditMarks::new(paths.into_iter().map(noted).collect())
+        },
+        |ui, state| {
+            let mut tags = TextEdit::new(&state.tags);
+            tags.focused = true;
+            let fields = [tags, TextEdit::new(&state.comment)];
+            ui.dialogs.open = Some(Open::Marks(Box::new(state), Box::new(fields)));
+        },
+    );
 }
 
 /// Opens the Properties of `paths` together. They are read, and what is in
@@ -215,10 +244,17 @@ fn editor(s: &mut Ui, field: Field) -> &mut TextEdit {
         (Some(Open::Network(_, fields)), Field::Address) => &mut fields[0],
         (Some(Open::Network(_, fields)), Field::PlaceName) => &mut fields[1],
         (Some(Open::Select(_, pattern)), Field::Names) => pattern,
+        (Some(Open::Marks(_, fields)), Field::Tags) => &mut fields[0],
+        (Some(Open::Marks(_, fields)), Field::Comment) => &mut fields[1],
         (Some(Open::Batch(_, fields)), field)
             if !matches!(
                 field,
-                Field::Name | Field::Address | Field::PlaceName | Field::Names
+                Field::Name
+                    | Field::Address
+                    | Field::PlaceName
+                    | Field::Names
+                    | Field::Tags
+                    | Field::Comment
             ) =>
         {
             &mut fields[field as usize]
@@ -241,13 +277,20 @@ fn changed(s: &mut Ui, field: Field) {
         (Some(Open::Compress(state, _)), Field::Name) => state.name = typed,
         (Some(Open::Network(state, _)), Field::Address) => state.address = typed,
         (Some(Open::Network(state, _)), Field::PlaceName) => state.name = typed,
+        (Some(Open::Marks(state, _)), Field::Tags) => state.tags = typed,
+        (Some(Open::Marks(state, _)), Field::Comment) => state.comment = typed,
         (Some(Open::Batch(state, _)), field) => match field {
             Field::Find => state.find = typed,
             Field::Replace => state.replace = typed,
             Field::Pattern => state.pattern = typed,
             Field::Start => state.start = typed,
             Field::Step => state.step = typed,
-            Field::Name | Field::Address | Field::PlaceName | Field::Names => {}
+            Field::Name
+            | Field::Address
+            | Field::PlaceName
+            | Field::Names
+            | Field::Tags
+            | Field::Comment => {}
         },
         _ => {}
     }
@@ -277,6 +320,7 @@ pub fn accept(s: &mut Ui) {
         Some(Open::Batch(state, _)) => state.request(),
         Some(Open::Compress(state, _)) => state.request(),
         Some(Open::Several(several, _)) => several.request(),
+        Some(Open::Marks(state, _)) => state.request(),
         Some(Open::Network(..) | Open::Select(..)) | None => None,
     };
     if let Some(request) = request {
@@ -471,6 +515,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         Open::Network(state, fields) => Some(network(s, state, fields, window)),
         Open::Select(state, pattern) => Some(select(s, state, pattern, window)),
         Open::Several(state, _) => Some(several(s, state, window)),
+        Open::Marks(state, fields) => Some(marks(s, state, fields, window)),
     }
 }
 
@@ -818,6 +863,77 @@ fn select(s: &Ui, state: &SelectPattern, pattern: &TextEdit, window: [f32; 2]) -
             description: "",
             action: ("Select (Enter)", &icons::SQUARE_CHECK, ready),
             width,
+        },
+        body,
+    )
+}
+
+fn marks(s: &Ui, state: &EditMarks, fields: &[TextEdit; 2], window: [f32; 2]) -> El {
+    let t = &s.theme;
+    let line = |words: &str, value: El| {
+        let label = text(words.to_owned()).font(t.body()).color(t.text_muted);
+        row()
+            .w_full()
+            .gap(space::MD)
+            .center_y()
+            .child(el().w(size::PROPERTIES_ROW_LABEL / 1.5).child(label))
+            .child(value)
+    };
+    let (tags_differ, comments_differ) = state.differ();
+    let hint = |differ: bool, words: &'static str| {
+        if differ {
+            "Varies. What you type replaces all"
+        } else {
+            words
+        }
+    };
+    let stars = segments(
+        s,
+        "marks/stars",
+        "Rating",
+        &STARS,
+        state.stars().unwrap_or(usize::MAX),
+        |s: &mut Ui, at| {
+            if let Some(Open::Marks(state, _)) = &mut s.dialogs.open {
+                state.choose_stars(at);
+            }
+        },
+    );
+    let mut rating = row().gap(space::SM).center_y().child(stars);
+    if state.stars().is_none() {
+        rating = rating.child(text("Varies").font(t.body()).color(t.text_muted));
+    }
+    let tags_hint = hint(tags_differ, "Tags, with commas between them");
+    let body = col()
+        .w_full()
+        .px(space::LG)
+        .gap(space::MD)
+        .child(line("Tags", field(s, Field::Tags, tags_hint, &fields[0])))
+        .child(line("Rating", rating))
+        .child(line(
+            "Comment",
+            field(
+                s,
+                Field::Comment,
+                hint(comments_differ, "Comment"),
+                &fields[1],
+            ),
+        ))
+        .child(
+            text("Dolphin and other KDE applications show them too.")
+                .font(t.body())
+                .color(t.text_muted)
+                .wrap(),
+        );
+    frame(
+        s,
+        Frame {
+            key: "marks",
+            glyph: &icons::BOOKMARK,
+            title: &state.title(),
+            description: "",
+            action: ("Save (Enter)", &icons::CHECK, state.request().is_some()),
+            width: size::COMPRESS_DIALOG.min(window[0] - 2.0 * space::LG),
         },
         body,
     )

@@ -56,6 +56,10 @@ pub struct Query<'a> {
     pub size: Option<std::ops::RangeInclusive<u64>>,
     /// Modified at this time or later, in seconds since 1970.
     pub since: Option<i64>,
+    /// Tags that it has, in lower case: each in part or in full.
+    pub tags: Vec<String>,
+    /// The least stars that it has, 1 to 5.
+    pub stars: Option<u8>,
 }
 
 /// The entry matches, with the line that holds the text, if one was asked
@@ -96,6 +100,24 @@ impl Query<'_> {
                 || self
                     .since
                     .is_some_and(|since| stat.stx_mtime.tv_sec < since)
+            {
+                return Ok(None);
+            }
+        }
+        if !self.tags.is_empty() || self.stars.is_some() {
+            use std::os::fd::AsRawFd as _;
+            let path = format!("/proc/self/fd/{}", folder.as_raw_fd());
+            let marks = crate::marks::read(&Path::new(&path).join(OsStr::from_bytes(bytes)));
+            let has = |wanted: &String| {
+                marks
+                    .tags
+                    .iter()
+                    .any(|tag| tag.to_lowercase().contains(wanted))
+            };
+            if !self.tags.iter().all(has)
+                || self
+                    .stars
+                    .is_some_and(|stars| marks.rating.div_ceil(2) < stars)
             {
                 return Ok(None);
             }

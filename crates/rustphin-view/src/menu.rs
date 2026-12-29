@@ -181,6 +181,8 @@ pub enum MenuCommand {
     FolderProperties,
     /// Disk Usage of the one selected folder.
     DiskUsage,
+    /// The tags, the rating and the comment of the selection.
+    EditTags,
     /// Files with the same content in the selected folder.
     FindDuplicates,
     /// The same in the folder shown.
@@ -316,6 +318,7 @@ impl MenuCommand {
             Self::Properties => P::Properties,
             Self::DiskUsage => P::DiskUsage,
             Self::FindDuplicates => P::FindDuplicates,
+            Self::EditTags => P::EditTags,
             Self::NewFolder => P::NewFolder,
             Self::NewFile => P::NewFile,
             Self::BrowseArchive => P::BrowseArchive,
@@ -379,6 +382,7 @@ impl MenuCommand {
             Self::Properties | Self::FolderProperties => I::Info,
             Self::DiskUsage | Self::FolderDiskUsage => I::ChartColumn,
             Self::FindDuplicates | Self::FolderDuplicates => I::Copy,
+            Self::EditTags => I::Bookmark,
             Self::BrowseArchive => I::Archive,
             Self::Extract(ExtractHow::Here) => I::PackageOpen,
             Self::Extract(ExtractHow::NewFolder) => I::FolderArchive,
@@ -763,6 +767,11 @@ fn selection_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
         entries.push(item("Disk Usage", MenuCommand::DiskUsage, true));
         entries.push(item("Find duplicates", MenuCommand::FindDuplicates, true));
     }
+    entries.push(item(
+        "Tags and rating\u{2026}",
+        MenuCommand::EditTags,
+        !facts.in_trash && !facts.as_administrator,
+    ));
     entries.push(item("Properties", MenuCommand::Properties, true));
     entries
 }
@@ -1357,7 +1366,7 @@ pub(crate) mod tests {
             .position(|label| *label == "Extract")
             .unwrap();
         assert_eq!(labels(&entries)[at + 1], "");
-        assert_eq!(labels(&entries)[at + 2], "Properties");
+        assert_eq!(labels(&entries)[at + 3], "Properties");
     }
 
     #[test]
@@ -1508,6 +1517,7 @@ pub(crate) mod tests {
                 "",
                 "Compress",
                 "",
+                "Tags and rating\u{2026}",
                 "Properties"
             ]
         );

@@ -24,6 +24,7 @@ mod icons;
 mod image_work;
 mod keys;
 mod launch;
+mod marks_shown;
 mod measure;
 mod menu;
 mod miller;
