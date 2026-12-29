@@ -4,6 +4,7 @@
 //! holds the interface. Each folder's own view (W-106c2) lives beside it.
 
 use std::{
+    collections::VecDeque,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, PoisonError,
@@ -110,6 +111,33 @@ impl Loaded {
     }
 }
 
+/// What other programs can change while Rustphin runs: the settings file and
+/// KDE's settings (I-17).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Outside {
+    /// The text of the settings file, when there is one.
+    settings: Option<String>,
+    kde_single_click: bool,
+    kde_animation_factor: Option<f32>,
+    /// The name of KDE's icon theme.
+    pub icon_theme: Option<String>,
+}
+
+impl Outside {
+    /// Reads both: `settings` is the settings file, `config_home` holds
+    /// `kdeglobals`. Call off the UI thread.
+    pub fn read(settings: Option<&Path>, config_home: Option<&Path>) -> Self {
+        use rustphin_platform::{config, icons::system_theme_name, kdeglobals};
+        let kde = kdeglobals::read(config_home);
+        Self {
+            settings: settings.and_then(|path| config::read(path).ok().flatten()),
+            kde_single_click: kde.as_deref().is_some_and(kdeglobals::single_click),
+            kde_animation_factor: kde.as_deref().and_then(kdeglobals::animation_factor),
+            icon_theme: config_home.and_then(system_theme_name),
+        }
+    }
+}
+
 /// What a change to the settings asks of the interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Changed {
@@ -188,6 +216,32 @@ impl Store {
     /// The settings.
     pub fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    /// Takes up what another program changed. True when something did. A text
+    /// that this process saved is not taken: a later change can be on its way
+    /// to the file. Nor is one that cannot be used: an editor may be half-way.
+    pub fn adopt(&mut self, outside: &Outside) -> bool {
+        let kde = (outside.kde_single_click, outside.kde_animation_factor);
+        let mut changed = kde != (self.kde_single_click, self.kde_animation_factor);
+        (self.kde_single_click, self.kde_animation_factor) = kde;
+        // Without a writer the file is kept as it was at the start.
+        let theirs = outside.settings.as_ref().filter(|text| {
+            self.writer
+                .as_ref()
+                .is_some_and(|writer| !writer.wrote(text))
+        });
+        if let Some(text) = theirs {
+            let (settings, issue) = Settings::read(Ok(Some(text.clone())));
+            if issue.is_none() && !settings.is_from_newer_version() && settings != self.settings {
+                self.settings = settings;
+                self.saved = true;
+                self.view_epoch += 1;
+                self.apply_globals();
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Whether one click opens entries: the choice in Settings, or KDE's.
@@ -386,7 +440,12 @@ struct Writer {
     path: PathBuf,
     latest: Arc<AtomicU64>,
     lock: Arc<Mutex<()>>,
+    /// The last texts that were to be written.
+    texts: Arc<Mutex<VecDeque<String>>>,
 }
+
+/// How many of its texts a [`Writer`] knows again.
+const KNOWN_TEXTS: usize = 32;
 
 struct Job {
     writer: Writer,
@@ -400,10 +459,23 @@ impl Writer {
             path,
             latest: Arc::new(AtomicU64::new(0)),
             lock: Arc::new(Mutex::new(())),
+            texts: Arc::default(),
         }
     }
 
+    /// Whether `text` came from here.
+    fn wrote(&self, text: &str) -> bool {
+        let texts = self.texts.lock().unwrap_or_else(PoisonError::into_inner);
+        texts.iter().any(|known| known == text)
+    }
+
     fn job(&self, text: String) -> Job {
+        let mut texts = self.texts.lock().unwrap_or_else(PoisonError::into_inner);
+        if texts.len() == KNOWN_TEXTS {
+            texts.pop_front();
+        }
+        texts.push_back(text.clone());
+        drop(texts);
         Job {
             writer: self.clone(),
             number: self.latest.fetch_add(1, Ordering::SeqCst) + 1,
@@ -445,6 +517,62 @@ impl Job {
 mod tests {
     use super::*;
     use crate::layout::ViewMode;
+
+    /// I-17: a change to the file showed after the next start only.
+    #[test]
+    fn a_change_that_another_program_made_is_taken_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut store = Store::new(Loaded {
+            path: Some(path.clone()),
+            ..Loaded::default()
+        });
+        let read = || Outside::read(Some(&path), Some(dir.path()));
+        assert!(!store.adopt(&read()), "nothing there");
+        let theirs = |limit_mb| {
+            let mut settings = Settings::default();
+            settings.set_previews(crate::settings::Previews {
+                shown: true,
+                limit_mb,
+            });
+            std::fs::write(&path, settings.to_toml()).unwrap();
+        };
+        theirs(10);
+        assert!(store.adopt(&read()));
+        assert_eq!(store.settings().previews().limit_mb, 10);
+        assert!(!store.adopt(&read()), "once");
+        // Half-way, or from a newer Rustphin: what is used stays.
+        std::fs::write(&path, "[view").unwrap();
+        assert!(!store.adopt(&read()));
+        std::fs::write(&path, "version = 999\n").unwrap();
+        assert!(!store.adopt(&read()));
+        assert_eq!(store.settings().previews().limit_mb, 10);
+        std::fs::write(dir.path().join("kdeglobals"), "[KDE]\nSingleClick=true\n").unwrap();
+        assert!(store.adopt(&read()));
+        assert!(store.kde_single_click());
+    }
+
+    /// The file can be behind what the user chose a moment ago.
+    #[test]
+    fn a_text_that_was_saved_here_does_not_come_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::new(Loaded {
+            path: Some(dir.path().join("settings.toml")),
+            ..Loaded::default()
+        });
+        let limit = |limit_mb| crate::settings::Previews {
+            shown: true,
+            limit_mb,
+        };
+        store.update(|settings| settings.set_previews(limit(10)));
+        let first = Outside {
+            settings: Some(store.settings().to_toml()),
+            ..Outside::default()
+        };
+        store.update(|settings| settings.set_previews(limit(100)));
+        assert!(!store.adopt(&first));
+        assert_eq!(store.settings().previews().limit_mb, 100);
+    }
 
     fn icons_view(store: &Store) -> FolderView {
         let default = store.default_view();

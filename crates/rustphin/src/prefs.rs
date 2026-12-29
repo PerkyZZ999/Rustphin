@@ -5,9 +5,15 @@
 //! store's revision and wakes every window, which takes the change up, as
 //! the Qt app's `preferences.rs` tells its windows.
 
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    path::Path,
+    sync::{Mutex, PoisonError},
+    time::Duration,
+};
 
-use rustphin_view::preferences::{Loaded, Store};
+use rustphin_core::{Fs as _, RealFs};
+use rustphin_view::preferences::{Loaded, Outside, Store};
 
 thread_local! {
     static STORE: RefCell<Option<Store>> = const { RefCell::new(None) };
@@ -56,6 +62,74 @@ pub fn changed() {
     });
 }
 
+/// What other programs changed last, until a window takes it up.
+static OUTSIDE: Mutex<Option<Outside>> = Mutex::new(None);
+/// Programs write a file in several steps: it is read once they are done.
+const SETTLED: Duration = Duration::from_millis(300);
+
+/// Follows the settings file and KDE's settings for the whole process (I-17);
+/// `wake` wakes the windows. The first call starts it.
+pub fn follow_files(wake: impl Fn() + Send + 'static) {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let started = std::thread::Builder::new()
+            .name("rustphin-settings".into())
+            .spawn(move || {
+                let home = rustphin_platform::xdg::config_home();
+                let folder = rustphin_platform::config::config_dir();
+                follow(home.as_deref(), folder.as_deref(), &wake);
+            });
+        if let Err(error) = started {
+            eprintln!("rustphin: changes to the settings file are not followed: {error}");
+        }
+    });
+}
+
+/// Reads again after each change in `home` or `folder`, for good.
+fn follow(home: Option<&Path>, folder: Option<&Path>, wake: &dyn Fn()) {
+    let (changed, changes) = flume::unbounded();
+    let watch = |dir: &Path| {
+        let changed = changed.clone();
+        let news = Box::new(move || {
+            let _ = changed.send(());
+        });
+        RealFs.watch(dir, news).ok()
+    };
+    let _home = home.and_then(watch);
+    let mut own = folder.and_then(watch);
+    let settings = folder.map(|folder| folder.join("settings.toml"));
+    let read = || Outside::read(settings.as_deref(), home);
+    let mut last = read();
+    while changes.recv().is_ok() {
+        while changes.recv_timeout(SETTLED).is_ok() {}
+        // Rustphin makes its folder with the first setting that changes.
+        if own.is_none() {
+            own = folder.and_then(watch);
+        }
+        let now = read();
+        if now == last {
+            continue;
+        }
+        crate::types::follow_theme(now.icon_theme.as_deref());
+        last = now.clone();
+        *OUTSIDE.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
+        wake();
+    }
+}
+
+/// Takes up what other programs changed, for every window.
+pub fn adopt_outside() {
+    let outside = OUTSIDE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some(outside) = outside {
+        with(|store| store.adopt(&outside));
+        // Also for another icon theme, which the store does not know.
+        changed();
+    }
+}
+
 /// Runs `look` on the store, reading it the first time.
 pub fn with<R>(look: impl FnOnce(&mut Store) -> R) -> R {
     STORE.with(|store| {
@@ -93,6 +167,43 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+
+    /// I-17, as one window of the process sees it.
+    #[test]
+    fn a_change_to_the_settings_file_reaches_the_store_without_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("rustphin");
+        let path = folder.join("settings.toml");
+        let loaded = super::Loaded {
+            path: Some(path.clone()),
+            ..super::Loaded::default()
+        };
+        super::install(super::Store::new(loaded));
+        let (woke, wakes) = flume::unbounded();
+        let (home, own) = (dir.path().to_owned(), folder.clone());
+        std::thread::spawn(move || {
+            super::follow(Some(&home), Some(&own), &|| {
+                let _ = woke.send(());
+            });
+        });
+        let revision = super::revision();
+        let changed = std::time::Instant::now();
+        // The folder is not there at first, and the watch starts when it can.
+        while wakes
+            .recv_timeout(std::time::Duration::from_millis(500))
+            .is_err()
+        {
+            assert!(changed.elapsed() < std::time::Duration::from_secs(20));
+            std::fs::create_dir_all(&folder).unwrap();
+            let text = "version = 3\n[view]\nthumbnail_limit_mb = 10\n";
+            std::fs::write(&path, text).unwrap();
+            std::fs::write(dir.path().join("other"), "x").unwrap();
+        }
+        super::adopt_outside();
+        assert_ne!(super::revision(), revision);
+        let limit = super::with(|store| store.settings().previews().limit_mb);
+        assert_eq!(limit, 10);
     }
 
     #[test]

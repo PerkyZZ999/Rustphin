@@ -300,6 +300,12 @@ fn wake(wakers: &Wakers) {
     }
 }
 
+/// Wakes every window that is open when it is called, from any thread.
+pub fn waker_of_all() -> impl Fn() + Send + 'static {
+    let wakers = with(|hub| Arc::clone(&hub.wakers));
+    move || wake(&wakers)
+}
+
 /// Lets a window be woken when the operations or the clipboard change.
 /// Dropping the returned guard removes the waker when the window closes.
 pub fn register(waker: rune::Waker) -> WakerGuard {

@@ -436,6 +436,7 @@ pub fn setup(s: &mut Ui, waker: Waker) {
     }
     if s.history {
         crate::history::start();
+        crate::prefs::follow_files(crate::hub::waker_of_all());
         recover_interrupted(s);
         // A saved file kept as it is (damaged, unreadable, newer) is said
         // once, at the first window, as the place groups and tabs are.
@@ -531,6 +532,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     let (operations, next) = crate::hub::poll(std::time::Instant::now());
     changed |= operations;
     changed |= crate::ops_view::follow_dialog(s);
+    crate::prefs::adopt_outside();
     changed |= adopt_settings(s);
     // The active tab stays in view in a strip that scrolls.
     let tab = s.tabs.workspace().active().key();

@@ -914,6 +914,7 @@ Use an isolated home with a folder of generated files: two large folders, a hidd
 | TH1 | Open a folder with songs with and without a cover, an EPUB book and fonts, in Icons | Covers, the book's cover and "Aa" in each font. Songs without a cover keep their icon |
 | LU1 | On the maintainer's desktop only, with an encrypted stick: press Unlock, type a wrong passphrase, then the right one; then Eject | The dialog says that the passphrase is not right. The drive opens. After Eject it can be unplugged |
 | KC1 | On the maintainer's desktop only, with a paired phone in reach: right-click a file | “Send to” the phone is in the menu, and the file arrives on the phone. Without KDE Connect, or with a folder selected, the row is not there |
+| ST1 | With Rustphin open, change `thumbnail_limit_mb` or `mode` in `settings.toml`; then change `Theme=` under `[Icons]` in `kdeglobals` | The open window and Settings show the change within a second. The file icons are those of the other theme |
 | DU5 | Open Disk Usage on a tree of several hundred thousand files. Choose Stop while it measures. | The largest entry stays at the top as sizes come in. After Stop, the line says how many folders are done and that the sizes are partial. |
 
 ## Small file actions (W-277)

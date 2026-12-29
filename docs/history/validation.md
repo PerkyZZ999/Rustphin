@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-29 — W-314 Settings from outside
+
+- Tests: another program's change is taken once; a file half-way, a newer file and a text that Rustphin saved itself are not. The tests failed when those rules were taken out.
+- A test follows real files: the folder is made after the start, and the change reaches the store.
+- Not verified yet: the icon theme in a window (ST1, planned for the replay).
+
 ### 2026-12-29 — W-313 Own ignore file, and large videos
 
 - A test names the ignore file in `~/.gitconfig` and in `~/.config/git/config`, with quotes, a comment and an empty value. Files that the configuration includes are not read.

@@ -6,10 +6,13 @@
 //! handles someone holds.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::{
+        Arc, OnceLock, RwLock,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use rune::{Image, ImageCache, Waker};
@@ -33,16 +36,64 @@ pub struct Types {
     pub mimes: MimeDb,
     /// Users' and groups' names, for the Owner and Group columns.
     pub accounts: Accounts,
-    theme: IconTheme,
+    /// The icon theme and what comes from it; KDE can change it at any time.
+    themed: RwLock<Arc<Themed>>,
     /// Type descriptions already looked up, by type.
     descriptions: std::sync::Mutex<HashMap<String, Arc<str>>>,
     /// Background lookup channel so uncached MIME XML reads never block the UI thread.
     desc_tx: flume::Sender<(String, Option<Waker>)>,
     apps: Associations,
-    app_icons: HashMap<String, PathBuf>,
     /// Defaults the user set during this run (W-169), type to desktop id:
     /// the desktop files are not read again for them.
     chosen_defaults: std::sync::Mutex<HashMap<String, String>>,
+}
+
+/// The icon theme, and the icon file of each application in it.
+struct Themed {
+    name: String,
+    theme: IconTheme,
+    app_icons: HashMap<String, PathBuf>,
+}
+
+impl Themed {
+    fn new(name: String, theme: IconTheme, apps: &Associations) -> Self {
+        let app_icons = apps
+            .all()
+            .filter_map(|app| {
+                let icon = theme.find_app_icon(app.icon.as_deref()?, APP_ICON_SIZE)?;
+                Some((app.id.clone(), icon))
+            })
+            .collect();
+        Self {
+            name,
+            theme,
+            app_icons,
+        }
+    }
+}
+
+/// Counts changes of the icon theme.
+static THEMES: AtomicU64 = AtomicU64::new(0);
+
+/// KDE's icon theme is `name` now: loads it when it is another one. True when
+/// it is. Call off the UI thread.
+pub fn follow_theme(name: Option<&str>) -> bool {
+    let Some(types) = get() else {
+        // Not read yet: the reader takes the name that it finds.
+        return false;
+    };
+    let name = name.unwrap_or(DEFAULT_THEME);
+    if types.themed().name == name {
+        return false;
+    }
+    let theme = IconTheme::load(name, &xdg::data_dirs());
+    let themed = Arc::new(Themed::new(name.to_owned(), theme, &types.apps));
+    *types
+        .themed
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = themed;
+    THEMES.fetch_add(1, Ordering::Relaxed);
+    true
 }
 
 static TYPES: OnceLock<Arc<Types>> = OnceLock::new();
@@ -108,22 +159,15 @@ pub fn load(wake: Waker) {
                 let accounts = accounts_handle.join().unwrap_or_else(|_| Accounts::load());
                 (theme, apps, mimes, accounts)
             });
-            let app_icons = apps
-                .all()
-                .filter_map(|app| {
-                    let icon = theme.find_app_icon(app.icon.as_deref()?, APP_ICON_SIZE)?;
-                    Some((app.id.clone(), icon))
-                })
-                .collect();
+            let themed = Arc::new(Themed::new(theme_name, theme, &apps));
             let (desc_tx, desc_rx) = flume::unbounded::<(String, Option<Waker>)>();
             let types = Arc::new(Types {
                 mimes,
                 accounts,
-                theme,
+                themed: RwLock::new(themed),
                 descriptions: std::sync::Mutex::default(),
                 desc_tx,
                 apps,
-                app_icons,
                 chosen_defaults: std::sync::Mutex::default(),
             });
             let _ = TYPES.set(Arc::clone(&types));
@@ -184,16 +228,21 @@ impl Types {
         }
     }
 
+    fn themed(&self) -> Arc<Themed> {
+        let themed = self.themed.read();
+        Arc::clone(&themed.unwrap_or_else(std::sync::PoisonError::into_inner))
+    }
+
     /// An application's icon file.
-    pub fn app_icon(&self, id: &str) -> Option<&Path> {
-        self.app_icons.get(id).map(PathBuf::as_path)
+    pub fn app_icon(&self, id: &str) -> Option<PathBuf> {
+        self.themed().app_icons.get(id).cloned()
     }
 
     /// The file of the icon `name` (a theme's name or a path), at a menu's
     /// size. Looks in the theme's folders: call it off the UI thread.
     #[cfg(not(test))]
     pub fn named_icon(&self, name: &str) -> Option<PathBuf> {
-        self.theme.find_app_icon(name, APP_ICON_SIZE)
+        self.themed().theme.find_app_icon(name, APP_ICON_SIZE)
     }
 
     /// Whether `mime` is a kind of plain text.
@@ -244,7 +293,7 @@ impl Types {
     pub fn icon_path(&self, mime: &str, is_folder: bool, size: u32) -> Option<PathBuf> {
         let mut names = self.mimes.icon_names(mime);
         names.push(generic_icon(is_folder).to_owned());
-        self.theme.find(&names, size)
+        self.themed().theme.find(&names, size)
     }
 }
 
@@ -264,6 +313,8 @@ type ImageMap = HashMap<(u32, u32), HashMap<PathBuf, Image>>;
 /// image, kept alive while the window lives.
 pub struct Icons {
     cache: ImageCache,
+    /// The change of the icon theme that `paths` is from.
+    theme: Cell<u64>,
     /// Two-level cache keyed by `(is_folder, pixels)` then `mime` so lookups
     /// take `&str` with zero heap allocation on cache hits.
     paths: RefCell<PathCache>,
@@ -281,6 +332,7 @@ impl Icons {
     pub fn new(wake: Waker) -> Self {
         Self {
             cache: ImageCache::new(wake),
+            theme: Cell::new(THEMES.load(Ordering::Relaxed)),
             paths: RefCell::default(),
             images: RefCell::default(),
             graphs: RefCell::default(),
@@ -310,6 +362,10 @@ impl Icons {
     ) -> Option<Image> {
         let pixels = (size * scale).round().max(1.0) as u32;
         let bucket_key = (is_folder, pixels);
+        let theme = THEMES.load(Ordering::Relaxed);
+        if self.theme.replace(theme) != theme {
+            self.paths.borrow_mut().clear();
+        }
         {
             let paths = self.paths.borrow();
             if let Some(found) = paths.get(&bucket_key).and_then(|bucket| bucket.get(mime)) {
