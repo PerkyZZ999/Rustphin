@@ -19,19 +19,18 @@ rustphin-view = { path = "crates/rustphin-view" }
 # one `dev` revision; an upgrade is a work item. Keep features explicit for
 # Linux Wayland. RUNE compiles a part whose feature is off to a silent stub,
 # so at each upgrade compare this list with RUNE's `default` features (W-271).
-rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
+rune = { git = "https://github.com/anomalyco/rune", rev = "b07b1955354c2a3c58e9a0a2ca5f4fab569c1b91", default-features = false, features = [
     "accessibility", "dbus", "embedded-fonts", "hunspell", "native-file-dialog", "png", "svg",
     # Fields, selectable text and virtual rows.
     "text-edit", "text-selection", "virtual-list",
     # Drawing: repaint of the changed part only, group opacity, the first frame
-    # before the GPU is ready, and font hinting. `retained-paint` is off: with
-    # two virtual lists in a window it can keep stale pixels
-    # (anomalyco/rune#11867, W-271). Turn it on again once that is fixed.
-    "partial-damage", "layer-effects", "cpu-boot", "autohint", "tt-hinting",
+    # before the GPU is ready, and font hinting. Left out: `kde-blur` (Rustphin
+    # asks for blur itself, D-042) and `retained-region` (no `El::retained`).
+    "partial-damage", "retained-paint", "layer-effects", "cpu-boot", "autohint", "tt-hinting",
 ] }
 # RUNE's components, for their scroll bars (W-215), without the syntax
 # highlighter Rustphin has no use for.
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "b07b1955354c2a3c58e9a0a2ca5f4fab569c1b91", default-features = false }
 
 jiff = "1.1"
 serde = { version = "1", features = ["derive"] }

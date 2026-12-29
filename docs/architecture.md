@@ -378,6 +378,11 @@ out. The spike (W-173a) checks both.
 
 ### Motion vocabulary (for docs/history/plans.md)
 
+Learned in W-297 (the upgrade to `b07b1955`, 2026-12-29; 848 commits):
+
+- No source change was necessary. `retained-paint` is on again: anomalyco/rune#11867 is closed, and a split view with 2 lists of 300 entries showed no stale pixels.
+- New default features that Rustphin leaves out: `kde-blur` (Rustphin asks for blur itself, D-042), `retained-region` (no `El::retained`), `eager-scroll-cull` (not measured) and `dx12-backend` (Windows).
+
 Learned in W-271 (the upgrade to `fe9b5cfd`, 2026-12-25; 3,438 commits):
 
 - W-210 closes gaps 1 and 2 above: files dragged in and out go through RUNE's

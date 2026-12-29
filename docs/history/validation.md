@@ -1,5 +1,13 @@
 # Validation evidence
 
+### 2026-12-29 — W-297 RUNE b07b1955
+
+- No source change. All tests passed. `Cargo.toml` was compared with RUNE's new list of default features.
+- Isolated KWin session, release build, opaque: a split view with 2 lists of 300 entries, scrolled by keys on both sides. No stale pixels with `retained-paint`.
+- 500,000 entries: first entries 22.4 ms. One commit took 30.3 ms, so W-205 stays open. Scroll benchmark: median 16.61 ms, 3 dropped (0.25%), PASS; then 1 dropped (0.08%), PASS.
+- A build with the assertions of `rune-render-fx` opened and closed Split view 4 times (F-17).
+- Not verified: blur and drag and drop on the real desktop with this revision.
+
 ### 2026-12-29 — W-296 The crash in Icons with groups, and the archive password
 
 - `Laid` in `rustphin-view` keeps the groups that it laid out, not their address. The new test fails on the old way with 8 lines in place of 2, the numbers of the probe in W-294.
