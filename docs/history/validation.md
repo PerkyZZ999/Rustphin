@@ -1,5 +1,15 @@
 # Validation evidence
 
+### 2026-12-29 — W-316 Replay of v0.5.0 in KWin, and the Tags heading
+
+- Isolated KWin session, release build, opaque, invented files. Each result was compared with the disk.
+- TH1: a film, a song with a cover and a font had pictures. ST1: the view, the columns and the icon theme changed in the open window after a change of the files.
+- TG1: the column showed the rating and the tags. The dialog saved a third tag. TR1: a file added to the tray was copied into another folder, with its tags and rating.
+- SP1: Properties of 2 files. FD1: Choose all but the oldest and Move to trash kept 1 copy of each, and Ctrl+Z put 3 files back. DU6: Delete moved the selected file to the trash, and the list followed.
+- Found: the heading Tags was at the right of its column and the tags at the left. A test failed before the fix and passes after it.
+- W-304, replayed on 2026-12-29 before its commit: the notice of an unfinished copy, an Arabic name at the left, a drop on the location bar and on a tab, Extract here, and a tab that was dragged out.
+- Not verified: Dolphin beside Rustphin with the same tags, screen-reader roles over AT-SPI, LU1 and KC1.
+
 ### 2026-12-29 — W-315 The Split view crash, again
 
 - W-297 recorded F-17 as gone with the new RUNE. It was not: `rust-tc explore` ended 5 of 6 users on the same assertion of RUNE's layer effects.

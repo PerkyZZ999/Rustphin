@@ -1712,7 +1712,7 @@ impl Pane {
                 );
             }
             // Over its figures, which read from the right.
-            if matches!(key, Some(SortKey::Size) | None) {
+            if [Column::Size.title(), Column::Items.title()].contains(&label) {
                 cell = cell.justify_end();
             }
             match width {

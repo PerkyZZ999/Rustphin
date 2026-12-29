@@ -11,7 +11,7 @@ Read this file before you start work. Update it when you finish a task.
 | Version | 0.4.0, released 2026-12-26 (tag `v0.4.0`, notes in `docs/releases/v0.4.0.md`): W-270 to W-290. 0.3.0, 0.2.1 and 0.2.0 were released on 2026-12-14; 0.1.0 on 2026-11-15. |
 | Phase | Implement. Slices S1 to S12, S15 and S16 are done. S13 (fixes and hardening) and S14 (the Arch package) are open. |
 | Interface | RUNE (D-042), pinned to `dev` at `b07b1955` (W-297). |
-| Trial build | v0.4.0. The maintainer uses it as the default file manager. |
+| Trial build | v0.4.0 with the v0.5.0 scope (W-316). The maintainer uses it as the default file manager. |
 | Pushed | `main` up to W-290, 2026-12-26, with the tag `v0.4.0`. The tags `v0.2.0`, `v0.2.1` and `v0.3.0`, 2026-12-14. The maintainer asks for each push (D-037). |
 | Success signal | The maintainer uses Rustphin in place of Dolphin for 2 weeks. A 500,000-entry folder opens, sorts and scrolls without a visible stall. |
 
@@ -32,9 +32,9 @@ The maintainer decides:
 
 ## Work queue
 
-The v0.4.0 scope (D-055) is released, but for W-205, which is open on RUNE. The v0.5.0 plan comes next. Of the list below, item 8 and the open parts of item 7 are in that plan.
+The v0.4.0 scope (D-055) is released, but for W-205, which is open on RUNE.
 
-The scope of v0.5.0 is approved (D-057): 25 fixes, 13 features and 3 polish items. [v0.5.0-ideas.md](v0.5.0-ideas.md) has the items and the order of work. Do them in that order, and start with F-19, which ends the application.
+The v0.5.0 scope (D-057) is built: W-296 to W-316. [v0.5.0-ideas.md](v0.5.0-ideas.md) lists its items. Open: the maintainer's trial, then the push, the version number and the release, which need the maintainer's word.
 
 The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole comparison in [history/plans.md](history/plans.md#luciole-and-rustphin-feature-comparison). Do them in order. Give each item a new W number when you start it.
 
@@ -44,9 +44,9 @@ The maintainer approved items 1 to 10 on 2026-12-08. They come from the Luciole 
 4. Done: Miller columns as a fourth view (W-245).
 5. Done: reports of finished operations (W-272) and redo (W-273). Pause and resume of copies and moves (W-286).
 6. Done: Disk Usage for a local folder, as a list and a map (W-276).
-7. Done: Select by Pattern, adjacent rename, Duplicate Tab, Move Tab to New Window (W-277). Link creation is done (W-284). Open: tab tear-out and an archive action on drop.
-8. LUKS unlock through UDisks2 and the system authorization agent.
-9. Shortcut overrides are done (W-285). Open: reload of settings that change on disk, icon-theme invalidation, translation infrastructure.
+7. Done: Select by Pattern, adjacent rename, Duplicate Tab, Move Tab to New Window (W-277). Link creation is done (W-284). Tab tear-out and Extract here on a drop are done (W-304).
+8. Done: LUKS unlock through UDisks2 (W-311).
+9. Shortcut overrides are done (W-285). Settings that change on the disk and another icon theme show at once (W-314). Open: translation infrastructure.
 10. Documentation of runtime dependencies by capability, and verification of local release artifacts.
 
 Other open work:
@@ -72,6 +72,8 @@ The agent cannot do these checks in an isolated KWin session. The maintainer doe
 - KDE's portal folder dialog for Extract to….
 - Administrator mode with the real kio-admin helper.
 - Remote folders on a real sftp or smb server.
+- An encrypted drive: Unlock, a wrong passphrase, Eject (LU1).
+- A file sent to a phone with KDE Connect (KC1).
 
 Checks that tests cover but no session has shown:
 

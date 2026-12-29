@@ -2033,6 +2033,44 @@ mod tests {
         found.into_iter().map(|(_, label)| label).collect()
     }
 
+    /// The tags start at the left of their column, and so does its heading.
+    #[test]
+    fn the_tags_heading_stands_over_the_tags() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|_, _| {
+            crate::prefs::with(|store| {
+                store.update(|settings| {
+                    settings.set_columns(&rustphin_view::columns::Columns::from_ids(&[
+                        "tags".to_owned(),
+                        "size".to_owned(),
+                    ]));
+                });
+            });
+            crate::prefs::changed();
+        });
+        rt.set_viewport((960.0, 640.0), 1.0);
+        until_said(&mut rt, "0 B");
+        until_said(&mut rt, "Tags");
+        rt.frame(1.0 / 60.0);
+        // How far the words are from the left edge of their heading.
+        let inset = |title: &str| {
+            let all = rt.elements();
+            let find = |role: &str| {
+                all.iter()
+                    .find(|e| e.role == role && !e.exiting && e.label.as_deref() == Some(title))
+                    .unwrap()
+                    .rect
+            };
+            let words = all
+                .iter()
+                .find(|e| !e.exiting && e.text.as_deref() == Some(title));
+            words.unwrap().rect[0] - find("columnheader")[0]
+        };
+        assert!(inset("Tags") <= rustphin_view::metrics::space::SM + 1.0);
+        assert!(inset("Size") > 20.0);
+    }
+
     #[test]
     fn details_read_name_type_size_modified_at_the_default_window_s_width() {
         let (_dir, mut rt) = window();

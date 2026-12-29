@@ -811,6 +811,18 @@ work since v0.3.0:
 Open from its scope: the last commit of a 500,000-entry folder, which needs a
 change in RUNE (W-205).
 
+### v0.5.0
+
+Built on 2026-12-29 and not released. It holds the scope of D-057 (W-296 to
+W-316); [v0.5.0-ideas.md](v0.5.0-ideas.md) lists each item with its work item:
+
+- 25 fixes from deep testing. Copies keep tags and ACLs, the trash is fast, and
+  the free space is checked before a copy.
+- 13 features, such as tags that Dolphin reads, duplicate files, the tray,
+  encrypted drives, KDE Connect and drops on the path bar and on tabs.
+- 3 polish items: settings that change on the disk, Git's own ignore file, and
+  thumbnails of large videos (D-058).
+
 ### Traceability
 
 | Requirement | Slice(s) | Validation |

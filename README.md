@@ -140,10 +140,11 @@ On a Plasma desktop, the window's background is frosted glass.</sub>
 - Icons, Compact, Details and Columns views, with zoom and sorting by any column.
 - Show in groups by date, name, size or type, in the Details and Icons views.
 - Details columns that you choose: Items, Created, Accessed, Permissions, Owner and Group, and the total size of each folder.
-- Tabs, a split view and more windows (<kbd>Ctrl</kbd>+<kbd>N</kbd>). <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens a closed tab. The menu of a tab duplicates it or moves it to a new window.
+- Tabs, a split view and more windows (<kbd>Ctrl</kbd>+<kbd>N</kbd>). <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens a closed tab. The menu of a tab duplicates it or moves it to a new window. You can also drag a tab out of the window.
 - Live updates, a filter bar, hidden files on demand and type-to-jump.
 - Breadcrumbs that turn into a location field, which completes folder names.
-- Search through the folders below the one shown (<kbd>Ctrl</kbd>+<kbd>F</kbd>), by name or by contents, with filters for type, size and date.
+- Search through the folders below the one shown (<kbd>Ctrl</kbd>+<kbd>F</kbd>), by name or by contents, with filters for type, size, date, tag and rating.
+- **Tags, ratings and comments**, stored where Dolphin reads them, with a Tags column.
 - **Git status marks** on changed, new, ignored and conflicted files. Git runs in a sandbox, so that a program from a downloaded repository cannot change your files or reach the network.
 - Select by pattern (<kbd>Ctrl</kbd>+<kbd>S</kbd>), such as `*.jpg`.
 
@@ -154,8 +155,9 @@ On a Plasma desktop, the window's background is frosted glass.</sub>
 
 - **Quick preview** (<kbd>Space</kbd>): pictures, text and source code you can select and copy, the first page of a PDF, a still of a video, and facts about video and audio.
 - An optional **Preview panel** (<kbd>F11</kbd>) that follows the selected item.
-- Thumbnails of pictures, PDFs and videos, in the freedesktop cache that Dolphin and other applications share.
-- **Disk Usage**: what fills a folder or a drive, as a ranked list or a map.
+- Thumbnails of pictures, PDFs, videos, album covers, e-book covers and fonts, in the freedesktop cache that Dolphin and other applications share.
+- **Disk Usage**: what fills a folder or a drive, as a ranked list or a map. Move what you do not need to the trash from there.
+- **Find duplicates**: files with the same content. One copy always stays.
 
 </details>
 
@@ -166,6 +168,7 @@ On a Plasma desktop, the window's background is frosted glass.</sub>
 - An icon of your choice for any place or drive.
 - Drives with their free space, drawn as bars, compact lines or rings.
 - Removable drives in their own group, with Mount and Eject on the row.
+- Encrypted drives (LUKS) unlock with their passphrase, and lock again after Eject.
 - Network folders (sftp, smb, ftp, webdav, nfs, fish) through KDE's kio-fuse.
 - A **Folders panel** (<kbd>F7</kbd>) with the folder tree. In a narrow window, the panels open as a drawer.
 
@@ -174,7 +177,10 @@ On a Plasma desktop, the window's background is frosted glass.</sub>
 <details open>
 <summary><b>Working with files</b></summary>
 
-- Copy, move, rename, duplicate and new files from templates, through the clipboard or drag and drop, also with other applications.
+- Copy, move, rename, duplicate and new files from templates, through the clipboard or drag and drop, also with other applications. Drop files on a folder of the path bar or on a tab, and extract an archive where you drop it.
+- A **tray** that collects files from several folders, to copy or move them together.
+- Copies keep tags, comments and access permissions (ACLs). Rustphin checks the free space first.
+- Send files to a phone with KDE Connect.
 - Paste a copied picture as a file, and make links with Paste as link or Link here.
 - Name conflicts answered one by one or for all. Failures can be retried or skipped.
 - Pause and resume for copies and moves.
@@ -182,7 +188,7 @@ On a Plasma desktop, the window's background is frosted glass.</sub>
 - **Batch rename** with find and replace (regular expressions too), patterns with counters, or a change of case. If a batch is interrupted, Rustphin can put every name back.
 - **Compress and extract**: ZIP, TAR (gzip, bzip2, xz, zstd) and 7Z built in. RAR, ISO, CAB, CPIO, DEB, RPM and the other libarchive formats through libarchive, with 7-Zip or unrar as the fallback for encrypted archives.
 - **Browse Archive**: look inside an archive, and an archive inside it, preview a text file and extract only the files you mark.
-- Properties with Dolphin's tabs: General, Permissions, Checksums and Details. A folder can give its permissions to everything in it.
+- Properties with Dolphin's tabs: General, Permissions, Checksums and Details. A folder can give its permissions to everything in it. Several files share one Properties window.
 - Administrator mode for system folders, through KDE's kio-admin helper.
 - KDE's **service menus**: the actions that other applications add to Dolphin's context menu.
 
@@ -210,7 +216,7 @@ X11, other desktops, macOS or Windows.
 | | Packages (Arch Linux names) |
 |---|---|
 | **Required** | `wayland` 1.23 or later, a Vulkan driver (`vulkan-icd-loader` and your GPU's driver, such as `vulkan-intel` or `vulkan-radeon`), `libarchive` |
-| **Optional** | `kio-fuse` for network folders, `kio-admin` for administrator mode, `7zip` or `unrar` for encrypted RAR and 7Z, `poppler` for PDF previews and thumbnails, `ffmpeg` for those of videos (both with `bubblewrap` and `util-linux`), `git` with `bubblewrap` for status marks |
+| **Optional** | `kio-fuse` for network folders, `kio-admin` for administrator mode, `7zip` or `unrar` for encrypted RAR and 7Z, `poppler` for PDF previews and thumbnails, `ffmpeg` for those of videos (both with `bubblewrap` and `util-linux`), `git` with `bubblewrap` for status marks, `kdeconnect` to send files to a phone |
 | **To build** | Rust 1.100 or newer ([rustup](https://rustup.rs)) and the development files of the packages above |
 
 ### Arch Linux
@@ -321,7 +327,7 @@ and how to clear it.
 | **0.2.1** | Released 2026-12-14 | A toolbar that fits the window, one look for tabs and places, a quieter palette and preview, Obsidian greys with royal blue `#305CDE` |
 | **0.3.0** | Released 2026-12-14 | The origami crab logo, accent toolbar separators, faster listing, sorting and archives, fixes from a full code review |
 | **0.4.0** | Released 2026-12-26 | Search inside files, Disk Usage, Git status marks, PDF and video thumbnails, pause and resume, redo, notifications, your own shortcuts, links, pasted pictures, permissions for a folder's contents, half the dependencies |
-| **0.5.0** | Planned | Fixes from deep testing, tags that Dolphin can read, encrypted drives, duplicate files, a tray to collect files, drops on the path bar, tabs that drag out into a window, KDE Connect |
+| **0.5.0** | Built, not released | Fixes from deep testing, tags that Dolphin can read, encrypted drives, duplicate files, a tray to collect files, drops on the path bar, tabs that drag out into a window, KDE Connect |
 | **Later** | Ideas | Translations, a light theme, an embedded terminal |
 
 Still open: checks on real hardware (USB drives, the frosted glass on a real
