@@ -908,6 +908,7 @@ Use an isolated home with a folder of generated files: two large folders, a hidd
 | DU2 | Press Down to a folder, Enter, then Backspace. | Its entries show. Backspace returns with that folder selected. |
 | DU3 | Choose Map. Use the arrow keys, then double-click a folder's area. | The areas fill the card. The outline moves to the area beside. The folder's own map shows. |
 | DU4 | Select the hidden folder and choose Show in Folder. | The dialog closes. Hidden files show, and the folder is selected and in view. |
+| DU5 | Select a file, Delete; close the dialog, Ctrl+Z | The file leaves the ranking and the total gets smaller. The undo brings the file back |
 | DU5 | Open Disk Usage on a tree of several hundred thousand files. Choose Stop while it measures. | The largest entry stays at the top as sizes come in. After Stop, the line says how many folders are done and that the sizes are partial. |
 
 ## Small file actions (W-277)

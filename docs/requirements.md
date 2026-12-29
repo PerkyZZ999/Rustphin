@@ -303,7 +303,7 @@ Conventions:
     entered. Remote filesystems are refused with a reason.
   - [x] A result that is stopped or cannot read everything says so.
   - [x] The list and the map work with the keyboard alone.
-  - [x] Disk Usage changes no file.
+  - [x] Disk Usage changes no file, but can move the selected entry to the trash through the operation engine (I-06, W-307).
 - **Validation:** scan tests on fixture trees, ranking and map tests, headless
   window tests, isolated-session scenarios (docs/testing.md, DU1–DU5).
 

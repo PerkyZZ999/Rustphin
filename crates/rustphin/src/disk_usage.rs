@@ -1,6 +1,7 @@
 //! Disk Usage (W-276): a dialog that ranks a folder's entries by the space
 //! they have on the disk, as a list or a map, and goes into its folders. It
-//! changes no file: Show in Folder hands the entry to the pane.
+//! only moves an entry to the trash, through the operation engine (I-06);
+//! Show in Folder hands the entry to the pane.
 //!
 //! A worker measures and ranks (`rustphin_view::disk_usage`); each result
 //! replaces the one before.
@@ -54,6 +55,8 @@ pub struct Usage {
     to_top: bool,
     /// Counts the changes of what the list shows.
     version: u64,
+    /// The entry on its way to the trash.
+    trashing: Option<PathBuf>,
 }
 
 struct Level {
@@ -139,6 +142,7 @@ pub fn open(s: &mut Ui, folder: PathBuf) {
         parents: Vec::new(),
         to_top: false,
         version: 0,
+        trashing: None,
     });
     measure(s);
 }
@@ -286,6 +290,60 @@ fn show_in_folder(s: &mut Ui, _: &mut Tx) {
     }
 }
 
+/// Whether the selected entry can go to the trash now: not while folders are
+/// measured, as a later ranking would bring it back.
+fn can_trash(usage: &Usage) -> bool {
+    usage.trashing.is_none()
+        && usage.entry().is_some()
+        && usage
+            .ranking()
+            .is_some_and(|ranking| ranking.progress != Progress::Measuring)
+}
+
+/// Moves the selected entry to the trash.
+fn trash(s: &mut Ui, _: &mut Tx) {
+    let Some(usage) = s.disk_usage.as_mut().filter(|usage| can_trash(usage)) else {
+        return;
+    };
+    let Some(path) = usage.entry().map(|entry| usage.folder.join(os_name(entry))) else {
+        return;
+    };
+    usage.trashing = Some(path.clone());
+    let request = rustphin_core::ops::Request::Trash { paths: vec![path] };
+    crate::hub::start(request, false);
+}
+
+/// An operation ended: an entry that went to the trash leaves the ranking.
+pub fn follow_trash(s: &mut Ui) {
+    let Some(usage) = &mut s.disk_usage else {
+        return;
+    };
+    let gone = usage
+        .trashing
+        .take_if(|path| path.symlink_metadata().is_err());
+    let Some(path) = gone else {
+        // It stayed, or another operation ended first.
+        if crate::hub::with(|hub| hub.board.running_count()) == 0 {
+            usage.trashing = None;
+        }
+        return;
+    };
+    let at = usage.position();
+    let name = path.file_name().unwrap_or_default();
+    if let Some(Ok(ranking)) = &mut usage.outcome
+        && path.parent() == Some(usage.folder.as_path())
+    {
+        ranking.remove(name.as_encoded_bytes());
+        let next = ranking.entries.get(at).or(ranking.entries.last());
+        usage.selected = next.map(|entry| entry.id);
+    }
+    // The folders above are smaller now, so Up measures them again.
+    for level in &mut usage.parents {
+        level.ranking = None;
+    }
+    usage.version += 1;
+}
+
 fn key(s: &mut Ui, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.mods != Mods::default() {
         return false;
@@ -297,6 +355,10 @@ fn key(s: &mut Ui, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Backspace => {
             up(s, tx);
+            return true;
+        }
+        Key::Delete => {
+            trash(s, tx);
             return true;
         }
         Key::Function(5) => {
@@ -496,6 +558,15 @@ fn footer(s: &Ui, usage: &Usage) -> El {
         .center_y()
         .child(first)
         .child(el().grow(1.0))
+        .child(widgets::dialog_button(
+            t,
+            "disk-usage/trash",
+            "Move to trash",
+            Some(&icons::TRASH),
+            Style::Plain,
+            can_trash(usage),
+            trash,
+        ))
         .child(widgets::dialog_button(
             t,
             "disk-usage/show",

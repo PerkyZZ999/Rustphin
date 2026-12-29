@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-29 — W-307 Move to trash from Disk Usage
+
+- A window test moves a folder to the trash with Delete; the ranking and the selection go on without it, and an undo brings it back. The test failed when the ranking kept the entry.
+- The button waits until the folder is measured. Folders above are measured again on Up.
+- Not verified: the button by mouse in a KWin window.
+
 ### 2026-12-29 — W-306 Properties of several entries
 
 - A window test selects 2 folders and a file, forbids access to others and applies it. One undo restores each mode.

@@ -76,6 +76,23 @@ pub struct Ranking {
     pub progress: Progress,
 }
 
+impl Ranking {
+    /// Takes out the entry with this name, which is gone from the folder,
+    /// and shares the rest anew.
+    pub fn remove(&mut self, name: &[u8]) {
+        let Some(at) = self.entries.iter().position(|entry| entry.name == name) else {
+            return;
+        };
+        let before = format::size(self.total);
+        self.total = self.total.saturating_sub(self.entries.remove(at).bytes);
+        for entry in &mut self.entries {
+            entry.share = share(entry.bytes, self.total);
+            entry.percent = percent(entry.share);
+        }
+        self.status = self.status.replacen(&before, &format::size(self.total), 1);
+    }
+}
+
 impl Tally {
     /// The entries of a listing, its folders not measured yet.
     pub fn new(parts: Vec<Part>, unreadable: u64) -> Self {
@@ -175,12 +192,7 @@ impl Tally {
                 format::folder_size_note(*count),
             ),
         };
-        #[allow(clippy::cast_precision_loss)] // A share is drawn in whole percent.
-        let share = if total == 0 {
-            0.0
-        } else {
-            (part.bytes as f64 / total as f64) as f32
-        };
+        let share = share(part.bytes, total);
         Entry {
             id: at,
             key: at.to_string(),
@@ -233,6 +245,14 @@ impl Tally {
         }
         words
     }
+}
+
+#[allow(clippy::cast_precision_loss)] // A share is drawn in whole percent.
+fn share(bytes: u64, total: u64) -> f32 {
+    if total == 0 {
+        return 0.0;
+    }
+    (bytes as f64 / total as f64) as f32
 }
 
 fn percent(share: f32) -> String {
@@ -411,6 +431,24 @@ mod tests {
     }
 
     const MIB: u64 = 1 << 20;
+
+    #[test]
+    fn an_entry_that_is_gone_leaves_the_total_and_the_shares() {
+        let part = |name: &str, bytes| Part {
+            name: name.into(),
+            kind: PartKind::File,
+            bytes,
+        };
+        let parts = vec![part("a", 6 << 20), part("b", 3 << 20), part("c", 1 << 20)];
+        let mut ranking = Tally::new(parts, 0).ranking(true);
+        assert_eq!(ranking.status, "10.0 MiB on the disk.");
+        ranking.remove(b"a");
+        assert_eq!(ranking.status, "4.0 MiB on the disk.");
+        let percents: Vec<_> = ranking.entries.iter().map(|e| e.percent.as_str()).collect();
+        assert_eq!(percents, ["75%", "25%"]);
+        ranking.remove(b"no such name");
+        assert_eq!(ranking.total, 4 << 20);
+    }
 
     #[test]
     fn entries_rank_by_space_and_keep_their_number_as_folders_grow() {

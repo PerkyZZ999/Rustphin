@@ -579,6 +579,9 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     }
     let changes = crate::hub::with(|hub| hub.board.changes());
     let operation_ended = std::mem::replace(&mut s.changes_seen, changes) != changes;
+    if operation_ended {
+        crate::disk_usage::follow_trash(s);
+    }
     if let Some(dialog) = s.dialogs.asked.take() {
         crate::op_dialogs::open(s, dialog, tx);
         changed = true;
@@ -7103,6 +7106,21 @@ mod tests {
         until_said(&mut rt, "film: ");
         press_key(&mut rt, Key::Escape);
         assert!(rt.state.disk_usage.is_none());
+    }
+
+    /// I-06: Disk Usage could only show an entry in its folder.
+    #[test]
+    fn disk_usage_moves_an_entry_to_the_trash_and_counts_without_it() {
+        let (dir, mut rt) = usage_window();
+        press_key(&mut rt, Key::End);
+        until_said(&mut rt, "music: ");
+        until(&mut rt, |s| s.disk_usage.as_ref().unwrap().complete());
+        press_key(&mut rt, Key::Delete);
+        until(&mut rt, |_| !dir.path().join("music").exists());
+        until_said(&mut rt, "film: ");
+        assert_eq!(usage_entries(&rt), [".cache", "film"]);
+        run_window(&mut rt, WindowCommand::Undo);
+        until(&mut rt, |_| dir.path().join("music/album").exists());
     }
 
     #[test]

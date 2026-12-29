@@ -55,7 +55,7 @@ To browse an archive inside the archive (W-239), Rustphin reads that member into
 
 Extract Selected To… (W-234) asks the FileChooser portal of the desktop, over the session D-Bus, for an existing destination. The request includes the parent folder of the archive as the start location. The operation engine gets the selected destination, and Undo records it as for Extract.
 
-Disk Usage (W-276) reads the names, the kinds and the block counts of everything below one local folder. The result stays in memory until the dialog closes. Disk Usage writes nothing. Show in Folder on a hidden entry turns hidden files on in the view of that folder, as Ctrl+H does.
+Disk Usage (W-276) reads the names, the kinds and the block counts of everything below one local folder. The result stays in memory until the dialog closes. Disk Usage writes nothing. Show in Folder on a hidden entry turns hidden files on in the view of that folder, as Ctrl+H does. Move to trash is an operation as in the pane (W-307).
 
 Git status marks (W-288): in a folder of a local Git repository, Rustphin runs `/usr/bin/git status` to mark new, changed, ignored and conflicted entries. Git runs in a bubblewrap sandbox with no network and no writable folder. It sees the repository and the user's `git/ignore` file, no other file of the user. A program that the repository names in its settings can thus change nothing. The marks stay in memory. Without Git or bubblewrap there are no marks.
 

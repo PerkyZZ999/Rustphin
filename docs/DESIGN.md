@@ -1766,7 +1766,7 @@ line gives the total and says how complete it is.
 | --- | --- |
 | List | Rows of 36 px, the largest first: icon, name, a bar of 120 × 4 px in `activity` on `track`, the percentage and the size. Leave the bars out in a window narrower than 560 px. The cursor uses the file selection colours and bar. |
 | Map | One area for each entry, as large as its space, with 2 px between areas and corners of 4 px. Folders use `selection` and files use `panel`. The icon and the label name the kind too. The selected area has an outline of 2 px in `accent`. An area shows its name and size when they fit. A tooltip always gives them. Entries smaller than 24 × 24 px share the last area. |
-| Footer | Stop while the folders are measured, then Measure Again. Show in Folder, Open (primary, for a folder) and Close. |
+| Footer | Stop while the folders are measured, then Measure Again. Move to trash (after the measuring), Show in Folder, Open (primary, for a folder) and Close. |
 | Partial sizes | “…” while a folder is measured, “+” where something is missing, “—” for what is not measured. The line below gives the reason. |
 
 The Shortcuts page of Settings (W-285) lists every command with its key caps and a `pencil` button.
