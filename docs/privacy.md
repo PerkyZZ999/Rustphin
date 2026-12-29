@@ -57,6 +57,8 @@ Extract Selected To… (W-234) asks the FileChooser portal of the desktop, over 
 
 Disk Usage (W-276) reads the names, the kinds and the block counts of everything below one local folder. The result stays in memory until the dialog closes. Disk Usage writes nothing. Show in Folder on a hidden entry turns hidden files on in the view of that folder, as Ctrl+H does. Move to trash is an operation as in the pane (W-307).
 
+The passphrase of an encrypted drive (W-311) goes to the UDisks2 service on the system bus and nowhere else. Rustphin does not save it or write it to a log. The dialog drops it when it closes.
+
 Tags, ratings and comments (W-309) are extended attributes of the files themselves, as Dolphin writes them. Rustphin writes them only when the user saves the dialog. They go with the file when it is copied.
 
 Find duplicates (W-308) reads the names, the sizes and, for files of the same size, the content of the files below one local folder. The result stays in memory until the dialog closes. Before chosen files go to the trash, it reads them again.

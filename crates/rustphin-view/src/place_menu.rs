@@ -190,6 +190,8 @@ pub enum Target<'a> {
     Device {
         /// It is mounted.
         mounted: bool,
+        /// It is encrypted and needs its passphrase.
+        locked: bool,
         /// It can be unmounted: mounted, and not a volume the system or the
         /// home folder runs from.
         can_unmount: bool,
@@ -321,6 +323,7 @@ pub fn place_menu(target: Target<'_>) -> Vec<MenuEntry<PlaceCommand>> {
         ],
         Target::Device {
             mounted,
+            locked,
             can_unmount,
             can_remove,
             can_change_icon,
@@ -331,7 +334,8 @@ pub fn place_menu(target: Target<'_>) -> Vec<MenuEntry<PlaceCommand>> {
             ];
             let mut removal = Vec::new();
             if !mounted {
-                removal.push(item("Mount", PlaceCommand::Mount, true));
+                let label = if locked { "Unlock\u{2026}" } else { "Mount" };
+                removal.push(item(label, PlaceCommand::Mount, true));
             } else if can_unmount {
                 removal.push(item("Unmount", PlaceCommand::Unmount, true));
             }
@@ -550,6 +554,7 @@ mod tests {
     fn drive(mounted: bool, can_unmount: bool, can_remove: bool) -> Vec<MenuEntry<PlaceCommand>> {
         place_menu(Target::Device {
             mounted,
+            locked: false,
             can_unmount,
             can_remove,
             can_change_icon: false,
@@ -561,6 +566,7 @@ mod tests {
         assert!(labels(&place_menu(place(None, &[]))).contains(&CHANGE_ICON));
         let with_uuid = place_menu(Target::Device {
             mounted: true,
+            locked: false,
             can_unmount: false,
             can_remove: false,
             can_change_icon: true,

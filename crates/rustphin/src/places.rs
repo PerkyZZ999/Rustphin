@@ -548,6 +548,13 @@ fn open(ui: &mut Ui, opening: Opening, new_tab: bool) {
 
 /// Mounts `device`, then opens it when `then_open`, or says it was mounted.
 fn mount(ui: &mut Ui, device: Device, then_open: bool) {
+    if device.locked {
+        // The panel waits for no answer while the passphrase is typed.
+        let effects = ui.places.panel.set_busy(None);
+        apply(ui, effects);
+        crate::op_dialogs::open_unlock(ui, device, then_open);
+        return;
+    }
     let service = ui.places.devices.clone();
     let name = device_name(&device);
     ui.poster().spawn(
@@ -564,6 +571,31 @@ fn mount(ui: &mut Ui, device: Device, then_open: bool) {
             }
             let effects = ui.places.panel.set_busy(None);
             apply(ui, effects);
+        },
+    );
+}
+
+/// Unlocks `device` with what was typed in its dialog, which stays open and
+/// says so when the passphrase is another one.
+pub fn unlock(ui: &mut Ui, device: Device, passphrase: String, then_open: bool) {
+    let service = ui.places.devices.clone();
+    let name = device_name(&device);
+    ui.poster().spawn(
+        "rustphin-unlock",
+        move || service.unlock(&device, &passphrase),
+        move |ui, unlocked| match unlocked {
+            Ok(path) => {
+                crate::op_dialogs::unlocked(ui);
+                if then_open {
+                    ui.pane_mut().open(path);
+                } else {
+                    ui.say(format!("\u{201c}{name}\u{201d} was unlocked."), false);
+                }
+            }
+            Err(error) => {
+                let error = rustphin_view::operations::plain(&error.to_string());
+                crate::op_dialogs::unlock_failed(ui, &error);
+            }
         },
     );
 }
@@ -1229,6 +1261,7 @@ fn drive_row(s: &Ui, at: usize, view: &RowView) -> El {
 fn drive_buttons(s: &Ui, at: usize, view: &RowView) -> Option<El> {
     let t = &s.theme;
     if view.mountable {
+        let label = if view.locked { "Unlock" } else { "Mount" };
         return Some(
             row()
                 .key("mount")
@@ -1239,10 +1272,10 @@ fn drive_buttons(s: &Ui, at: usize, view: &RowView) -> Option<El> {
                 .border(1.0, t.border_strong)
                 .hover(t.hover)
                 .role("button")
-                .label("Mount")
-                .help(format!("Mount {} and open it", view.title))
+                .label(label)
+                .help(format!("{label} {} and open it", view.title))
                 .on_press(move |s: &mut Ui| press(s, at, false))
-                .child(text("Mount").font(t.small()).color(t.text)),
+                .child(text(label).font(t.small()).color(t.text)),
         );
     }
     view.ejectable.then(|| {
@@ -2091,6 +2124,8 @@ places = ["2/0"]
             power_off: None,
             filesystem: Some("ext4".to_owned()),
             encrypted: false,
+            container: None,
+            locked: false,
             details: Default::default(),
         };
         let devices = vec![
@@ -2131,6 +2166,91 @@ places = ["2/0"]
         rt.elements()
             .iter()
             .any(|e| !e.exiting && e.text.as_deref() == Some(words))
+    }
+
+    /// A device service with one locked volume, whose passphrase is "sesame".
+    struct Vault(std::path::PathBuf);
+
+    impl Devices for Vault {
+        fn list(&self) -> Result<Vec<Device>, devices::DeviceError> {
+            Ok(Vec::new())
+        }
+        fn mount(&self, _: &Device) -> Result<std::path::PathBuf, devices::DeviceError> {
+            panic!("it is locked")
+        }
+        fn unlock(
+            &self,
+            _: &Device,
+            passphrase: &str,
+        ) -> Result<std::path::PathBuf, devices::DeviceError> {
+            match passphrase {
+                "sesame" => Ok(self.0.clone()),
+                _ => Err(devices::DeviceError::WrongPassphrase),
+            }
+        }
+        fn unmount(&self, _: &Device) -> Result<(), devices::DeviceError> {
+            Ok(())
+        }
+        fn power_off(&self, _: &Device) -> Result<(), devices::DeviceError> {
+            Ok(())
+        }
+        fn watch(&self, _: Box<dyn Fn() + Send>) -> Result<(), devices::DeviceError> {
+            Ok(())
+        }
+    }
+
+    /// I-04: an encrypted drive had to be unlocked in another application.
+    #[test]
+    fn a_locked_drive_asks_for_its_passphrase_until_it_is_right() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |rt| place(rt, "Music").is_some());
+        drives(&mut rt, dir.path());
+        let opened = dir.path().join("Music");
+        rt.update(|s, _| {
+            s.places.devices = std::sync::Arc::new(Vault(opened.clone()));
+            let mut vault = s.places.panel.device("/dev/b").unwrap().clone();
+            vault.locked = true;
+            vault.encrypted = true;
+            let effects = s.places.panel.set_devices(vec![vault], HashMap::new());
+            apply(s, effects);
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(has(&rt, "button", "Unlock") && !has(&rt, "button", "Mount"));
+        let button = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "button" && e.label.as_deref() == Some("Unlock"))
+            .unwrap();
+        let [x, y, w, h] = button.rect;
+        rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let enter = |rt: &mut Runtime<Ui>, words: &str| {
+            for letter in words.chars() {
+                rt.key(rune::KeyEvent {
+                    key: rune::Key::Text(letter.to_string()),
+                    mods: rune::Mods::default(),
+                });
+                rt.frame(1.0 / 60.0);
+            }
+            rt.key(rune::KeyEvent {
+                key: rune::Key::Enter,
+                mods: rune::Mods::default(),
+            });
+            rt.frame(1.0 / 60.0);
+        };
+        enter(&mut rt, "open");
+        until(&mut rt, |rt| {
+            shows_text(rt, "Not unlocked: the passphrase is not right.")
+        });
+        enter(&mut rt, "sesame");
+        until(&mut rt, |rt| {
+            rt.state.pane().location().as_ref() == Some(&opened)
+        });
+        assert!(rt.state.dialogs.open.is_none());
     }
 
     #[test]

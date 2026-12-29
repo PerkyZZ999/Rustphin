@@ -22,8 +22,10 @@ const BLOCK: &str = "org.freedesktop.UDisks2.Block";
 const FILESYSTEM: &str = "org.freedesktop.UDisks2.Filesystem";
 const LOOP: &str = "org.freedesktop.UDisks2.Loop";
 const DRIVE: &str = "org.freedesktop.UDisks2.Drive";
+const ENCRYPTED: &str = "org.freedesktop.UDisks2.Encrypted";
 
-/// A volume that holds a filesystem.
+/// A volume that holds a filesystem, or an encrypted container (LUKS) that is
+/// locked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Device {
     /// The service's name for it; stable while it is plugged in.
@@ -44,6 +46,10 @@ pub struct Device {
     pub filesystem: Option<String>,
     /// Whether the volume is unlocked from an encrypted container (LUKS).
     pub encrypted: bool,
+    /// The encrypted container that this volume comes from, once unlocked.
+    pub container: Option<String>,
+    /// It is a locked container: a passphrase is needed to mount it (I-04).
+    pub locked: bool,
     /// What else the service says about it, for its Properties (W-153).
     pub details: DriveDetails,
 }
@@ -84,6 +90,9 @@ pub enum DeviceError {
     /// The user may not do this, or dismissed the password prompt.
     #[error("permission was not given ({0})")]
     NotAuthorized(String),
+    /// The passphrase does not open the encrypted volume.
+    #[error("the passphrase is not right")]
+    WrongPassphrase,
     /// The service refused for another reason, or cannot be reached.
     #[error("{0}")]
     Other(String),
@@ -120,7 +129,11 @@ pub trait Devices: Send + Sync {
     /// Mounts the volume and returns where.
     fn mount(&self, device: &Device) -> Result<PathBuf, DeviceError>;
 
-    /// Unmounts the volume. Fails with [`DeviceError::Busy`] while it is in use.
+    /// Unlocks the encrypted volume, mounts it and returns where. Fails with
+    /// [`DeviceError::WrongPassphrase`] when the passphrase is another one.
+    fn unlock(&self, device: &Device, passphrase: &str) -> Result<PathBuf, DeviceError>;
+
+    /// Unmounts the volume, and locks the container it comes from. Fails with [`DeviceError::Busy`] while it is in use.
     fn unmount(&self, device: &Device) -> Result<(), DeviceError>;
 
     /// Powers off the drive of an unmounted volume so it can be unplugged.
@@ -143,6 +156,12 @@ impl Devices for NoDevices {
     fn mount(&self, _: &Device) -> Result<PathBuf, DeviceError> {
         Err(DeviceError::Other(
             "no device service is available".to_owned(),
+        ))
+    }
+
+    fn unlock(&self, _: &Device, _: &str) -> Result<PathBuf, DeviceError> {
+        Err(DeviceError::Other(
+            "the device service is not available".to_owned(),
         ))
     }
 
@@ -293,25 +312,29 @@ impl Devices for UDisks2 {
                     .any(|interface| interface.as_str() == name)
             };
             // Disk images set up as loop devices are not places to browse.
-            if !has(FILESYSTEM) || has(LOOP) {
+            let locked = interface(path.as_str(), ENCRYPTED)
+                .is_some_and(|container| object_path(container, "CleartextDevice").is_none());
+            if !(has(FILESYSTEM) || locked) || has(LOOP) {
                 continue;
             }
-            let (Some(block), Some(filesystem)) = (
-                interface(path.as_str(), BLOCK),
-                interface(path.as_str(), FILESYSTEM),
-            ) else {
+            let Some(block) = interface(path.as_str(), BLOCK) else {
                 continue;
             };
             if flag(block, "HintIgnore") {
                 continue;
             }
-            let drive_path = object_path(block, "Drive");
+            let container = object_path(block, "CryptoBackingDevice");
+            // An unlocked volume has no drive of its own: its container has.
+            let drive_path = object_path(block, "Drive").or_else(|| {
+                let container = interface(container.as_deref()?, BLOCK)?;
+                object_path(container, "Drive")
+            });
             let drive = drive_path
                 .as_deref()
                 .and_then(|path| interface(path, DRIVE));
             // Mount points are byte strings ending in a NUL.
-            let mount_point = filesystem
-                .get("MountPoints")
+            let mount_point = interface(path.as_str(), FILESYSTEM)
+                .and_then(|filesystem| filesystem.get("MountPoints"))
                 .and_then(|value| Vec::<Vec<u8>>::try_from(value.try_clone().ok()?).ok())
                 .and_then(|points| points.into_iter().next())
                 .map(|mut bytes| {
@@ -333,10 +356,11 @@ impl Devices for UDisks2 {
                     .is_some_and(|drive| flag(drive, "Removable") || flag(drive, "MediaRemovable")),
                 power_off: drive_path
                     .filter(|_| drive.is_some_and(|drive| flag(drive, "CanPowerOff"))),
-                filesystem: text(block, "IdType"),
-                // The cleartext volume of an unlocked LUKS container names
-                // the container it comes from.
-                encrypted: object_path(block, "CryptoBackingDevice").is_some(),
+                // A container's type is the encryption's.
+                filesystem: text(block, "IdType").filter(|_| !locked),
+                encrypted: locked || container.is_some(),
+                container,
+                locked,
                 details: details(block, drive),
             });
         }
@@ -350,8 +374,37 @@ impl Devices for UDisks2 {
         Ok(PathBuf::from(path))
     }
 
+    fn unlock(&self, device: &Device, passphrase: &str) -> Result<PathBuf, DeviceError> {
+        let no_options: HashMap<&str, Value<'_>> = HashMap::new();
+        let reply = zbus::block_on(self.connection.call_method(
+            Some(SERVICE),
+            device.id.as_str(),
+            Some(ENCRYPTED),
+            "Unlock",
+            &(passphrase, no_options),
+        ))
+        .map_err(|error| match DeviceError::from(error) {
+            // The service has no error of its own for it, only words.
+            DeviceError::Other(words) if words.to_lowercase().contains("passphrase") => {
+                DeviceError::WrongPassphrase
+            }
+            error => error,
+        })?;
+        let volume: OwnedObjectPath = reply.body().deserialize()?;
+        let reply = self.call(volume.as_str(), FILESYSTEM, "Mount")?;
+        let path: String = reply.body().deserialize()?;
+        Ok(PathBuf::from(path))
+    }
+
     fn unmount(&self, device: &Device) -> Result<(), DeviceError> {
-        self.call(&device.id, FILESYSTEM, "Unmount").map(drop)
+        self.call(&device.id, FILESYSTEM, "Unmount")?;
+        if let Some(container) = &device.container
+            && let Err(error) = self.call(container, ENCRYPTED, "Lock")
+        {
+            // Another volume in it can be in use: this one is unmounted.
+            eprintln!("rustphin: an encrypted volume stays unlocked: {error}");
+        }
+        Ok(())
     }
 
     fn power_off(&self, device: &Device) -> Result<(), DeviceError> {
@@ -448,6 +501,42 @@ mod tests {
         ZBus(zbus::Error),
         DeviceBusy(String),
         NotAuthorizedDismissed(String),
+        Failed(String),
+    }
+
+    /// A locked container, whose passphrase is "sesame".
+    struct MockEncrypted {
+        cleartext: Arc<Mutex<Option<String>>>,
+    }
+
+    #[interface(name = "org.freedesktop.UDisks2.Encrypted")]
+    impl MockEncrypted {
+        #[zbus(property)]
+        fn cleartext_device(&self) -> OwnedObjectPath {
+            let path = self.cleartext.lock().unwrap().clone();
+            ObjectPath::try_from(path.unwrap_or("/".into()))
+                .unwrap()
+                .into()
+        }
+
+        fn unlock(
+            &self,
+            passphrase: &str,
+            _options: HashMap<String, OwnedValue>,
+        ) -> Result<OwnedObjectPath, MockError> {
+            if passphrase != "sesame" {
+                let words =
+                    "Error unlocking /dev/sdc1: Failed to activate device: Incorrect passphrase";
+                return Err(MockError::Failed(words.into()));
+            }
+            let path = format!("{ROOT}/block_devices/sdb1");
+            *self.cleartext.lock().unwrap() = Some(path.clone());
+            Ok(ObjectPath::try_from(path).unwrap().into())
+        }
+
+        fn lock(&self, _options: HashMap<String, OwnedValue>) {
+            *self.cleartext.lock().unwrap() = None;
+        }
     }
 
     struct MockBlock {
@@ -704,6 +793,54 @@ mod tests {
             stick,
             powered_off,
         }
+    }
+
+    /// I-04: a locked volume was not listed.
+    #[test]
+    fn a_locked_volume_opens_with_its_passphrase_and_is_locked_after_use() {
+        let mock = mock();
+        let cleartext = Arc::new(Mutex::new(None));
+        let path = format!("{ROOT}/block_devices/sdc1");
+        let block = MockBlock {
+            label: "VAULT",
+            hint_name: "",
+            size: 1,
+            drive: "/org/freedesktop/UDisks2/drives/usb",
+            ignore: false,
+            id_type: "crypto_LUKS",
+            crypto_backing: "/",
+            device: "",
+            uuid: "",
+            read_only: false,
+        };
+        let vault = MockEncrypted {
+            cleartext: Arc::clone(&cleartext),
+        };
+        zbus::block_on(async {
+            let server = mock.service.object_server();
+            server.at(path.as_str(), block).await.unwrap();
+            server.at(path.as_str(), vault).await.unwrap();
+        });
+        let find = |label: &str| {
+            let all = mock.client.list().unwrap();
+            all.into_iter()
+                .find(|device| device.label.as_deref() == Some(label))
+        };
+        let vault = find("VAULT").unwrap();
+        assert!(vault.locked && vault.encrypted && vault.mount_point.is_none());
+        assert_eq!(vault.filesystem, None);
+        assert_eq!(
+            mock.client.unlock(&vault, "open"),
+            Err(DeviceError::WrongPassphrase)
+        );
+        let path = mock.client.unlock(&vault, "sesame").unwrap();
+        assert_eq!(path, PathBuf::from("/run/media/u/STICK"));
+        assert!(find("VAULT").is_none(), "its volume shows instead");
+        let mut volume = find("STICK").unwrap();
+        volume.container = Some(vault.id);
+        mock.client.unmount(&volume).unwrap();
+        assert_eq!(*cleartext.lock().unwrap(), None, "locked again");
+        assert!(find("VAULT").is_some());
     }
 
     fn stick(mock: &Mock) -> Device {

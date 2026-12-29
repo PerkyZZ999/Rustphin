@@ -912,6 +912,7 @@ Use an isolated home with a folder of generated files: two large folders, a hidd
 | FD1 | Right-click a folder with copies of some files, Find duplicates; choose files with Space and with clicks, Move to trash; Esc, Ctrl+Z | Groups by wasted space, nothing chosen, no hidden files. The last file of a group cannot be chosen. The chosen files leave the list; the undo brings them back |
 | TG1 | Settings › Views, turn the Tags column on; Tags and rating… on 2 files; Ctrl+F, `tag:sea rating:4`; then Ctrl+Z | The column shows the stars and the tags. The search finds the files. One undo removes the tags. Dolphin shows the same tags |
 | TH1 | Open a folder with songs with and without a cover, an EPUB book and fonts, in Icons | Covers, the book's cover and "Aa" in each font. Songs without a cover keep their icon |
+| LU1 | On the maintainer's desktop only, with an encrypted stick: press Unlock, type a wrong passphrase, then the right one; then Eject | The dialog says that the passphrase is not right. The drive opens. After Eject it can be unplugged |
 | DU5 | Open Disk Usage on a tree of several hundred thousand files. Choose Stop while it measures. | The largest entry stays at the top as sizes come in. After Stop, the line says how many folders are done and that the sizes are partial. |
 
 ## Small file actions (W-277)

@@ -320,12 +320,17 @@ pub fn device_card(device: &Device, usage: Option<(u64, u64)>, busy: bool) -> De
         String::new()
     };
     let working = "Working\u{2026}".to_owned();
+    let away = if device.locked {
+        "Locked"
+    } else {
+        "Not mounted"
+    };
     let (bars_line, rings_line) = if busy {
         (working.clone(), working)
     } else if mounted.is_none() {
         (
-            dotted(&["Not mounted", &filesystem, &size_words]),
-            dotted(&["Not mounted", &filesystem]),
+            dotted(&[away, &filesystem, &size_words]),
+            dotted(&[away, &filesystem]),
         )
     } else if nearly_full {
         (
@@ -379,7 +384,7 @@ pub fn device_card(device: &Device, usage: Option<(u64, u64)>, busy: bool) -> De
             if busy {
                 "Working\u{2026}".to_owned()
             } else if mounted.is_none() {
-                "Not mounted".to_owned()
+                away.to_owned()
             } else {
                 traits.clone()
             },
@@ -592,6 +597,8 @@ mod tests {
             power_off: power_off.then(|| "/drive".to_owned()),
             filesystem: None,
             encrypted: false,
+            container: None,
+            locked: false,
             details: Default::default(),
         }
     }

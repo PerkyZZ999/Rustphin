@@ -15,7 +15,10 @@ use rune::{
     El, FileDialogOptions, Key, KeyEvent, TextEdit, Tx, col, el, icon, row, text, text_input,
 };
 use rustphin_core::CaseChange;
-use rustphin_platform::properties::{FolderSize, folder_size};
+use rustphin_platform::{
+    devices::Device,
+    properties::{FolderSize, folder_size},
+};
 use rustphin_view::{
     dialogs::{BatchRename, Compress, FORMATS, LEVELS, Mode, NetworkFolder, SelectPattern},
     edit_marks::{EditMarks, STARS},
@@ -51,6 +54,8 @@ pub enum Field {
     Tags,
     /// The comment.
     Comment,
+    /// The passphrase of an encrypted volume.
+    Passphrase,
     /// Select by pattern…'s pattern.
     Names,
 }
@@ -70,6 +75,7 @@ impl Field {
             Field::Names => "select/pattern",
             Field::Tags => "marks/tags",
             Field::Comment => "marks/comment",
+            Field::Passphrase => "unlock/passphrase",
         }
     }
 }
@@ -84,6 +90,8 @@ pub enum Open {
     Network(Box<NetworkFolder>, Box<[TextEdit; 2]>),
     /// Select by pattern…, with the pattern's editor.
     Select(Box<SelectPattern>, Box<TextEdit>),
+    /// The passphrase of an encrypted volume (I-04).
+    Unlock(Box<Unlock>, Box<TextEdit>),
     /// Tags, rating and comment, with the editors of the tags and the comment.
     Marks(Box<EditMarks>, Box<[TextEdit; 2]>),
     /// The Properties of several entries; the flag stops their count.
@@ -96,6 +104,52 @@ pub struct Counting(Arc<AtomicBool>);
 impl Drop for Counting {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// An encrypted volume to unlock.
+pub struct Unlock {
+    device: Device,
+    /// Its folder opens once it is unlocked.
+    then_open: bool,
+    /// The service works on it.
+    busy: bool,
+    /// Why the last passphrase did not do.
+    failed: Option<String>,
+}
+
+/// An empty field that has the keyboard.
+fn empty_focused() -> TextEdit {
+    let mut edit = TextEdit::new("");
+    edit.focused = true;
+    edit
+}
+
+/// Asks for the passphrase of `device`.
+pub fn open_unlock(s: &mut Ui, device: Device, then_open: bool) {
+    let typed = empty_focused();
+    let state = Unlock {
+        device,
+        then_open,
+        busy: false,
+        failed: None,
+    };
+    s.dialogs.open = Some(Open::Unlock(Box::new(state), Box::new(typed)));
+}
+
+/// The volume is unlocked: its dialog closes.
+pub fn unlocked(s: &mut Ui) {
+    if matches!(s.dialogs.open, Some(Open::Unlock(..))) {
+        s.dialogs.open = None;
+    }
+}
+
+/// The volume stays locked, for the reason `error`: another try.
+pub fn unlock_failed(s: &mut Ui, error: &str) {
+    if let Some(Open::Unlock(state, typed)) = &mut s.dialogs.open {
+        state.busy = false;
+        state.failed = Some(format!("Not unlocked: {error}."));
+        **typed = empty_focused();
     }
 }
 
@@ -244,6 +298,7 @@ fn editor(s: &mut Ui, field: Field) -> &mut TextEdit {
         (Some(Open::Network(_, fields)), Field::Address) => &mut fields[0],
         (Some(Open::Network(_, fields)), Field::PlaceName) => &mut fields[1],
         (Some(Open::Select(_, pattern)), Field::Names) => pattern,
+        (Some(Open::Unlock(_, typed)), Field::Passphrase) => typed,
         (Some(Open::Marks(_, fields)), Field::Tags) => &mut fields[0],
         (Some(Open::Marks(_, fields)), Field::Comment) => &mut fields[1],
         (Some(Open::Batch(_, fields)), field)
@@ -255,6 +310,7 @@ fn editor(s: &mut Ui, field: Field) -> &mut TextEdit {
                     | Field::Names
                     | Field::Tags
                     | Field::Comment
+                    | Field::Passphrase
             ) =>
         {
             &mut fields[field as usize]
@@ -290,7 +346,8 @@ fn changed(s: &mut Ui, field: Field) {
             | Field::PlaceName
             | Field::Names
             | Field::Tags
-            | Field::Comment => {}
+            | Field::Comment
+            | Field::Passphrase => {}
         },
         _ => {}
     }
@@ -316,12 +373,23 @@ pub fn accept(s: &mut Ui) {
         }
         return;
     }
+    if let Some(Open::Unlock(state, typed)) = &mut s.dialogs.open {
+        if state.busy || typed.text.is_empty() {
+            return;
+        }
+        state.busy = true;
+        state.failed = None;
+        let (device, then_open) = (state.device.clone(), state.then_open);
+        let passphrase = typed.text.to_string();
+        crate::places::unlock(s, device, passphrase, then_open);
+        return;
+    }
     let request = match &s.dialogs.open {
         Some(Open::Batch(state, _)) => state.request(),
         Some(Open::Compress(state, _)) => state.request(),
         Some(Open::Several(several, _)) => several.request(),
         Some(Open::Marks(state, _)) => state.request(),
-        Some(Open::Network(..) | Open::Select(..)) | None => None,
+        Some(Open::Network(..) | Open::Select(..) | Open::Unlock(..)) | None => None,
     };
     if let Some(request) = request {
         let admin = matches!(s.dialogs.open, Some(Open::Several(..))) && s.admin();
@@ -339,6 +407,10 @@ pub fn cancel(s: &mut Ui) {
 /// Enter accepting.
 fn field(s: &Ui, field: Field, label: &str, editing: &TextEdit) -> El {
     let t = &s.theme;
+    let mut input = text_input(editing, t.body());
+    if field == Field::Passphrase {
+        input = input.secure();
+    }
     crate::widgets::field_box::<Ui>(row(), field.key())
         .grow(1.0)
         .shrink()
@@ -351,7 +423,7 @@ fn field(s: &Ui, field: Field, label: &str, editing: &TextEdit) -> El {
         .border(1.0, t.border_strong)
         .focus_within_ring(2.0, -2.0, t.accent)
         .child(
-            text_input(editing, t.body())
+            input
                 .key(field.key())
                 .single_line()
                 .grow(1.0)
@@ -516,6 +588,7 @@ pub fn view(s: &Ui, window: [f32; 2]) -> Option<El> {
         Open::Select(state, pattern) => Some(select(s, state, pattern, window)),
         Open::Several(state, _) => Some(several(s, state, window)),
         Open::Marks(state, fields) => Some(marks(s, state, fields, window)),
+        Open::Unlock(state, typed) => Some(unlock(s, state, typed, window)),
     }
 }
 
@@ -863,6 +936,50 @@ fn select(s: &Ui, state: &SelectPattern, pattern: &TextEdit, window: [f32; 2]) -
             description: "",
             action: ("Select (Enter)", &icons::SQUARE_CHECK, ready),
             width,
+        },
+        body,
+    )
+}
+
+fn unlock(s: &Ui, state: &Unlock, typed: &TextEdit, window: [f32; 2]) -> El {
+    let t = &s.theme;
+    let name = rustphin_view::places_panel::device_name(&state.device);
+    let (note, failed) = match &state.failed {
+        Some(words) => (words.clone(), true),
+        None if state.busy => ("Unlocking\u{2026}".to_owned(), false),
+        None => ("Eject or unmount locks it again.".to_owned(), false),
+    };
+    let body = col()
+        .w_full()
+        .px(space::LG)
+        .gap(space::MD)
+        .child(
+            row()
+                .w_full()
+                .child(field(s, Field::Passphrase, "Passphrase", typed)),
+        )
+        .child(
+            text(note.clone())
+                .font(t.body())
+                .color(if failed { t.danger } else { t.text_muted })
+                .wrap()
+                .role(if failed { "alert" } else { "text" })
+                .label(note),
+        );
+    let title = format!("Unlock \u{201c}{name}\u{201d}");
+    frame(
+        s,
+        Frame {
+            key: "unlock",
+            glyph: &icons::LOCK_KEYHOLE,
+            title: &title,
+            description: "",
+            action: (
+                "Unlock (Enter)",
+                &icons::LOCK_KEYHOLE,
+                !state.busy && !typed.text.is_empty(),
+            ),
+            width: size::DIALOG.min(window[0] - 2.0 * space::LG),
         },
         body,
     )

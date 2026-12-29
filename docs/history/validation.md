@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-29 — W-311 Unlock encrypted drives
+
+- Against a stand-in for UDisks2: a locked container is listed, a wrong passphrase is told apart, the right one mounts the volume, and an unmount locks the container.
+- A window test presses Unlock, types a wrong and then the right passphrase, and sees the folder open.
+- A volume from a container now takes its removable and power-off facts from the drive of the container.
+- Not verified: a real encrypted drive and the words of the real service for a wrong passphrase (LU1, for the maintainer).
+
 ### 2026-12-29 — W-310 Album covers, book covers and fonts
 
 - Platform tests: a red cover in an MP3, an MP3 without one, a font, and a book made with the archive writer. The package document of EPUB 2 and EPUB 3, and a path that leaves the archive.

@@ -75,6 +75,8 @@ pub fn drive_sheet(device: &Device, usage: Option<(u64, u64)>) -> DriveSheet {
     }
     let kind = if mounted.is_some() {
         traits.join(" \u{b7} ")
+    } else if device.locked {
+        "Encrypted \u{b7} Locked".to_owned()
     } else {
         "Not mounted".to_owned()
     };
@@ -103,6 +105,9 @@ pub fn drive_sheet(device: &Device, usage: Option<(u64, u64)>) -> DriveSheet {
         }
     });
     let note = match (mounted, &usage) {
+        (None, _) if device.locked => {
+            "Locked. Unlock it with its passphrase to see how full it is.".to_owned()
+        }
         (None, _) => "Not mounted. Mount it to see how full it is.".to_owned(),
         (Some(_), None) => "Its free space could not be read.".to_owned(),
         (Some(_), Some(_)) => String::new(),
@@ -201,6 +206,8 @@ mod tests {
             power_off: Some("/drive".into()),
             filesystem: Some("exfat".into()),
             encrypted: false,
+            container: None,
+            locked: false,
             details: DriveDetails {
                 device_file: Some(PathBuf::from("/dev/sdb1")),
                 uuid: Some("1A2B-3C4D".into()),

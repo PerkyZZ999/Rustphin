@@ -4968,6 +4968,8 @@ mod tests {
             power_off: None,
             filesystem: Some("exfat".into()),
             encrypted: false,
+            container: None,
+            locked: false,
             details: DriveDetails {
                 device_file: Some("/dev/sdb1".into()),
                 ..DriveDetails::default()

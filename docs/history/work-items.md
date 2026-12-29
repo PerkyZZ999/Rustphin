@@ -352,6 +352,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-308 — Find duplicates lists files with the same content and moves chosen ones to the trash (I-10) (2026-12-29).
 - [x] W-309 — Tags, ratings and comments as Dolphin has them: a dialog, a Tags column, and `tag:` and `rating:` in the search (I-05) (2026-12-29).
 - [x] W-310 — Thumbnails of album covers, EPUB covers and fonts (I-23) (2026-12-29).
+- [x] W-311 — Encrypted drives (LUKS) are listed while locked, unlock with their passphrase, and are locked again after an unmount (I-04) (2026-12-29).
 - [x] W-268 — New brand logo, an origami crab in royal blue: the brand kit's SVGs in `assets/brand/`; `assets/rustphin.svg` and the hicolor PNGs (16 to 512 px) from its app icon; the title bar and the Settings About page draw it; `assets/rustphin-small.svg` removed; the README shows the dark or light lockup (2026-12-14).
 - [x] W-266 — Toolbar separators drawn as a 1 × 16 px `primary-bright` line centred in the 12 px gap, in the toolbar and the Settings preview (`widgets::tool_separator`); DESIGN.md updated (2026-12-14).
 - [x] W-265 — Release v0.2.1: version 0.2.1 in Cargo.toml, both lock files and the PKGBUILD; release notes `docs/releases/v0.2.1.md`; README and status updated; pushed with tag `v0.2.1` and installed (2026-12-14).

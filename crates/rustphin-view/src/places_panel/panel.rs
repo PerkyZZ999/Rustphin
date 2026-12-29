@@ -255,6 +255,8 @@ pub struct RowView {
     pub ejectable: bool,
     /// A drive that is not mounted: Mount is on its row.
     pub mountable: bool,
+    /// It has to be unlocked first.
+    pub locked: bool,
     /// Words above the row: "Removable" on the first removable drive.
     pub subheading: &'static str,
     /// How full a volume is, 0 to 1; -1 when there is no bar.
@@ -403,6 +405,7 @@ impl PlacesPanel {
             facts: Vec::new(),
             ejectable: false,
             mountable: false,
+            locked: false,
             subheading: "",
             usage: -1.,
             nearly_full: false,
@@ -516,6 +519,7 @@ impl PlacesPanel {
                         && device.mount_point.is_some()
                         && (can_remove(device, home) || can_unmount(device, home)),
                     mountable: !busy && device.mount_point.is_none(),
+                    locked: device.locked,
                     subheading: if first_removable { "Removable" } else { "" },
                     usage: card.usage,
                     nearly_full: card.nearly_full,
@@ -735,6 +739,7 @@ impl PlacesPanel {
                 let home = self.home.as_deref();
                 place_menu::place_menu(Target::Device {
                     mounted: device.mount_point.is_some(),
+                    locked: device.locked,
                     can_unmount: can_unmount(device, home),
                     can_remove: can_remove(device, home),
                     can_change_icon: drive_icon_key(device).is_some(),
@@ -2021,6 +2026,8 @@ mod tests {
             power_off: Some("/drive".into()),
             filesystem: None,
             encrypted: false,
+            container: None,
+            locked: false,
             details: Default::default(),
         };
         let effects = world.panel.set_devices(vec![stick.clone()], HashMap::new());
@@ -2056,6 +2063,8 @@ mod tests {
             power_off: removable.then(|| "/drive".to_owned()),
             filesystem: Some("ext4".to_owned()),
             encrypted: false,
+            container: None,
+            locked: false,
             details: Default::default(),
         }
     }

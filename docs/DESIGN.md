@@ -1433,6 +1433,9 @@ Fill chosen files with `selection`. Outline the file with the keyboard. Choose n
 The status line says what the extra copies use, that hidden files are left out, and what is chosen.
 The footer has Stop, or Choose all but the oldest / Choose none, then Show in Folder, Move to trash (primary) and Close.
 
+**Unlock** (W-311). A locked encrypted drive says “Locked” and has an Unlock button in place of Mount. Unlock opens a 480 px dialog with the `lock-keyhole` icon and a hidden Passphrase field.
+Say “Not unlocked: the passphrase is not right.” in `danger` below the field, empty the field and keep the keyboard in it.
+
 **Tags and rating** (W-309). Use a 560 px dialog titled “Tags of “a.txt””. Show Tags as a field, Rating as segments None and 1 to 5, and Comment as a field.
 For entries that differ, choose no rating and say “Varies”. Disable Save until something would change.
 The Tags column is off at first. Show a 12 px `star` with the number of stars, then the tags. Put the comment in the tooltip.
