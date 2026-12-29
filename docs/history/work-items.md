@@ -345,6 +345,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-301 — The next start moves unfinished copies to the trash and says so (F-04); cut files are on the clipboard again after a refused paste (F-14) (2026-12-29).
 - [x] W-302 — Folders with paths over 4,096 bytes are copied, moved and deleted for good (F-23) (2026-12-29).
 - [x] W-303 — Messages say what happened in plain words (F-05, F-06, F-10, F-13, F-16); hidden marks in names show (F-22); tabs, the Settings pages, the logo and the Icons list are right for screen readers (F-18) (2026-12-29).
+- [x] W-304 — Drag and drop: onto the folders of the location bar (I-09), Extract here in the drop menu (I-08), a tab pulled out gets a window (I-07), a picture with the count, and tabs that open under a drag (I-21) (2026-12-29).
 - [x] W-268 — New brand logo, an origami crab in royal blue: the brand kit's SVGs in `assets/brand/`; `assets/rustphin.svg` and the hicolor PNGs (16 to 512 px) from its app icon; the title bar and the Settings About page draw it; `assets/rustphin-small.svg` removed; the README shows the dark or light lockup (2026-12-14).
 - [x] W-266 — Toolbar separators drawn as a 1 × 16 px `primary-bright` line centred in the 12 px gap, in the toolbar and the Settings preview (`widgets::tool_separator`); DESIGN.md updated (2026-12-14).
 - [x] W-265 — Release v0.2.1: version 0.2.1 in Cargo.toml, both lock files and the PKGBUILD; release notes `docs/releases/v0.2.1.md`; README and status updated; pushed with tag `v0.2.1` and installed (2026-12-14).

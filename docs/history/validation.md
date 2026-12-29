@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-29 — W-304 Drops on the location bar, tabs and archives
+
+- 4 new window tests drag, rest and drop. 3 failed when their code was taken out.
+- The picture was looked at for 2, 34, 5,678 and 90,123 entries.
+- The "…" of the location bar opens the nearest hidden folder on a press or when a drag rests on it. It takes no drop, as its name does not show.
+- Not verified yet: the drags in a KWin window (G7 to G10, the replay follows).
+
 ### 2026-12-29 — W-303 Clear messages and names
 
 - A refusal goes when the next operation succeeds. A copy that left everything out says "Nothing was copied". Each damaged saved file is named. An archive that would be empty is refused.

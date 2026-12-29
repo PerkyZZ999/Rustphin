@@ -11,6 +11,19 @@ pub fn pane_part(serial: u32, part: &str) -> String {
     format!("pane/{serial}/{part}")
 }
 
+/// How the last part of a location bar's folder key begins.
+const CRUMB: &str = "crumb-";
+
+/// The key of the folder numbered `at` in the location bar's trail.
+pub fn crumb(at: usize) -> String {
+    format!("toolbar/{CRUMB}{at}")
+}
+
+/// The key of the "…" that hides the folder numbered `at` and those above.
+pub fn hidden(at: usize) -> String {
+    format!("toolbar/{CRUMB}more-{at}")
+}
+
 /// What names a row of the places panel whatever its index.
 pub fn place_id(row: &Row) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -38,6 +51,13 @@ pub enum Target {
         /// The entry id of the row, when a row was picked.
         entry: Option<u32>,
     },
+    /// The folder with this number in the location bar's trail.
+    Crumb(usize),
+    /// The "…" of the location bar, which hides the folder with this number
+    /// and those above it.
+    Hidden(usize),
+    /// The tab with this key.
+    Tab(u32),
     /// Anything else.
     Elsewhere,
 }
@@ -67,6 +87,16 @@ pub fn target(path: &str) -> Target {
     };
     if let Some(id) = after("place").and_then(|id| u64::from_str_radix(id, 16).ok()) {
         return Target::Place(id);
+    }
+    if let Some(at) = parts.iter().find_map(|part| part.strip_prefix(CRUMB)) {
+        return match at.strip_prefix("more-") {
+            Some(at) => at.parse().map_or(Target::Elsewhere, Target::Hidden),
+            None => at.parse().map_or(Target::Elsewhere, Target::Crumb),
+        };
+    }
+    let tab = |pair: &[&str]| (pair[0] == "tabs").then(|| pair[1].parse().ok())?;
+    if let Some(key) = parts.windows(2).find_map(tab) {
+        return Target::Tab(key);
     }
     let number = |name: &str| after(name).and_then(|next| next.parse::<u32>().ok());
     match number("pane") {
@@ -110,6 +140,18 @@ mod tests {
             }
         );
         assert_eq!(target("#0/window/toolbar"), Target::Elsewhere);
+    }
+
+    #[test]
+    fn a_picked_path_names_its_folder_in_the_location_bar_or_its_tab() {
+        let picked = |key: &str| target(&format!("#0/window/#2/{}/#0", rune::path_segment(key)));
+        assert_eq!(picked(&crumb(12)), Target::Crumb(12));
+        assert_eq!(picked(&hidden(3)), Target::Hidden(3));
+        assert_eq!(
+            target("#0/window/tabs/#0/#!tabs%2Frow/#!tabs%2F7%2Fslot/#!tabs%2F7"),
+            Target::Tab(7)
+        );
+        assert_eq!(picked("tabs/new"), Target::Elsewhere);
     }
 
     /// RUNE writes a key holding `/` as one escaped segment (since its

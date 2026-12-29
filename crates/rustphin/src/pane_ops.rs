@@ -296,6 +296,12 @@ pub fn to_other_view(s: &mut Ui, moving: bool) {
 pub fn drop_at(s: &mut Ui, picked: Option<&str>, dropped: crate::desktop::Dropped) {
     use crate::target::{Target, target};
     let (serial, entry) = match picked.map_or(Target::Elsewhere, target) {
+        Target::Crumb(at) => {
+            if let Some(into) = crate::toolbar::crumb_folder(s, at) {
+                drop_into(s, into, dropped);
+            }
+            return;
+        }
         Target::Place(id) => {
             // Which are folders is asked off the UI thread: a path on a
             // network mount can take long to answer.
@@ -321,9 +327,9 @@ pub fn drop_at(s: &mut Ui, picked: Option<&str>, dropped: crate::desktop::Droppe
             return;
         }
         Target::Pane { serial, entry } => (serial, entry),
-        Target::Elsewhere => return,
+        // A tab opens when the drag rests on it; the drop goes in there.
+        Target::Hidden(_) | Target::Tab(_) | Target::Elsewhere => return,
     };
-    let admin = s.admin();
     let Some(pane) = s.tabs.all_mut().find(|pane| pane.serial() == serial) else {
         return;
     };
@@ -336,6 +342,12 @@ pub fn drop_at(s: &mut Ui, picked: Option<&str>, dropped: crate::desktop::Droppe
     // shortcut: a row's key is its entry id in the details view only; in the
     // icons and compact views a drop goes into the folder shown.
     let into = row_folder(&snapshot, entry).unwrap_or_else(|| snapshot.path().to_owned());
+    drop_into(s, into, dropped);
+}
+
+/// Moves or copies what was `dropped` into the folder `into`, or asks which.
+fn drop_into(s: &mut Ui, into: std::path::PathBuf, dropped: crate::desktop::Dropped) {
+    let admin = s.admin();
     let sources = rustphin_view::operations::droppable(dropped.paths, &into);
     if sources.is_empty() {
         return;
@@ -378,8 +390,21 @@ fn row_folder(
 /// drop can go deeper.
 pub fn spring_open(s: &mut Ui, picked: Option<&str>) {
     use crate::target::{Target, target};
-    let Target::Pane { serial, entry } = picked.map_or(Target::Elsewhere, target) else {
-        return;
+    let (serial, entry) = match picked.map_or(Target::Elsewhere, target) {
+        Target::Pane { serial, entry } => (serial, entry),
+        Target::Tab(key) => {
+            if let Some(row) = s.tabs.workspace().row_of(key) {
+                s.tabs.activate(row);
+            }
+            return;
+        }
+        Target::Crumb(at) | Target::Hidden(at) => {
+            if let Some(folder) = crate::toolbar::crumb_folder(s, at) {
+                s.pane_mut().open(folder);
+            }
+            return;
+        }
+        Target::Place(_) | Target::Elsewhere => return,
     };
     let Some(pane) = s.tabs.all_mut().find(|pane| pane.serial() == serial) else {
         return;

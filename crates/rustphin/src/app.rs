@@ -98,6 +98,8 @@ pub struct Ui {
     /// "Close the window?" while it is asked; `close_now` once answered.
     pub close_asked: Option<rustphin_view::questions::Shown>,
     pub close_now: bool,
+    /// The tab that gets its own window when the drag ends now.
+    pub tearing: Option<u32>,
     /// Whether a name field or the filter was open at the last poll.
     field_open: bool,
     /// Such a field closed. RUNE gives its keyboard to the control beside it,
@@ -269,6 +271,7 @@ impl Ui {
             place_icon: None,
             close_asked: None,
             close_now: false,
+            tearing: None,
             field_open: false,
             field_closed: false,
             _hub_guard: None,
@@ -5534,6 +5537,164 @@ mod tests {
         );
         until(&mut rt, |_| dir.path().join("b.txt").exists());
         assert!(!outside.path().join("b.txt").exists(), "moved");
+    }
+
+    /// The middle of the element keyed `key`.
+    fn middle_of(rt: &Runtime<Ui>, key: &str) -> (f32, f32) {
+        let found = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key));
+        let [x, y, w, h] = found.unwrap_or_else(|| panic!("no {key}")).rect;
+        (x + w / 2.0, y + h / 2.0)
+    }
+
+    /// The key and place of the location bar's folder labelled `label`.
+    fn crumb_of(rt: &Runtime<Ui>, label: &str) -> (f32, f32) {
+        let found = rt.elements().into_iter().find(|e| {
+            e.label.as_deref() == Some(label)
+                && e.key
+                    .as_deref()
+                    .is_some_and(|key| key.starts_with("toolbar/crumb-"))
+        });
+        middle_of(rt, &found.unwrap().key.unwrap())
+    }
+
+    /// I-09: the location bar took no drops.
+    #[test]
+    fn files_dropped_on_a_folder_in_the_location_bar_go_into_it() {
+        use rune::{DragOperation, DragOperations as Ops};
+        let (dir, mut rt) = window();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("a.txt"), "a").unwrap();
+        fs::create_dir(dir.path().join("Documents/deep")).unwrap();
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Documents/deep")));
+        until(&mut rt, |s| s.title == "deep");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let at = crumb_of(&rt, "Documents");
+        let all = Ops::COPY | Ops::MOVE | Ops::ASK;
+        let paths = vec![outside.path().join("a.txt")];
+        drop_files(&mut rt, paths, at, Some(DragOperation::Copy), all);
+        until(&mut rt, |_| dir.path().join("Documents/a.txt").exists());
+        assert!(outside.path().join("a.txt").exists());
+        // What the folder already holds stays without a word.
+        let paths = vec![dir.path().join("Documents/a.txt")];
+        drop_files(&mut rt, paths, at, None, all);
+        assert!(rt.state.menu.is_none());
+    }
+
+    /// Rests a drag of `path` at `at` until something opens.
+    fn rest_drag(
+        rt: &mut Runtime<Ui>,
+        path: PathBuf,
+        at: (f32, f32),
+        opened: impl Fn(&Ui) -> bool,
+    ) {
+        let all = rune::DragOperations::COPY | rune::DragOperations::MOVE;
+        rt.drag_files_with(vec![path], Some(at), Mods::default(), all);
+        rt.frame(1.0 / 60.0);
+        until(rt, opened);
+    }
+
+    /// I-21 and I-09: only folders in a pane opened under a drag.
+    #[test]
+    fn a_drag_that_rests_opens_a_tab_or_a_folder_in_the_location_bar() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        let first = rt.state.tabs.workspace().active().key();
+        rt.update(|s, _| s.tabs.open(dir.path().join("Documents"), true));
+        until(&mut rt, |s| s.title == "Documents");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let file = dir.path().join("notes.txt");
+        let at = middle_of(&rt, &format!("tabs/{first}"));
+        rest_drag(&mut rt, file.clone(), at, move |s| {
+            s.tabs.workspace().active().key() == first
+        });
+        rt.update(|s, _| s.pane_mut().open(dir.path().join("Documents")));
+        until(&mut rt, |s| s.title == "Documents");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let name = dir
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let at = crumb_of(&rt, &name);
+        rest_drag(&mut rt, file, at, |s| {
+            s.pane().location().as_deref() == Some(dir.path())
+        });
+    }
+
+    /// I-08: an archive could only be moved, copied or linked.
+    #[test]
+    fn an_archive_dropped_on_a_folder_can_be_extracted_there() {
+        let (dir, mut rt) = window();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("a.txt"), "a").unwrap();
+        let archive = outside.path().join("a.zip");
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        crate::hub::start(
+            rustphin_core::ops::Request::Compress {
+                sources: vec![outside.path().join("a.txt")],
+                archive: archive.clone(),
+                format: rustphin_core::archive::Format::Zip,
+                level: rustphin_core::archive::Level::default(),
+            },
+            false,
+        );
+        until(&mut rt, |_| archive.exists());
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let [x, y, w, h] = rect_of(&rt, "Documents");
+        let at = (x + w / 4.0, y + h / 2.0);
+        let all = rune::DragOperations::COPY | rune::DragOperations::MOVE;
+        let mixed = vec![archive.clone(), outside.path().join("a.txt")];
+        drop_files(&mut rt, mixed, at, None, all);
+        let labels = |rt: &Runtime<Ui>| rt.state.menu.as_ref().unwrap().labels().join(",");
+        assert!(!labels(&rt).contains("Extract"), "not for other files");
+        press_key(&mut rt, Key::Escape);
+        drop_files(&mut rt, vec![archive.clone()], at, None, all);
+        assert_eq!(
+            labels(&rt),
+            "Move here,Copy here,Link here,Extract here,,Cancel"
+        );
+        for _ in 0..3 {
+            press_key(&mut rt, Key::Down);
+        }
+        press_key(&mut rt, Key::Enter);
+        until(&mut rt, |_| dir.path().join("Documents/a.txt").exists());
+        assert!(archive.exists(), "the archive stays");
+    }
+
+    /// I-07: only the tab's menu gave it a window.
+    #[test]
+    fn a_tab_let_go_off_the_strip_leaves_the_window() {
+        let (dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        rt.update(|s, _| s.tabs.open(dir.path().join("Documents"), true));
+        until(&mut rt, |s| s.title == "Documents");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let key = rt.state.tabs.workspace().active().key();
+        let (x, y) = middle_of(&rt, &format!("tabs/{key}"));
+        let mut pull = |down: f32| {
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_move(x, y + down / 2.0);
+            rt.pointer_move(x, y + down);
+            rt.frame(1.0 / 60.0);
+            let tearing = rt.state.tearing.is_some();
+            rt.pointer_up(x, y + down);
+            rt.frame(1.0 / 60.0);
+            (tearing, rt.state.tabs.workspace().len())
+        };
+        assert_eq!(pull(12.0), (false, 2), "a slip keeps it");
+        assert_eq!(pull(200.0), (true, 1));
+        assert_eq!(pull(200.0), (false, 1), "the only tab stays");
+        assert_eq!(rt.state.tearing, None);
     }
 
     /// W-213: a plain drag became a copy. Without Shift or Ctrl a small

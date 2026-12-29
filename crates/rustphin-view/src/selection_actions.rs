@@ -302,7 +302,8 @@ fn create<L: Listing + ?Sized>(folder: bool, facts: &Facts<'_, L>) -> Plan {
     }
 }
 
-fn extract_requests(
+/// One extraction for each of `archives`, into the folder `into`.
+pub fn extract_requests(
     archives: Vec<PathBuf>,
     into: &Path,
     layout: Layout,

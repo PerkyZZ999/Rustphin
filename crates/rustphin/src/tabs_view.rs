@@ -86,6 +86,12 @@ pub fn to_new_window(s: &mut Ui, row: usize) {
     }
 }
 
+/// Whether a tab pulled `dy` points up or down is off the strip. The
+/// window's only tab stays.
+fn torn(s: &Ui, dy: f32) -> bool {
+    dy.abs() > size::TABS * 1.5 && s.tabs.workspace().len() > 1
+}
+
 /// One tab of the strip.
 fn tab_el(s: &Ui, tab: &WorkspaceTab, current: bool, width: f32) -> El {
     let t = &s.theme;
@@ -178,7 +184,8 @@ fn tab_el(s: &Ui, tab: &WorkspaceTab, current: bool, width: f32) -> El {
         .on_secondary_press(move |s: &mut Ui, p: rune::PointerPress, _| {
             crate::menu::open_tab(s, key, p.x, p.y);
         })
-        // Dragging a tab sideways moves it, a tab's width at a time.
+        // Dragging a tab sideways moves it, a tab's width at a time. Let go
+        // well off the strip, it gets a window of its own (I-07).
         .on_drag(move |s: &mut Ui, drag, _| {
             let Some(from) = s.tabs.workspace().row_of(key) else {
                 return;
@@ -186,6 +193,11 @@ fn tab_el(s: &Ui, tab: &WorkspaceTab, current: bool, width: f32) -> El {
             match drag.phase {
                 Phase::Down => drag.data = from as f32,
                 Phase::Move => {
+                    let away = torn(s, drag.dy);
+                    s.tearing = away.then_some(key);
+                    if away {
+                        return;
+                    }
                     let last = s.tabs.workspace().len() - 1;
                     let steps = (drag.dx / width).round() as isize;
                     let to = (drag.data as isize + steps).clamp(0, last as isize) as usize;
@@ -193,13 +205,19 @@ fn tab_el(s: &Ui, tab: &WorkspaceTab, current: bool, width: f32) -> El {
                         s.tabs.move_tab(from, to);
                     }
                 }
-                Phase::Up => {}
+                Phase::Up => {
+                    s.tearing = None;
+                    if !drag.escaped && torn(s, drag.dy) {
+                        to_new_window(s, from);
+                    }
+                }
             }
         });
     // Keyed, so a tab being dragged keeps its element as it moves.
     row()
         .key(format!("tabs/{key}/slot"))
         .h_full()
+        .dim(if s.tearing == Some(key) { 0.4 } else { 1.0 })
         .child(body.child(fill))
 }
 

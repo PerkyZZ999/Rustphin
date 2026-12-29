@@ -2669,7 +2669,7 @@ fn entry_handlers(entry: El, at: At, id: u32) -> El {
                 crate::pane_ops::activate(s);
             }
         })
-        .drag_out(move |s: &Ui| crate::desktop::drag_of(dragged_paths(s.tabs.at(at), id)))
+        .drag_out(move |s: &Ui| crate::desktop::drag_of(s, dragged_paths(s.tabs.at(at), id)))
         .on_secondary_press(move |s: &mut Ui, p: rune::PointerPress, _| {
             s.focus_pane(at);
             s.tabs.at_mut(at).press_for_menu(id);

@@ -56,7 +56,14 @@ pub struct Dropping {
 /// Asks at the window point (`x`, `y`) whether to move or copy `dropping`.
 pub fn open_drop(s: &mut Ui, x: f32, y: f32, dropping: Dropping) {
     let mut open = OpenMenu::default();
-    if open.open(drop_menu(!dropping.admin), dropping) {
+    let types = crate::types::get();
+    let archives = dropping.sources.iter().all(|path| {
+        use std::os::unix::ffi::OsStrExt as _;
+        let name = path.file_name().unwrap_or_default().as_bytes();
+        let mime = types.map(|types| types.mime(name, false));
+        rustphin_view::archives::opener(name, mime).is_some()
+    });
+    if open.open(drop_menu(!dropping.admin, archives), dropping) {
         let rows = open.rows().unwrap_or_default();
         s.menu = Some(Menu::new(rows, (x, y), Owner::Drop(open)));
     }
@@ -420,7 +427,9 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                     let done = match choice {
                         DropChoice::Move => Some(rune::DragOperation::Move),
                         // For the source a link is a copy: its files stay.
-                        DropChoice::Copy | DropChoice::Link => Some(rune::DragOperation::Copy),
+                        DropChoice::Copy | DropChoice::Link | DropChoice::Extract => {
+                            Some(rune::DragOperation::Copy)
+                        }
                         DropChoice::Cancel => None,
                     };
                     tx.finish_drop(drag, done);
@@ -433,6 +442,17 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                             rustphin_core::ops::Request::Link { sources, into },
                             false,
                         );
+                    }
+                    DropChoice::Extract => {
+                        let requests = rustphin_view::selection_actions::extract_requests(
+                            sources,
+                            &into,
+                            rustphin_core::ops::Layout::Here,
+                            false,
+                        );
+                        for request in requests {
+                            crate::hub::start(request, admin);
+                        }
                     }
                     DropChoice::Cancel => {}
                 }

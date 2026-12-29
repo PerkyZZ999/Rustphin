@@ -12,6 +12,7 @@ mod chrome;
 mod commands;
 mod desktop;
 mod disk_usage;
+mod drag_picture;
 mod drive_view;
 mod folders;
 mod git_marks;

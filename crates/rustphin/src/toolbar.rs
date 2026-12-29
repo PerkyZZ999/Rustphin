@@ -418,6 +418,54 @@ fn tool(t: &Theme, item: &Item, look: Look, act: impl Fn(&mut Ui, &mut Tx) + 'st
     button
 }
 
+/// The box of a folder in the location bar, outlined (`on`) while files are
+/// dragged over it (I-09).
+fn crumb_el(t: &Theme, key: String, on: bool) -> El {
+    el().key(key)
+        // Crumbs that stay slide to their places; new ones come
+        // in at the end (W-174c), dropped ones are gone at once.
+        .transition(crate::motion::replaced())
+        .px(space::XS)
+        .h(size::TOOL_BUTTON - 2.0 * space::XS)
+        .center()
+        .squircle(size::RADIUS)
+        .min_w(size::TARGET_MIN)
+        .hover(t.hover)
+        .border(
+            1.0,
+            if on {
+                t.border_accent
+            } else {
+                Color::TRANSPARENT
+            },
+        )
+}
+
+/// The folders of the active pane's location, from the top: each one's path
+/// and name. None while the pane has no folder.
+fn trail(s: &Ui) -> Vec<(std::path::PathBuf, String)> {
+    let Some(folder) = s.pane().location() else {
+        return Vec::new();
+    };
+    // Inside a remote folder the trail starts at its address (W-080).
+    let remote = crate::remote::root_of(&folder);
+    crumb_trail(
+        &folder,
+        remote
+            .as_ref()
+            .map(|(root, address)| (root.as_path(), address.as_str())),
+    )
+}
+
+/// The folder numbered `at` in the location bar, as a place for a drop: not
+/// while the pane shows a trash.
+pub fn crumb_folder(s: &Ui, at: usize) -> Option<std::path::PathBuf> {
+    if s.pane().trash_dir().is_some() {
+        return None;
+    }
+    trail(s).into_iter().nth(at).map(|(path, _)| path)
+}
+
 /// The location bar: the crumbs, or the field.
 fn location(s: &Ui, width: f32) -> El {
     let t = &s.theme;
@@ -465,22 +513,16 @@ fn location(s: &Ui, width: f32) -> El {
         return shell.border(2.0, t.accent).child(field);
     }
     let shell = shell.border(1.0, t.border_strong).gap(space::XS);
-    let Some(folder) = s.pane().location() else {
+    let trail = trail(s);
+    if trail.is_empty() {
         return shell;
-    };
+    }
     let glyph = if s.pane().trash_dir().is_some() {
         &icons::TRASH
     } else {
         &icons::FOLDER
     };
-    // Inside a remote folder the trail starts at its address (W-080).
-    let remote = crate::remote::root_of(&folder);
-    let trail = crumb_trail(
-        &folder,
-        remote
-            .as_ref()
-            .map(|(root, address)| (root.as_path(), address.as_str())),
-    );
+    let dropping = s.desktop.drop_on;
     let shown = crumbs_for_width(width).min(trail.len()).max(1);
     let mut crumbs = row()
         .grow(1.0)
@@ -490,30 +532,37 @@ fn location(s: &Ui, width: f32) -> El {
         .role("navigation")
         .label("Location");
     if shown < trail.len() {
-        crumbs = crumbs.child(text("…").font(t.body()).color(t.text_muted));
+        // The nearest folder that has no room: a press or a drag that rests
+        // here opens it, and its own trail then shows more. It takes no drop,
+        // as its name does not show.
+        let at = trail.len() - 1 - shown;
+        let (path, name) = trail[at].clone();
+        crumbs = crumbs.child(
+            crumb_el(t, crate::target::hidden(at), false)
+                .role("link")
+                .label(name.clone())
+                .help(name)
+                .on_press(move |s: &mut Ui| s.pane_mut().open(path.clone()))
+                .child(text("…").font(t.body()).color(t.text_muted)),
+        );
     }
     let last = trail.len() - 1;
     for (at, (path, label)) in trail.into_iter().enumerate().skip(last + 1 - shown) {
         let current = at == last;
         crumbs = crumbs.child(
-            el().key(format!("toolbar/crumb-{at}"))
-                // Crumbs that stay slide to their places; new ones come
-                // in at the end (W-174c), dropped ones are gone at once.
-                .transition(crate::motion::replaced())
-                .px(space::XS)
-                .h(size::TOOL_BUTTON - 2.0 * space::XS)
-                .center()
-                .squircle(size::RADIUS)
-                .min_w(size::TARGET_MIN)
-                .role("link")
-                .label(label.clone())
-                .hover(t.hover)
-                .on_press(move |s: &mut Ui| s.pane_mut().open(path.clone()))
-                .child(text(label).font(t.data()).color(if current {
-                    t.text
-                } else {
-                    t.text_muted
-                })),
+            crumb_el(
+                t,
+                crate::target::crumb(at),
+                dropping == Some(crate::target::Target::Crumb(at)),
+            )
+            .role("link")
+            .label(label.clone())
+            .on_press(move |s: &mut Ui| s.pane_mut().open(path.clone()))
+            .child(
+                text(label)
+                    .font(t.data())
+                    .color(if current { t.text } else { t.text_muted }),
+            ),
         );
         if !current {
             crumbs = crumbs.child(

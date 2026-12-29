@@ -160,6 +160,10 @@ Details view, name order, hidden files off: folders Documents, empty, locked, on
 | G4 | With Dolphin open on a folder, drag a file from Dolphin onto Rustphin's list | The same move-or-copy dialog; `C` copies it into the folder shown |
 | G5 | Tile Rustphin to the left (Super+Left), drag a file by its name into Dolphin's view | Dolphin shows its own Move/Copy/Link menu; "Copy Here" copies the file, name intact |
 | G6 | Press in a row's Size column and drag down across rows | A rubber band selects the rows, as before drags existed |
+| G7 | Select 3 files and drag them (W-304) | 2 cards and a badge with "3" follow the pointer |
+| G8 | In a deep folder, drag a file onto a folder name in the location bar; then rest a drag on a name, on "…" and on another tab | The name has an outline; the drop menu opens. Each opens after 0.8 s |
+| G9 | Drop a ZIP on a folder, choose Extract here | Its content is in the folder; the ZIP stays |
+| G10 | With 2 tabs, pull one down into the list and let go | The tab fades, then opens in its own window |
 | K1 | In a fresh isolated home, look at the left panel | The title "PLACES" with one "New group" button (tooltip "New group (Ctrl+Shift+G)"), and "No places yet. Add the folder shown with Ctrl+Shift+D, or drag a folder here." |
 | K2 | Ctrl+Shift+D; enter a folder; Ctrl+Shift+D | Both folders are listed; the one being shown has the selection fill with a royal-blue edge; `<isolated home>/.local/share/user-places.xbel` holds two `<bookmark>` elements |
 | K3 | Tab (focus the panel), Ctrl+Shift+G, type `Work`, Return, Up, G | A heading "Work" with an arrow; the place above it moves under the heading, indented; `<isolated home>/.config/rustphin/place-groups.toml` lists the group with that place's identifier |

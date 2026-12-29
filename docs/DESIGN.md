@@ -1597,6 +1597,10 @@ With KDE decorations, KWin supplies the title bar and resize edges. Omit Rustphi
 ### Drag and scroll
 
 Start a system drag with entry URIs and a picture of the entry pressed.
+For 2 or more entries, the picture is 2 cards, one behind the other, 56 by 40 px in all. A `primary` badge shows the count in `on-primary`. The cards use `surface-raised` and a 1 px `text-disabled` outline.
+Outline a folder of the location bar with 1 px `border-accent` while files are over it. The "…" of the location bar takes no drop.
+A folder in a pane or in the location bar, the "…" and a tab open after 0.8 s under a drag.
+Pull a tab more than 1.5 strip heights up or down to give it a window. The tab shows at 40% opacity while it would leave.
 Show `hover` on a target folder. Use a 2 px `primary-bright` outline on a pane target.
 The rubber band uses a 1 px `primary-bright` outline over `hover`.
 During place reordering, keep the name under the pointer.
@@ -1716,7 +1720,7 @@ The [motion plan](history/plans.md) led to the following behaviour (W-174, W-192
 | Implemented | Limit |
 | --- | --- |
 | Refused names shake beside the reason. Ctrl+wheel keeps the row under the pointer. Status digits roll and loading pulses. | Virtual rows land immediately on a sort, rename or live change. |
-| Hovering over a folder row during a drag for 0.8 s opens it. Folders and places show target outlines. | The spring-loaded folder has no fill progress. Icons and Compact accept drops on the displayed folder without a per-entry outline. |
+| Hovering over a folder row, a folder in the location bar or a tab during a drag for 0.8 s opens it. Folders and places show target outlines. | The spring-loaded folder has no fill progress. Icons and Compact accept drops on the displayed folder without a per-entry outline. |
 | Places lift during reordering, unfold in place and accept drops. Drive bars fill and look tiles move their outline. | The desktop draws external drags. Rustphin has no separate in-window drag chip for those drags. |
 | `RUSTPHIN_MOTION_BENCH` exercises a 500,000-entry folder. | See [status](status.md) for the open first-frame issue. |
 

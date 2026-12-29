@@ -37,6 +37,8 @@ pub enum DropChoice {
     Copy,
     /// Make links to them here.
     Link,
+    /// Extract the archives here (I-08).
+    Extract,
     /// Leave them where they are.
     Cancel,
 }
@@ -48,7 +50,7 @@ impl Command for DropChoice {
             Self::Move => "Shift",
             Self::Copy => "Ctrl",
             // Wayland has no key for a link.
-            Self::Link => return None,
+            Self::Link | Self::Extract => return None,
             Self::Cancel => "Esc",
         };
         Some(key.to_owned())
@@ -59,6 +61,7 @@ impl Command for DropChoice {
             Self::Move => crate::icons::Icon::FolderInput,
             Self::Copy => crate::icons::Icon::Copy,
             Self::Link => crate::icons::Icon::Link,
+            Self::Extract => crate::icons::Icon::PackageOpen,
             Self::Cancel => crate::icons::Icon::X,
         })
     }
@@ -110,20 +113,24 @@ pub fn tab_menu(only: bool) -> Vec<MenuEntry<TabChoice>> {
 }
 
 /// The menu a drop without Shift or Ctrl opens where it landed. KDE's
-/// administrator helper makes no links (`links`).
-pub fn drop_menu(links: bool) -> Vec<MenuEntry<DropChoice>> {
+/// administrator helper makes no links (`links`). Archives alone can also be
+/// extracted there (`archives`).
+pub fn drop_menu(links: bool, archives: bool) -> Vec<MenuEntry<DropChoice>> {
     let item = |label: &str, command| MenuEntry::Item {
         label: label.to_owned(),
         enabled: links || command != DropChoice::Link,
         command,
     };
-    vec![
+    let mut menu = vec![
         item("Move here", DropChoice::Move),
         item("Copy here", DropChoice::Copy),
         item("Link here", DropChoice::Link),
-        MenuEntry::Separator,
-        item("Cancel", DropChoice::Cancel),
-    ]
+    ];
+    if archives {
+        menu.push(item("Extract here", DropChoice::Extract));
+    }
+    menu.extend([MenuEntry::Separator, item("Cancel", DropChoice::Cancel)]);
+    menu
 }
 
 /// An operation the menu can run.

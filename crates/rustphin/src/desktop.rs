@@ -139,15 +139,34 @@ fn settled(
 }
 
 /// What a drag of `paths` out of a window carries; `None` for no files.
-pub fn drag_of(paths: Vec<PathBuf>) -> Option<DragItem> {
+pub fn drag_of(s: &Ui, paths: Vec<PathBuf>) -> Option<DragItem> {
+    // RUNE's picture of one entry is its row; several need their count.
+    let picture = (paths.len() > 1).then(|| picture(s, paths.len())).flatten();
     (!paths.is_empty()).then(|| {
-        paths
+        let item = paths
             .into_iter()
             .fold(DragItem::new(), DragItem::file)
             .allow_move()
             .allow(DragOperation::Ask)
-            .within_app()
+            .within_app();
+        match picture {
+            Some(picture) => item.image(picture),
+            None => item,
+        }
     })
+}
+
+/// The picture of `count` entries under the pointer (I-21).
+fn picture(s: &Ui, count: usize) -> Option<rune::DragImage> {
+    use crate::drag_picture::{Colours, SIZE, pixels};
+    let srgb = &s.theme.srgb;
+    let colours = Colours {
+        card: (srgb.raised, srgb.text_disabled),
+        badge: (srgb.button_primary, srgb.on_button),
+    };
+    let (width, height, rgba) = pixels(count, s.scale.get(), &colours);
+    let picture = rune::DragImage::rgba(width, height, &rgba)?;
+    Some(picture.size(SIZE.0, SIZE.1))
 }
 
 /// Passes `news` on, waking the window for each: it draws only when woken,
