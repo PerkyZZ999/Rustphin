@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-29 — W-313 Own ignore file, and large videos
+
+- A test names the ignore file in `~/.gitconfig` and in `~/.config/git/config`, with quotes, a comment and an empty value. Files that the configuration includes are not read.
+- A video of 200 MiB (a short film and a hole) has a picture with a limit of 500 MB and none with 100 MB.
+- Settings, Views offers 500 MB and 2000 MB too. The default stays 50 MB.
+- Not verified: a real film of several GB.
+
 ### 2026-12-29 — W-312 Send to a phone
 
 - Against a stand-in for the daemon: the paired devices in reach are listed, and the files go to the chosen one as URLs. A device without the share plugin gives an error.

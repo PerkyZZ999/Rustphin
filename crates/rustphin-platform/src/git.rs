@@ -88,8 +88,7 @@ fn read(folder: &Path, cancelled: &AtomicBool) -> Option<Marks> {
         command.arg("--ro-bind").args([&elsewhere, &elsewhere]);
     }
     // The user's own ignore file, at the place that Git looks by itself.
-    // shortcut: one named in ~/.gitconfig is not read, bind it when asked for.
-    if let Some(ignore) = xdg::config_home().map(|dir| dir.join("git/ignore")) {
+    if let Some(ignore) = ignore_file(xdg::home(), xdg::config_home()) {
         command
             .arg("--ro-bind-try")
             .arg(ignore)
@@ -107,6 +106,60 @@ fn read(folder: &Path, cancelled: &AtomicBool) -> Option<Marks> {
         .args(["--", "."]);
     let said = preview_process::capture_within(command, MAX_OUTPUT, cancelled, TIME).ok()?;
     Some(parse(&said, inside.as_os_str().as_bytes()))
+}
+
+/// The user's own ignore file: the one that Git's configuration names, else
+/// the usual one. `~/.gitconfig` counts over the file in `config`, as it does
+/// for Git.
+///
+/// shortcut: files that the configuration includes are not read; ask Git for
+/// the value when users meet that.
+fn ignore_file(home: Option<PathBuf>, config: Option<PathBuf>) -> Option<PathBuf> {
+    let files = [
+        home.as_ref().map(|home| home.join(".gitconfig")),
+        config.as_ref().map(|config| config.join("git/config")),
+    ];
+    let named = files.into_iter().flatten().find_map(|file| {
+        let mut text = String::new();
+        let file = crate::file_read::open_regular(&file).ok()?;
+        file.take(256 * 1024).read_to_string(&mut text).ok()?;
+        excludes_file(&text)
+    });
+    let Some(named) = named else {
+        return Some(config?.join("git/ignore"));
+    };
+    let path = match named.strip_prefix("~/") {
+        Some(inside) => home?.join(inside),
+        None => PathBuf::from(named),
+    };
+    path.is_absolute().then_some(path)
+}
+
+/// The value of `core.excludesFile` in the text of a Git configuration.
+fn excludes_file(text: &str) -> Option<String> {
+    let (mut in_core, mut found) = (false, None);
+    for line in text.lines().map(str::trim) {
+        if let Some(section) = line.strip_prefix('[') {
+            in_core = section
+                .split(']')
+                .next()
+                .is_some_and(|name| name.trim().eq_ignore_ascii_case("core"));
+        } else if in_core
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim().eq_ignore_ascii_case("excludesfile")
+        {
+            let value = value.trim();
+            found = Some(match value.strip_prefix('"') {
+                Some(quoted) => quoted.split('"').next().unwrap_or_default().to_owned(),
+                None => {
+                    let end = value.find(['#', ';']).unwrap_or(value.len());
+                    value[..end].trim().to_owned()
+                }
+            });
+        }
+    }
+    // The last one counts; an empty value names no file.
+    found.filter(|value| !value.is_empty())
 }
 
 /// Where the repository of a linked worktree or a submodule is: its `.git`
@@ -233,6 +286,26 @@ mod tests {
 
     fn of(folder: &Path, name: &str) -> Option<Mark> {
         marks(folder, &AtomicBool::new(false)).of(name.as_bytes())
+    }
+
+    /// I-18: files that such an ignore file names had the mark of new files.
+    #[test]
+    fn the_ignore_file_that_the_user_s_configuration_names_is_found() {
+        let text = "[user]\n excludesfile = no\n[Core]\n\tExcludesFile = ~/.ignore # mine\n";
+        assert_eq!(excludes_file(text).as_deref(), Some("~/.ignore"));
+        let quoted = "[core]\nexcludesfile=\"/a b/#x\"\n[alias]\nexcludesfile = y";
+        assert_eq!(excludes_file(quoted).as_deref(), Some("/a b/#x"));
+        assert_eq!(excludes_file("[core]\nexcludesfile =\n"), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        let (home, config) = (dir.path().to_owned(), dir.path().join(".config"));
+        let found = || ignore_file(Some(home.clone()), Some(config.clone()));
+        assert_eq!(found(), Some(config.join("git/ignore")));
+        std::fs::create_dir_all(config.join("git")).unwrap();
+        std::fs::write(config.join("git/config"), quoted).unwrap();
+        assert_eq!(found(), Some("/a b/#x".into()));
+        std::fs::write(home.join(".gitconfig"), text).unwrap();
+        assert_eq!(found(), Some(home.join(".ignore")));
     }
 
     #[test]

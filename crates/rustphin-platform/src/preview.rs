@@ -143,6 +143,9 @@ pub enum RenderError {
 }
 
 const PDF_RENDERER: &str = "/usr/bin/pdftoppm";
+/// The largest file that a renderer reads whole. Of a video it reads only the
+/// start and the index (D-058).
+const READ_WHOLE: u64 = 128 * 1024 * 1024;
 const RENDER_EDGE: u32 = 1536;
 const RENDER_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 
@@ -155,7 +158,7 @@ pub fn pdf(
     cancelled: &AtomicBool,
 ) -> Result<Picture, RenderError> {
     let edge = render_edge(room);
-    let mut command = renderer(file, limit, PDF_RENDERER)?;
+    let mut command = renderer(file, limit.min(READ_WHOLE), PDF_RENDERER)?;
     command
         .args([
             PDF_RENDERER,
@@ -263,7 +266,7 @@ pub fn album_cover(
     cancelled: &AtomicBool,
 ) -> Result<Picture, RenderError> {
     let edge = render_edge(room);
-    let mut command = renderer(file, limit, FFMPEG)?;
+    let mut command = renderer(file, limit.min(READ_WHOLE), FFMPEG)?;
     command
         .args([FFMPEG, "-hide_banner", "-nostdin", "-v", "error"])
         .args(["-max_alloc", "67108864", "-filter_threads", "1"])
@@ -287,7 +290,7 @@ pub fn font_sample(
 ) -> Result<Picture, RenderError> {
     let edge = render_edge(room);
     let bind = ["--ro-bind-data", "0", "/font"];
-    let mut command = renderer_with(file, limit, FFMPEG, &bind)?;
+    let mut command = renderer_with(file, limit.min(READ_WHOLE), FFMPEG, &bind)?;
     command
         .args([FFMPEG, "-hide_banner", "-nostdin", "-v", "error"])
         .args(["-filter_threads", "1", "-threads", "1", "-f", "lavfi", "-i"])
@@ -428,7 +431,7 @@ fn renderer_with(
     namespace: &[&str],
 ) -> Result<std::process::Command, RenderError> {
     let file = open_regular(file).map_err(|_| RenderError::Unreadable)?;
-    if file.metadata().map_err(|_| RenderError::Unreadable)?.len() > limit.min(128 * 1024 * 1024) {
+    if file.metadata().map_err(|_| RenderError::Unreadable)?.len() > limit {
         return Err(RenderError::TooLarge);
     }
     for tool in ["/usr/bin/bwrap", "/usr/bin/prlimit", executable] {
@@ -601,6 +604,26 @@ mod tests {
             Some(Duration::from_millis(2500))
         );
         assert!(media_details("codec_name=bad codec\nduration=-1\nwidth=0\n").is_none());
+    }
+
+    /// I-19: no video over 128 MiB had a picture, whatever the setting.
+    #[test]
+    fn a_large_video_gets_a_picture_when_the_limit_permits_it() {
+        let tools = ["/usr/bin/bwrap", "/usr/bin/prlimit", FFMPEG];
+        if !tools.iter().all(|tool| Path::new(tool).is_file()) {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("film.avi");
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.avi");
+        std::fs::copy(clip, &file).unwrap();
+        // A hole after the film: 200 MiB that take no space.
+        let opened = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+        opened.set_len(200 << 20).unwrap();
+        let still = |limit| video_still(&file, limit, (64, 64), &AtomicBool::new(false));
+        assert_eq!(still(100 << 20).unwrap_err(), RenderError::TooLarge);
+        let picture = still(500 << 20).unwrap();
+        assert_eq!((picture.width, picture.height), (64, 48));
     }
 
     #[test]

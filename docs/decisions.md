@@ -594,3 +594,12 @@ W-076e (patching the locked toolkit's focus registration) was not approved on 20
 - **Consequences:** L-010 (tags, ratings and comments) moves into the release. The release itself, its push and its tag still need the maintainer's word (D-037).
 - **Confirmed by / date:** the maintainer, 2026-12-29
 - **Supersedes / superseded by:** —
+
+## D-058 — Thumbnails of videos over 128 MB
+
+- **Status:** locked
+- **Date:** 2026-12-29
+- **Context:** D-056 gives no thumbnail to a video over 128 MiB, whatever the user sets. The maintainer added thumbnails for such videos to v0.5.0 (I-19, D-057).
+- **Decision:** for a video, only the largest file previewed (Settings, Views) applies. That setting now offers 500 MB and 2000 MB too. FFmpeg reads the start and the index of a video, not all of it, with the same limits on time and memory. PDFs, songs, fonts, books and pictures keep the limit of 128 MiB.
+- **Confirmed by / date:** the maintainer, 2026-12-29 ("Add the 3 small polish items to the 0.5.0 list")
+- **Supersedes / superseded by:** amends D-056

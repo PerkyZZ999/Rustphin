@@ -329,7 +329,7 @@ pub struct Group {
 }
 
 /// Each step the thumbnail limit offers, in megabytes.
-const LIMITS_MB: [u32; 4] = [5, 10, 50, 100];
+const LIMITS_MB: [u32; 6] = [5, 10, 50, 100, 500, 2000];
 /// The hidden-file opacity's step, in percent.
 const HIDDEN_STEP: i64 = 5;
 /// The places panel width's step, in pixels.
