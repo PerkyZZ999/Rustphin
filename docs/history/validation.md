@@ -1,5 +1,11 @@
 # Validation evidence
 
+### 2026-12-29 — W-298 The keyboard stays with the list, and the status line
+
+- RUNE's `keyboard_focus_only` keeps clicks from giving a button the keyboard. A field that closes gives it back to the list.
+- 8 new window tests. The 4 keyboard tests failed before the fix. The 3 for the status line and the split failed when the fix was taken out.
+- Enter still answers a question after a click on its box.
+
 ### 2026-12-29 — W-297 RUNE b07b1955
 
 - No source change. All tests passed. `Cargo.toml` was compared with RUNE's new list of default features.

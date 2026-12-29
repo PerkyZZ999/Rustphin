@@ -98,6 +98,11 @@ pub struct Ui {
     /// "Close the window?" while it is asked; `close_now` once answered.
     pub close_asked: Option<rustphin_view::questions::Shown>,
     pub close_now: bool,
+    /// Whether a name field or the filter was open at the last poll.
+    field_open: bool,
+    /// Such a field closed. RUNE gives its keyboard to the control beside it,
+    /// but it is the list's (F-01).
+    field_closed: bool,
     /// The application chooser, while it is open.
     pub chooser: Option<crate::chooser::Chooser>,
     /// The places' icon picker, while it is open.
@@ -264,6 +269,8 @@ impl Ui {
             place_icon: None,
             close_asked: None,
             close_now: false,
+            field_open: false,
+            field_closed: false,
             _hub_guard: None,
             _prefs_guard: None,
         };
@@ -518,6 +525,14 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     }
     if std::mem::take(&mut s.close_now) {
         tx.close_window();
+    }
+    let open = s.pane().rename.is_some() || s.pane().filter_open();
+    s.field_closed |= std::mem::replace(&mut s.field_open, open) && !open;
+    if s.field_closed && !tx.focused().is_some_and(is_field) {
+        s.field_closed = false;
+        if tx.focused().is_some() && !dialog_open(s) {
+            tx.blur();
+        }
     }
     // Files dropped on the window go where they landed.
     if let Some(dropped) = s.desktop.dropped.take() {
@@ -824,6 +839,8 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     s.scale.set(cx.env().scale);
     let t = &s.theme;
     crate::widgets::focus_rings(t, cx);
+    // A click gives a button no keyboard: Space stays the quick preview's (F-01).
+    cx.keyboard_focus_only();
     let mut window = col()
         .key("window")
         .w_full()
@@ -3269,7 +3286,7 @@ mod tests {
         until_typing(&mut rt, "/filter");
         type_text(&mut rt, "doc");
         until(&mut rt, |_| true);
-        until(&mut rt, |s| s.pane().status().starts_with("1 item"));
+        until(&mut rt, |s| s.pane().status().starts_with("1 of 3 items"));
         rt.frame(1.0 / 60.0);
         assert_eq!(row_names(&rt), vec!["Documents"]);
         // A key the field passes on to the window is not the list's.
@@ -3292,7 +3309,7 @@ mod tests {
         key(&mut rt, Key::Text("/".into()), Mods::default());
         until_typing(&mut rt, "/filter");
         type_text(&mut rt, "o");
-        until(&mut rt, |s| s.pane().status().starts_with("2 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("2 of 3 items"));
         // Enter hands the keyboard back to the list, where the arrows work.
         rt.key(KeyEvent {
             key: Key::Enter,
@@ -3310,7 +3327,7 @@ mod tests {
         key(&mut rt, Key::Command('i'), ctrl());
         until_typing(&mut rt, "/filter");
         type_text(&mut rt, "o");
-        until(&mut rt, |s| s.pane().status().starts_with("2 items"));
+        until(&mut rt, |s| s.pane().status().starts_with("2 of 3 items"));
         rt.update(|s, _| s.pane_mut().open(dir.path().join("Documents")));
         until(&mut rt, |s| s.title == "Documents");
         assert!(!rt.state.pane().filter_open());
@@ -4130,6 +4147,127 @@ mod tests {
         until(&mut rt, |_| {
             fs::read_to_string(dir.path().join("Documents/notes.txt")).is_ok_and(|kept| kept == "x")
         });
+    }
+
+    /// The label or key of what has the keyboard, once `poll` and a frame ran.
+    fn keyboard_on(rt: &mut Runtime<Ui>) -> Option<String> {
+        for _ in 0..3 {
+            rt.update(|s, tx| {
+                poll(s, 0.0, tx);
+            });
+            rt.frame(1.0 / 60.0);
+        }
+        let on = rt.elements().into_iter().find(|e| e.focused)?;
+        Some(on.label.unwrap_or(on.path))
+    }
+
+    /// F-01: Space pressed the button or heading again in place of the
+    /// quick preview.
+    #[test]
+    fn a_click_on_a_button_or_a_heading_leaves_the_keyboard_to_the_list() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        click(&mut rt, "toolbar/reload");
+        assert_eq!(keyboard_on(&mut rt), None);
+        let heading = rt.state.pane().part("sort-Size");
+        click(&mut rt, &heading);
+        assert_eq!(keyboard_on(&mut rt), None);
+    }
+
+    #[test]
+    fn enter_still_answers_a_question_after_a_click_on_its_box() {
+        let (dir, mut rt) = window();
+        fs::write(dir.path().join("Documents/notes.txt"), "older").unwrap();
+        crate::hub::start(
+            rustphin_core::ops::Request::Copy {
+                sources: vec![dir.path().join("notes.txt")],
+                into: dir.path().join("Documents"),
+            },
+            false,
+        );
+        until(&mut rt, crate::ops_view::asking);
+        rt.settle_all();
+        click(&mut rt, "question/all");
+        press_key(&mut rt, Key::Enter);
+        until(&mut rt, |_| {
+            dir.path().join("Documents/notes (1).txt").exists()
+        });
+    }
+
+    #[test]
+    fn a_name_field_that_closes_leaves_the_keyboard_to_the_list() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        for close in [Key::Escape, Key::Enter] {
+            key(&mut rt, Key::Function(2), Mods::default());
+            assert!(keyboard_on(&mut rt).is_some_and(|on| on == "New name"));
+            press_key(&mut rt, close);
+            assert_eq!(keyboard_on(&mut rt), None);
+        }
+    }
+
+    #[test]
+    fn a_filter_that_closes_leaves_the_keyboard_to_the_list() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        run_window(&mut rt, WindowCommand::ShowFilter);
+        assert!(keyboard_on(&mut rt).is_some_and(|on| on == "Filter"));
+        press_key(&mut rt, Key::Escape);
+        assert_eq!(keyboard_on(&mut rt), None);
+    }
+
+    /// F-02: the wording was there, but the pane never gave it the filter.
+    #[test]
+    fn the_status_line_says_how_many_entries_the_filter_leaves() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        run_window(&mut rt, WindowCommand::ShowFilter);
+        keyboard_on(&mut rt);
+        type_text(&mut rt, "note");
+        until(&mut rt, |s| {
+            s.pane().status() == "1 of 3 items match \u{201c}note\u{201d}, 1 hidden"
+        });
+    }
+
+    #[test]
+    fn the_status_line_says_how_to_finish_a_rename() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        key(&mut rt, Key::Function(2), Mods::default());
+        until(&mut rt, |s| {
+            s.pane()
+                .status()
+                .starts_with("Renaming \u{201c}notes.txt\u{201d}: Enter keeps")
+        });
+    }
+
+    /// F-15: closing the split kept the new view, which had none.
+    #[test]
+    fn a_split_view_that_opens_and_closes_keeps_the_selection() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        select_named(&mut rt, "notes.txt");
+        rt.update(|s, _| s.tabs.toggle_split());
+        until(&mut rt, |s| {
+            s.pane().status().starts_with("1 item selected")
+        });
+        rt.update(|s, _| s.tabs.toggle_split());
+        until(&mut rt, |s| {
+            s.pane().status().starts_with("1 item selected")
+        });
+    }
+
+    /// F-03: a click on Contents took the keyboard from the field.
+    #[test]
+    fn a_click_on_contents_keeps_the_keyboard_in_the_search_field() {
+        let (_dir, mut rt) = window();
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        run_window(&mut rt, WindowCommand::SearchNames);
+        assert!(keyboard_on(&mut rt).is_some());
+        click(&mut rt, "filename-search/look/1");
+        assert_eq!(keyboard_on(&mut rt).as_deref(), Some("Search inside files"));
     }
 
     /// F-20: the field looked ready while the card had the keyboard, and

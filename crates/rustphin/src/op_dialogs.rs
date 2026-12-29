@@ -282,6 +282,8 @@ pub fn segments(
             .label((*words).to_owned())
             .checked(on)
             .focusable(true)
+            // A click leaves the keyboard in the field beside it (F-03).
+            .preserve_focus_on_press(true)
             .on_press(move |s: &mut Ui| choose(s, at))
     });
     crate::widgets::segments(t, buttons)

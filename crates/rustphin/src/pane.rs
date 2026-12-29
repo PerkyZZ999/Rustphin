@@ -98,7 +98,7 @@ enum Incoming {
 
 /// What the status line depends on: the snapshot's generation, its rows,
 /// whether it is still loading, and the selection's revision.
-type StatusKey = (u64, usize, bool, u64, bool);
+type StatusKey = (u64, usize, bool, u64, bool, bool);
 
 /// A pane that listed this many entries gives their memory back to the
 /// system once it is gone (R-102).
@@ -1165,7 +1165,6 @@ impl Pane {
     }
 
     /// What the filter field holds, while it is open.
-    #[cfg(test)]
     pub fn filter_text(&self) -> Option<&str> {
         self.filter.as_ref().map(|field| field.text.as_str())
     }
@@ -1580,6 +1579,15 @@ impl Pane {
         }
     }
 
+    /// The names of the selected entries, in the displayed order.
+    pub fn selected_names(&self) -> Vec<Vec<u8>> {
+        let Some(snapshot) = self.state.snapshot() else {
+            return Vec::new();
+        };
+        let rows = self.selected_rows().into_iter();
+        rows.map(|row| snapshot.name(row).to_vec()).collect()
+    }
+
     /// The paths of the selected entries.
     pub fn selected_paths(&self) -> Vec<PathBuf> {
         let Some(snapshot) = self.state.snapshot() else {
@@ -1613,6 +1621,7 @@ impl Pane {
             snapshot.is_loading(),
             self.state.selection().revision(),
             self.reloaded_until().is_some(),
+            self.rename.is_some(),
         );
         if let Some((cached, words)) = &*self.status.borrow()
             && *cached == key
@@ -1638,6 +1647,11 @@ impl Pane {
         } else {
             selection.selected_summary(snapshot)
         };
+        let renaming = self
+            .rename
+            .as_ref()
+            .and_then(|_| self.state.renaming())
+            .map(rustphin_core::display_name);
         let parts = status_parts(&StatusFacts {
             shown: snapshot.len(),
             unfiltered: snapshot.unfiltered_len(),
@@ -1646,8 +1660,11 @@ impl Pane {
             loading: snapshot.is_loading(),
             shown_size,
             selected_size,
+            filter: self
+                .filter_text()
+                .filter(|text| NameFilter::new(text).is_some()),
+            renaming: renaming.as_deref(),
             reloaded: self.reloaded_until().is_some(),
-            ..StatusFacts::default()
         });
         match parts.selection {
             Some(selection) => format!("{selection} · {}", parts.total),

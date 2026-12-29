@@ -310,6 +310,11 @@ impl Tabs {
             *panes = vec![kept];
         }
         self.sync();
+        // The second view shows the same folder, so also what is selected in it (F-15).
+        if let Some([first, .., second]) = self.panes.get_mut(&at.tab).map(Vec::as_mut_slice) {
+            let names = first.selected_names();
+            second.state_mut().select_on_arrival(names);
+        }
     }
 
     /// Tells the workspace what each pane shows, for the tab strip.
