@@ -502,6 +502,10 @@ fn run(s: &mut Ui, path: &str, tx: &mut Tx) {
                         crate::pane_ops::folder_disk_usage(s);
                         true
                     }
+                    MenuCommand::FolderDuplicates => {
+                        crate::pane_ops::folder_duplicates(s);
+                        true
+                    }
                     MenuCommand::FolderProperties => {
                         crate::pane_ops::folder_properties(s);
                         true

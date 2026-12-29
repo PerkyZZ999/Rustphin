@@ -14,6 +14,7 @@ mod desktop;
 mod disk_usage;
 mod drag_picture;
 mod drive_view;
+mod duplicates;
 mod folders;
 mod git_marks;
 mod graph;

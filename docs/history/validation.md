@@ -1,5 +1,12 @@
 # Validation evidence
 
+### 2026-12-29 — W-308 Find duplicates
+
+- Platform tests: files that differ in the last byte, hard links, links, empty files and hidden files are no duplicates. The last copy stays when all were chosen, when the copy that stays changed at the same size, and when it became a hard link of the other. Both rules were proved by taking them out.
+- A window test chooses 2 of 3 copies with the keyboard, moves them to the trash and brings them back.
+- The first picture of the dialog listed files in `.git`. A choice of all but the oldest could damage a repository, so hidden files and folders are left out.
+- Not verified: a large folder with much data to compare, and a screen reader.
+
 ### 2026-12-29 — W-307 Move to trash from Disk Usage
 
 - A window test moves a folder to the trash with Delete; the ranking and the selection go on without it, and an undo brings it back. The test failed when the ranking kept the entry.

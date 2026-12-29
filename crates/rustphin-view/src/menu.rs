@@ -181,6 +181,10 @@ pub enum MenuCommand {
     FolderProperties,
     /// Disk Usage of the one selected folder.
     DiskUsage,
+    /// Files with the same content in the selected folder.
+    FindDuplicates,
+    /// The same in the folder shown.
+    FolderDuplicates,
     /// Disk Usage of the folder shown (empty space), whatever is selected.
     FolderDiskUsage,
     /// Browse the contents of one archive.
@@ -311,6 +315,7 @@ impl MenuCommand {
             Self::Delete => P::DeletePermanently,
             Self::Properties => P::Properties,
             Self::DiskUsage => P::DiskUsage,
+            Self::FindDuplicates => P::FindDuplicates,
             Self::NewFolder => P::NewFolder,
             Self::NewFile => P::NewFile,
             Self::BrowseArchive => P::BrowseArchive,
@@ -327,6 +332,7 @@ impl MenuCommand {
             | Self::PasteInto
             | Self::AddToPlaces
             | Self::FolderDiskUsage
+            | Self::FolderDuplicates
             | Self::FolderProperties => return None,
         })
     }
@@ -372,6 +378,7 @@ impl MenuCommand {
             Self::Delete => I::CircleX,
             Self::Properties | Self::FolderProperties => I::Info,
             Self::DiskUsage | Self::FolderDiskUsage => I::ChartColumn,
+            Self::FindDuplicates | Self::FolderDuplicates => I::Copy,
             Self::BrowseArchive => I::Archive,
             Self::Extract(ExtractHow::Here) => I::PackageOpen,
             Self::Extract(ExtractHow::NewFolder) => I::FolderArchive,
@@ -754,6 +761,7 @@ fn selection_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
     }
     if one && facts.single_container && !facts.in_trash && !facts.remote {
         entries.push(item("Disk Usage", MenuCommand::DiskUsage, true));
+        entries.push(item("Find duplicates", MenuCommand::FindDuplicates, true));
     }
     entries.push(item("Properties", MenuCommand::Properties, true));
     entries
@@ -893,6 +901,7 @@ fn background_menu(facts: &MenuFacts) -> Vec<MenuEntry> {
         entries.push(MenuEntry::Separator);
         if !facts.remote {
             entries.push(item("Disk Usage", MenuCommand::FolderDiskUsage, true));
+            entries.push(item("Find duplicates", MenuCommand::FolderDuplicates, true));
         }
         entries.push(item("Properties", MenuCommand::FolderProperties, true));
     }
@@ -1688,6 +1697,7 @@ pub(crate) mod tests {
                 "New file",
                 "",
                 "Disk Usage",
+                "Find duplicates",
                 "Properties"
             ]
         );

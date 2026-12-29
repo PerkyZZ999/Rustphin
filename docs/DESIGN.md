@@ -1427,6 +1427,12 @@ Show Contains, Size, Location and Modified. Say “Counting…” while folders 
 Below a divider, give Owner, Group and Others the 3 access choices as segments. Choose none and add a muted “Varies” when the entries differ.
 Say what Apply changes. Disable Apply until something would change.
 
+**Find duplicates** (W-308). Use the Disk Usage card with the `copy` icon and “Duplicate files — Photos”.
+List each group under a `strong` heading such as “3 files of 293.0 KiB”, the oldest file first. Each file has a check box, its path from the folder and its date.
+Fill chosen files with `selection`. Outline the file with the keyboard. Choose nothing in advance, and refuse the last file of a group with “One copy of each file stays.”
+The status line says what the extra copies use, that hidden files are left out, and what is chosen.
+The footer has Stop, or Choose all but the oldest / Choose none, then Show in Folder, Move to trash (primary) and Close.
+
 **Folders panel** (W-242). Start with the tree off. F7 or the palette toggles it.
 Show it below places or alone if places are hidden.
 

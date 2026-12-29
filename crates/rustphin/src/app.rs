@@ -115,6 +115,8 @@ pub struct Ui {
     pub archive_browser: Option<crate::archive_browser::Browser>,
     /// What takes the space in a folder, while Disk Usage is open.
     pub disk_usage: Option<crate::disk_usage::Usage>,
+    /// Find duplicates, while it is open.
+    pub duplicates: Option<crate::duplicates::Finder>,
     /// A drive's Properties, while they are open.
     pub drive: Option<rustphin_view::drive_properties::DriveSheet>,
     /// Where the toolbar's New button is, for its menu.
@@ -265,6 +267,7 @@ impl Ui {
             dialogs: crate::op_dialogs::Dialogs::default(),
             archive_browser: None,
             disk_usage: None,
+            duplicates: None,
             launching: None,
             launch_queue: std::collections::VecDeque::new(),
             chooser: None,
@@ -581,6 +584,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     let operation_ended = std::mem::replace(&mut s.changes_seen, changes) != changes;
     if operation_ended {
         crate::disk_usage::follow_trash(s);
+        crate::duplicates::follow_trash(s);
     }
     if let Some(dialog) = s.dialogs.asked.take() {
         crate::op_dialogs::open(s, dialog, tx);
@@ -827,6 +831,7 @@ pub(crate) fn dialog_open(s: &Ui) -> bool {
         || s.dialogs.open.is_some()
         || s.archive_browser.is_some()
         || s.disk_usage.is_some()
+        || s.duplicates.is_some()
         || s.drive.is_some()
         || crate::ops_view::asking(s)
 }
@@ -1020,6 +1025,9 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         window = window.child(dialog);
     }
     if let Some(dialog) = crate::archive_browser::view(s, size) {
+        window = window.child(dialog);
+    }
+    if let Some(dialog) = crate::duplicates::view(s, size) {
         window = window.child(dialog);
     }
     if let Some(dialog) = crate::disk_usage::view(s, size, cx.layout_size(crate::disk_usage::MAP)) {
@@ -5743,6 +5751,59 @@ mod tests {
         until(&mut rt, |_| {
             mode("Pictures") == 0o755 && mode("notes.txt") == 0o644
         });
+    }
+
+    /// I-10: chosen copies go, and one of each always stays.
+    #[test]
+    fn find_duplicates_moves_the_chosen_copies_to_the_trash() {
+        let (dir, mut rt) = window();
+        for name in ["Documents/a.bin", "Documents/b.bin", "Pictures/c.bin"] {
+            fs::write(dir.path().join(name), "the same").unwrap();
+        }
+        until(&mut rt, |s| s.pane().status().starts_with("3 items"));
+        run_pane(
+            &mut rt,
+            rustphin_view::commands::PaneCommand::FindDuplicates,
+        );
+        until(&mut rt, |s| {
+            s.duplicates
+                .as_ref()
+                .is_some_and(|finder| finder.found().is_some())
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let count = |rt: &Runtime<Ui>| {
+            let found = rt.state.duplicates.as_ref().unwrap().found().unwrap();
+            (found.lines().len(), found.chosen().len())
+        };
+        assert_eq!(count(&rt), (4, 0), "a heading and 3 files, none chosen");
+        press_key(&mut rt, Key::Text(" ".into()));
+        press_key(&mut rt, Key::Down);
+        press_key(&mut rt, Key::Text(" ".into()));
+        press_key(&mut rt, Key::Down);
+        press_key(&mut rt, Key::Text(" ".into()));
+        assert_eq!(count(&rt), (4, 2), "the third stays");
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "duplicates/trash");
+        let left = || {
+            let names = ["Documents/a.bin", "Documents/b.bin", "Pictures/c.bin"];
+            names
+                .iter()
+                .filter(|name| dir.path().join(name).exists())
+                .count()
+        };
+        until(&mut rt, |s| {
+            left() == 1
+                && s.duplicates
+                    .as_ref()
+                    .unwrap()
+                    .found()
+                    .unwrap()
+                    .lines()
+                    .is_empty()
+        });
+        run_window(&mut rt, WindowCommand::Undo);
+        until(&mut rt, |_| left() == 3);
     }
 
     /// I-20: entries of 2 folders go to a third together.

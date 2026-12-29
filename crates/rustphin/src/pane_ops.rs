@@ -615,17 +615,44 @@ pub fn folder_properties(s: &mut Ui) {
 
 /// Disk Usage of the one folder selected, else of the folder shown.
 pub fn disk_usage(s: &mut Ui) {
-    let folder = match s.pane().selected_rows().as_slice() {
+    match measured_folder(s) {
+        Some(folder) => crate::disk_usage::open(s, folder),
+        None => folder_disk_usage(s),
+    }
+}
+
+/// Finds duplicates in the one folder selected, else in the folder shown.
+pub fn find_duplicates(s: &mut Ui) {
+    match measured_folder(s) {
+        Some(folder) => crate::duplicates::open(s, folder),
+        None => folder_duplicates(s),
+    }
+}
+
+/// Finds duplicates in the folder the active pane shows; not in a trash.
+pub fn folder_duplicates(s: &mut Ui) {
+    let pane = s.pane();
+    match pane.location() {
+        Some(folder) if pane.trash_dir().is_none() => crate::duplicates::open(s, folder),
+        _ => s.say(
+            "Find duplicates searches local folders only.".to_owned(),
+            false,
+        ),
+    }
+}
+
+/// The one folder selected, outside a trash.
+fn measured_folder(s: &Ui) -> Option<std::path::PathBuf> {
+    if s.pane().trash_dir().is_some() {
+        return None;
+    }
+    match s.pane().selected_rows().as_slice() {
         &[row] => s
             .pane()
             .snapshot()
             .filter(|snapshot| snapshot.is_container(row))
             .map(|snapshot| snapshot.entry_path(row)),
         _ => None,
-    };
-    match folder {
-        Some(folder) if s.pane().trash_dir().is_none() => crate::disk_usage::open(s, folder),
-        _ => folder_disk_usage(s),
     }
 }
 
