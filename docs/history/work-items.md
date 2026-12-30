@@ -364,6 +364,7 @@ The reproducible GUI benchmark remains deferred at the maintainer’s request.
 - [x] W-320 — Release v0.5.1 with W-319, and a test of Git's marks that waits for the list (2026-12-29).
 - [x] W-321 — The recipe that builds a ready-made download from a tag, `packaging/release/build.sh`, tried on v0.5.1 and not published (2026-12-30).
 - [x] W-322 — zbus 6.11.1, for the advisory RUSTSEC-2026-0740 (2026-12-30).
+- [x] W-323 — Release v0.5.2 with W-322 and the first ready-made download (2026-12-30).
 - [x] W-268 — New brand logo, an origami crab in royal blue: the brand kit's SVGs in `assets/brand/`; `assets/rustphin.svg` and the hicolor PNGs (16 to 512 px) from its app icon; the title bar and the Settings About page draw it; `assets/rustphin-small.svg` removed; the README shows the dark or light lockup (2026-12-14).
 - [x] W-266 — Toolbar separators drawn as a 1 × 16 px `primary-bright` line centred in the 12 px gap, in the toolbar and the Settings preview (`widgets::tool_separator`); DESIGN.md updated (2026-12-14).
 - [x] W-265 — Release v0.2.1: version 0.2.1 in Cargo.toml, both lock files and the PKGBUILD; release notes `docs/releases/v0.2.1.md`; README and status updated; pushed with tag `v0.2.1` and installed (2026-12-14).

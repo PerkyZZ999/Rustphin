@@ -1,5 +1,10 @@
 # Validation evidence
 
+### 2026-12-30 — W-323 Release v0.5.2
+
+- The version is 0.5.2 in the workspace, the locks and the PKGBUILD.
+- `rust-tc doctor`: pass, 1,748 tests passed, 3 skipped.
+
 ### 2026-12-30 — W-322 The zbus advisory
 
 - `rust-tc doctor` failed: `cargo-deny` reported RUSTSEC-2026-0740 for zbus 6.9.0. A peer on the bus can end the program's connection or make it use much memory. Rustphin 0.5.1 and earlier versions with an affected zbus have it.
