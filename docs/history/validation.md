@@ -4,6 +4,9 @@
 
 - The version is 0.5.2 in the workspace, the locks and the PKGBUILD.
 - `rust-tc doctor`: pass, 1,748 tests passed, 3 skipped.
+- `packaging/release/build.sh v0.5.2` built the download from the tag. It says 0.5.2, lists zbus 6.11.1 and holds no path of the builder. In AlmaLinux 10, only libwayland was missing, which that image does not have.
+- The binary of the download opened a folder and the Settings window in an isolated KWin session.
+- Not verified: a start on another distribution's desktop.
 
 ### 2026-12-30 — W-322 The zbus advisory
 
