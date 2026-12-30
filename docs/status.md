@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-29.
+Last updated: 2026-12-30.
 
 Read this file before you start work. Update it when you finish a task.
 
@@ -8,11 +8,11 @@ Read this file before you start work. Update it when you finish a task.
 
 | Item | Value |
 | --- | --- |
-| Version | 0.5.1, released 2026-12-29 (tag `v0.5.1`, notes in `docs/releases/v0.5.1.md`): W-319. 0.5.0 was released on 2026-12-29: W-291 to W-318. 0.4.0 was released on 2026-12-26; 0.3.0, 0.2.1 and 0.2.0 were released on 2026-12-14; 0.1.0 on 2026-11-15. |
+| Version | 0.5.1, released 2026-12-29 (tag `v0.5.1`, notes in `docs/releases/v0.5.1.md`): W-319. It has no ready-made download: its zbus has the advisory RUSTSEC-2026-0740, fixed on `main` (W-322). `packaging/release/build.sh` builds the download of the next release (W-321). 0.5.0 was released on 2026-12-29: W-291 to W-318. 0.4.0 was released on 2026-12-26; 0.3.0, 0.2.1 and 0.2.0 were released on 2026-12-14; 0.1.0 on 2026-11-15. |
 | Phase | Implement. Slices S1 to S12, S15 and S16 are done. S13 (fixes and hardening) and S14 (the Arch package) are open. |
 | Interface | RUNE (D-042), pinned to `dev` at `b07b1955` (W-297). |
-| Trial build | v0.5.1 (W-320). The maintainer uses it as the default file manager. |
-| Pushed | `main` up to W-320, 2026-12-29, with the tags `v0.5.0` and `v0.5.1`. The tag `v0.4.0`, 2026-12-26. The tags `v0.2.0`, `v0.2.1` and `v0.3.0`, 2026-12-14. The maintainer asks for each push (D-037). |
+| Trial build | v0.5.1 with the fix of zbus (W-322). The maintainer uses it as the default file manager. |
+| Pushed | `main` up to W-320, 2026-12-29 (W-321 and W-322 are not pushed), with the tags `v0.5.0` and `v0.5.1`. The tag `v0.4.0`, 2026-12-26. The tags `v0.2.0`, `v0.2.1` and `v0.3.0`, 2026-12-14. The maintainer asks for each push (D-037). |
 | Success signal | The maintainer uses Rustphin in place of Dolphin for 2 weeks. A 500,000-entry folder opens, sorts and scrolls without a visible stall. |
 
 ## Authority

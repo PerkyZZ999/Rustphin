@@ -1,5 +1,21 @@
 # Validation evidence
 
+### 2026-12-30 — W-322 The zbus advisory
+
+- `rust-tc doctor` failed: `cargo-deny` reported RUSTSEC-2026-0740 for zbus 6.9.0. A peer on the bus can end the program's connection or make it use much memory. Rustphin 0.5.1 and earlier versions with an affected zbus have it.
+- zbus is 6.11.1 now, in both lock files. No code changed.
+- `rust-tc doctor`: pass, 1,748 tests passed, 3 skipped.
+- Not verified: the attack itself, before or after.
+
+### 2026-12-30 — W-321 A ready-made download
+
+- `packaging/release/build.sh v0.5.1 <folder>` built the archive from the tag: 32 MB, one stripped binary of 73 MB, the menu entry, the icons and the licences of 222 crate uses.
+- The ordinary release binary was not fit to share: it holds the builder's home path about 29,000 times and needs glibc 2.43 for `acosf`, `asinf` and `atan2f`. The new one holds no such path and needs glibc 2.35 (`objdump -T`; the 2.39 symbols are weak).
+- In an AlmaLinux 10 container (glibc 2.39), `ldd -r` found every symbol except those of libwayland, which the image does not have. AlmaLinux 9 (glibc 2.34) refuses it, as expected.
+- The packaged binary opened a folder and the command palette in an isolated KWin session. `tar --strip-components=1 -C ~/.local` unpacked it into a scratch home and kept the files there.
+- Not published: the gate found the advisory of W-322 in the tag's zbus.
+- Not verified: a start on another distribution's desktop.
+
 ### 2026-12-29 — W-320 Release v0.5.1
 
 - The version is 0.5.1 in the workspace, the locks and the PKGBUILD.
